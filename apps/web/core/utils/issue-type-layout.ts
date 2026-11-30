@@ -24,12 +24,9 @@ export const LAYOUT_COLUMN_OPTIONS: TIssueLayoutColumns[] = [1, 2, 3, 4, 5];
 export const LAYOUT_DEFAULT_COLUMNS: TIssueLayoutColumns = 4;
 export const LAYOUT_ROOT_AREA: TIssueLayoutAreaRef = { kind: "root" };
 
-/** 富文本：长字段里的特例，总是独占一整行，不和别的长文本并排 */
-export const isFullRowLayoutField = (field: TLayoutField) => field.field_type === "rich_text";
-
-/** 长字段（多行文本、富文本）：不和短字段混排，统一放在分组卡片的下半部 */
+/** 长字段（多行文本、富文本）：新放进布局时默认占整行，之后的位置和宽度都照布局设定 */
 export const isLongLayoutField = (field: TLayoutField) =>
-  isFullRowLayoutField(field) ||
+  field.field_type === "rich_text" ||
   (field.field_type === "text" && (field.options?.mode === "paragraph" || field.options?.text_mode === "paragraph"));
 
 /** 类型名去掉末尾括号里的子类（「缺陷(软件)」→「缺陷」），用来拼字段区标题「缺陷字段」和默认分组名「缺陷信息」 */

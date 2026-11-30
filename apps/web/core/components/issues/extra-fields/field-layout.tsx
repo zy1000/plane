@@ -16,8 +16,6 @@ import {
   ISSUE_LAYOUT_ERROR_EVENT,
   ISSUE_LAYOUT_FOCUS_EVENT,
   ISSUE_LAYOUT_VALIDATE_EVENT,
-  isFullRowLayoutField,
-  isLongLayoutField,
   layoutFieldClass,
   layoutForContext,
   layoutGridClass,
@@ -36,7 +34,7 @@ type TProps = {
   validationAttempt?: number;
   /** 字段区标题（如「缺陷字段」）：传了就在最上面出一行「标题 + 总完成度」，操作按钮靠右 */
   title?: string;
-  /** 没有任何分组时，全部字段所在那张卡片的名称（如「缺陷信息」） */
+  /** 根上没归组的字段所在那张卡片的名称（如「缺陷信息」） */
   ungroupedName?: string;
   renderField: (field: TTypeExtraField, placement: TIssueFieldPlacement, clearError: () => void) => ReactNode;
 };
@@ -45,22 +43,22 @@ const TOOLBAR_BUTTON_CLASS =
   "rounded-md border border-subtle px-2.5 py-1 text-12 text-secondary hover:bg-layer-1 hover:text-primary";
 
 /**
- * 字段一律放在分组卡片里：容器（根 / 页面）里没归组的字段，没有别的分组时自成一组，
- * 否则收进排在最后的「其他」，不插在已有分组中间。
+ * 字段一律放在分组卡片里：容器（根 / 页面）里没归组的字段自成一张卡片，
+ * 和设计器里一样排在该容器的分组之前。
  */
-const groupsOf = (container: TIssueLayoutContainer, id: string, soleName: string): TIssueLayoutGroup[] =>
+const groupsOf = (container: TIssueLayoutContainer, id: string, name: string): TIssueLayoutGroup[] =>
   container.fields.length === 0
     ? container.groups
     : [
-        ...container.groups,
         {
           id,
-          name: container.groups.length > 0 ? "其他" : soleName,
+          name,
           columns: container.columns,
           collapsible: true,
           default_collapsed: false,
           fields: container.fields,
         },
+        ...container.groups,
       ];
 
 /** 「已填 n/总数」+ 进度条，填满变绿 */
@@ -77,8 +75,8 @@ const FillProgress = ({ filled, total }: { filled: number; total: number }) => (
 );
 
 /**
- * 按类型布局渲染自定义字段：每个分组一张卡片（标题栏带完成度、可收起），卡片里短字段排网格、
- * 长文本统一排在下半部；根上的分组在最前，再往下是页面页签和页内分组。
+ * 按类型布局渲染自定义字段：每个分组一张卡片（标题栏带完成度、可收起），卡片里的字段按布局设定的
+ * 顺序和宽度排网格；根上的分组在最前，再往下是页面页签和页内分组。
  * All pages remain mounted so changing tabs or collapsing a group preserves drafts.
  */
 export function IssueFieldLayout({
@@ -232,8 +230,7 @@ export function IssueFieldLayout({
   const showHideEmpty = context === "detail" && emptyCount > 0;
 
   const isShown = (entry: TIssueFieldPlacement) => !(hiddenEmpty && isEmpty(entry.field_id));
-  /** columns 不传时字段不带占列类，由网格自己决定每格多宽（长文本区） */
-  const renderFields = (entries: TIssueFieldPlacement[], columns?: number) =>
+  const renderFields = (entries: TIssueFieldPlacement[], columns: number) =>
     entries.map((entry) => {
       const field = fieldMap.get(entry.field_id);
       if (!field) return null;
@@ -243,10 +240,7 @@ export function IssueFieldLayout({
           data-layout-field={entry.field_id}
           tabIndex={-1}
           hidden={!isShown(entry)}
-          className={cn(
-            "min-w-0 outline-offset-2",
-            columns ? layoutFieldClass(entry.width, columns) : isFullRowLayoutField(field) && "col-span-full"
-          )}
+          className={cn("min-w-0 outline-offset-2", layoutFieldClass(entry.width, columns))}
         >
           {renderField(field, entry, () => clearFieldError(entry.field_id))}
           {serverErrors[entry.field_id] && (
@@ -266,15 +260,7 @@ export function IssueFieldLayout({
         ...previous,
         collapsed: { ...previous.collapsed, [group.id]: !collapsed },
       }));
-    const isLong = (entry: TIssueFieldPlacement) => {
-      const field = fieldMap.get(entry.field_id);
-      return !!field && isLongLayoutField(field);
-    };
-    // 短字段按布局设定的每行字段数排网格；长文本不和短字段混排，统一放到卡片下半部
-    const shorts = group.fields.filter((entry) => !isLong(entry));
-    const longs = group.fields.filter(isLong);
-    const hasShorts = shorts.some(isShown);
-    const hasLongs = longs.some(isShown);
+    const hasShown = group.fields.some(isShown);
     return (
       <section key={group.id} className="overflow-hidden rounded-lg border border-subtle">
         {/* 点整条标题栏都能收起；键盘操作走右侧箭头按钮 */}
@@ -318,22 +304,10 @@ export function IssueFieldLayout({
           )}
         </div>
         <div id={`${id}-group-${group.id}`} hidden={collapsed} className="flex flex-col gap-3.5 px-4 pt-3.5 pb-4">
-          {shorts.length > 0 && (
-            <div hidden={!hasShorts} className={cn("grid gap-x-5 gap-y-3.5", layoutGridClass(group.columns))}>
-              {renderFields(shorts, group.columns)}
-            </div>
-          )}
-          {longs.length > 0 && (
-            <div
-              hidden={!hasLongs}
-              className={cn(
-                "grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-3",
-                hasShorts && "border-t border-dashed border-subtle pt-3.5"
-              )}
-            >
-              {renderFields(longs)}
-            </div>
-          )}
+          {/* 字段的先后和宽度都照设计器里的设定，长文本、富文本也不例外 */}
+          <div hidden={!hasShown} className={cn("grid gap-x-5 gap-y-3.5", layoutGridClass(group.columns))}>
+            {renderFields(group.fields, group.columns)}
+          </div>
           {hiddenEmpty && unfilled.length > 0 && (
             <button
               type="button"
