@@ -8,9 +8,7 @@ import { AlignLeft, CalendarDays, FileText, Hash, ListChecks, ToggleLeft, Users 
 // types
 import type { TIssueExtraFieldType, TIssueExtraFieldValue } from "@plane/types";
 // ui
-import { ChevronDownIcon } from "@plane/propel/icons";
-import { CustomSelect, Input, MultiSelectDropdown, TextArea, ToggleSwitch } from "@plane/ui";
-import type { TDropdownOption } from "@plane/ui";
+import { CustomSearchSelect, Input, TextArea, ToggleSwitch } from "@plane/ui";
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -309,114 +307,62 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
 
   if (fieldType === "select") {
     const selectOpts = getSelectOptions(field);
-    const selectionMode = getSelectionMode(field.options);
-
-    if (selectionMode === "multiple") {
-      const currentArr: string[] = Array.isArray(value) ? (value as string[]) : [];
-      const dropdownOptions: TDropdownOption[] = selectOpts.map((opt) => ({ value: opt.key, data: opt }));
-      const multi = (
-        <MultiSelectDropdown
-          containerClassName={inline ? "group relative min-w-0 w-full flex-1" : undefined}
-          value={currentArr}
-          onChange={(next) => onChange(next)}
-          options={dropdownOptions}
-          keyExtractor={(opt) => opt.value}
-          renderItem={({ value: optKey, selected }) => {
-            const label = selectOpts.find((o) => o.key === optKey)?.label ?? optKey;
-            return (
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-13">{label}</span>
-                {selected && <span className="text-primary text-11">✓</span>}
-              </div>
-            );
-          }}
-          buttonContent={(_isOpen, val) => {
-            const arr = (val as string[] | undefined) ?? [];
-            const labels = arr.map((k) => selectOpts.find((o) => o.key === k)?.label ?? k);
-            const empty = arr.length === 0;
-            return (
-              <span className="flex w-full min-w-0 items-center justify-between gap-1.5">
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate",
-                    sidebar ? compactText : isMd ? mdText : "text-13",
-                    inline && empty && "text-placeholder",
-                    !inline && empty && "text-tertiary"
-                  )}
-                >
-                  {empty ? field.description || "请选择" : labels.join(", ")}
-                </span>
-                {inline && (
-                  <ChevronDownIcon
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0",
-                      sidebar ? "hidden text-secondary group-hover:inline" : "text-tertiary"
-                    )}
-                    aria-hidden
-                  />
-                )}
-              </span>
-            );
-          }}
-          buttonContainerClassName={cn(
-            "w-full rounded border-[0.5px] text-left",
-            sidebar
-              ? "h-7.5 border-transparent !px-1.5 !py-0 hover:border-subtle"
-              : isMd
-                ? "h-8 rounded-md border border-subtle-1 bg-layer-2 !px-2.5 !py-0 hover:border-strong"
-                : "border-custom-border-300 px-3 py-2",
-            { "border-danger-strong": !!error }
-          )}
-          disableSearch={selectOpts.length <= 8}
-          disabled={disabled}
-        />
-      );
-      return inline ? <div className="flex min-w-0 flex-1 items-center">{multi}</div> : multi;
-    }
-
-    const selected = selectOpts.find((o) => o.key === value);
-    const selectControl = (
-      <CustomSelect
-        className={inline ? "group relative min-w-0 w-full text-left" : undefined}
-        value={typeof value === "string" ? value : null}
-        onChange={(next: string | null) => onChange(next)}
-        label={
-          <span
-            className={cn("min-w-0 truncate", sidebar ? compactText : isMd ? mdText : "text-13", {
-              "text-placeholder": inline && !selected,
-              "text-tertiary": !inline && !selected,
-            })}
-          >
-            {selected ? selected.label : field.description || "请选择"}
+    const isMultiple = getSelectionMode(field.options) === "multiple";
+    const multiValue: string[] = Array.isArray(value) ? (value as string[]) : [];
+    const singleValue = typeof value === "string" ? value : null;
+    // 单选沿用原口径：值不在选项里时按未选显示；多选找不到的选项直接显示原值
+    const displayText = isMultiple
+      ? multiValue.map((k) => selectOpts.find((o) => o.key === k)?.label ?? k).join(", ")
+      : (selectOpts.find((o) => o.key === singleValue)?.label ?? "");
+    const empty = displayText === "";
+    // 单选、多选共用带搜索的下拉：搜索框 + 可见滚动条 + 虚拟列表
+    const selectProps = {
+      className: inline ? "group relative min-w-0 w-full text-left" : undefined,
+      options: selectOpts.map((opt) => ({
+        value: opt.key,
+        query: opt.label,
+        content: (
+          <span className="truncate" title={opt.label}>
+            {opt.label}
           </span>
-        }
-        buttonClassName={cn(
-          sidebar
+        ),
+      })),
+      onChange: (next: string | string[] | null) => onChange(next),
+      label: (
+        <span
+          className={cn("min-w-0 truncate", sidebar ? compactText : isMd ? mdText : "text-13", {
+            "text-placeholder": inline && empty,
+            "text-tertiary": !inline && empty,
+          })}
+        >
+          {empty ? field.description || "请选择" : displayText}
+        </span>
+      ),
+      buttonClassName: cn(
+        sidebar
+          ? cn(
+              `w-full min-w-0 justify-between gap-1.5 !h-7.5 rounded-sm border border-transparent bg-layer-transparent !px-1.5 !py-0 ${compactText} hover:border-transparent hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-active`,
+              error && "border-danger-strong hover:border-danger-strong"
+            )
+          : isMd
             ? cn(
-                `w-full min-w-0 justify-between gap-1.5 !h-7.5 rounded-sm border-transparent bg-layer-transparent !px-1.5 !py-0 ${compactText} hover:border-transparent hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-active`,
-                error && "border border-danger-strong hover:border-danger-strong"
+                "w-full min-w-0 justify-between gap-1.5 !h-8 rounded-md border border-subtle-1 bg-layer-2 !px-2.5 !py-0 hover:border-strong hover:bg-layer-2",
+                error && "border-danger-strong hover:border-danger-strong"
               )
-            : isMd
-              ? cn(
-                  "w-full min-w-0 justify-between gap-1.5 !h-8 rounded-md border-subtle-1 bg-layer-2 !px-2.5 !py-0 hover:border-strong hover:bg-layer-2",
-                  error && "border-danger-strong hover:border-danger-strong"
-                )
-              : cn("w-full", { "border-danger-strong": !!error })
-        )}
-        chevronClassName={sidebar ? "h-3.5 w-3.5 hidden group-hover:inline" : isMd ? "h-3.5 w-3.5 text-tertiary" : undefined}
-        input={!sidebar}
-        disabled={disabled}
-      >
-        {selectOpts.length === 0 ? (
-          <div className="px-2 py-1.5 text-12 text-tertiary">暂无可选项</div>
-        ) : (
-          selectOpts.map((opt) => (
-            <CustomSelect.Option key={opt.key} value={opt.key}>
-              <span className="truncate">{opt.label}</span>
-            </CustomSelect.Option>
-          ))
-        )}
-      </CustomSelect>
+            : cn("w-full rounded border", { "border-danger-strong": !!error })
+      ),
+      chevronClassName: sidebar ? "h-3.5 w-3.5 hidden group-hover:inline" : isMd ? "h-3.5 w-3.5 text-tertiary" : undefined,
+      // 列表行是绝对定位的虚拟行，撑不开浮层宽度，这里给一个固定宽度，过长的选项截断并悬停看全文
+      optionsClassName: "w-64",
+      input: !sidebar,
+      disabled,
+      searchPlaceholder: "搜索选项",
+      noResultsMessage: selectOpts.length === 0 ? "暂无可选项" : "无匹配选项",
+    };
+    const selectControl = isMultiple ? (
+      <CustomSearchSelect {...selectProps} multiple value={multiValue} />
+    ) : (
+      <CustomSearchSelect {...selectProps} value={singleValue} />
     );
     return inline ? <div className="flex min-w-0 flex-1 items-center">{selectControl}</div> : selectControl;
   }
