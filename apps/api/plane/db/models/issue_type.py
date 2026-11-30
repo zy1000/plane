@@ -54,6 +54,8 @@ class IssueType(SchemeBaseModel):
     level = models.FloatField(default=0)
     # 页面、分组与字段位置属于类型，不同步到通用字段库。
     field_layout = models.JSONField(default=dict, blank=True)
+    # 描述模板（HTML）：在新建弹窗里选中本类型时填进「描述」；其他创建入口不套
+    description_template = models.TextField(blank=True, default="")
     external_source = models.CharField(max_length=255, null=True, blank=True)
     external_id = models.CharField(max_length=255, blank=True, null=True)
 
@@ -102,6 +104,12 @@ class IssueType(SchemeBaseModel):
     @transaction.atomic
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
+        if update_fields is None or "description_template" in update_fields:
+            from plane.utils.rich_text_field import clean_rich_text
+            clean_html, error = clean_rich_text(self.description_template or None)
+            if error:
+                raise ValidationError(error)
+            self.description_template = clean_html or ""
         if update_fields is None or "field_layout" in update_fields:
             previous = None if self._state.adding else (
                 IssueType.all_objects.select_for_update().filter(pk=self.pk).values("field_layout").first()
@@ -149,6 +157,7 @@ class IssueFieldDefinition(BaseModel):
         ("boolean", "Boolean"),
         ("select", "Select"),
         ("user", "User"),
+        ("rich_text", "Rich text"),
     ), default="text")
     is_required = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -191,8 +200,10 @@ class IssueFieldDefinition(BaseModel):
         from plane.utils.dictionary_field import apply_dictionary
         from plane.utils.field_linkage import validate_field
         from plane.utils.number_field import normalize_number_config
+        from plane.utils.rich_text_field import normalize_rich_text_config
         apply_dictionary(self)
         normalize_number_config(self)
+        normalize_rich_text_config(self)
         validate_field(self)
 
     def save(self, *args, **kwargs):
@@ -224,6 +235,7 @@ class TypeExtraField(SchemeBaseModel):
         ("boolean", "Boolean"),
         ("select", "Select"),
         ("user", "User"),
+        ("rich_text", "Rich text"),
     )
 
     issue_type = models.ForeignKey(
@@ -283,8 +295,10 @@ class TypeExtraField(SchemeBaseModel):
         from plane.utils.dictionary_field import apply_dictionary
         from plane.utils.field_linkage import validate_field
         from plane.utils.number_field import normalize_number_config
+        from plane.utils.rich_text_field import normalize_rich_text_config
         apply_dictionary(self)
         normalize_number_config(self)
+        normalize_rich_text_config(self)
         validate_field(self)
 
     @transaction.atomic

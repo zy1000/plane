@@ -473,6 +473,7 @@ def copy_issue_type(source_type, target_scheme, *, name, parts, actor, overrides
             workspace_id=target_scheme.workspace_id,
             name=name,
             description=overrides.get("description", source_type.description),
+            description_template=source_type.description_template,
             logo_props=overrides.get("logo_props", source_type.logo_props),
             category_id=overrides.get("category_id", source_type.category_id),
             is_epic=source_type.is_epic,

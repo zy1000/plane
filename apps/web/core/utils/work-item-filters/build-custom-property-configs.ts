@@ -370,6 +370,7 @@ export const buildCustomPropertyConfigs = (
         });
       }
 
+      // 富文本（rich_text）的值是 HTML，后端不支持按它筛选，不出筛选属性
       return null;
     })
     .filter((c): c is TFilterConfig<TWorkItemFilterProperty> => c !== null);

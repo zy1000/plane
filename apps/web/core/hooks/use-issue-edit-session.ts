@@ -11,6 +11,7 @@ import type { EditorRefApi } from "@plane/editor";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TIssue, TNameDescriptionLoader } from "@plane/types";
 // components
+import { areExtraFieldRichTextUploadsDone } from "@/components/issues/extra-fields/rich-text-field";
 import type { TIssueOperations } from "@/components/issues/issue-detail/root";
 import { mergeIds } from "@/components/issues/issue-detail/release-operations";
 // hooks
@@ -302,6 +303,12 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     if (!state.active) return true;
     const { workspaceSlug: ws, projectId: pid } = scopeRef.current;
     const iid = state.issueId;
+
+    // 富文本字段里的图片还没传完：现在存下去的是没有资源地址的图片节点，先让用户等一下
+    if (!areExtraFieldRichTextUploadsDone()) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "图片仍在上传", message: "请等图片上传完成后再保存。" });
+      return false;
+    }
 
     // 1. 把还在防抖里的标题 / 描述收进草稿
     if (state.pendingTitle !== null) {

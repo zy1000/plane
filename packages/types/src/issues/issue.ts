@@ -43,7 +43,8 @@ export enum EIssuesStoreType {
   TEAM_PROJECT_WORK_ITEMS = "TEAM_PROJECT_WORK_ITEMS",
 }
 
-export type TIssueExtraFieldType = "text" | "number" | "date" | "boolean" | "select" | "user";
+/** rich_text：值是 HTML 字符串（系统富文本编辑器的产物），空内容后端归一成 null */
+export type TIssueExtraFieldType = "text" | "number" | "date" | "boolean" | "select" | "user" | "rich_text";
 
 export type TIssueExtraFieldValue = {
   extra_field_id: string;

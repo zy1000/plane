@@ -1710,6 +1710,7 @@ export default {
       no_field_selected_description: "在字段结构中选择一个字段后，可在此编辑属性。",
       field_name: "字段名称",
       field_type: "字段类型",
+      default_value: "默认值",
       placeholder_example: "请输入提示内容",
       description_example: "帮助填写人理解该字段",
       required_title: "设为必填",

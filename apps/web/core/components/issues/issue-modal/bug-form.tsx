@@ -18,7 +18,9 @@ import {
   getTabIndex,
   withDefaultAssigneeIds,
 } from "@plane/utils";
+import { isTemplateRichTextEmpty } from "@/components/editor/rich-text";
 import {
+  DescriptionTemplateConfirm,
   IssueDefaultProperties,
   IssueDescriptionEditor,
   IssueExtraFields,
@@ -31,6 +33,7 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUser } from "@/hooks/store/user/user-user";
+import { useIssueDescriptionTemplate } from "@/hooks/use-issue-description-template";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 import { useProjectIssueProperties } from "@/hooks/use-project-issue-properties";
 import { DeDupeButtonRoot } from "@/plane-web/components/de-dupe/de-dupe-button";
@@ -221,6 +224,17 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch("type_id")]);
 
+  // 类型的描述模板：只在新建时自动填入 —— 调用方预置了描述的（如测试执行带过来的步骤）不套
+  const descriptionTemplate = useIssueDescriptionTemplate({
+    enabled: !data?.id && !data?.sourceIssueId && isTemplateRichTextEmpty(descriptionHtmlData),
+    workspaceSlug: workspaceSlug?.toString(),
+    projectId,
+    typeId: watch("type_id"),
+    editorRef,
+    getDescription: () => getValues("description_html"),
+    setDescription: (html) => setValue("description_html", html),
+  });
+
   const condition =
     (watch("name") && watch("name") !== "") || (watch("description_html") && watch("description_html") !== "<p></p>");
 
@@ -305,6 +319,8 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
         })
       );
       editorRef?.current?.clearEditor();
+      // 弹窗若还开着接着建下一条：把当前类型的描述模板重新填上
+      descriptionTemplate.reapply();
     } catch (error: any) {
       const errors = getIssueLayoutErrors(error);
       if (Object.keys(errors).length) {
@@ -406,7 +422,7 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
                   isDraft={isDraft}
                   issueName={watch("name")}
                   issueId={data?.id}
-                  descriptionHtmlData={descriptionHtmlData}
+                  descriptionHtmlData={descriptionTemplate.templateHtml ?? descriptionHtmlData}
                   editorRef={editorRef}
                   submitBtnRef={submitBtnRef}
                   gptAssistantModal={gptAssistantModal}
@@ -501,6 +517,11 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
             </div>
           </form>
         </div>
+        <DescriptionTemplateConfirm
+          typeName={descriptionTemplate.pendingTypeName}
+          onKeep={descriptionTemplate.dismissReplace}
+          onReplace={descriptionTemplate.confirmReplace}
+        />
         {projectInitDone && (!allowedProjectIds || allowedProjectIds.length === 0) && (
           <div className="px-3 py-2 text-sm text-red-700 bg-red-50 rounded">
             当前无可创建项目，请联系管理员或检查项目权限。

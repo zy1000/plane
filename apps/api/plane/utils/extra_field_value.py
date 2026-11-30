@@ -24,6 +24,12 @@ from plane.db.models import (
     User,
 )
 from plane.utils.number_field import coerce_number, is_same_number, number_range_error
+from plane.utils.rich_text_field import (
+    FIELD_TYPE_RICH_TEXT,
+    clean_rich_text,
+    is_blank_rich_text,
+    rich_text_to_plain,
+)
 
 
 FIELD_TYPE_TEXT = "text"
@@ -32,6 +38,14 @@ FIELD_TYPE_DATE = "date"
 FIELD_TYPE_BOOLEAN = "boolean"
 FIELD_TYPE_SELECT = "select"
 FIELD_TYPE_USER = "user"
+
+
+def _is_field_value_empty(field: TypeExtraField, value: Any) -> bool:
+    """按字段类型判空：富文本的空内容是 ``<p></p>`` 这样的空壳，不是空串。"""
+
+    if field.field_type == FIELD_TYPE_RICH_TEXT:
+        return is_blank_rich_text(value)
+    return _is_value_empty(value)
 
 
 def _is_value_empty(value: Any) -> bool:
@@ -44,7 +58,11 @@ def _is_value_empty(value: Any) -> bool:
     return False
 
 
-def is_extra_field_value_empty(value: Any) -> bool:
+def is_extra_field_value_empty(value: Any, field: Optional[TypeExtraField] = None) -> bool:
+    """传了 field 就按字段类型判空（富文本的空壳也算空）。"""
+
+    if field is not None:
+        return _is_field_value_empty(field, value)
     return _is_value_empty(value)
 
 
@@ -67,6 +85,9 @@ def _coerce_value_for_field(
         if not isinstance(value, str):
             value = str(value)
         return value, None
+
+    if field_type == FIELD_TYPE_RICH_TEXT:
+        return clean_rich_text(value)
 
     if field_type == FIELD_TYPE_NUMBER:
         return coerce_number(field, value)
@@ -198,6 +219,9 @@ def _value_columns(field: TypeExtraField, normalized_value: Any) -> Dict[str, An
 
     if field.field_type == FIELD_TYPE_TEXT:
         columns["value_text"] = normalized_value
+    elif field.field_type == FIELD_TYPE_RICH_TEXT:
+        # value 存 HTML，value_text 存抽出来的纯文本（导出、检索用）
+        columns["value_text"] = rich_text_to_plain(normalized_value)
     elif field.field_type == FIELD_TYPE_NUMBER:
         columns["value_number"] = normalized_value
     elif field.field_type == FIELD_TYPE_DATE:
@@ -302,7 +326,7 @@ def validate_extra_field_values(
         if field_id in seen_ids or changed:
             cleaned.append((field, value))
         # A partial upstream edit may clear B; B can be completed in the next edit.
-        if field_id in visible and field.is_required and _is_value_empty(value):
+        if field_id in visible and field.is_required and _is_field_value_empty(field, value):
             if require_all or (field_id in seen_ids and field_id not in dependents):
                 errors.setdefault(field_id, []).append(f"{field.name} 为必填字段")
     items = cleaned
@@ -360,7 +384,7 @@ def get_missing_required_extra_fields(
     from plane.utils.field_linkage import evaluate_linkage
     normalized, visible, _ = evaluate_linkage(required_fields, value_map)
     return [field for field in required_fields if field.is_required and str(field.id) in visible
-            and _is_value_empty(normalized.get(str(field.id)))]
+            and _is_field_value_empty(field, normalized.get(str(field.id)))]
 
 
 def save_extra_field_values(

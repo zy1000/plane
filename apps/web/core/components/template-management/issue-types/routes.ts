@@ -1,9 +1,9 @@
 /**
- * 工作项类型库页的路径。选中类型用 `?type=`，属性 / 状态 / 工作流分段用 `?tab=`（属性是默认段，不写）；
+ * 工作项类型库页的路径。选中类型用 `?type=`，属性 / 描述模板 / 布局 / 状态 / 工作流分段用 `?tab=`（属性是默认段，不写）；
  * 流转配置是它下面的子路径，带上 `?type=` 返回时回到原来的类型。
  */
 
-export type TIssueTypeLibrarySegment = "props" | "layout" | "states" | "workflows";
+export type TIssueTypeLibrarySegment = "props" | "template" | "layout" | "states" | "workflows";
 
 export const issueTypeLibraryBasePath = (workspaceSlug: string) => `/${workspaceSlug}/templates/issue-types`;
 

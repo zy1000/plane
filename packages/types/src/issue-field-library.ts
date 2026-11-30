@@ -12,7 +12,7 @@ import type { TFieldLinkage } from "./issues/issue";
  * 库字段的定义（名称、类型、选项、选择方式、说明、必填、默认值）只在库里改；工作项类型「绑定」库字段后，
  * 类型里那一行（`TTypeExtraField.library_field_id` 非空）只读，库字段保存时后端把定义同步到所有绑定行。
  */
-export type TIssueFieldType = "text" | "number" | "date" | "boolean" | "select" | "user";
+export type TIssueFieldType = "text" | "number" | "date" | "boolean" | "select" | "user" | "rich_text";
 
 /** 使用该库字段的类型（只含研发模式类型库里的类型，不含自定义项目拷贝出的类型） */
 export type TIssueFieldLibraryUsedBy = {

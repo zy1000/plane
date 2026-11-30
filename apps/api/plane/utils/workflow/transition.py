@@ -227,7 +227,7 @@ def _evaluate_required_fields(transition, issue: Issue, pending_values=None):
     normalized, visible, _ = evaluate_linkage(fields, values)
     for obj in queryset:
         field_id = str(obj.extra_field_id)
-        if field_id in visible and is_extra_field_value_empty(normalized.get(field_id)):
+        if field_id in visible and is_extra_field_value_empty(normalized.get(field_id), obj.extra_field):
             return False, f"按照工作流规则[{obj.extra_field.name}]是必填项"
     return True, None
 

@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useParams } from "react-router";
 import { v4 as uuidv4 } from "uuid";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -27,6 +28,7 @@ import type {
 } from "@plane/types";
 import { CustomMenu, Sortable } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { TemplateRichTextEditor, normalizeTemplateRichText } from "@/components/editor/rich-text";
 import {
   FIELD_ICONS,
   binEntryTarget,
@@ -253,7 +255,14 @@ const duplicateField = (field: TRequirementFieldDraft, suffix: string): TRequire
     is_active: true,
     name: `${field.name}${suffix}`,
     config,
-    default_value: field.field_type === "select" ? (getRequirementSelectMode(field) === "multiple" ? [] : null) : null,
+    default_value:
+      field.field_type === "select"
+        ? getRequirementSelectMode(field) === "multiple"
+          ? []
+          : null
+        : field.field_type === "rich_text"
+          ? (field.default_value ?? null)
+          : null,
     children: field.children.filter((child) => child.is_active).map((child) => duplicateField(child, suffix)),
   };
 };
@@ -915,14 +924,52 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
             />
           </label>
         </div>
-        <div className="mt-auto flex justify-end gap-2 border-t border-subtle pt-3">
-          <Button variant="secondary" size="sm" onClick={onCancel}>
-            {t("cancel")}
-          </Button>
-          <Button variant="primary" size="sm" onClick={onDone}>
-            {t("requirement_fields.builder.done_editing")}
-          </Button>
-        </div>
+        {/* 富文本的「取消 / 完成」跟着默认值挪到卡片底部，见 FieldRichTextDefault */}
+        {field.field_type !== "rich_text" && (
+          <div className="mt-auto flex justify-end gap-2 border-t border-subtle pt-3">
+            <Button variant="secondary" size="sm" onClick={onCancel}>
+              {t("cancel")}
+            </Button>
+            <Button variant="primary" size="sm" onClick={onDone}>
+              {t("requirement_fields.builder.done_editing")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 富文本字段的默认值：编辑框要一整行，放不进内联表单的右栏，单独占卡片底部一行。
+ * 新建需求 / 新增表单行时这段内容会预先填进该字段。
+ */
+function FieldRichTextDefault(props: Pick<TFieldInlineFormProps, "field" | "onChange" | "onCancel" | "onDone">) {
+  const { field, onChange, onCancel, onDone } = props;
+  const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+
+  return (
+    <div className="border-t border-subtle p-4">
+      <span className="mb-1.5 block text-12 font-medium text-secondary">
+        {t("requirement_fields.builder.default_value")}
+      </span>
+      {workspaceSlug && (
+        <TemplateRichTextEditor
+          workspaceSlug={workspaceSlug}
+          editorId={`requirement-field-default-${fieldKey(field)}`}
+          value={typeof field.default_value === "string" ? field.default_value : null}
+          onChange={(html) => onChange({ ...field, default_value: normalizeTemplateRichText(html) })}
+          className="bg-surface-1"
+        />
+      )}
+      <div className="mt-3 flex justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onCancel}>
+          {t("cancel")}
+        </Button>
+        <Button variant="primary" size="sm" onClick={onDone}>
+          {t("requirement_fields.builder.done_editing")}
+        </Button>
       </div>
     </div>
   );
@@ -1040,15 +1087,26 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
       : undefined;
 
   const renderFieldEditor = (target: TFieldSelection, field: TRequirementFieldDraft) => (
-    <FieldInlineForm
-      field={field}
-      isChild={Boolean(target.childKey)}
-      // 自己不会是「取值规则」类型的候选（类型不同），不必排除
-      ruleSources={ruleSourceOptions(siblingsOf(target))}
-      onChange={updateSelectedField}
-      onCancel={cancelEditing}
-      onDone={closeEditor}
-    />
+    <>
+      <FieldInlineForm
+        field={field}
+        isChild={Boolean(target.childKey)}
+        // 自己不会是「取值规则」类型的候选（类型不同），不必排除
+        ruleSources={ruleSourceOptions(siblingsOf(target))}
+        onChange={updateSelectedField}
+        onCancel={cancelEditing}
+        onDone={closeEditor}
+      />
+      {field.field_type === "rich_text" && (
+        <FieldRichTextDefault
+          key={fieldKey(field)}
+          field={field}
+          onChange={updateSelectedField}
+          onCancel={cancelEditing}
+          onDone={closeEditor}
+        />
+      )}
+    </>
   );
 
   /** 绑定了通用字段的根字段展开后是只读卡片：能改的只有「纳入标准库」 */

@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { useParams } from "react-router";
 import { GripVertical, X } from "lucide-react";
 import { ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { TemplateRichTextEditor } from "@/components/editor/rich-text";
 import {
   changeFieldType,
   getNormalizedSelectOptions,
@@ -27,6 +29,7 @@ const LABEL = "text-14 font-medium text-primary";
 const TYPES = [
   { key: "select", label: "下拉选择" },
   { key: "text", label: "文本" },
+  { key: "rich_text", label: "富文本" },
   { key: "number", label: "数字" },
   { key: "date", label: "日期" },
   { key: "user", label: "人员" },
@@ -72,13 +75,21 @@ export function IssueFieldSettings({
   nameInputRef,
   isEditing,
   disabled,
+  formResetKey,
 }: {
   form: TFieldFormState;
   onChange: (form: TFieldFormState) => void;
   nameInputRef: RefObject<HTMLInputElement>;
   isEditing: boolean;
   disabled: boolean;
+  /**
+   * 弹窗每次重置表单时变一次。富文本默认值的编辑器只在挂载时读初值，而表单是打开后的下一帧才换成
+   * 当前字段的，不跟着这个 key 重挂就会留着上一个字段的内容。
+   */
+  formResetKey?: number;
 }) {
+  const { workspaceSlug } = useParams();
+  const richEditorId = useId();
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const options = getNormalizedSelectOptions(form.select_options).map((key) => ({ key, label: key }));
@@ -441,6 +452,20 @@ export function IssueFieldSettings({
             </label>
           </div>
         </>
+      )}
+      {form.field_type === "rich_text" && workspaceSlug && (
+        <div className="space-y-2">
+          <p className={LABEL}>默认值</p>
+          <TemplateRichTextEditor
+            key={formResetKey}
+            workspaceSlug={workspaceSlug.toString()}
+            editorId={`issue-field-default-${richEditorId}`}
+            value={form.rich_default_value}
+            onChange={(rich_default_value) => onChange({ ...form, rich_default_value })}
+            className="rounded-lg border border-subtle bg-surface-1 focus-within:border-accent-strong"
+            containerClassName="min-h-[160px]"
+          />
+        </div>
       )}
       <label className="flex flex-col gap-2">
         <span className={LABEL}>字段说明</span>

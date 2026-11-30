@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { GripVertical, X } from "lucide-react";
+import { useParams } from "react-router";
 import { v4 as uuidv4 } from "uuid";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -12,6 +13,7 @@ import type {
 } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore, Sortable, ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { TemplateRichTextEditor, normalizeTemplateRichText } from "@/components/editor/rich-text";
 import { IssueTypeTag } from "@/components/project-issue-types/field-display";
 import { LockedSelectBox } from "@/components/requirements/requirement-common-fields";
 import {
@@ -79,7 +81,10 @@ const toPayloadNode = (node: TNodeDraft) => ({
  */
 export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
   const [root, setRoot] = useState<TNodeDraft>(() => emptyNode(ROOT_KEY));
+  // 富文本默认值的编辑器只在挂载时读一次值：每次打开弹窗换一个 key，让它按新草稿重挂
+  const [draftVersion, setDraftVersion] = useState(0);
   const [children, setChildren] = useState<TNodeDraft[]>([]);
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +111,7 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
           }
         : emptyNode(ROOT_KEY)
     );
+    setDraftVersion((version) => version + 1);
     setChildren(
       (field?.children ?? []).map((child) => ({
         key: child.id,
@@ -500,6 +506,21 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
                       )}
                     </div>
                   )}
+                />
+              </div>
+            )}
+
+            {root.field_type === "rich_text" && workspaceSlug && (
+              <div className="flex flex-col gap-1.5">
+                <span className={LABEL}>默认值</span>
+                <TemplateRichTextEditor
+                  key={draftVersion}
+                  workspaceSlug={workspaceSlug}
+                  editorId="requirement-field-definition-default"
+                  value={typeof root.default_value === "string" ? root.default_value : null}
+                  onChange={(html) =>
+                    setRoot((current) => ({ ...current, default_value: normalizeTemplateRichText(html) }))
+                  }
                 />
               </div>
             )}

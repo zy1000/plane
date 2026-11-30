@@ -1533,6 +1533,7 @@ export default {
       no_field_selected_description: "Choose a field in the structure to edit its properties.",
       field_name: "Field name",
       field_type: "Field type",
+      default_value: "Default value",
       placeholder_example: "Enter placeholder text",
       description_example: "Help people understand what to enter",
       required_title: "Required field",

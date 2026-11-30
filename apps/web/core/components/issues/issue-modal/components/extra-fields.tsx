@@ -38,6 +38,12 @@ type TIssueExtraFieldsProps = {
   disabled?: boolean;
   embeddedFields?: TIssueTypeExtraField[] | null;
   context?: "create" | "edit";
+  /** 富文本字段插图用：正在编辑的工作项（或草稿）id；新建时没有 */
+  issueId?: string;
+  /** 富文本字段插图用：登记上传的资源，建成后由弹窗和描述里的图片一起关联。不传且没有 issueId 时富文本不让插图 */
+  onAssetUpload?: (assetId: string) => void;
+  /** 富文本字段插图用：草稿工作项 */
+  isDraft?: boolean;
 };
 
 type TFieldRowProps = {
@@ -47,10 +53,13 @@ type TFieldRowProps = {
   error?: string;
   onChange: (next: TIssueExtraFieldValue["value"]) => void;
   disabled?: boolean;
+  issueId?: string;
+  onAssetUpload?: (assetId: string) => void;
+  isDraft?: boolean;
 };
 
 const ExtraFieldRow = (props: TFieldRowProps) => {
-  const { field, projectId, value, onChange, disabled, error } = props;
+  const { field, projectId, value, onChange, disabled, error, issueId, onAssetUpload, isDraft } = props;
   const inputId = `extra-field-${field.id}`;
   const FieldIcon = FIELD_TYPE_ICON[field.field_type] ?? FIELD_TYPE_ICON.text;
 
@@ -69,6 +78,9 @@ const ExtraFieldRow = (props: TFieldRowProps) => {
           onChange={onChange}
           disabled={disabled}
           projectId={projectId}
+          issueId={issueId}
+          onAssetUpload={onAssetUpload}
+          isDraft={isDraft}
           compact={false}
         />
         {error && <span className="text-caption-sm-medium text-danger-primary">{error}</span>}
@@ -87,6 +99,9 @@ export const IssueExtraFields = observer(function IssueExtraFields(props: TIssue
     disabled,
     embeddedFields,
     context = "create",
+    issueId,
+    onAssetUpload,
+    isDraft,
   } = props;
   const { fields } = useIssueTypeExtraFields(workspaceSlug, projectId, issueTypeId, embeddedFields);
   const { layout } = useIssueTypeLayout(workspaceSlug, projectId, issueTypeId);
@@ -177,6 +192,9 @@ export const IssueExtraFields = observer(function IssueExtraFields(props: TIssue
                   value={value}
                   error={errors[field.id]}
                   disabled={disabled}
+                  issueId={issueId}
+                  onAssetUpload={onAssetUpload}
+                  isDraft={isDraft}
                   onChange={(next) => {
                     const updated = upsertValue(currentValues, field.id, field.field_type, next);
                     rhf.onChange(evaluateFieldLinkage(fields, updated).values);

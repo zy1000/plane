@@ -7,6 +7,7 @@ import type {
   TRequirementSchemaChangeSnapshot,
 } from "@plane/types";
 import { cn } from "@plane/utils";
+import { getRequirementRichTextPlain } from "@/components/requirements/requirement-rich-text";
 import type { TChangeRequirementTypeTab } from "./change-requirement-type-tabs";
 import { CHANGE_TYPE_BADGE, CHANGE_TYPE_PILL, CHANGE_TYPE_ROW, DIFF_NEW_VALUE, DIFF_OLD_VALUE } from "./styles";
 
@@ -135,6 +136,10 @@ export function SchemaDiffList({ items, requirementTypes }: TSchemaDiffListProps
       const optionById = new Map((snapshot.config.options ?? []).map((option) => [option.id, option.label]));
       if (Array.isArray(value)) return value.map((item) => optionById.get(String(item)) ?? String(item)).join(", ");
       return optionById.get(String(value)) ?? String(value);
+    }
+    // 富文本默认值存的是 HTML，对比里只出文字
+    if (key === "default_value" && snapshot?.field_type === "rich_text" && typeof value === "string") {
+      return getRequirementRichTextPlain(value) || t("workspace_products.requirements.change.empty_value");
     }
     if (typeof value === "boolean") {
       return t(value ? "workspace_products.requirements.change.yes" : "workspace_products.requirements.change.no");

@@ -5,3 +5,4 @@
  */
 
 export * from "./extra-field-control";
+export * from "./rich-text-field";

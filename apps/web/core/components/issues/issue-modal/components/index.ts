@@ -8,5 +8,6 @@ export * from "./project-select";
 export * from "./parent-tag";
 export * from "./title-input";
 export * from "./description-editor";
+export * from "./description-template-confirm";
 export * from "./default-properties";
 export * from "./extra-fields";

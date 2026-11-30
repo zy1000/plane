@@ -4,6 +4,7 @@
 
 # Python imports
 import json
+import re
 
 
 # Third Party imports
@@ -42,6 +43,7 @@ from plane.settings.redis import redis_instance
 from plane.utils.issue_product import module_path_label
 from plane.utils.exception_logger import log_exception
 from plane.utils.issue_relation_mapper import get_inverse_relation
+from plane.utils.rich_text_field import clean_rich_text, rich_text_to_plain
 from plane.utils.uuid import is_valid_uuid
 
 
@@ -51,6 +53,10 @@ def extract_ids(data: dict | None, primary_key: str, fallback_key: str) -> set[s
     if primary_key in data:
         return {str(x) for x in data.get(primary_key, [])}
     return {str(x) for x in data.get(fallback_key, [])}
+
+
+_RICH_TEXT_IMAGE_RE = re.compile(r"<\s*(?:img|image-component)\b[^>]*>", re.IGNORECASE)
+_RICH_TEXT_IMAGE_SRC_RE = re.compile(r"\bsrc\s*=\s*[\"']([^\"']*)[\"']", re.IGNORECASE)
 
 
 def _normalize_extra_field_scalar(field_type, value):
@@ -66,6 +72,19 @@ def _normalize_extra_field_scalar(field_type, value):
         return None
     if isinstance(value, str) and value == "":
         return None
+
+    if field_type == "rich_text":
+        # 按「纯文本 + 每张图片的资源地址」比，不比 HTML：编辑器敲一个字再删掉，重新序列化出来的
+        # HTML 可能和库里的不一样；日志里展示的又是纯文本，只改了加粗这类格式记一条也看不出差别。
+        # 图片要认到具体哪一张：把一张截图换成另一张，文字和张数都没变，但内容变了
+        clean_html, _ = clean_rich_text(value)
+        if clean_html is None:
+            return None
+        images = [
+            (_RICH_TEXT_IMAGE_SRC_RE.search(tag) or [None, ""])[1]
+            for tag in _RICH_TEXT_IMAGE_RE.findall(clean_html)
+        ]
+        return "\x00".join([rich_text_to_plain(clean_html), *images])
 
     if field_type == "number":
         try:
@@ -138,6 +157,10 @@ def _format_extra_field_activity_value(field, raw_value, user_name_map):
         values = [item for item in raw_value if item not in (None, "")]
     else:
         values = [raw_value]
+
+    if field.field_type == "rich_text":
+        # 活动日志里只留纯文本，前端按长文本做行内对比
+        return rich_text_to_plain(raw_value) if isinstance(raw_value, str) else ""
 
     if field.field_type == "user":
         display_values = [user_name_map.get(str(user_id), str(user_id)) for user_id in values]

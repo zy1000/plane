@@ -19,14 +19,16 @@ import type { TNumberFormat } from "@/utils/number-field";
  * 工作项类型字段（属性）的表单：表单状态、字段 ↔ 表单互转、校验与请求体、行内编辑表单 UI。
  * 项目设置 / 模板中心的类型属性列表（行内表单）与通用字段库的编辑弹窗共用这一份，校验口径只有一处。
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useParams } from "react-router";
 import { usePopper } from "react-popper";
 import {
   AlignLeft,
   CalendarDays,
   Check,
   ChevronDown,
+  FileText,
   Hash,
   ListChecks,
   Plus,
@@ -38,6 +40,8 @@ import {
 // plane imports
 import { useOutsideClickDetector } from "@plane/hooks";
 import { Button, Input, TextArea } from "@plane/ui";
+import { cn } from "@plane/utils";
+import { normalizeTemplateRichText, TemplateRichTextEditor } from "@/components/editor/rich-text";
 import type { TTypeExtraField, TTypeExtraFieldPayload } from "@/services/project/project-issue-type.service";
 import { FieldDictionaryMissingNotice, FieldDictionarySelect, FieldDictionaryValues } from "./field-dictionary-source";
 import { FieldOptionsBulkEdit } from "./field-options-bulk-edit";
@@ -62,6 +66,13 @@ export type TFieldTypeOption = {
   icon: typeof AlignLeft;
 };
 const DEFAULT_FIELD_TYPE_OPTION: TFieldTypeOption = { value: "text", label: "文本", rowLabel: "文本", icon: AlignLeft };
+/** 富文本：值是系统富文本编辑器产出的 HTML；与「文本 · 段落」（纯文本框）是两种类型 */
+const RICH_TEXT_FIELD_TYPE_OPTION: TFieldTypeOption = {
+  value: "rich_text",
+  label: "富文本",
+  rowLabel: "富文本",
+  icon: FileText,
+};
 const SELECT_FIELD_TYPE_OPTION: TFieldTypeOption = {
   value: "select",
   label: "下拉菜单",
@@ -70,6 +81,7 @@ const SELECT_FIELD_TYPE_OPTION: TFieldTypeOption = {
 };
 export const FIELD_TYPE_OPTIONS: TFieldTypeOption[] = [
   DEFAULT_FIELD_TYPE_OPTION,
+  RICH_TEXT_FIELD_TYPE_OPTION,
   { value: "number", label: "数字", rowLabel: "数字", icon: Hash },
   SELECT_FIELD_TYPE_OPTION,
   { value: "boolean", label: "布尔值", rowLabel: "布尔值", icon: ToggleLeft },
@@ -78,6 +90,8 @@ export const FIELD_TYPE_OPTIONS: TFieldTypeOption[] = [
 ];
 
 export const isSelectFieldType = (fieldType: TTypeExtraField["field_type"]) => fieldType === "select";
+
+export const isRichTextFieldType = (fieldType: TTypeExtraField["field_type"]) => fieldType === "rich_text";
 
 export const getTextMode = (options: TTypeExtraField["options"]): "single_line" | "paragraph" => {
   if (!options || typeof options !== "object" || Array.isArray(options)) return "single_line";
@@ -118,6 +132,8 @@ export type TFieldFormState = {
   field_type: TTypeExtraField["field_type"];
   /** 仅当 field_type 为 text 时使用：true 表示段落模式 */
   text_is_paragraph: boolean;
+  /** 仅当 field_type 为 rich_text 时使用：默认值的 HTML；空字符串表示不设置默认值 */
+  rich_default_value: string;
   /** 仅当 field_type 为 number 时使用；空字符串表示不设置默认值 */
   number_default_value: string;
   /** 仅当 field_type 为 number 时使用：显示格式 */
@@ -157,6 +173,7 @@ export const DEFAULT_FIELD_FORM: TFieldFormState = {
   description: "",
   field_type: "text",
   text_is_paragraph: false,
+  rich_default_value: "",
   number_default_value: "",
   number_format: "number",
   number_precision: "",
@@ -175,6 +192,11 @@ export const DEFAULT_FIELD_FORM: TFieldFormState = {
   is_required: false,
   is_active: true,
 };
+
+function formatRichDefaultValueForForm(field: TFieldDefinition): string {
+  if (field.field_type !== "rich_text") return "";
+  return typeof field.default_value === "string" ? field.default_value : "";
+}
 
 function formatNumberFieldDefaultForForm(field: TFieldDefinition): string {
   if (field.field_type !== "number") return "";
@@ -273,6 +295,7 @@ export function fieldToFormState(field: TFieldDefinition): TFieldFormState {
     description: field.description ?? "",
     field_type: field.field_type,
     text_is_paragraph: formatTextIsParagraphForForm(field),
+    rich_default_value: formatRichDefaultValueForForm(field),
     number_default_value: formatNumberFieldDefaultForForm(field),
     ...formatNumberConfigForForm(field),
     select_options: formatSelectOptionsForForm(field),
@@ -296,6 +319,7 @@ export function changeFieldType(form: TFieldFormState, fieldType: TTypeExtraFiel
     field_type: fieldType,
     linkage: fieldType === "select" ? form.linkage : { ...(form.linkage.visibility ? { visibility: form.linkage.visibility } : {}) },
     ...(fieldType !== "text" ? { text_is_paragraph: false } : {}),
+    ...(fieldType !== "rich_text" ? { rich_default_value: "" } : {}),
     ...(fieldType !== "number"
       ? {
           number_default_value: "",
@@ -406,6 +430,9 @@ export function buildFieldPayload(fieldForm: TFieldFormState): { error: string }
       is_required: fieldForm.is_required,
       is_active: fieldForm.is_active,
       ...(fieldForm.field_type === "text" ? { options: textOptionsPayload } : {}),
+      ...(fieldForm.field_type === "rich_text"
+        ? { options: {}, default_value: normalizeTemplateRichText(fieldForm.rich_default_value) }
+        : {}),
       ...(fieldForm.field_type === "number"
         ? {
             options: numberOptionsPayload,
@@ -794,6 +821,11 @@ export function InlineFieldForm({
   const selectOptions = getNormalizedSelectOptions(form.select_options);
   const optionSource = useFieldOptionSource(form, onChange, workspaceSlug);
   const isDictionarySource = optionSource.isDictionarySource;
+  const { workspaceSlug: routeWorkspaceSlug } = useParams();
+  const editorWorkspaceSlug = workspaceSlug ?? routeWorkspaceSlug?.toString();
+  const richEditorId = useId();
+  // 富文本的默认值编辑框放不进 360px 的右栏：两栏下面单独占一整行，操作按钮跟着挪到它下面
+  const isRichText = isRichTextFieldType(form.field_type);
   const visibilityRuleCount = form.linkage.visibility?.rules.length ?? 0;
   const optionRuleCount = form.linkage.options?.rules.length ?? 0;
   const linkageSummary =
@@ -804,167 +836,317 @@ export function InlineFieldForm({
       .filter(Boolean)
       .join("，") || "未配置";
 
+  const actions = (
+    <>
+      <Button variant="neutral-primary" size="sm" onClick={onCancel} disabled={isSubmitting}>
+        取消
+      </Button>
+      <Button variant="primary" size="sm" onClick={onSubmit} loading={isSubmitting} disabled={!form.name.trim()}>
+        {submitLabel}
+      </Button>
+    </>
+  );
+
+  // 外框固定一层，富文本时在两栏下面多出一行；切换字段类型时两栏不重挂
   return (
-    <div className="grid grid-cols-1 gap-0 divide-y divide-subtle rounded-lg border border-subtle bg-surface-1 md:grid-cols-[1fr_360px] md:divide-x md:divide-y-0">
-      <div className="flex min-h-32 flex-col p-4">
-        <Input
-          value={form.name}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-          placeholder="标题"
-          mode="true-transparent"
-          className="text-lg! font-normal! text-secondary"
-          autoFocus
-        />
-        <TextArea
-          value={form.description}
-          onChange={(e) => onChange({ ...form, description: e.target.value })}
-          placeholder="描述"
-          mode="true-transparent"
-          className="mt-1 min-h-16 resize-none text-sm text-secondary"
-        />
-        <div className="mt-auto flex items-center gap-4 border-t border-subtle pt-3 text-xs text-secondary">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.is_required}
-              onChange={(e) => onChange({ ...form, is_required: e.target.checked })}
-              className="size-3.5 rounded border border-subtle"
-            />
-            必填属性
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.is_active}
-              onChange={(e) => onChange({ ...form, is_active: e.target.checked })}
-              className="size-3.5 rounded border border-subtle"
-            />
-            活动
-          </label>
-        </div>
-      </div>
-      <div className="flex min-h-0 flex-col gap-4 p-4">
-        <div className="flex flex-col gap-3">
-          <FieldTypeSelect
-            value={form.field_type}
-            disabled={fieldTypeLocked}
-            onChange={(fieldType) => onChange(changeFieldType(form, fieldType))}
+    <div className="divide-y divide-subtle rounded-lg border border-subtle bg-surface-1">
+      <div className="grid grid-cols-1 gap-0 divide-y divide-subtle md:grid-cols-[1fr_360px] md:divide-x md:divide-y-0">
+        <div className="flex min-h-32 flex-col p-4">
+          <Input
+            value={form.name}
+            onChange={(e) => onChange({ ...form, name: e.target.value })}
+            placeholder="标题"
+            mode="true-transparent"
+            className="text-lg! font-normal! text-secondary"
+            autoFocus
           />
-          {form.field_type === "text" && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-secondary">属性</label>
-              <div className="flex items-center gap-4 text-xs text-secondary">
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    checked={!form.text_is_paragraph}
-                    onChange={() => onChange({ ...form, text_is_paragraph: false })}
-                    className="size-3.5"
-                  />
-                  单行
-                </label>
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    checked={form.text_is_paragraph}
-                    onChange={() => onChange({ ...form, text_is_paragraph: true })}
-                    className="size-3.5"
-                  />
-                  段落
-                </label>
-              </div>
-            </div>
-          )}
-          {form.field_type === "number" && (
-            <div className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-secondary">数字格式</label>
-                <div className="flex items-center gap-4 text-xs text-secondary">
-                  {NUMBER_FORMAT_OPTIONS.map((option) => (
-                    <label key={option.key} className="flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        checked={form.number_format === option.key}
-                        onChange={() => onChange({ ...form, number_format: option.key })}
-                        className="size-3.5"
-                      />
-                      {option.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">小数位数</label>
-                  <select
-                    value={form.number_precision}
-                    onChange={(e) => onChange({ ...form, number_precision: e.target.value })}
-                    className="block w-full rounded-md border-[0.5px] border-subtle-1 bg-layer-2 px-3 py-2 text-13 text-primary focus:outline-none"
-                  >
-                    {NUMBER_PRECISION_CHOICES.map((choice) => (
-                      <option key={choice.key} value={choice.key}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">单位</label>
-                  <Input
-                    value={form.number_format === "percent" ? "%" : form.number_unit}
-                    onChange={(e) => onChange({ ...form, number_unit: e.target.value })}
-                    maxLength={NUMBER_UNIT_MAX_LENGTH}
-                    disabled={form.number_format === "percent"}
-                    placeholder={form.number_format === "currency" ? "如 元、万元" : "如 人天、个"}
-                    className="w-full"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">最小值</label>
-                  <Input
-                    type="number"
-                    inputMode="decimal"
-                    value={form.number_min}
-                    onChange={(e) => onChange({ ...form, number_min: e.target.value })}
-                    placeholder="不限"
-                    className="w-full"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-secondary">最大值</label>
-                  <Input
-                    type="number"
-                    inputMode="decimal"
-                    value={form.number_max}
-                    onChange={(e) => onChange({ ...form, number_max: e.target.value })}
-                    placeholder="不限"
-                    className="w-full"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-secondary">默认值</label>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  value={form.number_default_value}
-                  onChange={(e) => onChange({ ...form, number_default_value: e.target.value })}
-                  placeholder="可选，留空表示无默认值"
-                  className="w-full"
-                />
-              </div>
-            </div>
-          )}
-          {isSelectFieldType(form.field_type) && (
-            <div className="space-y-3">
+          <TextArea
+            value={form.description}
+            onChange={(e) => onChange({ ...form, description: e.target.value })}
+            placeholder="描述"
+            mode="true-transparent"
+            className="mt-1 min-h-16 resize-none text-sm text-secondary"
+          />
+          <div className="mt-auto flex items-center gap-4 border-t border-subtle pt-3 text-xs text-secondary">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.is_required}
+                onChange={(e) => onChange({ ...form, is_required: e.target.checked })}
+                className="size-3.5 rounded border border-subtle"
+              />
+              必填属性
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.is_active}
+                onChange={(e) => onChange({ ...form, is_active: e.target.checked })}
+                className="size-3.5 rounded border border-subtle"
+              />
+              活动
+            </label>
+          </div>
+        </div>
+        <div className="flex min-h-0 flex-col gap-4 p-4">
+          <div className="flex flex-col gap-3">
+            <FieldTypeSelect
+              value={form.field_type}
+              disabled={fieldTypeLocked}
+              onChange={(fieldType) => onChange(changeFieldType(form, fieldType))}
+            />
+            {form.field_type === "text" && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-secondary">属性</label>
                 <div className="flex items-center gap-4 text-xs text-secondary">
                   <label className="flex items-center gap-1.5">
                     <input
                       type="radio"
-                      checked={!form.select_is_multiple}
-                      onChange={() => onChange({ ...form, select_is_multiple: false, select_default_values: [] })}
+                      checked={!form.text_is_paragraph}
+                      onChange={() => onChange({ ...form, text_is_paragraph: false })}
+                      className="size-3.5"
+                    />
+                    单行
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="radio"
+                      checked={form.text_is_paragraph}
+                      onChange={() => onChange({ ...form, text_is_paragraph: true })}
+                      className="size-3.5"
+                    />
+                    段落
+                  </label>
+                </div>
+              </div>
+            )}
+            {form.field_type === "number" && (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-secondary">数字格式</label>
+                  <div className="flex items-center gap-4 text-xs text-secondary">
+                    {NUMBER_FORMAT_OPTIONS.map((option) => (
+                      <label key={option.key} className="flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          checked={form.number_format === option.key}
+                          onChange={() => onChange({ ...form, number_format: option.key })}
+                          className="size-3.5"
+                        />
+                        {option.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">小数位数</label>
+                    <select
+                      value={form.number_precision}
+                      onChange={(e) => onChange({ ...form, number_precision: e.target.value })}
+                      className="block w-full rounded-md border-[0.5px] border-subtle-1 bg-layer-2 px-3 py-2 text-13 text-primary focus:outline-none"
+                    >
+                      {NUMBER_PRECISION_CHOICES.map((choice) => (
+                        <option key={choice.key} value={choice.key}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">单位</label>
+                    <Input
+                      value={form.number_format === "percent" ? "%" : form.number_unit}
+                      onChange={(e) => onChange({ ...form, number_unit: e.target.value })}
+                      maxLength={NUMBER_UNIT_MAX_LENGTH}
+                      disabled={form.number_format === "percent"}
+                      placeholder={form.number_format === "currency" ? "如 元、万元" : "如 人天、个"}
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">最小值</label>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      value={form.number_min}
+                      onChange={(e) => onChange({ ...form, number_min: e.target.value })}
+                      placeholder="不限"
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-secondary">最大值</label>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      value={form.number_max}
+                      onChange={(e) => onChange({ ...form, number_max: e.target.value })}
+                      placeholder="不限"
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-secondary">默认值</label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    value={form.number_default_value}
+                    onChange={(e) => onChange({ ...form, number_default_value: e.target.value })}
+                    placeholder="可选，留空表示无默认值"
+                    className="w-full"
+                  />
+                </div>
+              </div>
+            )}
+            {isSelectFieldType(form.field_type) && (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-secondary">属性</label>
+                  <div className="flex items-center gap-4 text-xs text-secondary">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        checked={!form.select_is_multiple}
+                        onChange={() => onChange({ ...form, select_is_multiple: false, select_default_values: [] })}
+                        className="size-3.5"
+                      />
+                      单选
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        checked={form.select_is_multiple}
+                        onChange={() => onChange({ ...form, select_is_multiple: true, select_default_value: "" })}
+                        className="size-3.5"
+                      />
+                      多选
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-secondary">选项来源</label>
+                  <div className="flex items-center gap-4 text-xs text-secondary">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        checked={!isDictionarySource}
+                        onChange={() => optionSource.setSource("manual")}
+                        className="size-3.5"
+                      />
+                      手动维护
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        checked={isDictionarySource}
+                        onChange={() => optionSource.setSource("dictionary")}
+                        className="size-3.5"
+                      />
+                      数据字典
+                    </label>
+                  </div>
+                </div>
+
+                {isDictionarySource && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-secondary">数据字典</label>
+                      <FieldDictionarySelect
+                        dense
+                        dictionaries={optionSource.dictionaries}
+                        value={form.dictionary_id}
+                        fallbackLabel={optionSource.isLoading ? "加载中…" : "数据字典已不存在"}
+                        isLoading={optionSource.isLoading}
+                        disabled={isSubmitting}
+                        onChange={optionSource.selectDictionary}
+                      />
+                    </div>
+                    <FieldDictionaryMissingNotice dense options={optionSource.missingOptions} />
+                    <FieldDictionaryValues
+                      dense
+                      values={optionSource.values}
+                      isEmptySelection={!form.dictionary_id}
+                      href={optionSource.dictionaryPageHref}
+                    />
+                  </>
+                )}
+
+                {!isDictionarySource && (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="block text-xs font-medium text-secondary">选项</label>
+                      <FieldOptionsBulkEdit
+                        form={form}
+                        onChange={onChange}
+                        className="text-xs font-medium text-accent-primary hover:underline"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      {form.select_options.map((option, index) => (
+                        <div key={index} className="flex min-w-0 items-center gap-2">
+                          <Input
+                            value={option}
+                            onChange={(e) => {
+                              const nextOptions = [...form.select_options];
+                              nextOptions[index] = e.target.value;
+                              onChange({ ...form, select_options: nextOptions });
+                            }}
+                            placeholder="添加选项"
+                            className="min-w-0 flex-1"
+                          />
+                          {form.select_options.length > 1 && (
+                            <button
+                              type="button"
+                              className="rounded p-1 text-tertiary transition hover:bg-layer-1-hover hover:text-danger-primary"
+                              onClick={() => onChange(removeSelectOption(form, index))}
+                              aria-label="删除选项"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-primary"
+                      onClick={() => onChange({ ...form, select_options: [...form.select_options, ""] })}
+                    >
+                      <Plus className="size-3" />
+                      添加选项
+                    </button>
+                  </div>
+                )}
+
+                {selectOptions.length > 0 &&
+                  !(isDictionarySource && !form.dictionary_id) &&
+                  (!form.select_is_multiple ? (
+                    <SelectExtraFieldDefaultSingle
+                      value={form.select_default_value}
+                      options={selectOptions}
+                      onChange={(select_default_value) => onChange({ ...form, select_default_value })}
+                    />
+                  ) : (
+                    <SelectExtraFieldDefaultMultiple
+                      values={form.select_default_values}
+                      options={selectOptions}
+                      onChange={(select_default_values) => onChange({ ...form, select_default_values })}
+                    />
+                  ))}
+              </div>
+            )}
+            {form.field_type === "user" && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-secondary">属性</label>
+                <div className="flex items-center gap-4 text-xs text-secondary">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="radio"
+                      checked={!form.user_is_multiple}
+                      onChange={() => onChange({ ...form, user_is_multiple: false })}
                       className="size-3.5"
                     />
                     单选
@@ -972,178 +1154,51 @@ export function InlineFieldForm({
                   <label className="flex items-center gap-1.5">
                     <input
                       type="radio"
-                      checked={form.select_is_multiple}
-                      onChange={() => onChange({ ...form, select_is_multiple: true, select_default_value: "" })}
+                      checked={form.user_is_multiple}
+                      onChange={() => onChange({ ...form, user_is_multiple: true })}
                       className="size-3.5"
                     />
                     多选
                   </label>
                 </div>
               </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-secondary">选项来源</label>
-                <div className="flex items-center gap-4 text-xs text-secondary">
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="radio"
-                      checked={!isDictionarySource}
-                      onChange={() => optionSource.setSource("manual")}
-                      className="size-3.5"
-                    />
-                    手动维护
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="radio"
-                      checked={isDictionarySource}
-                      onChange={() => optionSource.setSource("dictionary")}
-                      className="size-3.5"
-                    />
-                    数据字典
-                  </label>
-                </div>
-              </div>
-
-              {isDictionarySource && (
-                <>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-secondary">数据字典</label>
-                    <FieldDictionarySelect
-                      dense
-                      dictionaries={optionSource.dictionaries}
-                      value={form.dictionary_id}
-                      fallbackLabel={optionSource.isLoading ? "加载中…" : "数据字典已不存在"}
-                      isLoading={optionSource.isLoading}
-                      disabled={isSubmitting}
-                      onChange={optionSource.selectDictionary}
-                    />
-                  </div>
-                  <FieldDictionaryMissingNotice dense options={optionSource.missingOptions} />
-                  <FieldDictionaryValues
-                    dense
-                    values={optionSource.values}
-                    isEmptySelection={!form.dictionary_id}
-                    href={optionSource.dictionaryPageHref}
-                  />
-                </>
-              )}
-
-              {!isDictionarySource && (
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-medium text-secondary">选项</label>
-                    <FieldOptionsBulkEdit
-                      form={form}
-                      onChange={onChange}
-                      className="text-xs font-medium text-accent-primary hover:underline"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    {form.select_options.map((option, index) => (
-                      <div key={index} className="flex min-w-0 items-center gap-2">
-                        <Input
-                          value={option}
-                          onChange={(e) => {
-                            const nextOptions = [...form.select_options];
-                            nextOptions[index] = e.target.value;
-                            onChange({ ...form, select_options: nextOptions });
-                          }}
-                          placeholder="添加选项"
-                          className="min-w-0 flex-1"
-                        />
-                        {form.select_options.length > 1 && (
-                          <button
-                            type="button"
-                            className="rounded p-1 text-tertiary transition hover:bg-layer-1-hover hover:text-danger-primary"
-                            onClick={() => onChange(removeSelectOption(form, index))}
-                            aria-label="删除选项"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-primary"
-                    onClick={() => onChange({ ...form, select_options: [...form.select_options, ""] })}
-                  >
-                    <Plus className="size-3" />
-                    添加选项
-                  </button>
-                </div>
-              )}
-
-              {selectOptions.length > 0 &&
-                !(isDictionarySource && !form.dictionary_id) &&
-                (!form.select_is_multiple ? (
-                  <SelectExtraFieldDefaultSingle
-                    value={form.select_default_value}
-                    options={selectOptions}
-                    onChange={(select_default_value) => onChange({ ...form, select_default_value })}
-                  />
-                ) : (
-                  <SelectExtraFieldDefaultMultiple
-                    values={form.select_default_values}
-                    options={selectOptions}
-                    onChange={(select_default_values) => onChange({ ...form, select_default_values })}
-                  />
-                ))}
-            </div>
-          )}
-          {form.field_type === "user" && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-secondary">属性</label>
-              <div className="flex items-center gap-4 text-xs text-secondary">
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    checked={!form.user_is_multiple}
-                    onChange={() => onChange({ ...form, user_is_multiple: false })}
-                    className="size-3.5"
-                  />
-                  单选
-                </label>
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    checked={form.user_is_multiple}
-                    onChange={() => onChange({ ...form, user_is_multiple: true })}
-                    className="size-3.5"
-                  />
-                  多选
-                </label>
-              </div>
-            </div>
-          )}
-        </div>
-        {onConfigureLinkage && (
-          <div className="mb-4">
-            <div className="mb-1 text-xs font-medium text-secondary">联动规则</div>
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="min-w-0 truncate text-secondary">{linkageSummary}</span>
-              <button
-                type="button"
-                className="shrink-0 font-medium text-accent-primary hover:underline disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={onConfigureLinkage}
-                disabled={isSubmitting}
-              >
-                配置
-              </button>
-            </div>
+            )}
           </div>
-        )}
-        <div className="mt-auto flex justify-end gap-2 border-t border-subtle pt-3">
-          <Button variant="neutral-primary" size="sm" onClick={onCancel} disabled={isSubmitting}>
-            取消
-          </Button>
-          <Button variant="primary" size="sm" onClick={onSubmit} loading={isSubmitting} disabled={!form.name.trim()}>
-            {submitLabel}
-          </Button>
+          {onConfigureLinkage && (
+            <div className={cn(!isRichText && "mb-4")}>
+              <div className="mb-1 text-xs font-medium text-secondary">联动规则</div>
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="min-w-0 truncate text-secondary">{linkageSummary}</span>
+                <button
+                  type="button"
+                  className="shrink-0 font-medium text-accent-primary hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={onConfigureLinkage}
+                  disabled={isSubmitting}
+                >
+                  配置
+                </button>
+              </div>
+            </div>
+          )}
+          {!isRichText && <div className="mt-auto flex justify-end gap-2 border-t border-subtle pt-3">{actions}</div>}
         </div>
       </div>
+      {isRichText && (
+        <div className="flex flex-col gap-3 p-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-secondary">默认值</label>
+            {editorWorkspaceSlug && (
+              <TemplateRichTextEditor
+                workspaceSlug={editorWorkspaceSlug}
+                editorId={`field-default-${richEditorId}`}
+                value={form.rich_default_value}
+                onChange={(rich_default_value) => onChange({ ...form, rich_default_value })}
+              />
+            )}
+          </div>
+          <div className="flex justify-end gap-2">{actions}</div>
+        </div>
+      )}
     </div>
   );
 }

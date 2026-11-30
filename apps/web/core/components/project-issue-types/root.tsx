@@ -58,6 +58,7 @@ import type {
 } from "@/services/project/project-issue-type.service";
 // local imports
 import { ALL_COPY_PARTS, IssueTypeCopySourceFields } from "./copy-source-fields";
+import { IssueTypeDescriptionTemplate } from "./description-template";
 import { buildFieldPayload, DEFAULT_FIELD_FORM, fieldToFormState, getFieldRowLabel, InlineFieldForm } from "./field-form";
 import type { TFieldFormState, TFieldPayloadBase } from "./field-form";
 import { FieldLinkageModal } from "./field-linkage-modal";
@@ -742,12 +743,17 @@ function IssueTypesSettingsContentInner({ workspaceSlug, projectId }: TIssueType
   // translation
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<string | undefined>();
-  const [expandedSection, setExpandedSection] = useState<"props" | "layout">("props");
+  const [expandedSection, setExpandedSection] = useState<"props" | "template" | "layout">("props");
+  // 布局与描述模板都是「改完点保存」的段，切走前共用这一个未保存标记
   const layoutDirty = useRef(false);
   const setLayoutDirty = useCallback((dirty: boolean) => {
     layoutDirty.current = dirty;
   }, []);
-  const confirmLayoutLeave = () => !layoutDirty.current || window.confirm("布局有未保存的修改，确定离开吗？");
+  const confirmLayoutLeave = () =>
+    !layoutDirty.current ||
+    window.confirm(
+      expandedSection === "template" ? "描述模板有未保存的修改，确定离开吗？" : "布局有未保存的修改，确定离开吗？"
+    );
   const [isTypeModalOpen, setIsTypeModalOpen] = useState(false);
   const [editingIssueType, setEditingIssueType] = useState<TIssueType | undefined>();
   const [copySource, setCopySource] = useState<TIssueType | undefined>();
@@ -1077,13 +1083,33 @@ function IssueTypesSettingsContentInner({ workspaceSlug, projectId }: TIssueType
                               </button>
                               <button
                                 type="button"
+                                className={expandedSection === "template" ? "text-accent-primary" : "text-secondary"}
+                                onClick={() => {
+                                  if (expandedSection !== "template" && confirmLayoutLeave()) setExpandedSection("template");
+                                }}
+                              >
+                                描述模板
+                              </button>
+                              <button
+                                type="button"
                                 className={expandedSection === "layout" ? "text-accent-primary" : "text-secondary"}
-                                onClick={() => setExpandedSection("layout")}
+                                onClick={() => { if (confirmLayoutLeave()) setExpandedSection("layout"); }}
                               >
                                 布局
                               </button>
                             </div>
-                            {expandedSection === "layout" && isExpanded && fields !== undefined ? (
+                            {expandedSection === "template" && isExpanded ? (
+                              <div className="p-3">
+                                <IssueTypeDescriptionTemplate
+                                  key={issueType.id}
+                                  workspaceSlug={workspaceSlug}
+                                  issueType={issueType}
+                                  canEdit={canEdit}
+                                  onSave={updateIssueType}
+                                  onDirtyChange={setLayoutDirty}
+                                />
+                              </div>
+                            ) : expandedSection === "layout" && isExpanded && fields !== undefined ? (
                               <div className="p-3">
                                 <IssueTypeLayoutEditor
                                   key={issueType.id}

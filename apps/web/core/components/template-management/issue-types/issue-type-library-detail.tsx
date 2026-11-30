@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { Link } from "react-router";
 import useSWR from "swr";
@@ -7,6 +7,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { AlertModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { TypeIcon } from "@/components/common/type-icon-picker";
+import { IssueTypeDescriptionTemplate } from "@/components/project-issue-types/description-template";
 import { getApiErrorMessage, MoreMenu, WorkItemTypeModal } from "@/components/project-issue-types/root";
 import { IssueTypeLayoutEditor } from "@/components/project-issue-types/layout/editor";
 import { ProjectStateRoot } from "@/components/project-states";
@@ -23,6 +24,7 @@ import type { TIssueTypeLibrarySegment } from "./routes";
 
 export const ISSUE_TYPE_LIBRARY_SEGMENTS: { key: TIssueTypeLibrarySegment; label: string }[] = [
   { key: "props", label: "属性" },
+  { key: "template", label: "描述模板" },
   { key: "layout", label: "布局" },
   { key: "states", label: "状态" },
   { key: "workflows", label: "工作流" },
@@ -35,7 +37,7 @@ const isLinkedToDevModeError = (error: unknown): error is { error?: string } =>
   !!error && typeof error === "object" && (error as { code?: string }).code === "ISSUE_TYPE_LINKED_TO_DEV_MODE";
 
 /**
- * 类型库里选中类型的详情：头部（名称、分类、用于哪些模式）+「属性 / 状态 / 工作流」分段。
+ * 类型库里选中类型的详情：头部（名称、分类、用于哪些模式）+「属性 / 描述模板 / 布局 / 状态 / 工作流」分段。
  * 按类型 id 重挂（调用方给 key），各段状态不串。
  */
 export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
@@ -68,6 +70,11 @@ export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  // 描述模板有未保存的修改时，切到别的分段前先确认
+  const templateDirty = useRef(false);
+  const setTemplateDirty = useCallback((dirty: boolean) => {
+    templateDirty.current = dirty;
+  }, []);
 
   // 分段上的状态数：key 与 ProjectStateRoot 的一致，切到「状态」段不再重复请求
   useSWR(
@@ -90,7 +97,8 @@ export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
     0
   );
   const workflowCount = workflowsStore.getWorkflowsByIssueTypeId(issueType.id).length;
-  const counts: Record<TIssueTypeLibrarySegment, number> = {
+  // 「描述模板」不是一组条目，不带计数
+  const counts: Partial<Record<TIssueTypeLibrarySegment, number>> = {
     props: typeFields.length,
     layout: typeFields.length,
     states: stateCount,
@@ -216,7 +224,11 @@ export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
             <button
               key={item.key}
               type="button"
-              onClick={() => onSegmentChange(item.key)}
+              onClick={() => {
+                if (isCurrent) return;
+                if (templateDirty.current && !window.confirm("描述模板有未保存的修改，确定离开吗？")) return;
+                onSegmentChange(item.key);
+              }}
               className={cn(
                 "-mb-px flex h-10 items-center gap-1.5 border-b-2 text-14 transition-colors",
                 isCurrent
@@ -225,7 +237,9 @@ export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
               )}
             >
               {item.label}
-              <span className="text-12 font-medium tabular-nums text-tertiary">{counts[item.key]}</span>
+              {counts[item.key] !== undefined && (
+                <span className="text-12 font-medium tabular-nums text-tertiary">{counts[item.key]}</span>
+              )}
             </button>
           );
         })}
@@ -246,6 +260,16 @@ export const IssueTypeLibraryDetail = observer(function IssueTypeLibraryDetail({
           ))}
         {segment === "props" && (
           <DevModeTypeProperties issueTypeId={issueType.id} fieldsStore={fieldsStore} canEdit={canEdit} />
+        )}
+        {segment === "template" && (
+          <IssueTypeDescriptionTemplate
+            key={issueType.id}
+            workspaceSlug={workspaceSlug}
+            issueType={issueType}
+            canEdit={canEdit}
+            onSave={issueTypesStore.updateIssueType}
+            onDirtyChange={setTemplateDirty}
+          />
         )}
         {/* 状态、工作流沿用项目设置那两页的样子，只是不再各挂一条类型侧栏 */}
         {segment === "states" && (

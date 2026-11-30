@@ -238,6 +238,13 @@ class IssueTypeSerializer(BaseSerializer):
             raise serializers.ValidationError(exc.messages) from exc
         return value
 
+    def validate_description_template(self, value):
+        from plane.utils.rich_text_field import clean_rich_text
+        clean_html, error = clean_rich_text(value or None)
+        if error:
+            raise serializers.ValidationError(error)
+        return clean_html or ""
+
     def save(self, **kwargs):
         from django.core.exceptions import ValidationError as DjangoValidationError
         try:
@@ -278,6 +285,7 @@ class IssueTypeSerializer(BaseSerializer):
             "workspace",
             "extra_fields",
             "field_layout",
+            "description_template",
             "category_id",
             "category_name",
             "library_type_id",
@@ -353,6 +361,7 @@ def _validate_linkage_candidate(serializer, attrs, **scope):
     from plane.utils.dictionary_field import apply_dictionary
     from plane.utils.field_linkage import validate_field
     from plane.utils.number_field import normalize_number_config
+    from plane.utils.rich_text_field import normalize_rich_text_config
     candidate = copy(serializer.instance) if serializer.instance else serializer.Meta.model(**scope)
     for key, value in attrs.items():
         setattr(candidate, key, value)
@@ -368,6 +377,13 @@ def _validate_linkage_candidate(serializer, attrs, **scope):
         normalize_number_config(candidate)
     except DjangoValidationError as exc:
         raise serializers.ValidationError({"options": exc.messages}) from exc
+    try:
+        # 富文本字段的默认值：消毒 + 判空
+        normalize_rich_text_config(candidate)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError({"default_value": exc.messages}) from exc
+    if candidate.field_type == "rich_text":
+        attrs["default_value"] = candidate.default_value
     try:
         validate_field(candidate)
     except DjangoValidationError as exc:

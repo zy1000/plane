@@ -30,7 +30,10 @@ import {
   withDefaultAssigneeIds,
 } from "@plane/utils";
 // components
+import { isTemplateRichTextEmpty } from "@/components/editor/rich-text";
+import { areExtraFieldRichTextUploadsDone } from "@/components/issues/extra-fields";
 import {
+  DescriptionTemplateConfirm,
   IssueDefaultProperties,
   IssueDescriptionEditor,
   IssueExtraFields,
@@ -46,6 +49,7 @@ import { useProject } from "@/hooks/store/use-project";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useWorkspaceDraftIssues } from "@/hooks/store/workspace-draft";
 import { useUser } from "@/hooks/store/user/user-user";
+import { useIssueDescriptionTemplate } from "@/hooks/use-issue-description-template";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 import { useProjectIssueProperties } from "@/hooks/use-project-issue-properties";
 // plane web imports
@@ -267,6 +271,22 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workItemTemplateId]);
 
+  // 类型的描述模板：只在新建时自动填入 —— 编辑、复制、打开已有草稿、调用方预置了描述的都不套。
+  // data.description_html 为 undefined 表示描述还在加载，等它定下来再判断。
+  const descriptionTemplate = useIssueDescriptionTemplate({
+    enabled:
+      !data?.id &&
+      !data?.sourceIssueId &&
+      data?.description_html !== undefined &&
+      isTemplateRichTextEmpty(data?.description_html),
+    workspaceSlug: workspaceSlug?.toString(),
+    projectId,
+    typeId: watch("type_id"),
+    editorRef,
+    getDescription: () => getValues("description_html"),
+    setDescription: (html) => setValue("description_html", html),
+  });
+
   const handleFormSubmit = async (formData: Partial<TIssue>, is_draft_issue = false) => {
     // Check if the editor is ready to discard
     if (!editorRef.current?.isEditorReadyToDiscard()) {
@@ -274,6 +294,16 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
         type: TOAST_TYPE.ERROR,
         title: t("error"),
         message: t("editor_is_not_ready_to_discard_changes"),
+      });
+      return;
+    }
+
+    // 富文本字段里的图片也要传完：否则存下的是一个没有资源地址的图片节点
+    if (!areExtraFieldRichTextUploadsDone()) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: t("error"),
+        message: "图片仍在上传，请稍候再保存。",
       });
       return;
     }
@@ -310,6 +340,8 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
             })
           );
           editorRef?.current?.clearEditor();
+          // 继续创建：表单清空后把当前类型的描述模板重新填上
+          if (isCreateMoreToggleEnabled) descriptionTemplate.reapply();
         }
       })
       .catch((error) => {
@@ -340,8 +372,12 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
     }
   };
 
+  // 只有自动填入的描述模板、用户一个字没写：不算「有内容」，关弹窗时不问要不要存草稿
   const condition =
-    (watch("name") && watch("name") !== "") || (watch("description_html") && watch("description_html") !== "<p></p>");
+    (watch("name") && watch("name") !== "") ||
+    (watch("description_html") &&
+      watch("description_html") !== "<p></p>" &&
+      !descriptionTemplate.isDescriptionUntouched());
 
   const handleFormChange = () => {
     if (!onChange) return;
@@ -499,7 +535,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
                   isDraft={isDraft}
                   issueName={watch("name")}
                   issueId={data?.id}
-                  descriptionHtmlData={data?.description_html}
+                  descriptionHtmlData={descriptionTemplate.templateHtml ?? data?.description_html}
                   editorRef={editorRef}
                   submitBtnRef={submitBtnRef}
                   gptAssistantModal={gptAssistantModal}
@@ -525,6 +561,10 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
                   disabled={isDisabled}
                   handleFormChange={handleFormChange}
                   embeddedFields={data?.type_id === watch("type_id") ? data?.type_extra_fields ?? null : null}
+                  // 富文本字段里插的图：和描述里的图走同一套登记，建成后一起关联到工作项
+                  issueId={data?.id}
+                  onAssetUpload={onAssetUpload}
+                  isDraft={isDraft}
                 />
               </div>
             </div>
@@ -617,6 +657,11 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
             </div>
           </form>
         </div>
+        <DescriptionTemplateConfirm
+          typeName={descriptionTemplate.pendingTypeName}
+          onKeep={descriptionTemplate.dismissReplace}
+          onReplace={descriptionTemplate.confirmReplace}
+        />
         {shouldRenderDuplicateModal && (
           <div
             ref={modalContainerRef}

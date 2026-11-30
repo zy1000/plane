@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { AlignLeft, CalendarDays, Hash, ListChecks, ToggleLeft, Users } from "lucide-react";
+import { AlignLeft, CalendarDays, FileText, Hash, ListChecks, ToggleLeft, Users } from "lucide-react";
 // types
 import type { TIssueExtraFieldType, TIssueExtraFieldValue } from "@plane/types";
 // ui
@@ -19,6 +19,7 @@ import type { TTypeExtraField } from "@/services/project/project-issue-type.serv
 // utils
 import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
 import { getNumberFieldConfig } from "@/utils/number-field";
+import { ExtraFieldRichTextEditor } from "./rich-text-field";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -84,15 +85,19 @@ export const upsertValue = (
   return next;
 };
 
+/** 富文本编辑器的空内容：只有空段落。富文本控件自己会把空内容抛成 null，这里兜住没经过控件的值（如字段默认值） */
+const EMPTY_PARAGRAPHS_RE = /^\s*(?:<p(?:\s[^>]*)?>\s*<\/p>\s*)+$/;
+
 export const isValueEmpty = (value: unknown): boolean => {
   if (value === null || value === undefined) return true;
-  if (typeof value === "string" && value.trim() === "") return true;
+  if (typeof value === "string" && (value.trim() === "" || EMPTY_PARAGRAPHS_RE.test(value))) return true;
   if (Array.isArray(value) && value.length === 0) return true;
   return false;
 };
 
 export const FIELD_TYPE_ICON: Record<TIssueExtraFieldType, React.FC<{ className?: string }>> = {
   text: AlignLeft,
+  rich_text: FileText,
   number: Hash,
   select: ListChecks,
   boolean: ToggleLeft,
@@ -113,6 +118,12 @@ type TExtraFieldControlProps = {
    * 必须由调用方传，不能从 field 上取 —— 跟随研发模式的项目共用模式方案的字段，field.project_id 为 null。
    */
   projectId: string | null | undefined;
+  /** 富文本字段插图用：已存在的工作项 id，图片直接挂到它名下 */
+  issueId?: string;
+  /** 富文本字段插图用：新建弹窗里登记上传的资源，建成后统一关联；没有 issueId 也没有它时富文本不让插图 */
+  onAssetUpload?: (assetId: string) => void;
+  /** 富文本字段插图用：草稿工作项 */
+  isDraft?: boolean;
   /**
    * compact=true — sidebar style: transparent button, h-7.5, no border on normal state.
    * compact=false (default) — modal style: border-with-text, h-[38px].
@@ -126,7 +137,8 @@ type TExtraFieldControlProps = {
 };
 
 export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
-  const { field, value, onChange, disabled, error, projectId, compact = false, size = "sm" } = props;
+  const { field, value, onChange, disabled, error, projectId, issueId, onAssetUpload, isDraft, compact = false } = props;
+  const { size = "sm" } = props;
   const fieldType = field.field_type;
   const inputId = `extra-field-${field.id}`;
   const isMd = size === "md";
@@ -189,6 +201,25 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
           isMd && mdInputClass
         )}
       />
+    );
+  }
+
+  if (fieldType === "rich_text") {
+    return (
+      <div className={cn("w-full min-w-0", disabled && "pointer-events-none opacity-60")}>
+        <ExtraFieldRichTextEditor
+          fieldId={field.id}
+          value={value}
+          onChange={onChange}
+          projectId={projectId}
+          issueId={issueId}
+          onAssetUpload={onAssetUpload}
+          isDraft={isDraft}
+          placeholder={field.description || field.name}
+          hasError={!!error}
+          size={size}
+        />
+      </div>
     );
   }
 

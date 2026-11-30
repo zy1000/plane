@@ -30,6 +30,8 @@ const TABS: { id: Tab; label: string }[] = [
 /** 单栏弹窗：页头和页脚固定，中间随内容长高、超出后滚动。联动规则页签下方带一张预览卡片。 */
 export function IssueFieldFormModal({ isOpen, field, fields, issueTypes, onClose, onSubmit }: Props) {
   const [form, setForm] = useState<TFieldFormState>(DEFAULT_FIELD_FORM);
+  // 每次重置表单加一：富文本默认值的编辑器靠它重挂（见 IssueFieldSettings.formResetKey）
+  const [formResetKey, setFormResetKey] = useState(0);
   const [activeTab, setActiveTab] = useState<Tab>("settings");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export function IssueFieldFormModal({ isOpen, field, fields, issueTypes, onClose
   useEffect(() => {
     if (!isOpen) return;
     setForm(field ? fieldToFormState(field) : { ...DEFAULT_FIELD_FORM, field_type: "select" });
+    setFormResetKey((current) => current + 1);
     setActiveTab("settings");
     setError(null);
   }, [isOpen, field?.id]);
@@ -169,6 +172,7 @@ export function IssueFieldFormModal({ isOpen, field, fields, issueTypes, onClose
               nameInputRef={nameInputRef}
               isEditing={Boolean(field)}
               disabled={isSubmitting}
+              formResetKey={formResetKey}
             />
           </div>
           <div

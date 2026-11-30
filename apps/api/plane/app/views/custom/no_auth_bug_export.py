@@ -142,30 +142,36 @@ class PublicBugReportExportAPIView(BaseAPIView):
 
         return str(raw_value)
 
+    def _extra_field_value_text(self, item):
+        # 富文本字段 value 里是 HTML，导出用入库时抽好的纯文本（文本字段两列相同）
+        if isinstance(item.value, str) and item.value_text is not None:
+            return item.value_text
+        return self._stringify_extra_field_value(item.value)
+
     def _get_tech_reason(self, issue):
         for item in getattr(issue, "tech_reason_values", []):
-            value = self._stringify_extra_field_value(item.value)
+            value = self._extra_field_value_text(item)
             if value:
                 return value
         return ""
 
     def _get_solution(self, issue):
         for item in getattr(issue, "solution_values", []):
-            value = self._stringify_extra_field_value(item.value)
+            value = self._extra_field_value_text(item)
             if value:
                 return value
         return ""
 
     def _get_bug_level(self, issue):
         for item in getattr(issue, "bug_level_values", []):
-            value = self._stringify_extra_field_value(item.value)
+            value = self._extra_field_value_text(item)
             if value:
                 return value
         return ""
 
     def _get_bug_reason(self, issue):
         for item in getattr(issue, "bug_reason_values", []):
-            value = self._stringify_extra_field_value(item.value)
+            value = self._extra_field_value_text(item)
             if value:
                 return value
         return ""

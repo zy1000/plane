@@ -16,6 +16,7 @@ import {
   ISSUE_LAYOUT_ERROR_EVENT,
   ISSUE_LAYOUT_FOCUS_EVENT,
   ISSUE_LAYOUT_VALIDATE_EVENT,
+  isFullRowLayoutField,
   isLongLayoutField,
   layoutFieldClass,
   layoutForContext,
@@ -161,7 +162,7 @@ export function IssueFieldLayout({
       element?.scrollIntoView({ block: "center", behavior: "auto" });
       (
         element?.querySelector<HTMLElement>(
-          "input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [tabindex='0']"
+          "input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [contenteditable='true'], [tabindex='0']"
         ) ?? element
       )?.focus({
         preventScroll: true,
@@ -242,7 +243,10 @@ export function IssueFieldLayout({
           data-layout-field={entry.field_id}
           tabIndex={-1}
           hidden={!isShown(entry)}
-          className={cn("min-w-0 outline-offset-2", columns && layoutFieldClass(entry.width, columns))}
+          className={cn(
+            "min-w-0 outline-offset-2",
+            columns ? layoutFieldClass(entry.width, columns) : isFullRowLayoutField(field) && "col-span-full"
+          )}
         >
           {renderField(field, entry, () => clearFieldError(entry.field_id))}
           {serverErrors[entry.field_id] && (

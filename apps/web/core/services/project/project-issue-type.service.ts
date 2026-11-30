@@ -24,6 +24,8 @@ export type TIssueType = {
   /** 系统标识，只读；自建类型为 null */
   system_key?: TIssueTypeSystemKey | null;
   description?: string;
+  /** 描述模板（HTML）：新建弹窗选到这个类型时自动填进描述；没有时为 "" */
+  description_template?: string;
   logo_props?: {
     icon?: TIssueTypeIconProps;
     in_use?: string;
@@ -71,7 +73,7 @@ export type TTypeExtraField = {
   name: string;
   description?: string;
   logo_props?: Record<string, unknown>;
-  field_type: "text" | "number" | "date" | "boolean" | "select" | "user";
+  field_type: "text" | "number" | "date" | "boolean" | "select" | "user" | "rich_text";
   is_required?: boolean;
   is_default?: boolean;
   is_active?: boolean;
@@ -95,6 +97,8 @@ export type TTypeExtraFieldPayload = Omit<Partial<TTypeExtraField>, "id" | "proj
 };
 
 export const projectIssueTypesCache: Map<string, Record<string, TIssueType>> = new Map();
+// 同一作用域的类型列表同时只发一个请求：新建弹窗里类型下拉和描述模板各用一份 useProjectIssueTypes
+const issueTypesInflight = new Map<string, Promise<TIssueType[]>>();
 
 // extra-fields schema cache: key = `${workspaceSlug}:${projectId}:${issueTypeId}`
 const EXTRA_FIELDS_CACHE_TTL_MS = 10_000; // 10 秒
@@ -183,7 +187,10 @@ export class ProjectIssueTypeService extends APIService {
     if (!force && cached && Object.keys(cached).length > 0) {
       return Promise.resolve(Object.values(cached));
     }
-    return this.get(`${issueConfigBasePath(workspaceSlug, projectId)}/issue-types/`)
+    const inflightKey = `${workspaceSlug}:${projectId}`;
+    const inflight = force ? undefined : issueTypesInflight.get(inflightKey);
+    if (inflight) return inflight;
+    const request: Promise<TIssueType[]> = this.get(`${issueConfigBasePath(workspaceSlug, projectId)}/issue-types/`)
       .then((response) => {
         const map: Record<string, TIssueType> = {};
         response?.data.forEach((t: any) => {
@@ -196,7 +203,12 @@ export class ProjectIssueTypeService extends APIService {
       })
       .catch((error) => {
         throw getErrorPayload(error);
+      })
+      .finally(() => {
+        if (issueTypesInflight.get(inflightKey) === request) issueTypesInflight.delete(inflightKey);
       });
+    if (!force) issueTypesInflight.set(inflightKey, request);
+    return request;
   }
 
   async fetchProjectIssueType(workspaceSlug: string, projectId: string, issueTypeId: string): Promise<TIssueType> {

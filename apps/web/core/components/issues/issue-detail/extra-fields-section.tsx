@@ -6,7 +6,7 @@
 
 import { evaluateFieldLinkage } from "@/utils/field-linkage";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // types
 import type { TIssueExtraFieldType, TIssueExtraFieldValue } from "@plane/types";
@@ -14,10 +14,12 @@ import { Avatar } from "@plane/ui";
 // shared extra-field utilities
 import {
   ExtraFieldControl,
+  ExtraFieldRichTextValue,
   findValueForField,
   getSelectOptions,
   getTextMode,
   isValueEmpty,
+  normalizeRichTextValue,
   upsertValue,
 } from "@/components/issues/extra-fields";
 // hooks
@@ -39,6 +41,11 @@ import type { TIssueOperations } from "./root";
 
 const isParagraphField = (field: TTypeExtraField) =>
   field.field_type === "text" && getTextMode(field.options) === "paragraph";
+
+const isRichTextField = (field: TTypeExtraField) => field.field_type === "rich_text";
+
+/** 值占一整块（不是一行里的标签 / 文字）的字段：多行文本、富文本 */
+const isBlockField = (field: TTypeExtraField) => isParagraphField(field) || isRichTextField(field);
 
 // ─── 单个字段：标签（名称）、值 ─────────────────────────────────────
 
@@ -106,6 +113,54 @@ const DeferredFieldCell = observer(function DeferredFieldCell(props: TFieldCellP
   );
 });
 
+/**
+ * 富文本：失焦才提交，和文本字段同一个约定。编辑器自己管内容，这里只记最近一次的值；
+ * 比较用归一后的形态（空内容都是 null），点进去没改就不提交。
+ *
+ * 例外：焦点已经离开之后才到的变化要当场提交。图片是异步上传的，传完时编辑器会再吐一次
+ * 带资源地址的内容；这时不会再有一次失焦，不当场提交的话保存下去的还是上传中的占位节点。
+ */
+const RichTextFieldCell = observer(function RichTextFieldCell(props: TFieldCellProps) {
+  const { field, projectId, issueId, value, onCommit, disabled } = props;
+  const committedValue = normalizeRichTextValue(value);
+  const [localValue, setLocalValue] = useState<string | null>(committedValue);
+
+  useEffect(() => {
+    setLocalValue(committedValue);
+  }, [committedValue, issueId, field.id]);
+
+  const isFocusedRef = useRef(false);
+
+  const handleBlur = useCallback(async () => {
+    isFocusedRef.current = false;
+    if (localValue !== committedValue) await onCommit(localValue);
+  }, [localValue, committedValue, onCommit]);
+
+  return (
+    <div
+      className="min-w-0"
+      onFocus={() => {
+        isFocusedRef.current = true;
+      }}
+      onBlur={handleBlur}
+    >
+      <ExtraFieldControl
+        field={field}
+        value={localValue}
+        onChange={(next) => {
+          const normalized = normalizeRichTextValue(next);
+          setLocalValue(normalized);
+          if (!isFocusedRef.current && normalized !== committedValue) void onCommit(normalized);
+        }}
+        disabled={disabled}
+        projectId={projectId}
+        issueId={issueId}
+        size="md"
+      />
+    </div>
+  );
+});
+
 const ImmediateFieldCell = observer(function ImmediateFieldCell(props: TFieldCellProps) {
   const { field, projectId, value, onCommit, disabled } = props;
   return (
@@ -123,6 +178,7 @@ const ImmediateFieldCell = observer(function ImmediateFieldCell(props: TFieldCel
 });
 
 const FieldControlCell = (props: TFieldCellProps) => {
+  if (isRichTextField(props.field)) return <RichTextFieldCell {...props} />;
   const isDeferred = props.field.field_type === "text" || props.field.field_type === "number";
   return isDeferred ? <DeferredFieldCell {...props} /> : <ImmediateFieldCell {...props} />;
 };
@@ -133,19 +189,22 @@ const toIdList = (value: unknown): string[] =>
 const VALUE_TAG_CLASS = "inline-flex h-5 items-center rounded-sm px-2 text-12 font-medium";
 const NEUTRAL_TAG_CLASS = `${VALUE_TAG_CLASS} bg-layer-1 text-secondary`;
 
-/** 只读态：按字段类型显示值（选项成标签、人员带头像、长文本落在浅底块里），未填显示「—」，不渲染灰掉的输入框 */
+/** 只读态：按字段类型显示值（选项成标签、人员带头像、长文本落在浅底块里、富文本按格式渲染），未填显示「—」，不渲染灰掉的输入框 */
 const ReadOnlyFieldValue = observer(function ReadOnlyFieldValue({
   field,
   value,
+  projectId,
 }: {
   field: TTypeExtraField;
   value: unknown;
+  projectId: string;
 }) {
   const { getUserDetails } = useMember();
   const paragraph = isParagraphField(field);
+  const richText = isRichTextField(field);
 
-  if (isValueEmpty(value)) {
-    return paragraph ? (
+  if (richText ? normalizeRichTextValue(value) === null : isValueEmpty(value)) {
+    return paragraph || richText ? (
       <div className="min-h-[38px] rounded-md border border-dashed border-subtle px-2.5 py-2 text-tertiary">—</div>
     ) : (
       <span className="text-tertiary">—</span>
@@ -196,6 +255,8 @@ const ReadOnlyFieldValue = observer(function ReadOnlyFieldValue({
       return (
         <span className="text-primary tabular-nums">{formatNumberFieldValue(value, getNumberFieldConfig(field))}</span>
       );
+    case "rich_text":
+      return <ExtraFieldRichTextValue fieldId={field.id} value={value} projectId={projectId} />;
     default:
       if (paragraph) {
         return (
@@ -296,10 +357,10 @@ export const IssueExtraFieldsSection = observer(function IssueExtraFieldsSection
                 <div
                   className={cn(
                     "min-w-0 text-14",
-                    !isParagraphField(field) && "flex min-h-[22px] flex-wrap items-center gap-1"
+                    !isBlockField(field) && "flex min-h-[22px] flex-wrap items-center gap-1"
                   )}
                 >
-                  <ReadOnlyFieldValue field={field} value={value} />
+                  <ReadOnlyFieldValue field={field} value={value} projectId={projectId} />
                 </div>
               )}
             </div>

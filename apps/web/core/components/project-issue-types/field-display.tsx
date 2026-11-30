@@ -4,10 +4,10 @@
  * See the LICENSE file for details.
  */
 
-import { AlignLeft, CalendarDays, CircleChevronDown, Hash, ToggleLeft, Type, Users } from "lucide-react";
+import { AlignLeft, CalendarDays, CircleChevronDown, FileText, Hash, ToggleLeft, Type, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 // plane imports
-import { cn } from "@plane/utils";
+import { cn, stripAndTruncateHTML } from "@plane/utils";
 // components
 import { TypeIcon } from "@/components/common/type-icon-picker";
 import type { TTypeIconProps } from "@/components/common/type-icon-picker";
@@ -24,6 +24,7 @@ import type { TFieldDefinition } from "./field-form";
 export const FIELD_KIND_FILTERS: { value: TFieldDefinition["field_type"]; label: string }[] = [
   { value: "select", label: "下拉" },
   { value: "text", label: "文本" },
+  { value: "rich_text", label: "富文本" },
   { value: "user", label: "人员" },
   { value: "date", label: "日期" },
   { value: "number", label: "数字" },
@@ -39,6 +40,8 @@ export const getFieldKindIcon = (field: TFieldDefinition): LucideIcon => {
       return CircleChevronDown;
     case "text":
       return isParagraph(field) ? AlignLeft : Type;
+    case "rich_text":
+      return FileText;
     case "user":
       return Users;
     case "date":
@@ -58,6 +61,8 @@ export const getFieldKindLabel = (field: TFieldDefinition): string => {
       return isMultiple(field) ? "下拉多选" : "下拉单选";
     case "text":
       return isParagraph(field) ? "多行文本" : "单行文本";
+    case "rich_text":
+      return "富文本";
     case "user":
       return "人员";
     case "date":
@@ -87,11 +92,17 @@ export const getFieldOptionsSummary = (field: TFieldDefinition): string => {
   return "";
 };
 
+/** 富文本默认值在列表里的摘要长度 */
+const RICH_TEXT_SUMMARY_LENGTH = 60;
+
 /** 默认值的展示文案，没有默认值返回空串 */
 export const getFieldDefaultLabel = (field: TFieldDefinition): string => {
   const value = field.default_value;
   if (value === null || value === undefined || value === "") return "";
   if (Array.isArray(value)) return value.map((item) => String(item)).join("、");
+  // 富文本的默认值是 HTML，列表里只出一行纯文字摘要
+  if (field.field_type === "rich_text")
+    return typeof value === "string" ? stripAndTruncateHTML(value, RICH_TEXT_SUMMARY_LENGTH).trim() : "";
   if (field.field_type === "number") return formatNumberFieldValue(value, getNumberFieldConfig(field));
   if (typeof value === "string" || typeof value === "number") return String(value);
   return "";
