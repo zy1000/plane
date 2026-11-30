@@ -1,14 +1,15 @@
 import { useCallback } from "react";
 import { useTranslation } from "@plane/i18n";
 import type { TDataDictionary, TDataDictionaryItem, TDataDictionaryUsageEntity } from "@plane/types";
-import { Sortable } from "@plane/ui";
+import { Checkbox, Sortable } from "@plane/ui";
 import { cn } from "@plane/utils";
 import type { TDictionaryUsageMap } from "@/hooks/store/use-dictionary-usage";
 import { DictionaryItemForm } from "./dictionary-item-form";
 import type { TDictionaryItemFormValue } from "./dictionary-item-form";
 import { DictionaryItemRow } from "./dictionary-item-row";
-import { ITEM_ROW_GRID } from "./dictionary-items-grid";
+import { ITEM_ROW_GRID, ITEM_ROW_GRID_READONLY } from "./dictionary-items-grid";
 import { DictionaryItemsPagination } from "./dictionary-items-pagination";
+import type { TDictionaryItemSelection } from "./use-dictionary-item-selection";
 import { PAGE_SIZE_OPTIONS } from "./use-dictionary-items-view";
 
 type Props = {
@@ -27,6 +28,7 @@ type Props = {
   isAdding: boolean;
   addFocusToken: number;
   highlightId: string | null;
+  selection: TDictionaryItemSelection;
   usage: TDictionaryUsageMap | null;
   usageEntity: TDataDictionaryUsageEntity;
   usageLoading: boolean;
@@ -68,6 +70,7 @@ export function DictionaryItemsTable(props: Props) {
     isAdding,
     addFocusToken,
     highlightId,
+    selection,
     usage,
     usageEntity,
     usageLoading,
@@ -102,6 +105,8 @@ export function DictionaryItemsTable(props: Props) {
       canDrag={canDrag}
       isEditing={editingId === item.id}
       isHighlighted={highlightId === item.id}
+      isSelected={selection.isSelected(item)}
+      onToggleSelect={selection.toggleItem}
       usage={usage?.get(item.id)}
       usageEntity={usageEntity}
       usageLoading={usageLoading}
@@ -146,10 +151,23 @@ export function DictionaryItemsTable(props: Props) {
           <div
             role="row"
             className={cn(
-              ITEM_ROW_GRID,
+              canEdit ? ITEM_ROW_GRID : ITEM_ROW_GRID_READONLY,
               "sticky top-0 z-10 h-9 border-b border-subtle bg-layer-1 text-11 font-medium text-tertiary"
             )}
           >
+            {canEdit && (
+              <span className="flex items-center">
+                <Checkbox
+                  className="size-3.5"
+                  iconClassName="size-3"
+                  checked={selection.pageChecked}
+                  indeterminate={selection.pageIndeterminate}
+                  disabled={!selection.pageSelectable}
+                  aria-label={t(`${I18N}.table.select_page`)}
+                  onChange={(event) => selection.togglePage(event.target.checked)}
+                />
+              </span>
+            )}
             <span />
             <span>{t(`${I18N}.table.col_index`)}</span>
             <span>{t(`${I18N}.table.col_value`)}</span>

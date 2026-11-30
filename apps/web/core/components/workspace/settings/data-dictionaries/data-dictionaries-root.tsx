@@ -6,6 +6,7 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
   TBulkCreateDataDictionaryItemsResponse,
+  TBulkDeleteDataDictionaryItemsResponse,
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
@@ -14,6 +15,7 @@ import type {
   TUpdateDataDictionaryPayload,
 } from "@plane/types";
 import { AlertModalCore, Loader } from "@plane/ui";
+import { downloadBlob } from "@/components/issues/export/utils";
 import { TemplatePageHeader, TemplatePageSearch } from "@/components/template-management/template-page-header";
 import { useDictionaryUsage } from "@/hooks/store/use-dictionary-usage";
 import { DictionaryCreateModal } from "./dictionary-create-modal";
@@ -43,6 +45,8 @@ type Props = {
   ) => Promise<TDataDictionaryItem>;
   deleteItem: (dictionaryId: string, itemId: string) => Promise<void>;
   bulkCreateItems: (dictionaryId: string, labels: string[]) => Promise<TBulkCreateDataDictionaryItemsResponse>;
+  bulkDeleteItems: (dictionaryId: string, itemIds: string[]) => Promise<TBulkDeleteDataDictionaryItemsResponse>;
+  exportItems: (dictionaryId: string) => Promise<Blob>;
   reorderItem: (
     dictionaryId: string,
     orderedItems: TDataDictionaryItem[],
@@ -71,6 +75,8 @@ export function DataDictionariesRoot(props: Props) {
     updateItem,
     deleteItem,
     bulkCreateItems,
+    bulkDeleteItems,
+    exportItems,
     reorderItem,
   } = props;
   const { t } = useTranslation();
@@ -81,7 +87,9 @@ export function DataDictionariesRoot(props: Props) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [pendingDeleteDictionary, setPendingDeleteDictionary] = useState<TDataDictionary | null>(null);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<TDataDictionaryItem | null>(null);
+  const [pendingBulkDelete, setPendingBulkDelete] = useState<TDataDictionaryItem[] | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   // 选中项被删或还没选过时回落到第一个，不用 effect 追着列表改
   const selectedDictionary = dictionaries.find((dictionary) => dictionary.id === selectedId) ?? dictionaries[0] ?? null;
@@ -199,6 +207,46 @@ export function DataDictionariesRoot(props: Props) {
     }
   };
 
+  const handleConfirmBulkDelete = async () => {
+    if (!pendingBulkDelete?.length) return;
+    setIsDeleting(true);
+    try {
+      const { deleted, skipped } = await bulkDeleteItems(
+        pendingBulkDelete[0].dictionary,
+        pendingBulkDelete.map((item) => item.id)
+      );
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: t("success"),
+        message:
+          skipped.length > 0
+            ? t(`${I18N}.toast.items_bulk_deleted_partial`, { deleted: deleted.length, skipped: skipped.length })
+            : t(`${I18N}.toast.items_bulk_deleted`, { count: deleted.length }),
+      });
+      // 有值被跳过说明引用数据过期，重拉纠正 blocking
+      if (skipped.length > 0) usage.refresh();
+    } catch (requestError) {
+      const i18nKey = getDataDictionaryErrorI18nKey(extractDataDictionaryErrorCode(requestError));
+      setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: t(i18nKey ?? `${I18N}.toast.failed`) });
+      usage.refresh();
+    } finally {
+      setIsDeleting(false);
+      setPendingBulkDelete(null);
+    }
+  };
+
+  const handleExport = async (dictionary: TDataDictionary) => {
+    setIsExporting(true);
+    try {
+      const blob = await exportItems(dictionary.id);
+      downloadBlob(blob, `${dictionary.name}.xlsx`);
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: t(`${I18N}.toast.export_failed`) });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const renderBody = () => {
     if (isLoading && dictionaries.length === 0) {
       return (
@@ -246,6 +294,9 @@ export function DataDictionariesRoot(props: Props) {
               onUpdateItem={handleUpdateItem}
               onDeleteItem={setPendingDeleteItem}
               onBulkCreateItems={handleBulkCreateItems}
+              onBulkDeleteItems={setPendingBulkDelete}
+              isExporting={isExporting}
+              onExport={(dictionary) => void handleExport(dictionary)}
               onReorder={handleReorder}
             />
           ) : (
@@ -314,6 +365,26 @@ export function DataDictionariesRoot(props: Props) {
           // 字典被字段引用时说明对字段和已填工作项的影响
           (usage.fields.length > 0
             ? t(`${I18N}.delete_item_modal.field_impact`, { count: usage.fields.length })
+            : "")
+        }
+        secondaryButtonText={t("cancel")}
+        primaryButtonText={{
+          default: t(`${I18N}.delete_modal.confirm`),
+          loading: t(`${I18N}.delete_modal.deleting`),
+        }}
+      />
+
+      <AlertModalCore
+        isOpen={Boolean(pendingBulkDelete)}
+        handleClose={() => setPendingBulkDelete(null)}
+        handleSubmit={() => void handleConfirmBulkDelete()}
+        isSubmitting={isDeleting}
+        variant="danger"
+        title={t(`${I18N}.bulk_delete_modal.title`)}
+        content={
+          t(`${I18N}.bulk_delete_modal.description`, { count: pendingBulkDelete?.length ?? 0 }) +
+          (usage.fields.length > 0
+            ? t(`${I18N}.bulk_delete_modal.field_impact`, { count: usage.fields.length })
             : "")
         }
         secondaryButtonText={t("cancel")}

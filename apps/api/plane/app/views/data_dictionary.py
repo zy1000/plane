@@ -1,5 +1,12 @@
+import io
+from urllib.parse import quote
+
 from django.db import transaction
 from django.db.models import ProtectedError, RestrictedError
+from django.http import FileResponse
+from django.utils import timezone
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.response import Response
@@ -20,6 +27,7 @@ from plane.utils.data_dictionary import (
     is_dictionary_in_use,
     is_item_in_use,
 )
+from plane.utils.requirement_excel import _put as put_cell
 from plane.utils.dictionary_field import (
     dictionary_field_references,
     is_dictionary_bound,
@@ -29,6 +37,8 @@ from plane.utils.dictionary_field import (
 
 # 一次批量新增最多接收的行数（前端粘贴多行）
 BULK_LABELS_MAX = 1000
+# 导出表「引用」列的表头，按引用方区分
+USAGE_COLUMN_TITLES = {"product": "引用产品数", "project": "引用项目数", "member": "引用成员数"}
 
 
 def _forbidden():
@@ -166,6 +176,48 @@ class DataDictionaryViewSet(BaseViewSet):
         data["fields"] = dictionary_field_references(dictionary)
         return Response(data, status=status.HTTP_200_OK)
 
+    def export(self, request, slug, pk):
+        """导出字典值为 Excel：按手动顺序，列同设置页表格（序号 / 值 / 引用 / 添加时间）。"""
+        if not is_workspace_member(request.user, slug):
+            return _forbidden()
+        dictionary = self._get_dictionary(pk)
+        if dictionary is None:
+            return _not_found("Data dictionary not found.")
+        usage = dictionary_item_usage(dictionary)
+        usage_title = USAGE_COLUMN_TITLES.get(usage["entity"])
+        counts = {entry["item_id"]: entry["count"] for entry in usage["items"]}
+
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "字典值"
+        headers = ["序号", "字典值"] + ([usage_title] if usage_title else []) + ["添加时间"]
+        for column, title in enumerate(headers, start=1):
+            put_cell(worksheet, 1, column, title).font = Font(bold=True)
+        # prefetch 的 items 已按模型 ordering（sort_order）排好
+        for index, item in enumerate(dictionary.items.all(), start=1):
+            row = [index, item.label]
+            if usage_title:
+                row.append(counts.get(str(item.id), 0))
+            # BaseViewSet 已按用户时区 activate，localtime 与页面上显示的日期一致
+            row.append(timezone.localtime(item.created_at).strftime("%Y-%m-%d"))
+            # 逐格走 put_cell：值是用户填的，`=` 开头不能被当成公式，控制字符不能让整个导出 500
+            for column, value in enumerate(row, start=1):
+                put_cell(worksheet, index + 1, column, value)
+        for column, width in zip("ABCD", [8, 40, 14, 14] if usage_title else [8, 40, 14]):
+            worksheet.column_dimensions[column].width = width
+
+        output = io.BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        filename = f"{dictionary.name}-{timezone.localdate().strftime('%Y%m%d')}.xlsx"
+        response = FileResponse(
+            output,
+            as_attachment=True,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+        return response
+
 
 class DataDictionaryItemViewSet(BaseViewSet):
     model = DataDictionaryItem
@@ -261,6 +313,44 @@ class DataDictionaryItemViewSet(BaseViewSet):
             if {"label", "sort_order"} & set(serializer.validated_data):
                 sync_dictionary_fields(item.dictionary_id, renames={old_label: item.label})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def bulk_destroy(self, request, slug, dictionary_id):
+        """批量删除：仍被引用的值跳过（与单条删除同口径），其余一次删掉；字段同步只做一次。"""
+        if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE):
+            return _forbidden()
+        # 不设上限：只会删到本字典里的值，最大的字典（项目代号）也就两千多个
+        field = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=False)
+        try:
+            item_ids = field.run_validation(request.data.get("item_ids"))
+        except drf_serializers.ValidationError as exc:
+            return Response({"item_ids": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+        dictionary = self._get_dictionary()
+        if dictionary is None:
+            return _not_found("Data dictionary not found.")
+        items = list(self.get_queryset().filter(pk__in=item_ids))
+        blocking = {entry["item_id"] for entry in dictionary_item_usage(dictionary)["items"] if entry["blocking"]}
+        deleted_ids = [str(item.id) for item in items if str(item.id) not in blocking]
+        skipped = [
+            {"id": str(item.id), "label": item.label, "reason": "in_use"}
+            for item in items
+            if str(item.id) in blocking
+        ]
+        try:
+            # 一条语句批量硬删（逐条删 500 个要十几秒）；必须硬删，理由同 destroy。
+            # 并发下被新引用的由 RESTRICT 兜住，整批回滚
+            with transaction.atomic():
+                if deleted_ids:
+                    self.get_queryset().filter(pk__in=deleted_ids).delete(soft=False)
+                    sync_dictionary_fields(dictionary.id)
+        except (ProtectedError, RestrictedError):
+            return _conflict(
+                "Some dictionary values are still in use.",
+                "DATA_DICTIONARY_ITEM_IN_USE",
+            )
+        return Response(
+            {"deleted": deleted_ids, "skipped": skipped},
+            status=status.HTTP_200_OK,
+        )
 
     def destroy(self, request, slug, dictionary_id, pk):
         if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE):

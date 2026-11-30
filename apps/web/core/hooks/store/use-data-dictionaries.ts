@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   TBulkCreateDataDictionaryItemsResponse,
+  TBulkDeleteDataDictionaryItemsResponse,
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
@@ -221,6 +222,33 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     [patchDictionary, workspaceSlug]
   );
 
+  const bulkDeleteItems = useCallback(
+    async (dictionaryId: string, itemIds: string[]): Promise<TBulkDeleteDataDictionaryItemsResponse> => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        const response = await dataDictionaryService.bulkDeleteItems(workspaceSlug, dictionaryId, itemIds);
+        const deleted = new Set(response.deleted);
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          items: dictionary.items.filter((item) => !deleted.has(item.id)),
+        }));
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [patchDictionary, workspaceSlug]
+  );
+
+  const exportItems = useCallback(
+    async (dictionaryId: string) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      return dataDictionaryService.exportItems(workspaceSlug, dictionaryId);
+    },
+    [workspaceSlug]
+  );
+
   /**
    * 拖拽排序：`orderedItems` 是拖完后的完整顺序，`movedItem` 是被拖的那一项（Sortable.onChange 的两个参数原样传入）。
    * 乐观更新本地顺序；中点算不出来时对整个字典按 (i+1)*STEP 归一化；失败则重新拉取回滚。
@@ -271,6 +299,8 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     updateItem,
     deleteItem,
     bulkCreateItems,
+    bulkDeleteItems,
+    exportItems,
     reorderItem,
   };
 };

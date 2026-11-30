@@ -122,6 +122,12 @@ export type TBulkCreateDataDictionaryItemsResponse = {
   };
 };
 
+/** 批量删除：仍被引用的值跳过，不报错 */
+export type TBulkDeleteDataDictionaryItemsResponse = {
+  deleted: string[];
+  skipped: { id: string; label: string; reason: "in_use" }[];
+};
+
 /** 设置页值列表的排序：手动顺序（sort_order）/ 名称 / 最近添加 */
 export type TDataDictionaryItemsSort = "manual" | "name" | "recent";
 

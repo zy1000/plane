@@ -83,6 +83,7 @@ export function DictionaryItemForm(props: Props) {
   return (
     <div className={cn(ITEM_ROW_GRID, "min-h-12 border-b border-subtle bg-accent-primary/5 py-1.5")}>
       <span />
+      <span />
       <span className="text-12 tabular-nums text-tertiary">
         {mode === "edit" ? rowNumber : <Plus className="size-3.5 text-accent-primary" />}
       </span>

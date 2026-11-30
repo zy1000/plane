@@ -6386,6 +6386,10 @@ export default {
           bulk_add: "Bulk add",
           drag_disabled_search: "Drag to reorder is unavailable while searching",
           drag_disabled_sort: "Switch to “Manual order” to drag and reorder",
+          export: "Export",
+          selected_count: "{count} selected",
+          clear_selection: "Clear selection",
+          bulk_delete: "Delete",
         },
         table: {
           col_index: "#",
@@ -6399,6 +6403,8 @@ export default {
           no_match: "No matching values",
           edit_value: "Edit",
           change_color: "Color",
+          select_value: "Select “{label}”",
+          select_page: "Select all values on this page",
         },
         pagination: {
           range: "{start}–{end} of {total}",
@@ -6453,6 +6459,12 @@ export default {
           field_impact:
             " The {count} fields that use this dictionary will no longer offer this option; work items already filled keep their value.",
         },
+        bulk_delete_modal: {
+          title: "Delete selected values?",
+          description: "Delete the {count} selected values? This cannot be undone.",
+          field_impact:
+            " The {count} fields that use this dictionary will no longer offer these options; work items already filled keep their value.",
+        },
         toast: {
           created: "Dictionary created",
           updated: "Dictionary updated",
@@ -6461,6 +6473,9 @@ export default {
           items_bulk_created: "{created} values added, {skipped} skipped",
           item_updated: "Value updated",
           item_deleted: "Value deleted",
+          items_bulk_deleted: "{count} values deleted",
+          items_bulk_deleted_partial: "{deleted} values deleted, {skipped} still referenced and kept",
+          export_failed: "Export failed. Please try again later.",
           reordered: "Order updated",
           failed: "Something went wrong. Please try again.",
           load_failed: "Data dictionaries could not be loaded",

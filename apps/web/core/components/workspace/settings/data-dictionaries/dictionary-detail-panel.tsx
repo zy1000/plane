@@ -14,6 +14,7 @@ import { DictionaryHeader } from "./dictionary-header";
 import type { TDictionaryItemFormValue } from "./dictionary-item-form";
 import { DictionaryItemsTable } from "./dictionary-items-table";
 import { DictionaryItemsToolbar } from "./dictionary-items-toolbar";
+import { useDictionaryItemSelection } from "./use-dictionary-item-selection";
 import { useDictionaryItemsView } from "./use-dictionary-items-view";
 
 type Props = {
@@ -30,6 +31,10 @@ type Props = {
   ) => Promise<TDataDictionaryItem>;
   onDeleteItem: (item: TDataDictionaryItem) => void;
   onBulkCreateItems: (dictionaryId: string, labels: string[]) => Promise<TBulkCreateDataDictionaryItemsResponse>;
+  /** 打开批量删除确认；删掉的值从 items 里消失后自动不再算选中 */
+  onBulkDeleteItems: (items: TDataDictionaryItem[]) => void;
+  isExporting: boolean;
+  onExport: (dictionary: TDataDictionary) => void;
   onReorder: (
     dictionaryId: string,
     orderedItems: TDataDictionaryItem[],
@@ -42,17 +47,39 @@ type Props = {
  * 编辑行与新增行互斥，同一时刻只有一个。
  */
 export function DictionaryDetailPanel(props: Props) {
-  const { dictionary, canEdit, usage, onUpdate, onDelete, onCreateItem, onUpdateItem, onDeleteItem, onBulkCreateItems, onReorder } =
-    props;
+  const {
+    dictionary,
+    canEdit,
+    usage,
+    onUpdate,
+    onDelete,
+    onCreateItem,
+    onUpdateItem,
+    onDeleteItem,
+    onBulkCreateItems,
+    onBulkDeleteItems,
+    isExporting,
+    onExport,
+    onReorder,
+  } = props;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [addFocusToken, setAddFocusToken] = useState(0);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isBulkOpen, setIsBulkOpen] = useState(false);
 
-  const view = useDictionaryItemsView(dictionary.items, { canEdit, isEditing: editingId !== null || isAdding });
+  // 正在编辑的值可能被批量删掉：只认还在的行，否则剩下的行会一直被当成「有行在编辑」而不能拖拽
+  const activeEditingId =
+    editingId !== null && dictionary.items.some((item) => item.id === editingId) ? editingId : null;
+  const view = useDictionaryItemsView(dictionary.items, { canEdit, isEditing: activeEditingId !== null || isAdding });
   // view 每次渲染都是新对象，回调只依赖用到的两个稳定方法，免得表格里的 Sortable 反复重订阅
   const { revealItem, toFullOrder } = view;
+  // 被产品 / 项目引用的值删不掉，不给勾；引用数据没回来时先放行，后端会跳过
+  const selection = useDictionaryItemSelection(
+    dictionary.items,
+    view.pageItems,
+    (item) => !usage.usage?.get(item.id)?.blocking
+  );
 
   const isLabelTaken = useCallback(
     (label: string, exceptId?: string) => dictionary.items.some((item) => item.id !== exceptId && item.label === label),
@@ -133,6 +160,11 @@ export function DictionaryDetailPanel(props: Props) {
         dragDisabledReason={view.dragDisabledReason}
         onAdd={openAdd}
         onBulkAdd={() => setIsBulkOpen(true)}
+        isExporting={isExporting}
+        onExport={() => onExport(dictionary)}
+        selectedCount={selection.selectedItems.length}
+        onClearSelection={selection.clear}
+        onBulkDelete={() => onBulkDeleteItems(selection.selectedItems)}
       />
       <DictionaryItemsTable
         dictionary={dictionary}
@@ -146,10 +178,11 @@ export function DictionaryDetailPanel(props: Props) {
         pageSize={view.pageSize}
         onPageChange={view.setPage}
         onPageSizeChange={view.setPageSize}
-        editingId={editingId}
+        editingId={activeEditingId}
         isAdding={isAdding}
         addFocusToken={addFocusToken}
         highlightId={view.highlightId}
+        selection={selection}
         usage={usage.usage}
         usageEntity={usage.entity}
         usageLoading={usage.isLoading}

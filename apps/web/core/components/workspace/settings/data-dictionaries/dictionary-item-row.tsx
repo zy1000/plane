@@ -2,13 +2,13 @@ import { GripVertical, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TDataDictionaryItem, TDataDictionaryItemUsage, TDataDictionaryUsageEntity } from "@plane/types";
-import { Loader } from "@plane/ui";
+import { Checkbox, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { DictionaryColorPicker } from "./dictionary-color-picker";
 import { DictionaryItemForm } from "./dictionary-item-form";
 import type { TDictionaryItemFormValue } from "./dictionary-item-form";
-import { ITEM_ROW_GRID } from "./dictionary-items-grid";
+import { ITEM_ROW_GRID, ITEM_ROW_GRID_READONLY } from "./dictionary-items-grid";
 
 type Props = {
   item: TDataDictionaryItem;
@@ -19,6 +19,9 @@ type Props = {
   canDrag: boolean;
   isEditing: boolean;
   isHighlighted: boolean;
+  /** 批量删除的勾选；被引用的值不可删，也不给勾 */
+  isSelected: boolean;
+  onToggleSelect: (item: TDataDictionaryItem, checked: boolean) => void;
   usage: TDataDictionaryItemUsage | undefined;
   usageEntity: TDataDictionaryUsageEntity;
   usageLoading: boolean;
@@ -44,6 +47,8 @@ export function DictionaryItemRow(props: Props) {
     canDrag,
     isEditing,
     isHighlighted,
+    isSelected,
+    onToggleSelect,
     usage,
     usageEntity,
     usageLoading,
@@ -96,14 +101,33 @@ export function DictionaryItemRow(props: Props) {
   return (
     <div
       className={cn(
-        ITEM_ROW_GRID,
+        canEdit ? ITEM_ROW_GRID : ITEM_ROW_GRID_READONLY,
         "group h-10 border-b border-subtle text-13 transition-colors hover:bg-layer-1-hover",
+        isSelected && "bg-accent-primary/5",
         isHighlighted && "bg-accent-primary/10"
       )}
       onDoubleClick={() => {
         if (canEdit) onStartEdit(item);
       }}
     >
+      {canEdit && (
+        // 连点勾选框别触发整行的双击编辑
+        <span
+          className="flex items-center"
+          // 禁用的 input 不一定出原生提示，title 挂在外层
+          title={blocking ? t(`${I18N}.table.delete_blocked`) : undefined}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <Checkbox
+            className="size-3.5"
+            iconClassName="size-3"
+            checked={isSelected}
+            disabled={blocking}
+            aria-label={t(`${I18N}.table.select_value`, { label: item.label })}
+            onChange={(event) => onToggleSelect(item, event.target.checked)}
+          />
+        </span>
+      )}
       <span className="flex justify-center">
         {canDrag && (
           <GripVertical

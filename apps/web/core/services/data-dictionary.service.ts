@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
   TBulkCreateDataDictionaryItemsResponse,
+  TBulkDeleteDataDictionaryItemsResponse,
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
@@ -103,6 +104,32 @@ export class DataDictionaryService extends APIService {
   ): Promise<TBulkCreateDataDictionaryItemsResponse> {
     return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk/`, { labels })
       .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量删除：仍被引用的值走 skipped 不报错 */
+  async bulkDeleteItems(
+    workspaceSlug: string,
+    dictionaryId: string,
+    itemIds: string[]
+  ): Promise<TBulkDeleteDataDictionaryItemsResponse> {
+    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk-delete/`, {
+      item_ids: itemIds,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 导出字典值为 Excel */
+  async exportItems(workspaceSlug: string, dictionaryId: string): Promise<Blob> {
+    return this.get(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/export/`, {
+      responseType: "blob",
+    })
+      .then((response) => response?.data as Blob)
       .catch((error) => {
         throw error?.response?.data;
       });

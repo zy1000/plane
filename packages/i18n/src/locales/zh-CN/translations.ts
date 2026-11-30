@@ -6556,6 +6556,10 @@ export default {
           bulk_add: "批量添加",
           drag_disabled_search: "搜索时不能拖拽排序",
           drag_disabled_sort: "切到「手动顺序」才能拖拽排序",
+          export: "导出",
+          selected_count: "已选择 {count} 个值",
+          clear_selection: "取消选择",
+          bulk_delete: "删除",
         },
         table: {
           col_index: "#",
@@ -6569,6 +6573,8 @@ export default {
           no_match: "没有匹配的值",
           edit_value: "编辑",
           change_color: "颜色",
+          select_value: "选择「{label}」",
+          select_page: "选择本页全部值",
         },
         pagination: {
           range: "第 {start}–{end} 条，共 {total} 条",
@@ -6621,6 +6627,11 @@ export default {
           description: "确定删除「{label}」吗？已被产品或项目引用的值无法删除。",
           field_impact: "引用该字典的 {count} 个字段不再提供此选项，已填写的工作项保留原值。",
         },
+        bulk_delete_modal: {
+          title: "删除选中的值？",
+          description: "确定删除选中的 {count} 个值吗？此操作不可恢复。",
+          field_impact: "引用该字典的 {count} 个字段不再提供这些选项，已填写的工作项保留原值。",
+        },
         toast: {
           created: "字典已创建",
           updated: "字典已更新",
@@ -6629,6 +6640,9 @@ export default {
           items_bulk_created: "已添加 {created} 个值，跳过 {skipped} 个",
           item_updated: "值已更新",
           item_deleted: "值已删除",
+          items_bulk_deleted: "已删除 {count} 个值",
+          items_bulk_deleted_partial: "已删除 {deleted} 个值，{skipped} 个仍被引用未删除",
+          export_failed: "导出失败，请稍后重试",
           reordered: "排序已更新",
           failed: "操作失败，请稍后重试",
           load_failed: "无法加载数据字典",
