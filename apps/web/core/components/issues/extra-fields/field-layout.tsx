@@ -276,7 +276,7 @@ export function IssueFieldLayout({
         {/* 点整条标题栏都能收起；键盘操作走右侧箭头按钮 */}
         <div
           className={cn(
-            "flex min-h-[42px] items-center gap-2.5 bg-surface-2 px-4 py-2 text-14",
+            "flex min-h-9 items-center gap-2.5 bg-surface-2 px-4 py-1 text-14",
             !collapsed && "border-b border-subtle",
             group.collapsible && "cursor-pointer select-none"
           )}
