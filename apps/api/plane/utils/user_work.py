@@ -26,6 +26,11 @@ from django.utils import timezone
 from plane.db.models import (
     ApprovalAction,
     CaseReviewRecord,
+    CustomerRequirementReview,
+    CustomerRequirementReviewDecision,
+    CustomerRequirementReviewer,
+    CustomerRequirementReviewRoundStatus,
+    CustomerRequirementReviewStatus,
     IssueTransitionApprovalRecord,
     IssueTransitionRecord,
     PlanCase,
@@ -70,6 +75,7 @@ PENDING_SOURCES = (
     "tailoring_approval",
     "issue_approval",
     "requirement_change",
+    "customer_requirement_review",
     "work_item",
     "defect",
     "requirement",
@@ -82,7 +88,15 @@ PENDING_SOURCES = (
 #: 迭代 / 发布只有「我负责、未关闭」这一种待处理口径，没有「我处理过」的事件可取，不进已处理
 PROCESSED_SOURCES = tuple(key for key in PENDING_SOURCES if key not in ("cycle", "release"))
 #: 我发起的：固定来源，不受设置控制
-INITIATED_SOURCES = ("work_item", "defect", "requirement", "requirement_change", "issue_approval", "tailoring_approval")
+INITIATED_SOURCES = (
+    "work_item",
+    "defect",
+    "requirement",
+    "requirement_change",
+    "issue_approval",
+    "tailoring_approval",
+    "customer_requirement_review",
+)
 #: 测试三项默认关 —— 不是每个人都做测试，默认开会让待处理被几十条用例淹掉；
 #: 迭代 / 发布默认关 —— 摘要页「待处理队列」直达用，默认开会改变逾期 / 今天 / 本周等焦点卡的数字
 DEFAULT_OFF_SOURCES = frozenset({"case_execution", "case_review", "plan_review", "cycle", "release"})
@@ -734,6 +748,59 @@ def _pending_releases(ctx):
         )
 
 
+# 客户需求评审：一轮评审里每位评审人各给一次结论，口径同 utils/customer_requirement.py
+
+
+def _customer_review_status(review_status):
+    """评审中用中文 key（前端按它上蓝色），其余结论走通用的 approved / rejected。"""
+    label = CustomerRequirementReviewStatus(review_status).label
+    if review_status == CustomerRequirementReviewStatus.IN_REVIEW:
+        return _status(label, label)
+    return _status(review_status, label)
+
+
+def _customer_review_row(review, **extra):
+    requirement = review.requirement
+    return _row(
+        "customer_requirement_review",
+        requirement.id,
+        code=requirement.code,
+        title=requirement.title,
+        meta={
+            "round": review.round,
+            "requester": _user_name(review.submitted_by),
+            "requested_at": _iso(review.submitted_at),
+            "approval_type": review.approval_type,
+        },
+        owner=_project_owner(requirement.project),
+        project_id=str(requirement.project_id),
+        created_at=review.submitted_at,
+        **extra,
+    )
+
+
+_CUSTOMER_REVIEW_RELATED = ("review", "review__requirement", "review__requirement__project", "review__submitted_by")
+
+
+def _pending_customer_reviews(ctx):
+    queryset = CustomerRequirementReviewer.objects.filter(
+        reviewer_id=ctx.user_id,
+        decision=CustomerRequirementReviewDecision.PENDING,
+        review__status=CustomerRequirementReviewRoundStatus.IN_REVIEW,
+        review__deleted_at__isnull=True,
+        review__requirement__deleted_at__isnull=True,
+        review__requirement__current_review=F("review"),
+        review__workspace__slug=ctx.slug,
+        review__project_id__in=ctx.project_ids,
+    ).select_related(*_CUSTOMER_REVIEW_RELATED)
+    for row in queryset:
+        yield _customer_review_row(
+            row.review,
+            status=_customer_review_status(CustomerRequirementReviewStatus.IN_REVIEW),
+            action={"key": "customer_review", "role": "reviewer"},
+        )
+
+
 # ──────────────────────────────── 待处理 ────────────────────────────────
 
 
@@ -749,6 +816,8 @@ def build_pending_rows(slug, user_id, viewer, types):
         rows.extend(_pending_issue_approvals(ctx))
     if "requirement_change" in wanted:
         rows.extend(_pending_requirement_changes(ctx))
+    if "customer_requirement_review" in wanted:
+        rows.extend(_pending_customer_reviews(ctx))
     if wanted & {"work_item", "defect"}:
         rows.extend(_pending_issues(ctx, wanted))
     if "requirement" in wanted:
@@ -1049,6 +1118,32 @@ def _processed_plan_reviews(ctx, since):
         )
 
 
+def _processed_customer_reviews(ctx, since):
+    queryset = (
+        CustomerRequirementReviewer.objects.filter(
+            reviewer_id=ctx.user_id,
+            decided_at__gte=since,
+            review__deleted_at__isnull=True,
+            review__requirement__deleted_at__isnull=True,
+            review__workspace__slug=ctx.slug,
+            review__project_id__in=ctx.project_ids,
+        )
+        .exclude(decision=CustomerRequirementReviewDecision.PENDING)
+        .select_related(*_CUSTOMER_REVIEW_RELATED)
+    )
+    for row in queryset:
+        approved = row.decision == CustomerRequirementReviewDecision.APPROVED
+        yield _processed(
+            _customer_review_row(
+                row.review, status=_customer_review_status(row.review.requirement.review_status)
+            ),
+            row.decided_at,
+            "customer_review_approved" if approved else "customer_review_rejected",
+            comment=row.comment,
+            suffix=row.id,
+        )
+
+
 def build_processed_rows(slug, user_id, viewer, types, days):
     ctx = _ctx(slug, user_id, viewer)
     since = timezone.now() - timedelta(days=days)
@@ -1062,6 +1157,8 @@ def build_processed_rows(slug, user_id, viewer, types, days):
         rows.extend(_processed_issue_approvals(ctx, since))
     if "requirement_change" in wanted:
         rows.extend(_processed_requirement_changes(ctx, since))
+    if "customer_requirement_review" in wanted:
+        rows.extend(_processed_customer_reviews(ctx, since))
     if wanted & {"work_item", "defect"}:
         rows.extend(_processed_issues(ctx, since, wanted))
     if "requirement" in wanted:
@@ -1126,6 +1223,19 @@ def build_initiated_rows(slug, user_id, viewer, types):
             project_id__in=ctx.project_ids,
         ).select_related("project", "submitted_by")
         rows.extend(_tailoring_row(tailoring, status=_status("pending_sign")) for tailoring in queryset)
+    if "customer_requirement_review" in wanted:
+        queryset = CustomerRequirementReview.objects.filter(
+            workspace__slug=ctx.slug,
+            submitted_by_id=ctx.user_id,
+            status=CustomerRequirementReviewRoundStatus.IN_REVIEW,
+            requirement__deleted_at__isnull=True,
+            requirement__current_review=F("pk"),
+            project_id__in=ctx.project_ids,
+        ).select_related("requirement", "requirement__project", "submitted_by")
+        rows.extend(
+            _customer_review_row(review, status=_customer_review_status(CustomerRequirementReviewStatus.IN_REVIEW))
+            for review in queryset
+        )
     rows.sort(key=lambda row: row["created_at"] or timezone.now(), reverse=True)
     return _finalize(rows, ctx.today)
 

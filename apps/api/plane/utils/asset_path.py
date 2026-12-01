@@ -49,6 +49,7 @@ CATEGORY_SLUG_MAP: dict[str, Tuple[str, str]] = {
     "REQUIREMENTS_CATEGORY":      ("需求",     "requirements"),
     "STAGE_REVIEWS_CATEGORY":     ("阶段评审", "stage-reviews"),
     "RISKS_CATEGORY":             ("风险",     "risks"),
+    "CUSTOMER_REQUIREMENTS_CATEGORY": ("客户需求", "customer-requirements"),
     # 临时分类：业务实体未就绪时 FileAsset 先落入 ``_temp`` 子目录。
     # 用下划线前缀以与正式业务 slug 区分开。
     "TEMP_CATEGORY":              ("_temp",   "_temp"),
@@ -75,6 +76,7 @@ ENTITY_TO_CATEGORY: dict[str, str] = {
     "STAGE_REVIEW_COMMENT_DESCRIPTION": "STAGE_REVIEWS_CATEGORY",
     "RISK_FILE":                      "RISKS_CATEGORY",
     "RISK_COMMENT_DESCRIPTION":       "RISKS_CATEGORY",
+    "CUSTOMER_REQUIREMENT_FILE":      "CUSTOMER_REQUIREMENTS_CATEGORY",
 }
 
 

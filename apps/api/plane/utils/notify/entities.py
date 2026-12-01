@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from plane.db.models import (
     CaseReview,
+    CustomerRequirement,
     Cycle,
     Issue,
     IssueAssignee,
@@ -317,6 +318,33 @@ def _test_plan(entity_id):
     )
 
 
+def _customer_requirement(entity_id):
+    requirement = (
+        CustomerRequirement.objects.filter(pk=entity_id)
+        .select_related("project", "workspace", "current_review")
+        .first()
+    )
+    if not requirement:
+        return None
+    slug = requirement.workspace.slug
+    review = requirement.current_review
+    return EntityContext(
+        entity_type="customer_requirement",
+        entity_id=requirement.id,
+        workspace_id=requirement.workspace_id,
+        workspace_slug=slug,
+        project_id=requirement.project_id,
+        project_name=requirement.project.name,
+        title=f"{requirement.code} {requirement.title}".strip(),
+        url_path=f"/{slug}/projects/{requirement.project_id}/requirements/customer/{requirement.id}",
+        # 评审人只在提交那一刻有意义，由调用方随事件带进来（extra_roles）
+        roles={
+            "owner": _ids(requirement.owner_id),
+            "submitter": _ids(review.submitted_by_id if review else None),
+        },
+    )
+
+
 RESOLVERS = {
     "issue": _issue,
     "cycle": _cycle,
@@ -329,6 +357,7 @@ RESOLVERS = {
     "project_stage": _project_stage,
     "case_review": _case_review,
     "test_plan": _test_plan,
+    "customer_requirement": _customer_requirement,
 }
 
 

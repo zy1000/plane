@@ -15,6 +15,7 @@ export const USER_WORK_TYPES = [
   "tailoring_approval",
   "issue_approval",
   "requirement_change",
+  "customer_requirement_review",
   "work_item",
   "defect",
   "requirement",
@@ -39,6 +40,7 @@ export const USER_WORK_INITIATED_TYPES: TUserWorkType[] = [
   "requirement_change",
   "issue_approval",
   "tailoring_approval",
+  "customer_requirement_review",
 ];
 
 export type TUserWorkOwner = {
@@ -56,7 +58,17 @@ export type TUserWorkStatus = {
 };
 
 export type TUserWorkAction = {
-  key: "start_review" | "submit_for_approval" | "audit" | "approve" | "review" | "handle" | "sign" | "execute" | "recheck";
+  key:
+    | "start_review"
+    | "submit_for_approval"
+    | "audit"
+    | "approve"
+    | "review"
+    | "customer_review"
+    | "handle"
+    | "sign"
+    | "execute"
+    | "recheck";
   role: "leader" | "auditor" | "approver" | "reviewer" | "assignee" | "signer" | "executor";
 };
 
@@ -115,6 +127,8 @@ export type TUserWorkProcessedActionKey =
   | "change_rejected"
   | "tailoring_approved"
   | "tailoring_rejected"
+  | "customer_review_approved"
+  | "customer_review_rejected"
   | "executed"
   | "case_reviewed"
   | "rechecked";

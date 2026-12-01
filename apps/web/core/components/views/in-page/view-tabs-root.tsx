@@ -8,8 +8,10 @@ import { ManageViewsModal } from "./manage-views-modal";
 import { getProjectLocalFilterLabels } from "./mode-view";
 import { SaveViewModal } from "./save-view-modal";
 import type { TSaveViewInput, TViewSnapshot, TViewSnapshotKey, TViewSummaryRow, TViewTabsParams } from "./types";
-import { useViewTabs } from "./use-view-tabs";
+import { builtinTabId, useViewTabs } from "./use-view-tabs";
+import { ViewKindIconContext } from "./view-tab-parts";
 import { ViewTabsBar } from "./view-tabs-bar";
+import type { TViewBuiltinTab } from "./view-tabs-bar";
 
 type TViewTabsRootProps = TViewTabsParams & {
   /** 系统页签的名字，如「全部工作项」 */
@@ -79,6 +81,22 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
     }
   };
 
+  // 分了类的页面：每类一个固定页签，视图前用所属分类的图标
+  const kinds = params.kinds;
+  const builtins: TViewBuiltinTab[] | undefined = kinds?.kinds.map((kind) => ({
+    tabId: builtinTabId(kinds.kinds, kind.key),
+    label: kind.label,
+    icon: kind.icon,
+    isActive: tabs.activeViewId === null && kind.key === kinds.current,
+    onSelect: () => tabs.selectKind(kind.key),
+  }));
+  const getViewIcon = kinds
+    ? (view: IProjectView) => kinds.kinds.find((kind) => kind.key === kinds.kindOf(view))?.icon
+    : null;
+  /** 管理面板里那一行「系统页签」的名字 */
+  const builtinLabel = kinds ? kinds.kinds.map((kind) => kind.label).join("、") : allLabel;
+  const canShareToMode = tabs.canShareToMode && !params.disableShareToMode;
+
   const openCreate = () => setSaveModal({ mode: "create" });
   const openEdit = (view: IProjectView) => setSaveModal({ mode: "edit", view });
   /** 研发模式视图「另存为本项目视图」：先切到它，再按它现在的设置新建一个本项目视图 */
@@ -89,9 +107,11 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
   };
 
   return (
-    <>
+    <ViewKindIconContext.Provider value={getViewIcon}>
       <ViewTabsBar
         allLabel={allLabel}
+        builtins={builtins}
+        getViewIcon={getViewIcon ?? undefined}
         views={tabs.visibleViews}
         hiddenViews={tabs.hiddenViews}
         activeViewId={tabs.activeViewId}
@@ -133,7 +153,7 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         summary={summary}
         canPublish={tabs.canPublish}
         modeOption={
-          tabs.canShareToMode
+          canShareToMode
             ? {
                 name: tabs.mode.modeName,
                 followingCount: tabs.mode.followingCount,
@@ -148,7 +168,7 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
 
       <ManageViewsModal
         isOpen={isManageOpen}
-        allLabel={allLabel}
+        allLabel={builtinLabel}
         views={tabs.views}
         defaultViewId={tabs.defaultViewId}
         canCreate={tabs.canCreate}
@@ -187,6 +207,6 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         primaryButtonText={{ loading: "删除中", default: "删除" }}
         secondaryButtonText="取消"
       />
-    </>
+    </ViewKindIconContext.Provider>
   );
 });

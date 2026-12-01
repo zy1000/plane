@@ -50,6 +50,7 @@ PENDING_TYPES = (
     "tailoring_approval",
     "issue_approval",
     "requirement_change",
+    "customer_requirement_review",
     "case_review",
     "plan_review",
 )
@@ -66,6 +67,7 @@ ENTITY_LABELS = {
     "project_stage": "项目阶段",
     "case_review": "用例评审",
     "test_plan": "测试计划",
+    "customer_requirement": "客户需求",
 }
 TONE_AMBER = ("#fbf3df", "#835e0a")
 TONE_RED = ("#fbe9e5", "#a32d15")
@@ -118,6 +120,8 @@ def _pending_entry(slug, row):
         else:
             path = f"/{slug}/projects/{project_id}/requirements?tab=changes&cr={row['id']}"
         return row["key"], "待审批", label, path
+    if kind == "customer_requirement_review":
+        return row["key"], "待评审", label, f"/{slug}/projects/{project_id}/requirements/customer/{row['id']}"
     if kind == "case_review":
         # 一个评审下的用例合成一行
         path = f"/{slug}/products/{product_id}/testhub/caseManagementReviewDetail?review_id={meta.get('review_id')}"

@@ -7,6 +7,7 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
 // components
+import { customerRequirementDetailPath } from "@/components/customer-requirements/constants";
 import { reviewTailoringDetailPath, stageReviewDetailPath } from "@/components/reviews/routes";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -39,6 +40,9 @@ export const useOpenWorkRow = (workspaceSlug: string) => {
           return;
         case "tailoring_approval":
           if (row.project_id) navigate(reviewTailoringDetailPath(workspaceSlug, row.project_id, row.id));
+          return;
+        case "customer_requirement_review":
+          if (row.project_id) navigate(customerRequirementDetailPath(workspaceSlug, row.project_id, row.id));
           return;
         case "requirement":
           if (row.product_id) navigate(`/${workspaceSlug}/products/${row.product_id}/requirements?peek=${row.id}`);

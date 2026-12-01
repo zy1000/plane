@@ -22,8 +22,17 @@ import type { TRiskFormAttachments } from "./use-risk-form-attachments";
  * 弹窗左栏最后一个字段「附件」。没有文件时是一块虚线拖放框；有文件后是边框盒子，一行一个，
  * 盒子底部一条虚线「继续拖进来 / 点击上传」。整块都是拖放落点。
  * `locked`：新建后正在上传，不能再加也不能移除。
+ * `compact`：没有文件时只是一条 40px 的虚线框，不带图标和「可多选」（客户需求新建弹窗用）。
  */
-export const RiskFormAttachments = ({ state, locked }: { state: TRiskFormAttachments; locked: boolean }) => {
+export const RiskFormAttachments = ({
+  state,
+  locked,
+  compact = false,
+}: {
+  state: TRiskFormAttachments;
+  locked: boolean;
+  compact?: boolean;
+}) => {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState<TRiskAttachment | null>(null);
   const { getRootProps, getInputProps, isDragActive, open } = useRiskAttachmentDrop({
@@ -94,6 +103,15 @@ export const RiskFormAttachments = ({ state, locked }: { state: TRiskFormAttachm
               </button>
             )}
           </div>
+        ) : compact ? (
+          <button
+            type="button"
+            onClick={open}
+            disabled={locked}
+            className="flex h-10 w-full items-center justify-center rounded-lg border border-dashed border-subtle-1 bg-surface-2 text-13 text-secondary transition-colors hover:border-strong"
+          >
+            {dropHint}
+          </button>
         ) : (
           <button
             type="button"

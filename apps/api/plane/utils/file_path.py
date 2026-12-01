@@ -399,6 +399,17 @@ class _Resolver:
                 display_name=getattr(risk, "name", "") or "",
             )
 
+        if et == "CUSTOMER_REQUIREMENT_FILE":
+            customer_requirement = self._get_related(asset, "customer_requirement")
+            if customer_requirement is None:
+                return self._temp_node(parent_for_category=proj_node, asset=asset)
+            return self._get_or_create_node(
+                parent=cat_node,
+                entity_type="CUSTOMER_REQUIREMENT",
+                entity_id=customer_requirement.pk,
+                display_name=getattr(customer_requirement, "title", "") or "",
+            )
+
         if et == "RELEASE_FILE":
             release = self._get_related(asset, "release")
             if release is None:

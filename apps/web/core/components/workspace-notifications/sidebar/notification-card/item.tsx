@@ -13,6 +13,7 @@ import { cn, calculateTimeAgo, renderFormattedDate, renderFormattedTime, getFile
 // helpers
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 // hooks
+import { customerRequirementDetailPath } from "@/components/customer-requirements/constants";
 import { reviewTailoringDetailPath } from "@/components/reviews/routes";
 import { useWorkspaceNotifications } from "@/hooks/store/notifications";
 import { useNotification } from "@/hooks/store/notifications/use-notification";
@@ -60,6 +61,9 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
    */
   const reviewTailoring = notification?.data?.review_tailoring;
   const isTailoringNotification = Boolean(reviewTailoring);
+  /** 客户需求评审通知：同样没有 issueId，点开去那条需求的详情页 */
+  const customerRequirement = notification?.data?.customer_requirement;
+  const isCustomerRequirementNotification = Boolean(customerRequirement);
 
   const markRead = async () => {
     if (notification.read_at !== null) return;
@@ -89,6 +93,15 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
     await markRead();
     if (!reviewTailoring) return;
     router.push(reviewTailoringDetailPath(workspaceSlug, reviewTailoring.project_id, reviewTailoring.id));
+  };
+
+  /** 客户需求评审通知点开就去那条需求 */
+  const handleCustomerRequirementNotification = async () => {
+    if (isSnoozeStateModalOpen || customSnoozeModal) return;
+    setCurrentSelectedNotificationId(notificationId);
+    await markRead();
+    if (!customerRequirement) return;
+    router.push(customerRequirementDetailPath(workspaceSlug, customerRequirement.project_id, customerRequirement.id));
   };
 
   const handleNotificationIssuePeekOverview = async () => {
@@ -134,7 +147,9 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
           ? handleRequirementNotification
           : isTailoringNotification
             ? handleTailoringNotification
-            : handleNotificationIssuePeekOverview
+            : isCustomerRequirementNotification
+              ? handleCustomerRequirementNotification
+              : handleNotificationIssuePeekOverview
       }
     >
       {notification.read_at === null && (
@@ -180,6 +195,10 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
               {isTailoringNotification ? (
                 /* 裁剪表通知没有 issue，照原样渲染会剩一个孤零零的「-」 */
                 <>{reviewTailoring?.title}</>
+              ) : isCustomerRequirementNotification ? (
+                <>
+                  {customerRequirement?.code}&nbsp;{customerRequirement?.title}
+                </>
               ) : (
                 <>
                   {notification?.data?.issue?.identifier}-{notification?.data?.issue?.sequence_id}&nbsp;

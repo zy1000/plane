@@ -18,6 +18,7 @@ import {
   Rocket,
   SquareCheck,
   Table2,
+  UserRoundCheck,
 } from "lucide-react";
 import { CycleIcon } from "@plane/propel/icons";
 import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
@@ -40,6 +41,7 @@ export const WORK_TYPE_ORDER: TUserWorkType[] = [
   "issue_approval",
   "requirement_change",
   "tailoring_approval",
+  "customer_requirement_review",
   "work_item",
   "defect",
   "requirement",
@@ -56,6 +58,7 @@ export const WORK_TYPE_ICON: Record<TUserWorkType, ComponentType<{ className?: s
   issue_approval: GitBranch,
   requirement_change: FileDiff,
   tailoring_approval: Table2,
+  customer_requirement_review: UserRoundCheck,
   work_item: Layers,
   defect: Bug,
   requirement: FileText,
@@ -73,6 +76,7 @@ export const WORK_TYPE_ICON_CLASS: Record<TUserWorkType, string> = {
   issue_approval: "text-warning-primary",
   requirement_change: "text-[#7a5af8]",
   tailoring_approval: "text-accent-primary",
+  customer_requirement_review: "text-[#7a5af8]",
   work_item: "text-[#3f7fbf]",
   defect: "text-danger-primary",
   requirement: "text-[#7a5af8]",
@@ -97,8 +101,15 @@ export const WORK_SCOPES: Record<
   { actions: TUserWorkAction["key"][]; types: TUserWorkType[]; labelKey: string }
 > = {
   approve: {
-    actions: ["audit", "approve", "sign"],
-    types: ["review", "review_activity", "issue_approval", "requirement_change", "tailoring_approval"],
+    actions: ["audit", "approve", "sign", "customer_review"],
+    types: [
+      "review",
+      "review_activity",
+      "issue_approval",
+      "requirement_change",
+      "tailoring_approval",
+      "customer_requirement_review",
+    ],
     labelKey: "profile.work.summary.to_approve",
   },
   lead: {
@@ -238,6 +249,8 @@ const PROCESSED_ACTION_TONE: Record<TUserWorkProcessedActionKey, TPillTone> = {
   change_rejected: "red",
   tailoring_approved: "green",
   tailoring_rejected: "red",
+  customer_review_approved: "green",
+  customer_review_rejected: "red",
   executed: "blue",
   case_reviewed: "blue",
   rechecked: "blue",
@@ -314,6 +327,7 @@ export function rowContext(t: TTranslate, row: TUserWorkRow): string | null {
       return meta.requester
         ? t("profile.work.meta.submitted_by", { name: meta.requester, date: formatDay(meta.requested_at) })
         : null;
+    case "customer_requirement_review":
     case "tailoring_approval": {
       const parts: string[] = [];
       if (meta.round) parts.push(t("profile.work.meta.round", { round: meta.round }));

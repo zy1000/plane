@@ -1,0 +1,147 @@
+import type {
+  IUserLite,
+  TDataDictionary,
+  TDataDictionaryItemLite,
+  TRequirementApprovalType,
+  TRiskAttachment,
+} from "@plane/types";
+
+/**
+ * 客户需求（项目「需求」页里与研发需求并排的另一类视图）。后端口径见
+ * apps/api/plane/db/models/customer_requirement.py。
+ */
+
+export const CUSTOMER_REQUIREMENT_STATUSES = ["not_started", "initiated", "in_progress", "closed"] as const;
+export type TCustomerRequirementStatus = (typeof CUSTOMER_REQUIREMENT_STATUSES)[number];
+
+export const CUSTOMER_REQUIREMENT_REVIEW_STATUSES = ["draft", "in_review", "rejected", "approved"] as const;
+export type TCustomerRequirementReviewStatus = (typeof CUSTOMER_REQUIREMENT_REVIEW_STATUSES)[number];
+
+/** 一轮评审的结局；撤回的轮次留着记录，但不算结论 */
+export type TCustomerRequirementRoundStatus = "in_review" | "approved" | "rejected" | "withdrawn";
+export type TCustomerRequirementDecision = "pending" | "approved" | "rejected";
+
+/** 来源 / 需求类型 / 优先级 / 关闭原因：四本系统字典 */
+export const CUSTOMER_REQUIREMENT_DICTIONARY_FIELDS = ["source", "requirement_type", "priority", "close_reason"] as const;
+export type TCustomerRequirementDictionaryField = (typeof CUSTOMER_REQUIREMENT_DICTIONARY_FIELDS)[number];
+export type TCustomerRequirementOptions = Record<TCustomerRequirementDictionaryField, TDataDictionary | null>;
+
+/** 列表行：不带两段富文本 */
+export type TCustomerRequirement = {
+  id: string;
+  workspace: string;
+  project: string;
+  code: string;
+  title: string;
+  module_id: string | null;
+  owner_id: string | null;
+  owner_detail: IUserLite | null;
+  source_id: string | null;
+  source_detail: TDataDictionaryItemLite | null;
+  requirement_type_id: string | null;
+  requirement_type_detail: TDataDictionaryItemLite | null;
+  priority_id: string | null;
+  priority_detail: TDataDictionaryItemLite | null;
+  status: TCustomerRequirementStatus;
+  close_reason_id: string | null;
+  close_reason_detail: TDataDictionaryItemLite | null;
+  close_reason_note: string;
+  closed_at: string | null;
+  review_status: TCustomerRequirementReviewStatus;
+  /** 当前这一轮提交时选的评审人；草稿时为空 */
+  reviewer_ids: string[];
+  /** 当前这一轮是谁提交的：只有提交人能撤回 */
+  review_submitted_by: string | null;
+  /** 结论落定（已通过 / 不通过）的时间 */
+  reviewed_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TCustomerRequirementReviewer = {
+  id: string;
+  reviewer: string;
+  reviewer_detail: IUserLite | null;
+  decision: TCustomerRequirementDecision;
+  comment: string;
+  decided_at: string | null;
+};
+
+export type TCustomerRequirementReview = {
+  id: string;
+  round: number;
+  approval_type: TRequirementApprovalType;
+  required_count: number | null;
+  status: TCustomerRequirementRoundStatus;
+  submitted_by: string | null;
+  submitted_by_detail: IUserLite | null;
+  submitted_at: string;
+  concluded_at: string | null;
+  reviewers: TCustomerRequirementReviewer[];
+};
+
+export type TCustomerRequirementDetail = TCustomerRequirement & {
+  description_html: string;
+  acceptance_criteria_html: string;
+  current_review: TCustomerRequirementReview | null;
+};
+
+export type TCustomerRequirementActivity = {
+  id: string;
+  requirement: string;
+  actor: string | null;
+  actor_detail: IUserLite | null;
+  verb: string;
+  field: string | null;
+  old_value: string | null;
+  new_value: string | null;
+  comment: string;
+  extra: Record<string, unknown>;
+  created_at: string;
+};
+
+/** 新建 / 部分更新。状态、评审、关闭原因各有自己的动作接口，不从这里改 */
+export type TCustomerRequirementWritePayload = {
+  title: string;
+  description_html: string;
+  acceptance_criteria_html?: string;
+  module_id?: string | null;
+  owner_id?: string | null;
+  source_id?: string | null;
+  requirement_type_id?: string | null;
+  priority_id?: string | null;
+};
+
+export type TCustomerRequirementStatusPayload = {
+  status: TCustomerRequirementStatus;
+  /** 改成已关闭时必填 */
+  close_reason_id?: string | null;
+  close_reason_note?: string;
+};
+
+/** none 时 reviewer_ids 为空；n_of_m 时 required_count 在 1..reviewer_ids.length */
+export type TCustomerRequirementSubmitReviewPayload = {
+  approval_type: TRequirementApprovalType;
+  required_count: number | null;
+  reviewer_ids: string[];
+};
+
+export type TCustomerRequirementDecisionPayload = {
+  /** 评审人打开页面时看到的那一轮：后端比对，轮次已经换了就拒绝（内容可能改过） */
+  review_id: string;
+  decision: Exclude<TCustomerRequirementDecision, "pending">;
+  /** 不通过时必填 */
+  comment?: string;
+};
+
+/** 批量操作逐条判定：不符合条件的跳过并说明原因 */
+export type TCustomerRequirementSkipped = { id: string; code: string; reason: string; message: string };
+export type TCustomerRequirementBulkResult = {
+  results: TCustomerRequirement[];
+  skipped: TCustomerRequirementSkipped[];
+};
+
+/** 附件的形状与风险附件一致，附件区组件直接共用 */
+export type TCustomerRequirementAttachment = TRiskAttachment;

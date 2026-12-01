@@ -133,8 +133,45 @@ SYSTEM_DICTIONARIES = (
         "description": "成员是干什么的。审批人、评审负责人按角色找人；权限组绑定角色后，挂着该角色的成员自动拥有该组权限。",
         "items": (),
     },
+    # ---- 客户需求（项目「需求」页的客户需求视图）。名字带「客户需求」前缀：模板中心已有一个「需求类型」。
+    # 这四本没有 seed 迁移，靠 ensure_system_dictionaries 在第一次用到时补上。
+    # items 里写成 (值, 颜色) 的会带预设色；is_colored 是字典的彩色开关 ----
+    {
+        "key": "customer_requirement_source",
+        "name": "客户需求来源",
+        "description": "",
+        "items": ("竞品", "研发", "测试", "标书", "客户反馈", "售前", "其他"),
+    },
+    {
+        "key": "customer_requirement_type",
+        "name": "客户需求类型",
+        "description": "",
+        "items": ("功能需求", "安全需求", "技术需求", "认证需求", "体验优化"),
+    },
+    {
+        "key": "customer_requirement_priority",
+        "name": "客户需求优先级",
+        "description": "",
+        "is_colored": True,
+        "items": (("高", "red"), ("中", "amber"), ("低", "gray")),
+    },
+    {
+        "key": "customer_requirement_close_reason",
+        "name": "客户需求关闭原因",
+        "description": "",
+        "items": ("已完成", "重复", "不做", "已取消"),
+    },
 )
 SYSTEM_DICTIONARY_KEYS = tuple(spec["key"] for spec in SYSTEM_DICTIONARIES)
+
+# CustomerRequirement 字段 -> 系统字典 key。序列化器校验、选项接口共用。
+# 这四个字段的外键是 SET_NULL：字典值被删时需求上置空，不挡删除，所以不进引用检查。
+CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS = {
+    "source": "customer_requirement_source",
+    "requirement_type": "customer_requirement_type",
+    "priority": "customer_requirement_priority",
+    "close_reason": "customer_requirement_close_reason",
+}
 
 # Product 字段 -> 系统字典 key。ProductSerializer 校验、删除前引用检查、测试 helper 三处共用。
 PRODUCT_DICTIONARY_FIELD_KEYS = {
@@ -205,6 +242,7 @@ def ensure_system_dictionaries(workspace):
                         "name": name,
                         "description": spec["description"],
                         "is_system": True,
+                        "is_colored": spec.get("is_colored", False),
                         "sort_order": (index + 1) * SORT_ORDER_STEP,
                     },
                 )
@@ -216,9 +254,14 @@ def ensure_system_dictionaries(workspace):
                                 dictionary=dictionary,
                                 workspace=workspace,
                                 label=label,
+                                color=color,
                                 sort_order=(position + 1) * SORT_ORDER_STEP,
                             )
-                            for position, label in enumerate(spec["items"])
+                            for position, (label, color) in enumerate(
+                                # 预置值写成 "值" 或 ("值", "颜色")
+                                (item, "") if isinstance(item, str) else item
+                                for item in spec["items"]
+                            )
                         ]
                     )
         except IntegrityError:

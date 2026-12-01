@@ -34,7 +34,7 @@ import { RequirementPeekOverview } from "@/components/requirements/requirement-d
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { ViewTabsRoot, getFilterPropertyLabels, getFilterSummaryRow } from "@/components/views/in-page";
-import type { TViewSnapshot, TViewSummaryRow } from "@/components/views/in-page";
+import type { TViewKindsParams, TViewSnapshot, TViewSummaryRow } from "@/components/views/in-page";
 import { useProductSets } from "@/hooks/store/use-product-sets";
 import { useProducts } from "@/hooks/store/use-products";
 import { useProject } from "@/hooks/store/use-project";
@@ -77,7 +77,14 @@ const requirementService = new RequirementService();
 /** 类型页签的 URL 参数。view / type 已分别被页内视图与筛选占用 */
 const REQUIREMENT_TYPE_PARAM = "req_type";
 
-export const ProjectRequirementsPage = observer(function ProjectRequirementsPage() {
+type TProjectRequirementsPageProps = {
+  /** 需求页的两类需求（研发 / 客户）：页签栏每类一个固定页签，见 project-requirements-root.tsx */
+  viewKinds?: TViewKindsParams;
+};
+
+export const ProjectRequirementsPage = observer(function ProjectRequirementsPage({
+  viewKinds,
+}: TProjectRequirementsPageProps) {
   const { t } = useTranslation();
   const { workspaceSlug, projectId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -302,12 +309,14 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
       const hidden = (snapshot.display_properties as unknown as TRequirementViewDisplayProperties | undefined)
         ?.hidden_columns;
       const visibleCount = TOGGLEABLE_COLUMNS.length - (hidden?.length ?? 0);
-      return [
+      const rows: TViewSummaryRow[] = [
         getFilterSummaryRow(snapshot.rich_filters, getFilterPropertyLabels(filter)),
         { kind: "properties", label: "显示列", text: `${visibleCount} 列` },
       ];
+      // 视图记住它看的是哪一类需求
+      return viewKinds ? [{ kind: "scope", label: "需求分类", text: "研发需求" }, ...rows] : rows;
     },
-    [filter]
+    [filter, viewKinds]
   );
 
   const urlPeekRequirementId = searchParams.get("peek");
@@ -496,6 +505,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
           compareKeys={["rich_filters", "display_properties"]}
           applyOnMount={!hasInitialUrlFilters}
           getSummary={getViewSummary}
+          kinds={viewKinds}
           trailing={
             <div className="flex items-center gap-3">
               <ProjectRequirementTypeTabs

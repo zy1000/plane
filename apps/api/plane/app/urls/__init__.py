@@ -40,6 +40,7 @@ from .issue_scheme import urlpatterns as issue_scheme_urls
 from .qa import urlpatterns as qa_urls
 from .project_stage import urlpatterns as project_stage_urls
 from .risk import urlpatterns as risk_urls
+from .customer_requirement import urlpatterns as customer_requirement_urls
 from .filestore import urlpatterns as filestore_urls
 from .changelog import urlpatterns as changelog_urls
 from .workflow import urlpatterns as workflow_urls
@@ -85,6 +86,7 @@ urlpatterns = [
     *qa_urls,
     *project_stage_urls,
     *risk_urls,
+    *customer_requirement_urls,
     *filestore_urls,
     *changelog_urls,
     *workflow_urls,

@@ -58,6 +58,13 @@ export type TNotificationData = {
     status: string;
     revision: number;
   };
+  /** 客户需求评审通知专用（提交评审给评审人、出结论给提交人）。项目级，project 不为空 */
+  customer_requirement?: {
+    id: string;
+    project_id: string;
+    code: string;
+    title: string;
+  };
 };
 
 export type TNotification = {

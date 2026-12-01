@@ -56,6 +56,22 @@ export const ADDITIONAL_NOTIFICATION_CONTENT_MAP: TNotificationContentMap = {
     value: newValue || null,
     showConnector: true,
   }),
+  // 客户需求评审。newValue 是「编号 标题」，由后端拼好
+  customer_requirement_review_request: ({ newValue }) => ({
+    action: "提交了客户需求评审，等待你评审",
+    value: newValue || null,
+    showConnector: true,
+  }),
+  customer_requirement_review_approved: ({ newValue }) => ({
+    action: "评审通过了客户需求",
+    value: newValue || null,
+    showConnector: true,
+  }),
+  customer_requirement_review_rejected: ({ newValue }) => ({
+    action: "评审未通过客户需求",
+    value: newValue || null,
+    showConnector: true,
+  }),
 };
 
 // Fallback action renderer for fields not in the map

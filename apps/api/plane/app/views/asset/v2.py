@@ -596,6 +596,12 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 {"error": "You do not have permission to update this asset."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        # 同 ProjectAssetEndpoint.patch：有专属接口的附件不许从通用入口标记上传 / 改属性
+        if asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+            return Response(
+                {"error": "This asset must be updated through its own endpoint."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -853,10 +859,13 @@ class AssetRestoreEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-#: 有专属删除接口的附件类型：通用项目资产删除对它们一律拒绝（见 ProjectAssetEndpoint.delete）
+#: 有专属接口的附件类型：通用项目资产接口对它们的删除、标记上传 / 改属性一律拒绝
+#: （见 ProjectAssetEndpoint.patch / delete）。这些附件各自按细粒度权限鉴权，有的还带内容变更规则
+#: （客户需求附件：评审中不能动、已通过后改动要退回草稿），通用入口只认项目成员，放过去就绕开了
 DEDICATED_DELETE_ENTITY_TYPES = (
     FileAsset.EntityTypeContext.RISK_FILE,
     FileAsset.EntityTypeContext.STAGE_REVIEW_FILE,
+    FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE,
 )
 
 
@@ -1008,6 +1017,12 @@ class ProjectAssetEndpoint(BaseAPIView):
         asset = FileAsset.objects.get(
             id=pk, workspace__slug=slug, project_id=project_id
         )
+        # 风险 / 阶段评审 / 客户需求附件各有自己的「标记已上传」接口，不走这个通用入口
+        if asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+            return Response(
+                {"error": "This asset must be updated through its own endpoint."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata

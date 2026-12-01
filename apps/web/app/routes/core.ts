@@ -515,6 +515,14 @@ export const coreRoutes: RouteConfigEntry[] = [
             ]
           ),
 
+          // Customer Requirements（客户需求）：列表在项目「需求」页的客户需求视图里，这里只有独立详情页。
+          // 地址挂在 /requirements/ 下面，项目导航的「需求」才会跟着高亮
+          layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/requirements/(customer)/layout.tsx", [
+            route(
+              ":workspaceSlug/projects/:projectId/requirements/customer/:requirementId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/requirements/(customer)/[requirementId]/page.tsx"
+            ),
+          ]),
           // Risks（项目风险）：列表 + 独立详情页（抽屉与详情页共用一个组件）
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/risks/(list)/layout.tsx", [
             route(

@@ -7,5 +7,7 @@ export * from "./project-requirement-type-filter";
 export * from "./project-requirements-columns";
 export * from "./project-requirements-grid";
 export * from "./project-requirements-page";
+export * from "./project-requirements-root";
+export * from "./requirement-view-kinds";
 export * from "./scope-requirements-section";
 export * from "./unlink-confirm-modal";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Blend, Columns3, ListFilter, Rows3, User, Users, X } from "lucide-react";
+import { AlertTriangle, Blend, Columns3, ListFilter, Rows3, Tag, User, Users, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { EViewAccess } from "@plane/types";
@@ -48,6 +48,7 @@ const SUMMARY_ICONS: Record<TViewSummaryRow["kind"], LucideIcon> = {
   filters: ListFilter,
   layout: Rows3,
   properties: Columns3,
+  scope: Tag,
 };
 
 const SummaryRow = ({ row, blockedLabels }: { row: TViewSummaryRow; blockedLabels: string[] }) => {

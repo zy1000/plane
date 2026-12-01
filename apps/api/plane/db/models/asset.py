@@ -167,6 +167,7 @@ class FileAsset(BaseModel):
         STAGE_REVIEW_COMMENT_DESCRIPTION = "STAGE_REVIEW_COMMENT_DESCRIPTION"
         RISK_FILE = "RISK_FILE"
         RISK_COMMENT_DESCRIPTION = "RISK_COMMENT_DESCRIPTION"
+        CUSTOMER_REQUIREMENT_FILE = "CUSTOMER_REQUIREMENT_FILE"
 
     # 大网 / 小网归属：新建时 save() 按当前用户归属填，复制时显式继承源文件；存量全部小网
     network_zone = models.CharField(
@@ -235,6 +236,9 @@ class FileAsset(BaseModel):
     )
     risk_comment = models.ForeignKey(
         "db.RiskComment", on_delete=models.CASCADE, null=True, related_name="assets"
+    )
+    customer_requirement = models.ForeignKey(
+        "db.CustomerRequirement", on_delete=models.CASCADE, null=True, related_name="assets"
     )
     entity_type = models.CharField(max_length=255, null=True, blank=True)
     entity_identifier = models.CharField(max_length=255, null=True, blank=True)

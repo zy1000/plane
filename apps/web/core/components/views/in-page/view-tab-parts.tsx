@@ -1,3 +1,5 @@
+import { createContext, useContext } from "react";
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { ViewsIcon } from "@plane/propel/icons";
 import { EIssueLayoutTypes } from "@plane/types";
@@ -27,9 +29,18 @@ export const getViewUnderlineTabClassName = (isActive: boolean) =>
       : "font-medium text-secondary hover:text-primary hover:after:bg-layer-3"
   );
 
-/** 视图前的图标取它记住的布局；没有布局的（需求页）用列表图标 */
+/**
+ * 一页里并存几类数据时（需求页），视图前的图标改用它所属分类的图标 —— 由 ViewTabsRoot 提供，
+ * 「更多」浮层、管理面板里的列表不用各自传一遍。
+ */
+export const ViewKindIconContext = createContext<((view: IProjectView) => ReactNode) | null>(null);
+
+/** 视图前的图标取它记住的布局；没有布局的（需求页）用列表图标；分了类的页面用分类图标 */
 export const ViewLayoutIcon = ({ view, className }: { view: IProjectView; className?: string }) => {
+  const kindIcon = useContext(ViewKindIconContext)?.(view);
   const layout = view.display_filters?.layout;
+  if (kindIcon)
+    return <span className={cn("grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5", className)}>{kindIcon}</span>;
   return (
     <IssueLayoutIcon
       layout={layout && LAYOUTS.has(layout) ? layout : EIssueLayoutTypes.LIST}
@@ -46,12 +57,24 @@ type TViewTabContentProps = {
   withChevron?: boolean;
   /** 研发模式视图：名字后面带模式小方块 */
   isModeView?: boolean;
+  /** 分了类的页面：用分类图标顶替「视图」图标 */
+  icon?: ReactNode;
 };
 
 /** 名字前统一放「视图」图标（不按布局区分），颜色跟文字走 */
-export const ViewTabContent = ({ label, isDirty = false, withChevron = false, isModeView = false }: TViewTabContentProps) => (
+export const ViewTabContent = ({
+  label,
+  isDirty = false,
+  withChevron = false,
+  isModeView = false,
+  icon,
+}: TViewTabContentProps) => (
   <>
-    <ViewsIcon className="size-3.5 shrink-0" />
+    {icon ? (
+      <span className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5">{icon}</span>
+    ) : (
+      <ViewsIcon className="size-3.5 shrink-0" />
+    )}
     <span className="max-w-[180px] truncate">{label}</span>
     {isModeView && <ModeViewBadge />}
     {isDirty && <span className="size-[7px] shrink-0 rounded-full bg-warning-primary" aria-label="有未保存的更改" />}

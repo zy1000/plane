@@ -102,6 +102,7 @@ export function ProfileFocusMetrics({ userProfile }: Props) {
     [workTypeLabel(t, "issue_approval"), pending.by_type.issue_approval ?? 0],
     [workTypeLabel(t, "requirement_change"), pending.by_type.requirement_change ?? 0],
     [workTypeLabel(t, "tailoring_approval"), pending.by_type.tailoring_approval ?? 0],
+    [workTypeLabel(t, "customer_requirement_review"), pending.by_type.customer_requirement_review ?? 0],
   ]);
   const leadBreakdown = parts([
     [t("stage_review.status.not_started"), action("start_review")],

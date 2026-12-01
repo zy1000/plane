@@ -30,6 +30,17 @@ type TRequirementApprovalRuleFieldsProps = {
   approversHelp?: string;
   /** 可选的规则子集；不传是全部四条 */
   approvalTypes?: TRequirementApprovalType[];
+  /** 换个叫法（客户需求叫「评审人」「无需评审」）；没给的沿用研发需求的文案 */
+  texts?: TRequirementApprovalRuleTexts;
+};
+
+export type TRequirementApprovalRuleTexts = {
+  approvers?: string;
+  addApprover?: string;
+  approversNotNeeded?: string;
+  /** 规则卡片的标题 / 说明，按规则覆盖（n_of_m 的说明带人数，不支持覆盖） */
+  cardTitles?: Partial<Record<TRequirementApprovalType, string>>;
+  cardDescriptions?: Partial<Record<Exclude<TRequirementApprovalType, "n_of_m">, string>>;
 };
 
 /** 标签在上、控件在下：13 号中粗字，必填红星 */
@@ -59,6 +70,7 @@ export function RequirementApprovalRuleFields({
   className,
   approversHelp,
   approvalTypes = DEFAULT_APPROVAL_TYPES,
+  texts,
 }: TRequirementApprovalRuleFieldsProps) {
   const { t } = useTranslation();
   const isApproverDisabled = approvalType === "none";
@@ -113,11 +125,9 @@ export function RequirementApprovalRuleFields({
         </span>
       ))}
       <span className="px-1 text-13 text-placeholder">
-        {t(
-          isApproverDisabled
-            ? "workspace_products.requirements.approval.approvers_not_needed"
-            : "workspace_products.requirements.approval.add_approver"
-        )}
+        {isApproverDisabled
+          ? (texts?.approversNotNeeded ?? t("workspace_products.requirements.approval.approvers_not_needed"))
+          : (texts?.addApprover ?? t("workspace_products.requirements.approval.add_approver"))}
       </span>
     </span>
   );
@@ -126,7 +136,7 @@ export function RequirementApprovalRuleFields({
     <div className={cn("flex flex-col gap-5", className)}>
       <div>
         <ApprovalFieldLabel required={!isApproverDisabled}>
-          {t("workspace_products.requirements.fields.approvers")}
+          {texts?.approvers ?? t("workspace_products.requirements.fields.approvers")}
         </ApprovalFieldLabel>
         <MemberDropdown
           multiple
@@ -182,7 +192,7 @@ export function RequirementApprovalRuleFields({
                       isSelected ? "border-[5px] border-accent-strong" : "border-[1.5px] border-strong"
                     )}
                   />
-                  {t(`${CARD_I18N_PREFIX}.${value}`)}
+                  {texts?.cardTitles?.[value] ?? t(`${CARD_I18N_PREFIX}.${value}`)}
                 </span>
                 {value === "n_of_m" && (
                   <span
@@ -223,7 +233,7 @@ export function RequirementApprovalRuleFields({
                 <span className="pl-6 text-12 text-tertiary">
                   {value === "n_of_m"
                     ? t(`${CARD_I18N_PREFIX}_desc.n_of_m`, { total, count })
-                    : t(`${CARD_I18N_PREFIX}_desc.${value}`)}
+                    : (texts?.cardDescriptions?.[value] ?? t(`${CARD_I18N_PREFIX}_desc.${value}`))}
                 </span>
               </div>
             );

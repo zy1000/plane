@@ -8,10 +8,12 @@ import type { IProjectView } from "@plane/types";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { isModeView, useModeViewContext } from "./mode-view";
-import type { TSaveViewInput, TViewSnapshot, TViewSnapshotKey, TViewTabsParams } from "./types";
-import { DEFAULT_VIEW_ALL, useViewTabPreferences } from "./use-view-tab-preferences";
+import type { TSaveViewInput, TViewKind, TViewSnapshot, TViewSnapshotKey, TViewTabsParams } from "./types";
+import { useViewTabPreferences } from "./use-view-tab-preferences";
 
 const ACTIVE_ALL = "all";
+/** 分了类的页面里，第一类之外的固定页签在偏好 / 本地存储里的值：kind:<key> */
+const KIND_PREFIX = "kind:";
 const DEFAULT_COMPARE_KEYS: TViewSnapshotKey[] = ["rich_filters", "display_filters", "display_properties"];
 
 const getStorageKey = (projectId: string, scope: string) => `plane:view-tabs:${projectId}:${scope}:active`;
@@ -25,14 +27,28 @@ const readStoredActive = (projectId: string, scope: string): string | null => {
   }
 };
 
-const writeStoredActive = (projectId: string, scope: string, viewId: string | null) => {
+/** `tabId`：视图 id，或固定页签的存储值（"all" / kind:<key>） */
+const writeStoredActive = (projectId: string, scope: string, tabId: string) => {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(getStorageKey(projectId, scope), viewId ?? ACTIVE_ALL);
+    window.localStorage.setItem(getStorageKey(projectId, scope), tabId);
   } catch {
     // 隐私模式等场景写不进去就算了，只影响下次进页停在哪个页签
   }
 };
+
+/**
+ * 固定页签在偏好（default_view_id）和本地存储里的值。没分类的页面只有「全部」一个，值是 "all"；
+ * 分了类的页面第一类沿用 "all"（老数据不用迁），其余是 kind:<key>。
+ */
+export const builtinTabId = (kinds: TViewKind[] | undefined, key: string | undefined) =>
+  !kinds || !key || kinds[0]?.key === key ? ACTIVE_ALL : `${KIND_PREFIX}${key}`;
+
+/**
+ * 换分类时页面会把内容整块换掉（页签栏跟着重挂）。要应用哪个页签先记在这里，
+ * 换上来的页签栏初始化时取走：否则它会按「默认视图 > 上次停留」重新算，不一定是用户刚点的那个。
+ */
+const pendingHandoffs = new Map<string, string>();
 
 /** 浅去掉 null / undefined，group_by: null 与缺省视为同一回事 */
 const normalizePart = (value: unknown): Record<string, unknown> => {
@@ -72,6 +88,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
     compareKeys = DEFAULT_COMPARE_KEYS,
     applyOnMount = false,
     ready = true,
+    kinds: kindsParams,
   } = params;
   // store hooks
   const { getScopedProjectViews, fetchViews, createView, updateView, deleteView } = useProjectView();
@@ -95,38 +112,93 @@ export const useViewTabs = (params: TViewTabsParams) => {
   const views = getScopedProjectViews(projectId, scope);
   const isReady = !!views && preferences.isLoaded;
 
-  // 进页：URL 指定的视图 > 自己设的默认视图（设了就每次都开它）> 上次停留的页签 > 「全部」
+  const kindsRef = useRef(kindsParams);
+  kindsRef.current = kindsParams;
+  /** 这个页面实例自己的固定页签（没分类的页面就是「全部」）在存储里的值 */
+  const ownBuiltinId = builtinTabId(kindsParams?.kinds, kindsParams?.current);
+  const instanceKey = `${projectId}__${scope}`;
+
+  /** 页签（视图 id 或固定页签的存储值）属于哪一类；没分类的页面、认不出来的页签返回 null */
+  const kindOfTab = useCallback(
+    (tabId: string): string | null => {
+      const config = kindsRef.current;
+      if (!config) return null;
+      if (tabId === ACTIVE_ALL) return config.kinds[0]?.key ?? null;
+      if (tabId.startsWith(KIND_PREFIX)) {
+        const key = tabId.slice(KIND_PREFIX.length);
+        return config.kinds.some((kind) => kind.key === key) ? key : null;
+      }
+      const view = views?.find((item) => item.id === tabId);
+      return view ? config.kindOf(view) : null;
+    },
+    [views]
+  );
+
+  /** 去另一类：记下要应用的页签，让页面把内容换过去（换上来的页签栏接着应用它） */
+  const switchKind = useCallback(
+    (kind: string, tabId: string) => {
+      pendingHandoffs.set(instanceKey, tabId);
+      writeStoredActive(projectId, scope, tabId);
+      kindsRef.current?.onSwitch(kind);
+    },
+    [instanceKey, projectId, scope]
+  );
+
+  // 进页：换分类时交接过来的页签 > URL 指定的视图 > 自己设的默认视图（设了就每次都开它）> 上次停留的页签 > 固定页签
   useEffect(() => {
-    const key = `${projectId}__${scope}`;
-    if (!views || !preferences.isLoaded || initializedKeyRef.current === key) return;
-    initializedKeyRef.current = key;
+    if (!views || !preferences.isLoaded || initializedKeyRef.current === instanceKey) return;
+    initializedKeyRef.current = instanceKey;
+
+    const config = kindsRef.current;
+    const isView = (id: string | null | undefined): id is string => !!id && views.some((view) => view.id === id);
+    const isBuiltin = (id: string | null | undefined): id is string =>
+      !!id && (id === ACTIVE_ALL || (!!config && kindOfTab(id) !== null && id.startsWith(KIND_PREFIX)));
+    const isTab = (id: string | null | undefined): id is string => isView(id) || isBuiltin(id);
 
     const stored = readStoredActive(projectId, scope);
+    const handoff = pendingHandoffs.get(instanceKey);
+    pendingHandoffs.delete(instanceKey);
     const requested = readRequestedViewId();
     const defaultId = preferences.defaultViewId;
-    let next: string | null = null;
-    /** 进页要应用的：视图 id、ACTIVE_ALL（清掉筛选回到「全部」）或 null（什么都不动） */
-    let pendingApply: string | null = null;
-    if (requested && views.some((view) => view.id === requested)) {
-      next = requested;
-      pendingApply = requested;
-      writeStoredActive(projectId, scope, requested);
-    } else if (defaultId === DEFAULT_VIEW_ALL) {
-      next = null;
-      // 上次停在别的视图：它的筛选还留在页面上，清掉才真是「全部」；本来就在「全部」则保留手动筛的条件
-      pendingApply = stored && stored !== ACTIVE_ALL ? ACTIVE_ALL : null;
-    } else if (defaultId && views.some((view) => view.id === defaultId)) {
-      next = defaultId;
-      pendingApply = defaultId;
-    } else if (stored === ACTIVE_ALL) {
-      next = null;
-    } else if (stored && views.some((view) => view.id === stored)) {
-      next = stored;
-      pendingApply = applyOnMount ? stored : null;
+
+    /** 候选页签，靠前的优先：[页签, 进页要不要把它应用到页面] */
+    const candidates: [string, boolean][] = [];
+    if (isTab(handoff)) candidates.push([handoff, true]);
+    if (isView(requested)) candidates.push([requested, true]);
+    if (isTab(defaultId)) {
+      // 默认是固定页签：上次停在别的页签，它的筛选还留在页面上，清掉才真是固定页签；本来就在它上面则保留手动筛的条件
+      candidates.push([defaultId, isView(defaultId) || (!!stored && stored !== defaultId)]);
     }
-    setActiveViewId(next);
-    pendingApplyRef.current = pendingApply;
-  }, [views, preferences.isLoaded, preferences.defaultViewId, projectId, scope, applyOnMount]);
+    if (isTab(stored)) candidates.push([stored, isView(stored) && applyOnMount]);
+
+    // 地址里指定了分类：只认本类的页签，别的类的默认视图 / 上次停留不算
+    const chosen = candidates.find(([id]) => !config?.locked || kindOfTab(id) === config.current) ?? [
+      ownBuiltinId,
+      false,
+    ];
+    const [tabId, shouldApply] = chosen;
+    const targetKind = kindOfTab(tabId);
+    if (config && targetKind && targetKind !== config.current) {
+      // 要停的页签属于另一类：先把页面换过去，由那边的页签栏应用
+      initializedKeyRef.current = undefined;
+      switchKind(targetKind, tabId);
+      return;
+    }
+    if (tabId === requested) writeStoredActive(projectId, scope, tabId);
+    setActiveViewId(isView(tabId) ? tabId : null);
+    pendingApplyRef.current = shouldApply ? (isView(tabId) ? tabId : ACTIVE_ALL) : null;
+  }, [
+    views,
+    preferences.isLoaded,
+    preferences.defaultViewId,
+    projectId,
+    scope,
+    applyOnMount,
+    instanceKey,
+    kindOfTab,
+    ownBuiltinId,
+    switchKind,
+  ]);
 
   useEffect(() => {
     if (!ready || !views || !pendingApplyRef.current) return;
@@ -220,12 +292,27 @@ export const useViewTabs = (params: TViewTabsParams) => {
   // actions
   const selectView = useCallback(
     (viewId: string | null) => {
-      setActiveViewId(viewId);
-      writeStoredActive(projectId, scope, viewId);
       const view = viewId ? views?.find((item) => item.id === viewId) : null;
+      const config = kindsRef.current;
+      if (config && view && config.kindOf(view) !== config.current) {
+        switchKind(config.kindOf(view), view.id);
+        return;
+      }
+      setActiveViewId(viewId);
+      writeStoredActive(projectId, scope, viewId ?? ownBuiltinId);
       apply(view ? snapshotOfView(view) : null);
     },
-    [apply, projectId, scope, views]
+    [apply, ownBuiltinId, projectId, scope, switchKind, views]
+  );
+
+  /** 点某一类的固定页签：本类的就回到固定页签，别的类的换过去 */
+  const selectKind = useCallback(
+    (kind: string) => {
+      const config = kindsRef.current;
+      if (!config || kind === config.current) selectView(null);
+      else switchKind(kind, builtinTabId(config.kinds, kind));
+    },
+    [selectView, switchKind]
   );
 
   const buildPayload = useCallback((): Partial<IProjectView> => {
@@ -316,6 +403,11 @@ export const useViewTabs = (params: TViewTabsParams) => {
           display_filters: cloneDeep(view.display_filters),
           display_properties: cloneDeep(view.display_properties),
         });
+        const config = kindsRef.current;
+        if (config && config.kindOf(created) !== config.current) {
+          switchKind(config.kindOf(created), created.id);
+          return;
+        }
         setActiveViewId(created.id);
         writeStoredActive(projectId, scope, created.id);
         apply(snapshotOfView(created));
@@ -323,7 +415,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
         toastError("视图没有复制成功，请重试");
       }
     },
-    [apply, createView, projectId, scope, workspaceSlug]
+    [apply, createView, projectId, scope, switchKind, workspaceSlug]
   );
 
   const toggleViewAccess = useCallback(
@@ -372,6 +464,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
     defaultViewId: preferences.defaultViewId,
     isViewInBar,
     selectView,
+    selectKind,
     saveActiveView,
     discardChanges,
     createViewFromCurrent,

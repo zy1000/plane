@@ -228,3 +228,14 @@ from .risk import (
     RiskStrategy,
     RiskSyncStatus,
 )
+from .customer_requirement import (
+    CustomerRequirement,
+    CustomerRequirementActivity,
+    CustomerRequirementModule,
+    CustomerRequirementReview,
+    CustomerRequirementReviewDecision,
+    CustomerRequirementReviewer,
+    CustomerRequirementReviewRoundStatus,
+    CustomerRequirementReviewStatus,
+    CustomerRequirementStatus,
+)

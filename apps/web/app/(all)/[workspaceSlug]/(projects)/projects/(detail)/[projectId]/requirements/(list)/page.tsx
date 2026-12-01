@@ -4,6 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import { ProjectRequirementsPage } from "@/components/projects/requirements";
+import { ProjectRequirementsRoot } from "@/components/projects/requirements";
 
-export default ProjectRequirementsPage;
+export default ProjectRequirementsRoot;

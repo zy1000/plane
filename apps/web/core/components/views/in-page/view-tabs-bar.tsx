@@ -18,8 +18,22 @@ import {
 } from "./view-actions-menu";
 import { getViewUnderlineTabClassName, ViewTabContent } from "./view-tab-parts";
 
+/** 页签栏最前面的固定页签。没分类的页面只有「全部」一个；分了类的页面每类一个 */
+export type TViewBuiltinTab = {
+  /** 偏好里「默认视图」记的值（"all" / kind:<key>） */
+  tabId: string;
+  label: string;
+  icon?: ReactNode;
+  isActive: boolean;
+  onSelect: () => void;
+};
+
 type TViewTabsBarProps = {
   allLabel: string;
+  /** 分了类的页面传：取代单个「全部」页签 */
+  builtins?: TViewBuiltinTab[];
+  /** 分了类的页面传：视图前用它所属分类的图标 */
+  getViewIcon?: (view: IProjectView) => ReactNode;
   views: IProjectView[];
   hiddenViews: IProjectView[];
   activeViewId: string | null;
@@ -107,6 +121,8 @@ const SaveSplitButton = ({ viewName, canCreate, onSave, onSaveAs }: TSaveSplitBu
 export const ViewTabsBar = (props: TViewTabsBarProps) => {
   const {
     allLabel,
+    builtins,
+    getViewIcon,
     views,
     hiddenViews,
     activeViewId,
@@ -145,7 +161,12 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
   const [visibleCount, setVisibleCount] = useState(views.length);
   // derived values
   const isAllActive = activeViewId === null;
-  const isAllDefault = defaultViewId === DEFAULT_VIEW_ALL;
+  /** 固定页签：分了类的页面每类一个，否则就是「全部」 */
+  const builtinTabs: TViewBuiltinTab[] = builtins ?? [
+    { tabId: DEFAULT_VIEW_ALL, label: allLabel, isActive: isAllActive, onSelect: () => onSelect(null) },
+  ];
+  const builtinCount = builtinTabs.length;
+  const builtinKey = builtinTabs.map((tab) => `${tab.tabId}:${tab.label}:${tab.isActive}`).join("|");
   const activeBarIndex = views.findIndex((view) => view.id === activeViewId);
   /** 当前视图收在「更多」里（不在页签栏的名单上），量宽行要多量它一份 */
   const activeOutsideBar = activeView && activeBarIndex === -1 ? activeView : null;
@@ -157,7 +178,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
     if (!container || !measure) return;
     const compute = () => {
       const widths = Array.from(measure.children).map((element) => (element as HTMLElement).offsetWidth);
-      const barWidths = widths.slice(1, 1 + views.length);
+      const barWidths = widths.slice(builtinCount, builtinCount + views.length);
       const fit = (available: number) => {
         let used = 0;
         let count = 0;
@@ -168,11 +189,13 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         }
         return count;
       };
-      const base = container.clientWidth - (widths[0] ?? 0) - RESERVED_WIDTH;
+      const builtinWidth = widths.slice(0, builtinCount).reduce((sum, width) => sum + width + TAB_GAP, 0);
+      // 多个固定页签时后面还有一条分隔线
+      const base = container.clientWidth - builtinWidth - (builtinCount > 1 ? 9 : 0) - RESERVED_WIDTH;
       let count = fit(base);
       if (activeViewId && (activeBarIndex === -1 || activeBarIndex >= count)) {
         const activeWidth =
-          (activeBarIndex === -1 ? (widths[1 + views.length] ?? 0) : barWidths[activeBarIndex]) + TAB_GAP;
+          (activeBarIndex === -1 ? (widths[builtinCount + views.length] ?? 0) : barWidths[activeBarIndex]) + TAB_GAP;
         count = fit(base - activeWidth);
       }
       setVisibleCount(count);
@@ -181,7 +204,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
     const observer = new ResizeObserver(() => compute());
     observer.observe(container);
     return () => observer.disconnect();
-  }, [views, allLabel, activeViewId, activeBarIndex, activeOutsideBar, isDirty]);
+  }, [views, builtinKey, builtinCount, activeViewId, activeBarIndex, activeOutsideBar, isDirty]);
 
   const { stripViews, extraView, overflowViews } = useMemo(() => {
     const strip = views.slice(0, visibleCount);
@@ -214,7 +237,9 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
           canDelete={canDeleteView(view)}
           canCreate={canCreate}
           className="shrink-0"
-          customButton={<ViewTabContent label={view.name} isModeView={isModeView(view)} withChevron />}
+          customButton={
+            <ViewTabContent label={view.name} isModeView={isModeView(view)} icon={getViewIcon?.(view)} withChevron />
+          }
           customButtonClassName={getViewUnderlineTabClassName(true)}
           onRename={onRename}
           onDuplicate={onDuplicate}
@@ -237,33 +262,34 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         <ViewTabContent
           label={view.name}
           isModeView={isModeView(view)}
+          icon={getViewIcon?.(view)}
           isDirty={isActive && isDirty}
         />
       </button>
     );
   };
 
-  const renderAllTab = () => {
-    if (isAllActive && !isDirty)
+  /** 固定页签：当前的（没改动时）点开是小菜单，其余点了切过去 */
+  const renderBuiltinTab = (tab: TViewBuiltinTab) => {
+    const isDefault = defaultViewId === tab.tabId;
+    if (tab.isActive && !isDirty)
       return (
         <CustomMenu
+          key={tab.tabId}
           className="shrink-0"
-          customButton={<ViewTabContent label={allLabel} withChevron />}
+          customButton={<ViewTabContent label={tab.label} icon={tab.icon} withChevron />}
           customButtonClassName={getViewUnderlineTabClassName(true)}
           placement="bottom-start"
           optionsClassName={VIEW_MENU_OPTIONS_CLASS}
           maxHeight="lg"
           closeOnSelect
         >
-          <div className="px-2.5 pt-1.5 pb-2 text-14 font-semibold text-primary">{allLabel}</div>
+          <div className="px-2.5 pt-1.5 pb-2 text-14 font-semibold text-primary">{tab.label}</div>
           <ViewMenuSeparator />
-          <CustomMenu.MenuItem
-            className={VIEW_MENU_ITEM_CLASS}
-            onClick={() => onSetDefault(isAllDefault ? null : DEFAULT_VIEW_ALL)}
-          >
-            <Star className={cn("size-4 shrink-0", isAllDefault ? "fill-current text-warning-primary" : "text-tertiary")} />
-            <span className="flex-1">{isAllDefault ? "我的默认视图" : "设为我的默认视图"}</span>
-            {isAllDefault && <Check className="size-4 shrink-0 text-accent-primary" />}
+          <CustomMenu.MenuItem className={VIEW_MENU_ITEM_CLASS} onClick={() => onSetDefault(isDefault ? null : tab.tabId)}>
+            <Star className={cn("size-4 shrink-0", isDefault ? "fill-current text-warning-primary" : "text-tertiary")} />
+            <span className="flex-1">{isDefault ? "我的默认视图" : "设为我的默认视图"}</span>
+            {isDefault && <Check className="size-4 shrink-0 text-accent-primary" />}
           </CustomMenu.MenuItem>
           <CustomMenu.MenuItem className={VIEW_MENU_ITEM_CLASS} onClick={onManage}>
             <SlidersHorizontal className="size-4 shrink-0 text-tertiary" />
@@ -272,8 +298,8 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         </CustomMenu>
       );
     return (
-      <button type="button" onClick={() => onSelect(null)} className={getViewUnderlineTabClassName(isAllActive)}>
-        <ViewTabContent label={allLabel} isDirty={isAllActive && isDirty} />
+      <button key={tab.tabId} type="button" onClick={tab.onSelect} className={getViewUnderlineTabClassName(tab.isActive)}>
+        <ViewTabContent label={tab.label} icon={tab.icon} isDirty={tab.isActive && isDirty} />
       </button>
     );
   };
@@ -302,13 +328,15 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         aria-hidden
         className="pointer-events-none absolute top-0 left-0 flex h-0 items-center gap-1 overflow-hidden opacity-0"
       >
-        {renderGhost("all", allLabel, isAllActive)}
+        {builtinTabs.map((tab) => renderGhost(`builtin-${tab.tabId}`, tab.label, tab.isActive))}
         {views.map((view) => renderGhost(view.id, view.name, view.id === activeViewId, isModeView(view)))}
         {activeOutsideBar && renderGhost("extra", activeOutsideBar.name, true, isModeView(activeOutsideBar))}
       </div>
 
       <div ref={containerRef} data-view-tabs-strip className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-        {renderAllTab()}
+        {builtinTabs.map(renderBuiltinTab)}
+        {/* 多个固定页签时，和后面的自建视图之间隔一条线 */}
+        {builtinCount > 1 && stripViews.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-layer-3" />}
         {stripViews.map(renderViewTab)}
         {extraView && (
           <>

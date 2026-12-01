@@ -273,6 +273,8 @@ export function buildColumns(t: TTranslate, view: "pending" | "processed" | "ini
       return [c.code, c.name, c.requester, c.owner, c.status, c.todo, c.requestedAt];
     case "tailoring_approval":
       return [c.name, c.requester, c.project, c.status, c.todo, c.requestedAt];
+    case "customer_requirement_review":
+      return [c.code, c.name, c.requester, c.project, c.status, c.todo, c.requestedAt];
     case "work_item":
     case "defect":
       return [c.code, c.name, c.project, c.status, c.priority, c.todo, c.due];

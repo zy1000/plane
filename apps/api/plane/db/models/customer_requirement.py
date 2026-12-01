@@ -1,0 +1,334 @@
+"""客户需求（自研模块）。
+
+客户需求只能在项目里建，放在项目「需求」页里、与研发需求并排的另一类视图。它是一张独立的表：
+不复用研发需求（``Requirement``）的类型字段、版本、变更单，本期两者之间也没有关联。
+
+- 编号 ``code`` = ``UR`` + 北京时间 YYMM + 流水号（如 UR2612001），工作区内按月从 001 起，
+  由 ``utils/customer_requirement.py::next_code`` 在咨询锁里取。删掉的编号不复用，所以唯一约束
+  不带 ``deleted_at`` 条件。前缀不能用 ``CR``：研发需求的变更单已经显示成 CR-001。
+- 状态 ``status``（未开始 / 已立项 / 进行中 / 已关闭）全手动，与评审互不派生。关闭要填关闭原因，
+  关闭后只读，重新打开时清掉关闭原因。
+- 评审 ``review_status``（草稿 / 评审中 / 不通过 / 已通过）：每提交一次是一轮
+  （``CustomerRequirementReview``），规则沿用研发需求那一套（``RequirementApprovalType``）。
+  评审中内容只读；已通过后再改内容（标题 / 描述 / 验收标准 / 附件）评审回到草稿。
+  ``current_review`` 指向「评审人 / 评审时间」两列取数的那一轮：撤回、回到草稿时清空。
+- 来源 / 需求类型 / 优先级 / 关闭原因引用数据字典值（四本系统字典，见 ``utils/data_dictionary.py``）；
+  字典值被删时这里置空，不拦删除。
+- 模块是每个项目自己的一棵树（``CustomerRequirementModule``），与产品需求模块、用例库模块都无关。
+- 附件 → ``self.assets``（entity_type=CUSTOMER_REQUIREMENT_FILE 的 FileAsset）；
+  变更历史 → ``self.activities``，同步写入。
+"""
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from .project import ProjectBaseModel
+from .requirement import RequirementApprovalType
+
+
+class CustomerRequirementStatus(models.TextChoices):
+    NOT_STARTED = "not_started", "未开始"
+    INITIATED = "initiated", "已立项"
+    IN_PROGRESS = "in_progress", "进行中"
+    CLOSED = "closed", "已关闭"
+
+
+class CustomerRequirementReviewStatus(models.TextChoices):
+    DRAFT = "draft", "草稿"
+    IN_REVIEW = "in_review", "评审中"
+    REJECTED = "rejected", "不通过"
+    APPROVED = "approved", "已通过"
+
+
+class CustomerRequirementReviewRoundStatus(models.TextChoices):
+    """一轮评审的结局。撤回的轮次留着记录，但不算结论。"""
+
+    IN_REVIEW = "in_review", "评审中"
+    APPROVED = "approved", "已通过"
+    REJECTED = "rejected", "不通过"
+    WITHDRAWN = "withdrawn", "已撤回"
+
+
+class CustomerRequirementReviewDecision(models.TextChoices):
+    PENDING = "pending", "待评审"
+    APPROVED = "approved", "通过"
+    REJECTED = "rejected", "不通过"
+
+
+class CustomerRequirementModule(ProjectBaseModel):
+    """客户需求模块：每个项目一棵树，层级不限，同级不重名。只硬删。"""
+
+    name = models.CharField(max_length=30, verbose_name="模块名称")
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="children",
+        verbose_name="上级模块",
+    )
+    sort_order = models.FloatField(default=65535, verbose_name="排序")
+
+    class Meta:
+        db_table = "customer_requirement_modules"
+        ordering = ("sort_order", "created_at")
+        verbose_name = "Customer Requirement Module"
+        verbose_name_plural = "Customer Requirement Modules"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "parent", "name"],
+                condition=Q(deleted_at__isnull=True, parent__isnull=False),
+                name="cust_req_module_unique_child_name",
+            ),
+            models.UniqueConstraint(
+                fields=["project", "name"],
+                condition=Q(deleted_at__isnull=True, parent__isnull=True),
+                name="cust_req_module_unique_root_name",
+            ),
+        ]
+
+    def delete(self, using=None, soft=False, *args, **kwargs):
+        # 只硬删：软删不走外键的 SET_NULL / CASCADE，子模块和需求会一直挂着一个已删除的模块
+        return super().delete(using=using, soft=False, *args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class CustomerRequirement(ProjectBaseModel):
+    code = models.CharField(max_length=20, db_index=True, verbose_name="编号")
+    title = models.CharField(max_length=255, verbose_name="标题")
+    description_html = models.TextField(blank=True, default="", verbose_name="描述")
+    acceptance_criteria_html = models.TextField(blank=True, default="", verbose_name="验收标准")
+    module = models.ForeignKey(
+        CustomerRequirementModule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requirements",
+        verbose_name="模块",
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="owned_customer_requirements",
+        verbose_name="负责人",
+    )
+    source = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="来源",
+    )
+    requirement_type = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="需求类型",
+    )
+    priority = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="优先级",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementStatus.choices,
+        default=CustomerRequirementStatus.NOT_STARTED,
+        db_index=True,
+        verbose_name="状态",
+    )
+    close_reason = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="关闭原因",
+    )
+    close_reason_note = models.TextField(blank=True, default="", verbose_name="关闭原因说明")
+    closed_at = models.DateTimeField(null=True, blank=True, verbose_name="关闭时间")
+    review_status = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementReviewStatus.choices,
+        default=CustomerRequirementReviewStatus.DRAFT,
+        db_index=True,
+        verbose_name="评审",
+    )
+    # 「评审人 / 评审时间」两列取数的那一轮；草稿（没提交过、撤回了、通过后又改了内容）时为空
+    current_review = models.ForeignKey(
+        "db.CustomerRequirementReview",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="当前评审轮次",
+    )
+    # 结论落定（已通过 / 不通过）的时间
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="评审时间")
+
+    class Meta:
+        db_table = "customer_requirements"
+        ordering = ("-created_at",)
+        verbose_name = "Customer Requirement"
+        verbose_name_plural = "Customer Requirements"
+        indexes = [
+            models.Index(fields=["project", "status"], name="cust_req_project_status"),
+            models.Index(fields=["project", "review_status"], name="cust_req_project_review"),
+        ]
+        constraints = [
+            # 故意不带 deleted_at 条件：编号一经分配就不复用，软删的也占着号
+            models.UniqueConstraint(
+                fields=["workspace", "code"], name="cust_req_unique_workspace_code"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.code} {self.title}"
+
+
+class CustomerRequirementReview(ProjectBaseModel):
+    """一轮评审：提交时选的评审人和通过规则，以及这一轮的结局。"""
+
+    requirement = models.ForeignKey(
+        CustomerRequirement,
+        on_delete=models.CASCADE,
+        related_name="reviews",
+        verbose_name="所属客户需求",
+    )
+    round = models.PositiveIntegerField(verbose_name="轮次")
+    approval_type = models.CharField(
+        max_length=20,
+        choices=RequirementApprovalType.choices,
+        default=RequirementApprovalType.ANY,
+        verbose_name="通过规则",
+    )
+    # 只对 n_of_m 有意义
+    required_count = models.PositiveIntegerField(null=True, blank=True, verbose_name="最少通过人数")
+    status = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementReviewRoundStatus.choices,
+        default=CustomerRequirementReviewRoundStatus.IN_REVIEW,
+        db_index=True,
+        verbose_name="结果",
+    )
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="submitted_customer_requirement_reviews",
+        verbose_name="提交人",
+    )
+    submitted_at = models.DateTimeField(verbose_name="提交时间")
+    concluded_at = models.DateTimeField(null=True, blank=True, verbose_name="结束时间")
+
+    class Meta:
+        db_table = "customer_requirement_reviews"
+        ordering = ("-round",)
+        verbose_name = "Customer Requirement Review"
+        verbose_name_plural = "Customer Requirement Reviews"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requirement", "round"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_review_unique_round",
+            ),
+            models.CheckConstraint(
+                check=(
+                    Q(approval_type=RequirementApprovalType.N_OF_M, required_count__gte=1)
+                    | (~Q(approval_type=RequirementApprovalType.N_OF_M) & Q(required_count__isnull=True))
+                ),
+                name="cust_req_review_required_count_consistent",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id} #{self.round} {self.status}"
+
+
+class CustomerRequirementReviewer(ProjectBaseModel):
+    """一轮评审里的一位评审人和他的结论。"""
+
+    review = models.ForeignKey(
+        CustomerRequirementReview,
+        on_delete=models.CASCADE,
+        related_name="reviewers",
+        verbose_name="所属评审轮次",
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_reviews",
+        verbose_name="评审人",
+    )
+    decision = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementReviewDecision.choices,
+        default=CustomerRequirementReviewDecision.PENDING,
+        db_index=True,
+        verbose_name="评审结论",
+    )
+    comment = models.TextField(blank=True, default="", verbose_name="评审意见")
+    decided_at = models.DateTimeField(null=True, blank=True, verbose_name="评审时间")
+
+    class Meta:
+        db_table = "customer_requirement_reviewers"
+        ordering = ("created_at",)
+        verbose_name = "Customer Requirement Reviewer"
+        verbose_name_plural = "Customer Requirement Reviewers"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["review", "reviewer"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_reviewer_unique_per_round",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.review_id} {self.reviewer_id} {self.decision}"
+
+
+class CustomerRequirementActivity(ProjectBaseModel):
+    """客户需求的变更历史。字段形状对齐 ``RiskActivity``，**同步写入**。"""
+
+    requirement = models.ForeignKey(
+        CustomerRequirement,
+        on_delete=models.CASCADE,
+        related_name="activities",
+        verbose_name="所属客户需求",
+    )
+    verb = models.CharField(max_length=255, default="created", verbose_name="动作")
+    field = models.CharField(max_length=255, blank=True, null=True, verbose_name="字段名")
+    old_value = models.TextField(blank=True, null=True, verbose_name="旧值")
+    new_value = models.TextField(blank=True, null=True, verbose_name="新值")
+    comment = models.TextField(blank=True, default="", verbose_name="说明")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="customer_requirement_activities",
+        verbose_name="操作人",
+    )
+    extra = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "customer_requirement_activities"
+        ordering = ("created_at",)
+        verbose_name = "Customer Requirement Activity"
+        verbose_name_plural = "Customer Requirement Activities"
+        indexes = [
+            models.Index(fields=["requirement", "created_at"], name="cust_req_act_created"),
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id} {self.field} {self.verb}"

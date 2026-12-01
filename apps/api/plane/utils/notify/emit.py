@@ -28,7 +28,7 @@ DIGEST = NotifyMode.DIGEST
 NONE = NotifyMode.NONE
 
 # 「无收件人」记录里的说明用
-REQUIRED_ROLE_LABELS = {"approver": "审批人", "auditor": "审核人"}
+REQUIRED_ROLE_LABELS = {"approver": "审批人", "auditor": "审核人", "reviewer": "评审人"}
 
 DEFAULT_PREFERENCE = {"assign_mode": INSTANT, "result_mode": INSTANT, "inform_mode": DIGEST}
 

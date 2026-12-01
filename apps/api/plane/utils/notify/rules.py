@@ -140,6 +140,13 @@ RULES = {
     # ── 项目阶段 ────────────────────────────────────────────
     "stage.owner_changed": Rule("project_stage", "指派", (_t("new_owner", ASSIGN, INSTANT),)),
     "stage.updated": Rule("project_stage", "更新", _digest("owner", SUBSCRIBER)),
+    # ── 客户需求评审 ────────────────────────────────────────
+    "customer_requirement.review_requested": Rule(
+        "customer_requirement", "待评审", (_t("reviewer", APPROVAL, INSTANT),), required=("reviewer",)
+    ),
+    "customer_requirement.review_concluded": Rule(
+        "customer_requirement", "评审结论", (_t("submitter", RESULT, INSTANT),)
+    ),
 }
 
 
@@ -171,7 +178,16 @@ RULE_GROUPS = (
     ("cycle", "迭代", (("cycle.", ""),)),
     ("release", "发布", (("release.", ""),)),
     ("approval", "审批", (("workflow.", "工作流审批"), ("reqchange.", "需求变更单"), ("tailoring.", "裁剪表签批"))),
-    ("review", "评审", (("review.", "阶段评审"), ("casereview.", "用例评审"), ("planreview.", "计划复核"))),
+    (
+        "review",
+        "评审",
+        (
+            ("review.", "阶段评审"),
+            ("casereview.", "用例评审"),
+            ("planreview.", "计划复核"),
+            ("customer_requirement.", "客户需求评审"),
+        ),
+    ),
     ("requirement", "需求", (("requirement.", ""),)),
     ("project_stage", "项目阶段", (("stage.", ""),)),
     ("risk", "风险", (("risk.", ""),)),
@@ -226,6 +242,8 @@ EVENT_LABELS = {
     "requirement.status_changed": "状态变更",
     "stage.owner_changed": "负责人变更",
     "stage.updated": "状态、计划时间变更",
+    "customer_requirement.review_requested": "提交评审",
+    "customer_requirement.review_concluded": "评审结束",
 }
 
 # 只在单次事件里出现的角色的叫法；个别业务的叫法不同，按事件代码前缀覆盖
@@ -240,6 +258,7 @@ EVENT_ROLE_LABELS = {
     "executor": "执行人",
     "new_leader": "新负责人",
     "new_auditor": "新审核人",
+    "submitter": "提交人",
 }
 EVENT_ROLE_LABEL_OVERRIDES = {
     "tailoring.": {"approver": "签批人", "initiator": "提交人"},
