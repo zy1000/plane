@@ -5,6 +5,10 @@
 
 字典值增删、改名、排序之后调 ``sync_dictionary_fields``：把最新的值写回全部引用它的字段，清掉默认值、联动规则里
 已不存在的值；改名时连同已填在工作项上的值一起改（值按文字存，不存字典值 id）。删掉的值不动工作项：原文字保留。
+
+字典值的分类同样冗余进 ``options``（分类名、值 → 分类名，见 ``field_linkage.CATEGORIES_KEY``），可选项联动按分类选时
+读它展开。分类增删、改名、排序，以及值改了分类之后也调 ``sync_dictionary_fields``：分类改名时规则里的引用跟着改，
+分类删掉后规则里按它选的可选项一并移除。
 """
 
 from copy import deepcopy
@@ -13,7 +17,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 
-from plane.utils.field_linkage import KINDS, linkage_rules
+from plane.utils.field_linkage import CATEGORIES_KEY, CHOICE_CATEGORIES_KEY, KINDS, linkage_rules
 
 #: 不能当选项来源的字典：角色有自己的设置页，值的含义是岗位不是选项
 UNBINDABLE_DICTIONARY_KEYS = ("job_role",)
@@ -21,10 +25,18 @@ UNBINDABLE_DICTIONARY_KEYS = ("job_role",)
 BATCH_SIZE = 500
 
 
-def dictionary_labels(dictionary_id):
-    from plane.db.models import DataDictionaryItem
+def dictionary_options(dictionary_id):
+    """引用该字典的字段冗余进 options 的三项：值、分类名（都按字典里的顺序）、{值: 分类名}。"""
+    from plane.db.models import DataDictionaryCategory, DataDictionaryItem
 
-    return list(DataDictionaryItem.objects.filter(dictionary_id=dictionary_id).values_list("label", flat=True))
+    rows = list(DataDictionaryItem.objects.filter(dictionary_id=dictionary_id).values_list("label", "category__name"))
+    return {
+        "choices": [label for label, _ in rows],
+        CATEGORIES_KEY: list(
+            DataDictionaryCategory.objects.filter(dictionary_id=dictionary_id).values_list("name", flat=True)
+        ),
+        CHOICE_CATEGORIES_KEY: {label: category for label, category in rows if category},
+    }
 
 
 def _field_workspace_id(field):
@@ -36,8 +48,15 @@ def _field_workspace_id(field):
 
 
 def apply_dictionary(field):
-    """字段引用了数据字典时校验引用，并把 ``options.choices`` 换成字典值。模型 clean() 与序列化器都走这里。"""
+    """字段引用了数据字典时校验引用，并把 ``options`` 里的选项和分类换成字典的。模型 clean() 与序列化器都走这里。"""
     if not field.dictionary_id:
+        # 手动维护选项的字段没有分类：从数据字典改回手动维护时把冗余的分类去掉
+        if isinstance(field.options, dict) and {CATEGORIES_KEY, CHOICE_CATEGORIES_KEY} & set(field.options):
+            field.options = {
+                key: value
+                for key, value in field.options.items()
+                if key not in (CATEGORIES_KEY, CHOICE_CATEGORIES_KEY)
+            }
         return
     from plane.db.models import DataDictionary
 
@@ -49,7 +68,7 @@ def apply_dictionary(field):
     if dictionary.key in UNBINDABLE_DICTIONARY_KEYS:
         raise ValidationError(f"「{dictionary.name}」不能用作选项来源")
     options = field.options if isinstance(field.options, dict) else {}
-    field.options = {**options, "choices": dictionary_labels(dictionary.id)}
+    field.options = {**options, **dictionary_options(dictionary.id)}
 
 
 def _clean_default(value, keep):
@@ -61,10 +80,11 @@ def _clean_default(value, keep):
     return value
 
 
-def _clean_linkage(linkage, is_bound, bound_ids, keep):
-    """去掉规则里已不在字典内的值（改名的先换成新名）。
+def _clean_linkage(linkage, is_bound, bound_ids, keep, keep_categories):
+    """去掉规则里已不在字典内的值和分类（改名的先换成新名）。
 
-    条件的取值清空后这条规则不可能再命中，整条去掉；可选项清空的规则同样去掉；某种效果一条规则都不剩时去掉该效果。
+    条件的取值清空后这条规则不可能再命中，整条去掉；可选项（逐个选的值和按分类选的分类）都清空的规则同样去掉；
+    某种效果一条规则都不剩时去掉该效果。按分类选的分类下暂时没有值不算清空：以后往里加值自动生效。
     """
     if not isinstance(linkage, dict) or not linkage:
         return linkage
@@ -82,7 +102,12 @@ def _clean_linkage(linkage, is_bound, bound_ids, keep):
                     alive = alive and bool(condition["values"])
             if kind == "options" and is_bound:
                 rule["options"] = keep(rule.get("options") or [])
-                alive = alive and bool(rule["options"])
+                categories = keep_categories(rule.get("categories") or [])
+                if categories:
+                    rule["categories"] = categories
+                else:
+                    rule.pop("categories", None)
+                alive = alive and bool(rule["options"] or categories)
             if alive:
                 rules.append(rule)
         if rules:
@@ -90,22 +115,26 @@ def _clean_linkage(linkage, is_bound, bound_ids, keep):
     return result
 
 
-def _rewrite(model, rows, bound_ids, labels, renames):
-    """同一联动范围内的字段：引用字典的换选项、清默认值；所有字段清掉指向这些字段的失效联动值。"""
-    valid = set(labels)
+def _rewrite(model, rows, bound_ids, options, renames, category_renames):
+    """同一联动范围内的字段：引用字典的换选项和分类、清默认值；所有字段清掉指向这些字段的失效联动值。"""
+    valid = set(options["choices"])
+    valid_categories = set(options[CATEGORIES_KEY])
 
     def keep(values):
         return [v for v in (renames.get(v, v) for v in values) if v in valid]
+
+    def keep_categories(names):
+        return [n for n in (category_renames.get(n, n) for n in names) if n in valid_categories]
 
     changed = []
     for row in rows:
         before = (row.options, row.default_value, row.linkage)
         is_bound = str(row.id) in bound_ids
         if is_bound:
-            options = row.options if isinstance(row.options, dict) else {}
-            row.options = {**options, "choices": labels}
+            current = row.options if isinstance(row.options, dict) else {}
+            row.options = {**current, **options}
             row.default_value = _clean_default(row.default_value, keep)
-        row.linkage = _clean_linkage(row.linkage, is_bound, bound_ids, keep)
+        row.linkage = _clean_linkage(row.linkage, is_bound, bound_ids, keep, keep_categories)
         if (row.options, row.default_value, row.linkage) != before:
             changed.append(row)
     if changed:
@@ -129,28 +158,32 @@ def _rename_values(dictionary_id, renames):
 
 
 @transaction.atomic
-def sync_dictionary_fields(dictionary_id, renames=None):
-    """字典值变了之后调用（增 / 删 / 改名 / 排序）。``renames`` 是 ``{旧值: 新值}``。没有字段引用时什么都不做。"""
+def sync_dictionary_fields(dictionary_id, renames=None, category_renames=None):
+    """字典值或分类变了之后调用（增 / 删 / 改名 / 排序 / 值改分类）。没有字段引用时什么都不做。
+
+    ``renames`` 是 ``{旧值: 新值}``，``category_renames`` 是 ``{旧分类名: 新分类名}``。
+    """
     from plane.db.models import IssueFieldDefinition, TypeExtraField
 
     renames = {old: new for old, new in (renames or {}).items() if old != new}
+    category_renames = {old: new for old, new in (category_renames or {}).items() if old != new}
     definitions = list(IssueFieldDefinition.all_objects.filter(dictionary_id=dictionary_id).only("id", "workspace_id"))
     type_ids = set(
         TypeExtraField.all_objects.filter(dictionary_id=dictionary_id).values_list("issue_type_id", flat=True)
     )
     if not definitions and not type_ids:
         return
-    labels = dictionary_labels(dictionary_id)
+    options = dictionary_options(dictionary_id)
     if definitions:
         # 字段库范围：联动条件按库字段 id 引用
         rows = list(IssueFieldDefinition.all_objects.filter(workspace_id=definitions[0].workspace_id))
-        _rewrite(IssueFieldDefinition, rows, {str(d.id) for d in definitions}, labels, renames)
+        _rewrite(IssueFieldDefinition, rows, {str(d.id) for d in definitions}, options, renames, category_renames)
     if type_ids:
         # 类型范围：条件按类型字段 id 引用（库字段的绑定行也在这里，定义列里带着 dictionary）。
         # 字段 id 全局唯一，各类型放一起处理不会串
         rows = list(TypeExtraField.all_objects.filter(issue_type_id__in=type_ids))
         bound_ids = {str(row.id) for row in rows if row.dictionary_id == dictionary_id}
-        _rewrite(TypeExtraField, rows, bound_ids, labels, renames)
+        _rewrite(TypeExtraField, rows, bound_ids, options, renames, category_renames)
     if renames:
         _rename_values(dictionary_id, renames)
 

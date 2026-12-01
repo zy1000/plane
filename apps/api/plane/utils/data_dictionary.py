@@ -268,8 +268,8 @@ def normalize_labels(raw_values):
     return labels, blank, len(skipped) - blank
 
 
-def bulk_create_items(dictionary, labels, actor=None):
-    """把字典里还没有的 label 追加到末尾，返回 (created_items, existing_labels)。
+def bulk_create_items(dictionary, labels, actor=None, category=None):
+    """把字典里还没有的 label 追加到末尾，返回 (created_items, existing_labels)。``category`` 非空时新值都归到该分类。
 
     调用方须处在 atomic 内并持有 dictionary 的 select_for_update 行锁（并发串行化，差集才精确）。
     bulk_create 绕过 save()：workspace / sort_order / created_by 都要显式给；ignore_conflicts 只是并发单条插入的兜底，
@@ -293,6 +293,7 @@ def bulk_create_items(dictionary, labels, actor=None):
                 workspace_id=dictionary.workspace_id,
                 label=label,
                 sort_order=base + (index + 1) * SORT_ORDER_STEP,
+                category_id=getattr(category, "id", None),
                 created_by_id=getattr(actor, "id", None),
             )
             for index, label in enumerate(to_create)

@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from plane.db.models import DataDictionary, DataDictionaryItem
+from plane.db.models import DataDictionary, DataDictionaryCategory, DataDictionaryItem
 
 from .base import BaseSerializer
 
@@ -26,10 +26,38 @@ class DataDictionaryItemLiteSerializer(BaseSerializer):
         read_only_fields = ["id", "label", "dictionary", "color"]
 
 
+class DataDictionaryCategorySerializer(BaseSerializer):
+    name = serializers.CharField(max_length=255)
+    sort_order = serializers.FloatField(required=False)
+
+    class Meta:
+        model = DataDictionaryCategory
+        fields = ["id", "dictionary", "name", "sort_order", "created_at", "updated_at"]
+        read_only_fields = ["id", "dictionary", "created_at", "updated_at"]
+
+    def validate_name(self, value):
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Name cannot be empty.")
+        dictionary = self.context.get("dictionary")
+        if dictionary is None and self.instance is not None:
+            dictionary = self.instance.dictionary
+        queryset = DataDictionaryCategory.objects.filter(dictionary=dictionary, name=name)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("DATA_DICTIONARY_CATEGORY_ALREADY_EXISTS")
+        return name
+
+
 class DataDictionaryItemSerializer(BaseSerializer):
     label = serializers.CharField(max_length=255)
     color = serializers.CharField(max_length=255, required=False, allow_blank=True)
     sort_order = serializers.FloatField(required=False)
+    # 空 = 未分类
+    category_id = serializers.PrimaryKeyRelatedField(
+        queryset=DataDictionaryCategory.objects.all(), source="category", required=False, allow_null=True
+    )
 
     class Meta:
         model = DataDictionaryItem
@@ -39,6 +67,7 @@ class DataDictionaryItemSerializer(BaseSerializer):
             "workspace",
             "label",
             "color",
+            "category_id",
             "sort_order",
             "created_at",
             "updated_at",
@@ -59,6 +88,17 @@ class DataDictionaryItemSerializer(BaseSerializer):
             raise serializers.ValidationError("DATA_DICTIONARY_ITEM_ALREADY_EXISTS")
         return label
 
+    def validate_category_id(self, value):
+        if value is None:
+            return None
+        dictionary = self.context.get("dictionary")
+        if dictionary is None and self.instance is not None:
+            dictionary = self.instance.dictionary
+        # 分类是每个字典自己的，不能挂别的字典的
+        if dictionary is None or value.dictionary_id != dictionary.id:
+            raise serializers.ValidationError("DATA_DICTIONARY_CATEGORY_NOT_FOUND")
+        return value
+
     def validate_color(self, value):
         color = value.strip()
         if not color or color in DATA_DICTIONARY_COLOR_KEYS:
@@ -74,6 +114,7 @@ class DataDictionarySerializer(BaseSerializer):
     description = serializers.CharField(required=False, allow_blank=True)
     sort_order = serializers.FloatField(required=False)
     items = DataDictionaryItemSerializer(many=True, read_only=True)
+    categories = DataDictionaryCategorySerializer(many=True, read_only=True)
 
     class Meta:
         model = DataDictionary
@@ -87,10 +128,11 @@ class DataDictionarySerializer(BaseSerializer):
             "is_colored",
             "sort_order",
             "items",
+            "categories",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "workspace", "is_system", "items", "created_at", "updated_at"]
+        read_only_fields = ["id", "workspace", "is_system", "items", "categories", "created_at", "updated_at"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

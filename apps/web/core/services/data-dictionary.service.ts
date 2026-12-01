@@ -2,9 +2,11 @@ import { API_BASE_URL } from "@plane/constants";
 import type {
   TBulkCreateDataDictionaryItemsResponse,
   TBulkDeleteDataDictionaryItemsResponse,
+  TBulkSetDataDictionaryItemCategoryResponse,
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
+  TDataDictionaryCategory,
   TDataDictionaryItem,
   TDataDictionaryUsageResponse,
   TUpdateDataDictionaryItemPayload,
@@ -96,13 +98,17 @@ export class DataDictionaryService extends APIService {
       });
   }
 
-  /** 多行粘贴批量新增：重名走 skipped 不报错 */
+  /** 多行粘贴批量新增：重名走 skipped 不报错；给了 categoryId 时新值都归到该分类 */
   async bulkCreateItems(
     workspaceSlug: string,
     dictionaryId: string,
-    labels: string[]
+    labels: string[],
+    categoryId?: string | null
   ): Promise<TBulkCreateDataDictionaryItemsResponse> {
-    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk/`, { labels })
+    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk/`, {
+      labels,
+      category_id: categoryId ?? null,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -117,6 +123,69 @@ export class DataDictionaryService extends APIService {
   ): Promise<TBulkDeleteDataDictionaryItemsResponse> {
     return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk-delete/`, {
       item_ids: itemIds,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量设置分类：categoryId 为 null = 设为未分类 */
+  async bulkSetItemCategory(
+    workspaceSlug: string,
+    dictionaryId: string,
+    itemIds: string[],
+    categoryId: string | null
+  ): Promise<TBulkSetDataDictionaryItemCategoryResponse> {
+    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/items/bulk-category/`, {
+      item_ids: itemIds,
+      category_id: categoryId,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async createCategory(workspaceSlug: string, dictionaryId: string, name: string): Promise<TDataDictionaryCategory> {
+    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/categories/`, { name })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateCategory(
+    workspaceSlug: string,
+    dictionaryId: string,
+    categoryId: string,
+    name: string
+  ): Promise<TDataDictionaryCategory> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/categories/${categoryId}/`, {
+      name,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteCategory(workspaceSlug: string, dictionaryId: string, categoryId: string): Promise<void> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/categories/${categoryId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 「调整顺序」保存：categoryIds 是该字典全部分类调整后的顺序，返回排好序的分类 */
+  async reorderCategories(
+    workspaceSlug: string,
+    dictionaryId: string,
+    categoryIds: string[]
+  ): Promise<TDataDictionaryCategory[]> {
+    return this.post(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/categories/reorder/`, {
+      category_ids: categoryIds,
     })
       .then((response) => response?.data)
       .catch((error) => {

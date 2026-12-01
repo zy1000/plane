@@ -4,12 +4,16 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import type { TBulkCreateDataDictionaryItemsResponse, TDataDictionary } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore, TextArea } from "@plane/ui";
+import { DictionaryCategorySelect } from "./dictionary-category-select";
 
 type Props = {
   isOpen: boolean;
   dictionary: TDataDictionary;
+  /** 打开时默认选中的分类（正在按某个分类筛选时就是它）；null = 未分类 */
+  defaultCategoryId: string | null;
   onClose: () => void;
-  onSubmit: (labels: string[]) => Promise<TBulkCreateDataDictionaryItemsResponse>;
+  /** 这批值都归到 categoryId；null = 未分类 */
+  onSubmit: (labels: string[], categoryId: string | null) => Promise<TBulkCreateDataDictionaryItemsResponse>;
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries";
@@ -31,16 +35,18 @@ const parseLabels = (text: string) => {
 };
 
 export function DictionaryBulkAddModal(props: Props) {
-  const { isOpen, dictionary, onClose, onSubmit } = props;
+  const { isOpen, dictionary, defaultCategoryId, onClose, onSubmit } = props;
   const { t } = useTranslation();
   const [text, setText] = useState("");
+  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setText("");
+    setCategoryId(defaultCategoryId);
     setIsSubmitting(false);
-  }, [isOpen]);
+  }, [isOpen, defaultCategoryId]);
 
   const existing = useMemo(() => new Set(dictionary.items.map((item) => item.label)), [dictionary.items]);
   const { newLabels, existingLabels } = useMemo(() => {
@@ -56,7 +62,7 @@ export function DictionaryBulkAddModal(props: Props) {
     if (newLabels.length === 0 || overLimit) return;
     setIsSubmitting(true);
     try {
-      await onSubmit(newLabels);
+      await onSubmit(newLabels, categoryId);
       onClose();
     } catch {
       // root 已 toast
@@ -87,6 +93,18 @@ export function DictionaryBulkAddModal(props: Props) {
       </div>
 
       <div className="flex flex-col gap-3 px-5 py-4">
+        <div className="flex flex-col gap-1">
+          <span className="text-12 font-medium text-secondary">{t(`${I18N}.table.col_category`)}</span>
+          <div className="w-60">
+            <DictionaryCategorySelect
+              label={t(`${I18N}.table.col_category`)}
+              categories={dictionary.categories}
+              value={categoryId}
+              onChange={setCategoryId}
+              disabled={isSubmitting}
+            />
+          </div>
+        </div>
         <TextArea
           value={text}
           rows={10}

@@ -20,6 +20,7 @@ const normalizeOptions = (values: string[]) => Array.from(new Set(values.map((va
  *
  * 引用字典后表单里的 select_options 就是字典值（选字典时整体替换，默认值和可选项联动里失效的引用一并清掉），
  * 所以默认值下拉、联动规则编辑器、预览都照旧读 select_options，不需要知道来源。
+ * 字典的分类同样放进表单的 option_categories，联动规则的可选项据此可以按分类选。
  */
 export function useFieldOptionSource(
   form: TFieldFormState,
@@ -80,7 +81,11 @@ export function useFieldOptionSource(
       onChange({
         ...replaceSelectOptions(
           form,
-          target.items.map((item) => item.label)
+          target.items.map((item) => item.label),
+          (target.categories ?? []).map((category) => ({
+            name: category.name,
+            values: target.items.filter((item) => item.category_id === category.id).map((item) => item.label),
+          }))
         ),
         dictionary_id: target.id,
       });

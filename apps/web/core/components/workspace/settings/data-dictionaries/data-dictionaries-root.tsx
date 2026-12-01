@@ -10,6 +10,7 @@ import type {
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
+  TDataDictionaryCategory,
   TDataDictionaryItem,
   TUpdateDataDictionaryItemPayload,
   TUpdateDataDictionaryPayload,
@@ -44,8 +45,17 @@ type Props = {
     payload: TUpdateDataDictionaryItemPayload
   ) => Promise<TDataDictionaryItem>;
   deleteItem: (dictionaryId: string, itemId: string) => Promise<void>;
-  bulkCreateItems: (dictionaryId: string, labels: string[]) => Promise<TBulkCreateDataDictionaryItemsResponse>;
+  bulkCreateItems: (
+    dictionaryId: string,
+    labels: string[],
+    categoryId?: string | null
+  ) => Promise<TBulkCreateDataDictionaryItemsResponse>;
   bulkDeleteItems: (dictionaryId: string, itemIds: string[]) => Promise<TBulkDeleteDataDictionaryItemsResponse>;
+  bulkSetItemCategory: (dictionaryId: string, itemIds: string[], categoryId: string | null) => Promise<unknown>;
+  createCategory: (dictionaryId: string, name: string) => Promise<TDataDictionaryCategory>;
+  updateCategory: (dictionaryId: string, categoryId: string, name: string) => Promise<TDataDictionaryCategory>;
+  deleteCategory: (dictionaryId: string, categoryId: string) => Promise<void>;
+  reorderCategories: (dictionaryId: string, categoryIds: string[]) => Promise<TDataDictionaryCategory[]>;
   exportItems: (dictionaryId: string) => Promise<Blob>;
   reorderItem: (
     dictionaryId: string,
@@ -76,6 +86,11 @@ export function DataDictionariesRoot(props: Props) {
     deleteItem,
     bulkCreateItems,
     bulkDeleteItems,
+    bulkSetItemCategory,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    reorderCategories,
     exportItems,
     reorderItem,
   } = props;
@@ -88,6 +103,7 @@ export function DataDictionariesRoot(props: Props) {
   const [pendingDeleteDictionary, setPendingDeleteDictionary] = useState<TDataDictionary | null>(null);
   const [pendingDeleteItem, setPendingDeleteItem] = useState<TDataDictionaryItem | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState<TDataDictionaryItem[] | null>(null);
+  const [pendingDeleteCategory, setPendingDeleteCategory] = useState<TDataDictionaryCategory | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -152,9 +168,9 @@ export function DataDictionariesRoot(props: Props) {
   );
 
   const handleBulkCreateItems = useCallback(
-    async (dictionaryId: string, labels: string[]) => {
+    async (dictionaryId: string, labels: string[], categoryId: string | null) => {
       try {
-        const response = await bulkCreateItems(dictionaryId, labels);
+        const response = await bulkCreateItems(dictionaryId, labels, categoryId);
         const { summary } = response;
         setToast({
           type: TOAST_TYPE.SUCCESS,
@@ -171,6 +187,30 @@ export function DataDictionariesRoot(props: Props) {
       }
     },
     [bulkCreateItems, t]
+  );
+
+  const handleBulkSetItemCategory = useCallback(
+    (dictionaryId: string, itemIds: string[], categoryId: string | null) =>
+      runMutation(() => bulkSetItemCategory(dictionaryId, itemIds, categoryId), "items_category_set"),
+    [bulkSetItemCategory, runMutation]
+  );
+
+  const handleCreateCategory = useCallback(
+    (dictionaryId: string, name: string) =>
+      runMutation(() => createCategory(dictionaryId, name), "category_created"),
+    [createCategory, runMutation]
+  );
+
+  const handleUpdateCategory = useCallback(
+    (dictionaryId: string, categoryId: string, name: string) =>
+      runMutation(() => updateCategory(dictionaryId, categoryId, name), "category_updated"),
+    [runMutation, updateCategory]
+  );
+
+  const handleReorderCategories = useCallback(
+    (dictionaryId: string, categoryIds: string[]) =>
+      runMutation(() => reorderCategories(dictionaryId, categoryIds), "reordered"),
+    [reorderCategories, runMutation]
   );
 
   const handleReorder = useCallback(
@@ -207,6 +247,22 @@ export function DataDictionariesRoot(props: Props) {
     }
   };
 
+  const handleConfirmDeleteCategory = async () => {
+    if (!pendingDeleteCategory) return;
+    setIsDeleting(true);
+    try {
+      await runMutation(
+        () => deleteCategory(pendingDeleteCategory.dictionary, pendingDeleteCategory.id),
+        "category_deleted"
+      );
+    } catch {
+      // 已 toast
+    } finally {
+      setIsDeleting(false);
+      setPendingDeleteCategory(null);
+    }
+  };
+
   const handleConfirmBulkDelete = async () => {
     if (!pendingBulkDelete?.length) return;
     setIsDeleting(true);
@@ -234,6 +290,12 @@ export function DataDictionariesRoot(props: Props) {
       setPendingBulkDelete(null);
     }
   };
+
+  const bulkDeleteBlockedCount =
+    pendingBulkDelete?.filter((item) => usage.usage?.get(item.id)?.blocking).length ?? 0;
+  const pendingDeleteCategoryValueCount = pendingDeleteCategory
+    ? (selectedDictionary?.items.filter((item) => item.category_id === pendingDeleteCategory.id).length ?? 0)
+    : 0;
 
   const handleExport = async (dictionary: TDataDictionary) => {
     setIsExporting(true);
@@ -295,6 +357,11 @@ export function DataDictionariesRoot(props: Props) {
               onDeleteItem={setPendingDeleteItem}
               onBulkCreateItems={handleBulkCreateItems}
               onBulkDeleteItems={setPendingBulkDelete}
+              onBulkSetItemCategory={handleBulkSetItemCategory}
+              onCreateCategory={handleCreateCategory}
+              onUpdateCategory={handleUpdateCategory}
+              onDeleteCategory={setPendingDeleteCategory}
+              onReorderCategories={handleReorderCategories}
               isExporting={isExporting}
               onExport={(dictionary) => void handleExport(dictionary)}
               onReorder={handleReorder}
@@ -383,9 +450,31 @@ export function DataDictionariesRoot(props: Props) {
         title={t(`${I18N}.bulk_delete_modal.title`)}
         content={
           t(`${I18N}.bulk_delete_modal.description`, { count: pendingBulkDelete?.length ?? 0 }) +
+          // 被引用的值也能勾（为了批量设置分类），删除时后端会跳过，这里先说清楚
+          (bulkDeleteBlockedCount > 0
+            ? t(`${I18N}.bulk_delete_modal.blocked_note`, { count: bulkDeleteBlockedCount })
+            : "") +
           (usage.fields.length > 0
             ? t(`${I18N}.bulk_delete_modal.field_impact`, { count: usage.fields.length })
             : "")
+        }
+        secondaryButtonText={t("cancel")}
+        primaryButtonText={{
+          default: t(`${I18N}.delete_modal.confirm`),
+          loading: t(`${I18N}.delete_modal.deleting`),
+        }}
+      />
+
+      <AlertModalCore
+        isOpen={Boolean(pendingDeleteCategory)}
+        handleClose={() => setPendingDeleteCategory(null)}
+        handleSubmit={() => void handleConfirmDeleteCategory()}
+        isSubmitting={isDeleting}
+        variant="danger"
+        title={t(`${I18N}.category.delete_title`)}
+        content={
+          t(`${I18N}.category.delete_description`, { name: pendingDeleteCategory?.name ?? "" }) +
+          t(`${I18N}.category.delete_impact`, { count: pendingDeleteCategoryValueCount })
         }
         secondaryButtonText={t("cancel")}
         primaryButtonText={{

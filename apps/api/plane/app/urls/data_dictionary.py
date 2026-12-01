@@ -1,6 +1,7 @@
 from django.urls import path
 
 from plane.app.views.data_dictionary import (
+    DataDictionaryCategoryViewSet,
     DataDictionaryItemViewSet,
     DataDictionaryViewSet,
 )
@@ -44,10 +45,30 @@ urlpatterns = [
         name="data-dictionary-item-bulk-delete",
     ),
     path(
+        "workspaces/<str:slug>/data-dictionaries/<uuid:dictionary_id>/items/bulk-category/",
+        DataDictionaryItemViewSet.as_view({"post": "bulk_set_category"}),
+        name="data-dictionary-item-bulk-category",
+    ),
+    path(
         "workspaces/<str:slug>/data-dictionaries/<uuid:dictionary_id>/items/<uuid:pk>/",
         DataDictionaryItemViewSet.as_view(
             {"patch": "partial_update", "delete": "destroy"}
         ),
         name="data-dictionary-item-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/data-dictionaries/<uuid:dictionary_id>/categories/",
+        DataDictionaryCategoryViewSet.as_view({"post": "create"}),
+        name="data-dictionary-categories",
+    ),
+    path(
+        "workspaces/<str:slug>/data-dictionaries/<uuid:dictionary_id>/categories/reorder/",
+        DataDictionaryCategoryViewSet.as_view({"post": "reorder"}),
+        name="data-dictionary-category-reorder",
+    ),
+    path(
+        "workspaces/<str:slug>/data-dictionaries/<uuid:dictionary_id>/categories/<uuid:pk>/",
+        DataDictionaryCategoryViewSet.as_view({"patch": "partial_update", "delete": "destroy"}),
+        name="data-dictionary-category-detail",
     ),
 ]

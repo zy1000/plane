@@ -2,25 +2,27 @@ import { ListPlus, Plus } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { SearchIcon } from "@plane/propel/icons";
-import type { TDataDictionaryItemsSort } from "@plane/types";
+import type { TDataDictionaryCategory, TDataDictionaryItemsSort } from "@plane/types";
 import { cn } from "@plane/utils";
+import { FieldChoiceSelect } from "@/components/project-issue-types/field-choice-select";
+import { CATEGORY_FILTER_ALL, CATEGORY_FILTER_UNCATEGORIZED } from "./use-dictionary-items-view";
 
 type Props = {
   search: string;
   onSearchChange: (value: string) => void;
+  categories: TDataDictionaryCategory[];
+  /** CATEGORY_FILTER_ALL / CATEGORY_FILTER_UNCATEGORIZED / 分类 id */
+  categoryFilter: string;
+  onCategoryFilterChange: (value: string) => void;
   sort: TDataDictionaryItemsSort;
   onSortChange: (value: TDataDictionaryItemsSort) => void;
   canEdit: boolean;
-  /** 为什么现在不能拖拽（搜索中 / 非手动顺序）；null 表示可以拖 */
-  dragDisabledReason: "search" | "sort" | null;
+  /** 为什么现在不能拖拽（搜索中 / 按分类筛选 / 非手动顺序）；null 表示可以拖 */
+  dragDisabledReason: "search" | "category" | "sort" | null;
   onAdd: () => void;
   onBulkAdd: () => void;
   isExporting: boolean;
   onExport: () => void;
-  /** 已勾选的值数；大于 0 时右侧换成批量操作 */
-  selectedCount: number;
-  onClearSelection: () => void;
-  onBulkDelete: () => void;
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries";
@@ -30,6 +32,9 @@ export function DictionaryItemsToolbar(props: Props) {
   const {
     search,
     onSearchChange,
+    categories,
+    categoryFilter,
+    onCategoryFilterChange,
     sort,
     onSortChange,
     canEdit,
@@ -38,21 +43,33 @@ export function DictionaryItemsToolbar(props: Props) {
     onBulkAdd,
     isExporting,
     onExport,
-    selectedCount,
-    onClearSelection,
-    onBulkDelete,
   } = props;
   const { t } = useTranslation();
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex h-8 w-64 items-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5">
+      <div className="flex h-8 w-48 items-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5">
         <SearchIcon className="size-3.5 shrink-0 text-placeholder" />
         <input
           className="min-w-0 flex-1 border-none bg-transparent text-13 leading-4 outline-none placeholder:text-placeholder"
           placeholder={t(`${I18N}.toolbar.search_placeholder`)}
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </div>
+
+      <div className="w-32">
+        <FieldChoiceSelect
+          size="sm"
+          label={t(`${I18N}.toolbar.category_filter`)}
+          value={categoryFilter}
+          choices={[
+            { key: CATEGORY_FILTER_ALL, label: t(`${I18N}.toolbar.category_all`) },
+            ...categories.map((category) => ({ key: category.id, label: category.name })),
+            { key: CATEGORY_FILTER_UNCATEGORIZED, label: t(`${I18N}.category.uncategorized`) },
+          ]}
+          panelMinWidth={180}
+          onChange={onCategoryFilterChange}
         />
       </div>
 
@@ -78,32 +95,17 @@ export function DictionaryItemsToolbar(props: Props) {
 
       <div className="flex-1" />
 
-      {/* 有勾选时右侧整组换成批量操作，不另起一行，免得表格下移、勾到一半点错行 */}
-      {canEdit && selectedCount > 0 ? (
+      <Button variant="secondary" size="base" loading={isExporting} onClick={onExport}>
+        {t(`${I18N}.toolbar.export`)}
+      </Button>
+      {canEdit && (
         <>
-          <span className="text-13 text-secondary">{t(`${I18N}.toolbar.selected_count`, { count: selectedCount })}</span>
-          <Button variant="secondary" size="base" onClick={onClearSelection}>
-            {t(`${I18N}.toolbar.clear_selection`)}
+          <Button variant="secondary" size="base" prependIcon={<ListPlus />} onClick={onBulkAdd}>
+            {t(`${I18N}.toolbar.bulk_add`)}
           </Button>
-          <Button variant="error-fill" size="base" onClick={onBulkDelete}>
-            {t(`${I18N}.toolbar.bulk_delete`)}
+          <Button variant="primary" size="base" prependIcon={<Plus />} onClick={onAdd}>
+            {t(`${I18N}.detail.add_value`)}
           </Button>
-        </>
-      ) : (
-        <>
-          <Button variant="secondary" size="base" loading={isExporting} onClick={onExport}>
-            {t(`${I18N}.toolbar.export`)}
-          </Button>
-          {canEdit && (
-            <>
-              <Button variant="secondary" size="base" prependIcon={<ListPlus />} onClick={onBulkAdd}>
-                {t(`${I18N}.toolbar.bulk_add`)}
-              </Button>
-              <Button variant="primary" size="base" prependIcon={<Plus />} onClick={onAdd}>
-                {t(`${I18N}.detail.add_value`)}
-              </Button>
-            </>
-          )}
         </>
       )}
     </div>

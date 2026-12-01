@@ -192,6 +192,7 @@ export function IssueFieldFormModal({ isOpen, field, fields, issueTypes, onClose
                 .map((option) => option.trim())
                 .filter(Boolean)
                 .map((key) => ({ key, label: key }))}
+              categories={form.option_categories}
               value={form.linkage}
               onChange={(linkage) => updateForm({ ...form, linkage })}
               disabled={isSubmitting}

@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { TDataDictionaryItem, TDataDictionaryItemsSort } from "@plane/types";
+import type { TDataDictionaryCategory, TDataDictionaryItem, TDataDictionaryItemsSort } from "@plane/types";
 
 export const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
+/** 分类筛选的两个固定取值；其余取值是分类 id */
+export const CATEGORY_FILTER_ALL = "__all__";
+export const CATEGORY_FILTER_UNCATEGORIZED = "__uncategorized__";
 const HIGHLIGHT_MS = 1500;
 
 type Options = {
+  /** 该字典的分类：筛选着的分类被删掉时回到「全部分类」 */
+  categories: TDataDictionaryCategory[];
   canEdit: boolean;
   /** 有行在编辑（或新增行打开）时不允许拖拽 */
   isEditing: boolean;
 };
 
 /**
- * 值表格的搜索 / 排序 / 分页派生层。全部本地计算（items 由列表接口一次带回且已按 sort_order 排好），
+ * 值表格的搜索 / 分类筛选 / 排序 / 分页派生层。全部本地计算（items 由列表接口一次带回且已按 sort_order 排好），
  * 越界回退靠 currentPage = min(page, pageCount) 的派生而不是 effect。
  */
 export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Options) => {
-  const { canEdit, isEditing } = options;
+  const { categories, canEdit, isEditing } = options;
   const [search, setSearchState] = useState("");
+  const [categoryFilterState, setCategoryFilterState] = useState(CATEGORY_FILTER_ALL);
   const [sort, setSortState] = useState<TDataDictionaryItemsSort>("manual");
   const [pageSize, setPageSizeState] = useState<number>(PAGE_SIZE_OPTIONS[0]);
   const [page, setPage] = useState(1);
@@ -24,9 +30,20 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
   const query = search.trim().toLowerCase();
+  const categoryFilter =
+    categoryFilterState === CATEGORY_FILTER_UNCATEGORIZED ||
+    categories.some((category) => category.id === categoryFilterState)
+      ? categoryFilterState
+      : CATEGORY_FILTER_ALL;
 
   const sorted = useMemo(() => {
-    const filtered = query ? items.filter((item) => item.label.toLowerCase().includes(query)) : items;
+    const matchesCategory = (item: TDataDictionaryItem) =>
+      categoryFilter === CATEGORY_FILTER_ALL ||
+      (categoryFilter === CATEGORY_FILTER_UNCATEGORIZED ? !item.category_id : item.category_id === categoryFilter);
+    const filtered =
+      query || categoryFilter !== CATEGORY_FILTER_ALL
+        ? items.filter((item) => matchesCategory(item) && (!query || item.label.toLowerCase().includes(query)))
+        : items;
     if (sort === "name")
       return [...filtered].sort((a, b) => a.label.localeCompare(b.label, "zh-CN") || a.sort_order - b.sort_order);
     if (sort === "recent")
@@ -35,7 +52,7 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
       );
     // manual：items 本身就是 sort_order 序
     return filtered;
-  }, [items, query, sort]);
+  }, [items, query, categoryFilter, sort]);
 
   const total = sorted.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -47,6 +64,10 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
     setSearchState(value);
     setPage(1);
   }, []);
+  const setCategoryFilter = useCallback((value: string) => {
+    setCategoryFilterState(value);
+    setPage(1);
+  }, []);
   const setSort = useCallback((value: TDataDictionaryItemsSort) => {
     setSortState(value);
     setPage(1);
@@ -56,16 +77,26 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
     setPage(1);
   }, []);
 
-  const dragDisabledReason: "search" | "sort" | null = query ? "search" : sort !== "manual" ? "sort" : null;
+  const dragDisabledReason: "search" | "category" | "sort" | null = query
+    ? "search"
+    : categoryFilter !== CATEGORY_FILTER_ALL
+      ? "category"
+      : sort !== "manual"
+        ? "sort"
+        : null;
   const canDrag = canEdit && !isEditing && dragDisabledReason === null;
 
-  /** 新增 / 批量新增后定位到该值所在页并短暂高亮；搜索词挡住它时先清搜索 */
+  /** 新增 / 批量新增后定位到该值所在页并短暂高亮；搜索词或分类筛选挡住它时先清掉 */
   const revealItem = useCallback(
     (item: TDataDictionaryItem) => {
       if (query && !item.label.toLowerCase().includes(query)) setSearchState("");
+      const inCategory =
+        categoryFilter === CATEGORY_FILTER_ALL ||
+        (categoryFilter === CATEGORY_FILTER_UNCATEGORIZED ? !item.category_id : item.category_id === categoryFilter);
+      if (!inCategory) setCategoryFilterState(CATEGORY_FILTER_ALL);
       setPendingRevealId(item.id);
     },
-    [query]
+    [query, categoryFilter]
   );
 
   useEffect(() => {
@@ -84,7 +115,7 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
   }, [highlightId]);
 
   /**
-   * 当页拖完后 splice 回整字典的顺序。前提是 canDrag：手动顺序且无搜索时，当页正是整表按 sort_order 的连续切片，
+   * 当页拖完后 splice 回整字典的顺序。前提是 canDrag：手动顺序且无搜索、无分类筛选时，当页正是整表按 sort_order 的连续切片，
    * reorderItem 需要的是整字典的完整有序列表（否则它的归一化兜底会破坏其它页）。
    */
   const toFullOrder = useCallback(
@@ -99,6 +130,8 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
   return {
     search,
     setSearch,
+    categoryFilter,
+    setCategoryFilter,
     sort,
     setSort,
     pageSize,

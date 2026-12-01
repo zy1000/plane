@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "@plane/i18n";
 import type { TDataDictionary, TDataDictionaryItem, TDataDictionaryUsageEntity } from "@plane/types";
 import { Checkbox, Sortable } from "@plane/ui";
@@ -28,7 +29,11 @@ type Props = {
   isAdding: boolean;
   addFocusToken: number;
   highlightId: string | null;
+  /** 新增行默认的分类（正在按某个分类筛选时就是它） */
+  defaultCategoryId: string | null;
   selection: TDictionaryItemSelection;
+  /** 勾选后的悬浮批量操作条，浮在分页行上方 */
+  bulkBar?: ReactNode;
   usage: TDictionaryUsageMap | null;
   usageEntity: TDataDictionaryUsageEntity;
   usageLoading: boolean;
@@ -70,7 +75,9 @@ export function DictionaryItemsTable(props: Props) {
     isAdding,
     addFocusToken,
     highlightId,
+    defaultCategoryId,
     selection,
+    bulkBar,
     usage,
     usageEntity,
     usageLoading,
@@ -100,6 +107,7 @@ export function DictionaryItemsTable(props: Props) {
       key={item.id}
       item={item}
       rowNumber={pageOffset + index + 1}
+      categories={dictionary.categories}
       isColored={dictionary.is_colored}
       canEdit={canEdit}
       canDrag={canDrag}
@@ -147,7 +155,7 @@ export function DictionaryItemsTable(props: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
       <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto">
-        <div role="table" className="flex min-w-[640px] flex-col">
+        <div role="table" className="flex min-w-[760px] flex-col">
           <div
             role="row"
             className={cn(
@@ -171,6 +179,7 @@ export function DictionaryItemsTable(props: Props) {
             <span />
             <span>{t(`${I18N}.table.col_index`)}</span>
             <span>{t(`${I18N}.table.col_value`)}</span>
+            <span>{t(`${I18N}.table.col_category`)}</span>
             <span>{t(`${I18N}.table.col_usage`)}</span>
             <span>{t(`${I18N}.table.col_created`)}</span>
             <span />
@@ -181,6 +190,8 @@ export function DictionaryItemsTable(props: Props) {
               mode="create"
               initialLabel=""
               initialColor=""
+              initialCategoryId={defaultCategoryId}
+              categories={dictionary.categories}
               showColor={dictionary.is_colored}
               isLabelTaken={(label) => isLabelTaken(label)}
               onSubmit={onCreate}
@@ -191,15 +202,19 @@ export function DictionaryItemsTable(props: Props) {
           {renderBody()}
         </div>
       </div>
-      <DictionaryItemsPagination
-        total={total}
-        page={page}
-        pageCount={pageCount}
-        pageSize={pageSize}
-        pageSizeOptions={PAGE_SIZE_OPTIONS}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-      />
+      {/* relative：悬浮批量条用 absolute bottom-full 贴在分页行顶上 */}
+      <div className="relative shrink-0">
+        {bulkBar}
+        <DictionaryItemsPagination
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+        />
+      </div>
     </div>
   );
 }

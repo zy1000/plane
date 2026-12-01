@@ -29,6 +29,8 @@ type Props = {
    * `link` 文字按钮，只显示 placeholder，用来从列表里挑一项执行（如「添加条件」）。
    */
   variant?: "field" | "cell" | "link";
+  /** 只对 `field` 生效：`sm` 是 32px 高的小号选择框，和工具栏、表格行内的输入框对齐 */
+  size?: "md" | "sm";
   /** 已选标签的颜色：`accent` 用于结果列 */
   tone?: "neutral" | "accent";
 } & (
@@ -39,6 +41,8 @@ type Props = {
 const TRIGGER = {
   field:
     "flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-subtle bg-surface-1 px-3 py-1.5 text-left text-14 text-primary outline-none hover:border-strong focus-visible:border-accent-strong disabled:cursor-not-allowed disabled:opacity-50",
+  fieldSm:
+    "flex h-8 w-full items-center justify-between gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 text-left text-13 text-primary outline-none hover:border-strong focus-visible:border-accent-strong disabled:cursor-not-allowed disabled:opacity-50",
   cell: "flex min-h-[52px] w-full items-center px-3 py-2.5 text-left text-14 text-primary outline-none hover:bg-layer-1-hover focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent",
   link: "rounded text-14 font-medium text-accent-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-strong disabled:cursor-not-allowed disabled:text-tertiary disabled:no-underline",
 };
@@ -54,8 +58,10 @@ export function FieldChoiceSelect(props: Props) {
     multiple,
     panelMinWidth = 0,
     variant = "field",
+    size = "md",
     tone = "neutral",
   } = props;
+  const triggerClassName = variant === "field" && size === "sm" ? TRIGGER.fieldSm : TRIGGER[variant];
   const [reference, setReference] = useState<HTMLButtonElement | null>(null);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const { styles, attributes } = usePopper(reference, panel, {
@@ -85,7 +91,7 @@ export function FieldChoiceSelect(props: Props) {
           <Listbox.Button
             ref={setReference}
             aria-label={label}
-            className={cn(TRIGGER[variant], variant === "cell" && open && "ring-2 ring-accent-strong ring-inset")}
+            className={cn(triggerClassName, variant === "cell" && open && "ring-2 ring-accent-strong ring-inset")}
           >
             {variant === "link" ? (
               placeholder

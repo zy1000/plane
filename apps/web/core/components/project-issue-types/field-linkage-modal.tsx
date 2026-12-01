@@ -105,6 +105,7 @@ export function FieldLinkageModal({ isOpen, form, fieldId, fields, issueType, on
             fieldType={form.field_type}
             fields={fields}
             choices={getNormalizedSelectOptions(form.select_options).map((key) => ({ key, label: key }))}
+            categories={form.option_categories}
             value={draft}
             onChange={(linkage) => {
               setDraft(linkage);

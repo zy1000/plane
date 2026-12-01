@@ -1,7 +1,12 @@
 import { GripVertical, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TDataDictionaryItem, TDataDictionaryItemUsage, TDataDictionaryUsageEntity } from "@plane/types";
+import type {
+  TDataDictionaryCategory,
+  TDataDictionaryItem,
+  TDataDictionaryItemUsage,
+  TDataDictionaryUsageEntity,
+} from "@plane/types";
 import { Checkbox, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
@@ -13,13 +18,15 @@ import { ITEM_ROW_GRID, ITEM_ROW_GRID_READONLY } from "./dictionary-items-grid";
 type Props = {
   item: TDataDictionaryItem;
   rowNumber: number;
+  /** 该字典的分类：显示所属分类名，行内编辑时选分类 */
+  categories: TDataDictionaryCategory[];
   isColored: boolean;
   canEdit: boolean;
   /** 手动顺序且无搜索、无行在编辑时才渲染拖柄 */
   canDrag: boolean;
   isEditing: boolean;
   isHighlighted: boolean;
-  /** 批量删除的勾选；被引用的值不可删，也不给勾 */
+  /** 批量操作（设置分类 / 删除）的勾选 */
   isSelected: boolean;
   onToggleSelect: (item: TDataDictionaryItem, checked: boolean) => void;
   usage: TDataDictionaryItemUsage | undefined;
@@ -42,6 +49,7 @@ export function DictionaryItemRow(props: Props) {
   const {
     item,
     rowNumber,
+    categories,
     isColored,
     canEdit,
     canDrag,
@@ -69,6 +77,8 @@ export function DictionaryItemRow(props: Props) {
         rowNumber={rowNumber}
         initialLabel={item.label}
         initialColor={item.color}
+        initialCategoryId={item.category_id}
+        categories={categories}
         showColor={isColored}
         isLabelTaken={(label) => isLabelTaken(label, item.id)}
         onSubmit={(value) => onSaveEdit(item, value)}
@@ -78,6 +88,9 @@ export function DictionaryItemRow(props: Props) {
   }
 
   const blocking = usage?.blocking ?? false;
+  const categoryName = item.category_id
+    ? categories.find((category) => category.id === item.category_id)?.name
+    : undefined;
 
   const renderUsage = () => {
     if (usageLoading) {
@@ -112,17 +125,11 @@ export function DictionaryItemRow(props: Props) {
     >
       {canEdit && (
         // 连点勾选框别触发整行的双击编辑
-        <span
-          className="flex items-center"
-          // 禁用的 input 不一定出原生提示，title 挂在外层
-          title={blocking ? t(`${I18N}.table.delete_blocked`) : undefined}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
+        <span className="flex items-center" onDoubleClick={(event) => event.stopPropagation()}>
           <Checkbox
             className="size-3.5"
             iconClassName="size-3"
             checked={isSelected}
-            disabled={blocking}
             aria-label={t(`${I18N}.table.select_value`, { label: item.label })}
             onChange={(event) => onToggleSelect(item, event.target.checked)}
           />
@@ -144,6 +151,9 @@ export function DictionaryItemRow(props: Props) {
           color={resolveDictionaryItemColor(item, { is_colored: isColored })}
           size="md"
         />
+      </span>
+      <span className={cn("min-w-0 truncate", categoryName ? "text-secondary" : "text-placeholder")}>
+        {categoryName ?? "—"}
       </span>
       <span className="text-12 tabular-nums">{renderUsage()}</span>
       <span className="text-12 tabular-nums text-tertiary">

@@ -22,12 +22,24 @@ export enum EProjectDictionaryKey {
   CODE = "project_code",
 }
 
+/** 字典值的分类：每个字典自己一份清单，一个值至多属于一个分类 */
+export type TDataDictionaryCategory = {
+  id: string;
+  dictionary: string;
+  name: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TDataDictionaryItem = {
   id: string;
   dictionary: string;
   label: string;
   /** 预设色 key（见 @plane/constants 的 DATA_DICTIONARY_COLOR_KEYS）或 #rrggbb 小写；空串 = 未指定 */
   color: string;
+  /** 所属分类；null = 未分类 */
+  category_id: string | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -49,6 +61,8 @@ export type TDataDictionary = {
   sort_order: number;
   /** 后端已按 sort_order 排好 */
   items: TDataDictionaryItem[];
+  /** 该字典的分类清单，后端已按 sort_order 排好 */
+  categories: TDataDictionaryCategory[];
   created_at: string;
   updated_at: string;
 };
@@ -68,12 +82,20 @@ export type TUpdateDataDictionaryPayload = Partial<{
 export type TCreateDataDictionaryItemPayload = {
   label: string;
   color?: string;
+  category_id?: string | null;
 };
 
 export type TUpdateDataDictionaryItemPayload = {
   label?: string;
   color?: string;
+  category_id?: string | null;
   sort_order?: number;
+};
+
+/** 批量设置分类：category_id 为 null = 设为未分类 */
+export type TBulkSetDataDictionaryItemCategoryResponse = {
+  updated: string[];
+  category_id: string | null;
 };
 
 /** 设置页「引用」列：每个值被多少活跃产品 / 项目引用（count），以及会不会挡住删除（blocking，含软删 / 模板的 FK 引用） */
@@ -136,6 +158,9 @@ export type TDataDictionaryErrorCode =
   | "DATA_DICTIONARY_KEY_ALREADY_EXISTS"
   | "DATA_DICTIONARY_NAME_ALREADY_EXISTS"
   | "DATA_DICTIONARY_ITEM_ALREADY_EXISTS"
+  | "DATA_DICTIONARY_CATEGORY_ALREADY_EXISTS"
+  | "DATA_DICTIONARY_CATEGORY_NOT_FOUND"
+  | "DATA_DICTIONARY_CATEGORY_CHANGED"
   | "DATA_DICTIONARY_SYSTEM_PROTECTED"
   | "DATA_DICTIONARY_ITEM_IN_USE"
   | "DATA_DICTIONARY_FIELD_BOUND";

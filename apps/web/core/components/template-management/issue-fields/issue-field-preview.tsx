@@ -9,6 +9,7 @@ import {
   dependencyClosure,
   evaluateFieldLinkage,
   hasTypeCondition,
+  linkageCategoryOptions,
   linkageChoices,
   linkageSources,
   linkageTypeIds,
@@ -60,6 +61,8 @@ export function IssueFieldPreview({
     options: {
       choices: getNormalizedSelectOptions(form.select_options),
       selection_mode: form.select_is_multiple ? "multiple" : "single",
+      // 按分类选的规则要靠它展开成具体的值
+      ...linkageCategoryOptions(form.option_categories),
     },
     linkage: form.linkage,
   };

@@ -59,7 +59,11 @@ export type TLinkageTypeCondition = { type_ids: string[] };
 export type TLinkageCondition = TLinkageFieldCondition | TLinkageTypeCondition;
 /** 一条规则内的条件全部满足才命中 */
 export type TLinkageRule = { conditions: TLinkageCondition[] };
-export type TLinkageOptionsRule = TLinkageRule & { options: string[] };
+/**
+ * `options` 是逐个选的值；`categories` 是按分类选的分类名（放行该分类下当前的全部值，之后分类里增减值自动生效）。
+ * 只有引用数据字典的选择字段才能按分类选。
+ */
+export type TLinkageOptionsRule = TLinkageRule & { options: string[]; categories?: string[] };
 
 export type TFieldLinkage = {
   /** 命中任一规则时显示 */

@@ -14,6 +14,11 @@ export type TLinkageField = Pick<
 >;
 /** 类型条件的候选：类型库里的类型 */
 export type TLinkageIssueType = Pick<TIssueType, "id" | "name" | "logo_props">;
+/**
+ * 字典值的分类：分类名 + 该分类下当前的值（都按字典里的顺序）。
+ * 只有引用数据字典的选择字段才有，可选项联动可以按分类选。
+ */
+export type TLinkageCategory = { name: string; values: string[] };
 
 export const isTypeCondition = (condition: TLinkageCondition): condition is TLinkageTypeCondition =>
   "type_ids" in condition;
@@ -76,6 +81,31 @@ export function linkageChoices(field: Pick<TLinkageField, "options">): { key: st
   });
 }
 
+/** 字段选项里冗余的分类（后端按字典同步进 `options.categories` / `options.choice_categories`）；手动维护选项的字段返回空 */
+export function linkageCategories(field: Pick<TLinkageField, "options">): TLinkageCategory[] {
+  const options = field.options;
+  if (!options || Array.isArray(options) || !Array.isArray(options.categories)) return [];
+  const names = options.categories.filter((name): name is string => typeof name === "string");
+  if (!names.length) return [];
+  const byChoice = (options.choice_categories ?? {}) as Record<string, unknown>;
+  const choices = linkageChoices(field);
+  return names.map((name) => ({
+    name,
+    values: choices.filter((choice) => byChoice[choice.key] === name).map((choice) => choice.key),
+  }));
+}
+
+/** `linkageCategories` 的反向：把分类拼回字段选项里的两项，表单预览用 */
+export function linkageCategoryOptions(categories: TLinkageCategory[]): Record<string, unknown> {
+  if (!categories.length) return {};
+  return {
+    categories: categories.map((category) => category.name),
+    choice_categories: Object.fromEntries(
+      categories.flatMap((category) => category.values.map((value) => [value, category.name]))
+    ),
+  };
+}
+
 export function dependencyClosure(fields: TLinkageField[], ids: string[], typeId?: string): TLinkageField[] {
   const result: TLinkageField[] = [];
   const visited = new Set<string>();
@@ -109,7 +139,8 @@ export function getLinkageError(linkage: TFieldLinkage): string | null {
     );
     if (incomplete) return "请为联动规则的条件选择取值。";
   }
-  if (optionRules(linkage).some((rule) => !rule.options.length)) return "请为可选项联动的每一行选择可选项。";
+  if (optionRules(linkage).some((rule) => !rule.options.length && !rule.categories?.length))
+    return "请为可选项联动的每一行选择可选项。";
   return null;
 }
 
@@ -182,7 +213,16 @@ export function evaluateFieldLinkage<T extends TLinkageField>(
         id,
         hits.map((hit) => hit.index)
       );
-      const allowed = new Set(hits.flatMap((hit) => hit.rule.options));
+      // 逐个选的值，加上按分类选的分类下当前的全部值
+      const categories = hits.some((hit) => hit.rule.categories?.length) ? linkageCategories(field) : [];
+      const allowed = new Set(
+        hits.flatMap((hit) => [
+          ...hit.rule.options,
+          ...categories
+            .filter((category) => hit.rule.categories?.includes(category.name))
+            .flatMap((category) => category.values),
+        ])
+      );
       const choices = linkageChoices(field).filter((o) => allowed.has(o.key));
       const keys = new Set(choices.map((o) => o.key));
       const value = normalized.get(id);

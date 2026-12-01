@@ -115,9 +115,10 @@ function FieldRules({
               {options.rules.map((rule, index) => (
                 <span key={index} className="block">
                   规则 {index + 1}：{describeLinkageConditions(rule.conditions, fields, issueTypes)} →{" "}
-                  {rule.options.length
-                    ? rule.options.map((target) => targetLabels.get(target) ?? target).join("、")
-                    : "无可选项"}
+                  {[
+                    ...(rule.categories ?? []).map((name) => `分类「${name}」`),
+                    ...rule.options.map((target) => targetLabels.get(target) ?? target),
+                  ].join("、") || "无可选项"}
                 </span>
               ))}
               <span className="block">

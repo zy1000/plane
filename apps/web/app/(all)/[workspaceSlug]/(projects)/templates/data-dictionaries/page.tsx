@@ -33,6 +33,11 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
     deleteItem,
     bulkCreateItems,
     bulkDeleteItems,
+    bulkSetItemCategory,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    reorderCategories,
     exportItems,
     reorderItem,
   } = useDataDictionaries(workspaceSlug);
@@ -65,6 +70,11 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
           deleteItem={deleteItem}
           bulkCreateItems={bulkCreateItems}
           bulkDeleteItems={bulkDeleteItems}
+          bulkSetItemCategory={bulkSetItemCategory}
+          createCategory={createCategory}
+          updateCategory={updateCategory}
+          deleteCategory={deleteCategory}
+          reorderCategories={reorderCategories}
           exportItems={exportItems}
           reorderItem={reorderItem}
         />

@@ -3,11 +3,15 @@
 linkage 的结构（两种效果各带一个规则列表）::
 
     {"visibility": {"rules": [{"conditions": [...]}]},
-     "options":    {"rules": [{"conditions": [...], "options": ["a", "b"]}]}}
+     "options":    {"rules": [{"conditions": [...], "options": ["a", "b"], "categories": ["硬件"]}]}}
 
 条件有两种：``{"field_id": id, "values": [...]}`` 选择字段选中其中任一值；``{"type_ids": [...]}``
 工作项类型是其中之一。一条规则内的条件全部满足才命中；条件显示命中任一规则即显示，可选项联动取命中
 规则可选项的并集、都不命中时无可选项。
+
+可选项规则的 ``categories``（可省略）是按分类选：放行该分类下当前的全部值，之后分类里增减值自动生效。
+只有引用数据字典的选择字段才有分类，分类信息冗余在字段的 ``options`` 里（``CATEGORIES_KEY`` /
+``CHOICE_CATEGORIES_KEY``，由 ``plane/utils/dictionary_field.py`` 维护）。
 
 类型条件只存在于字段库定义（``IssueFieldDefinition``）里，存的是类型库类型的 id。绑定到类型时
 ``resolve_for_type`` 按该类型筛出适用的规则并去掉类型条件，所以类型字段行（``TypeExtraField``）和
@@ -19,6 +23,9 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 KINDS = ("visibility", "options")
+#: 字段 options 里冗余的分类信息：分类名（按字典里的顺序）、{值: 分类名}（未分类的值不在其中）
+CATEGORIES_KEY = "categories"
+CHOICE_CATEGORIES_KEY = "choice_categories"
 
 
 def option_values(field):
@@ -29,6 +36,20 @@ def option_values(field):
     if not isinstance(raw, list):
         return []
     return [str(v.get("key", v.get("value"))) if isinstance(v, dict) else str(v) for v in raw]
+
+
+def option_categories(field):
+    """字段可以按分类选的分类名；手动维护选项的字段没有。"""
+    options = field.options
+    raw = options.get(CATEGORIES_KEY) if isinstance(options, dict) else None
+    return [name for name in raw if isinstance(name, str)] if isinstance(raw, list) else []
+
+
+def option_category_map(field):
+    """{值: 分类名}。"""
+    options = field.options
+    raw = options.get(CHOICE_CATEGORIES_KEY) if isinstance(options, dict) else None
+    return raw if isinstance(raw, dict) else {}
 
 
 def linkage_rules(linkage, kind):
@@ -129,10 +150,12 @@ def validate_graph(fields, allow_types=False):
             if kind == "options" and field.field_type != "select":
                 raise ValidationError("选项联动仅用于选择字段")
             expected = {"conditions"} if kind == "visibility" else {"conditions", "options"}
+            optional = set() if kind == "visibility" else {"categories"}
             label = "显示" if kind == "visibility" else "选项联动"
             targets = option_values(field)
+            categories = option_categories(field)
             for rule in rules:
-                if not isinstance(rule, dict) or set(rule) != expected:
+                if not isinstance(rule, dict) or set(rule) - optional != expected:
                     raise ValidationError("字段联动格式不正确")
                 conditions = _validate_conditions(field, rule, by_id, allow_types, label)
                 if not conditions and (kind == "visibility" or allow_types):
@@ -141,6 +164,13 @@ def validate_graph(fields, allow_types=False):
                     options = rule["options"]
                     if not isinstance(options, list) or any(not isinstance(x, str) or x not in targets for x in options):
                         raise ValidationError(f"「{field.name}」的联动映射包含无效选项，请先调整相关规则")
+                    picked = rule.get("categories", [])
+                    if (
+                        not isinstance(picked, list)
+                        or any(not isinstance(x, str) or x not in categories for x in picked)
+                        or len(set(picked)) != len(picked)
+                    ):
+                        raise ValidationError(f"「{field.name}」的联动映射包含无效分类，请先调整相关规则")
     visited, visiting = set(), set()
 
     def visit(key):
@@ -234,7 +264,14 @@ def evaluate_linkage(fields, values):
             result[key] = None
         if linkage_rules(rules, "options"):
             choices = set(option_values(field))
-            allowed[key] = {v for rule in matched("options") for v in rule["options"] if v in choices}
+            by_category = option_category_map(field)
+            allowed[key] = set()
+            for rule in matched("options"):
+                # 逐个选的值，加上按分类选的分类下当前的全部值
+                allowed[key] |= choices.intersection(rule["options"])
+                picked = set(rule.get("categories") or [])
+                if picked:
+                    allowed[key] |= {v for v in choices if by_category.get(v) in picked}
             value = result.get(key)
             if isinstance(value, list):
                 result[key] = [v for v in value if str(v) in allowed[key]] or None

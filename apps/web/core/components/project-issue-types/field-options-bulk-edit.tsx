@@ -31,10 +31,17 @@ const parseOptions = (text: string): string[] =>
  * 整体替换下拉选项。不在新列表里的选项按删除处理：默认值、可选项联动里对它的引用一并清掉；至少留一个空行。
  * 文本里看不出「改名」，改了字的那一行等于删旧加新。
  */
-export function replaceSelectOptions(form: TFieldFormState, options: string[]): TFieldFormState {
+export function replaceSelectOptions(
+  form: TFieldFormState,
+  options: string[],
+  /** 新选项所属数据字典的分类；手动维护的选项没有分类 */
+  categories: TFieldFormState["option_categories"] = []
+): TFieldFormState {
   const kept = new Set(options);
+  const keptCategories = new Set(categories.map((category) => category.name));
   return {
     ...form,
+    option_categories: categories,
     select_options: options.length > 0 ? options : [""],
     select_default_value: kept.has(form.select_default_value) ? form.select_default_value : "",
     select_default_values: form.select_default_values.filter((value) => kept.has(value)),
@@ -42,10 +49,14 @@ export function replaceSelectOptions(form: TFieldFormState, options: string[]): 
       ? {
           ...form.linkage,
           options: {
-            rules: form.linkage.options.rules.map((rule) => ({
-              ...rule,
-              options: rule.options.filter((value) => kept.has(value)),
-            })),
+            rules: form.linkage.options.rules.map(({ categories: picked, ...rule }) => {
+              const nextCategories = (picked ?? []).filter((name) => keptCategories.has(name));
+              return {
+                ...rule,
+                options: rule.options.filter((value) => kept.has(value)),
+                ...(nextCategories.length ? { categories: nextCategories } : {}),
+              };
+            }),
           },
         }
       : form.linkage,

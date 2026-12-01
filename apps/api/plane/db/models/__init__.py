@@ -152,7 +152,7 @@ from .workflow import (
     IssueTransitionApprovalRecord,
 )
 from .timesheet import TimeSheet, TimesheetCategory
-from .data_dictionary import DataDictionary, DataDictionaryItem
+from .data_dictionary import DataDictionary, DataDictionaryCategory, DataDictionaryItem
 from .product import (
     Product,
     ProductProject,

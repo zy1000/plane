@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   TBulkCreateDataDictionaryItemsResponse,
   TBulkDeleteDataDictionaryItemsResponse,
+  TBulkSetDataDictionaryItemCategoryResponse,
   TCreateDataDictionaryItemPayload,
   TCreateDataDictionaryPayload,
   TDataDictionary,
@@ -126,8 +127,13 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
       setIsMutating(true);
       try {
         const response = await dataDictionaryService.update(workspaceSlug, dictionaryId, payload);
-        // 更新接口也会带 items 回来；万一没带，保留本地的
-        patchDictionary(dictionaryId, (dictionary) => ({ ...dictionary, ...response, items: response.items ?? dictionary.items }));
+        // 更新接口也会带 items / categories 回来；万一没带，保留本地的
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          ...response,
+          items: response.items ?? dictionary.items,
+          categories: response.categories ?? dictionary.categories,
+        }));
         return response;
       } finally {
         setIsMutating(false);
@@ -201,11 +207,15 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
   );
 
   const bulkCreateItems = useCallback(
-    async (dictionaryId: string, labels: string[]): Promise<TBulkCreateDataDictionaryItemsResponse> => {
+    async (
+      dictionaryId: string,
+      labels: string[],
+      categoryId?: string | null
+    ): Promise<TBulkCreateDataDictionaryItemsResponse> => {
       if (!workspaceSlug) throw new Error("Workspace is required.");
       setIsMutating(true);
       try {
-        const response = await dataDictionaryService.bulkCreateItems(workspaceSlug, dictionaryId, labels);
+        const response = await dataDictionaryService.bulkCreateItems(workspaceSlug, dictionaryId, labels, categoryId);
         // 后端回查出来的 created 可能含并发单条插入的同名项：按 id 去重再合并
         patchDictionary(dictionaryId, (dictionary) => {
           const known = new Set(dictionary.items.map((item) => item.id));
@@ -239,6 +249,105 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
       }
     },
     [patchDictionary, workspaceSlug]
+  );
+
+  const bulkSetItemCategory = useCallback(
+    async (
+      dictionaryId: string,
+      itemIds: string[],
+      categoryId: string | null
+    ): Promise<TBulkSetDataDictionaryItemCategoryResponse> => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        const response = await dataDictionaryService.bulkSetItemCategory(workspaceSlug, dictionaryId, itemIds, categoryId);
+        const updated = new Set(response.updated);
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          items: dictionary.items.map((item) =>
+            updated.has(item.id) ? { ...item, category_id: response.category_id } : item
+          ),
+        }));
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [patchDictionary, workspaceSlug]
+  );
+
+  const createCategory = useCallback(
+    async (dictionaryId: string, name: string) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        const response = await dataDictionaryService.createCategory(workspaceSlug, dictionaryId, name);
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          categories: [...(dictionary.categories ?? []), response],
+        }));
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [patchDictionary, workspaceSlug]
+  );
+
+  const updateCategory = useCallback(
+    async (dictionaryId: string, categoryId: string, name: string) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        const response = await dataDictionaryService.updateCategory(workspaceSlug, dictionaryId, categoryId, name);
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          categories: (dictionary.categories ?? []).map((category) => (category.id === categoryId ? response : category)),
+        }));
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [patchDictionary, workspaceSlug]
+  );
+
+  /** 删除分类：其下的值回到未分类 */
+  const deleteCategory = useCallback(
+    async (dictionaryId: string, categoryId: string) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        await dataDictionaryService.deleteCategory(workspaceSlug, dictionaryId, categoryId);
+        patchDictionary(dictionaryId, (dictionary) => ({
+          ...dictionary,
+          categories: (dictionary.categories ?? []).filter((category) => category.id !== categoryId),
+          items: dictionary.items.map((item) => (item.category_id === categoryId ? { ...item, category_id: null } : item)),
+        }));
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [patchDictionary, workspaceSlug]
+  );
+
+  /** 「调整顺序」保存：传该字典全部分类调整后的顺序；对不上（期间有人增删了分类）时重新拉取 */
+  const reorderCategories = useCallback(
+    async (dictionaryId: string, categoryIds: string[]) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      setIsMutating(true);
+      try {
+        const response = await dataDictionaryService.reorderCategories(workspaceSlug, dictionaryId, categoryIds);
+        patchDictionary(dictionaryId, (dictionary) => ({ ...dictionary, categories: response }));
+        return response;
+      } catch (requestError) {
+        await fetchDictionaries().catch(() => undefined);
+        throw requestError;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [fetchDictionaries, patchDictionary, workspaceSlug]
   );
 
   const exportItems = useCallback(
@@ -300,6 +409,11 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     deleteItem,
     bulkCreateItems,
     bulkDeleteItems,
+    bulkSetItemCategory,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+    reorderCategories,
     exportItems,
     reorderItem,
   };

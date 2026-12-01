@@ -5,9 +5,10 @@ import type { TFieldLinkage, TLinkageCondition, TLinkageOptionsRule, TLinkageRul
 import { ToggleSwitch } from "@plane/ui";
 import { TypeIcon } from "@/components/common/type-icon-picker";
 import { dependencyClosure, isTypeCondition, linkageChoices } from "@/utils/field-linkage";
-import type { TLinkageField, TLinkageIssueType } from "@/utils/field-linkage";
+import type { TLinkageCategory, TLinkageField, TLinkageIssueType } from "@/utils/field-linkage";
 import { FieldChoiceSelect } from "./field-choice-select";
 import type { TFieldChoice } from "./field-choice-select";
+import { FieldOptionRuleSelect } from "./field-option-rule-select";
 
 /** 代表工作项类型的那一列 */
 const TYPE_SOURCE = "__issue_type__";
@@ -16,8 +17,8 @@ const TEXT_BUTTON =
 const ICON_BUTTON =
   "grid size-7 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-1-hover hover:text-danger-primary focus-visible:outline-2 focus-visible:outline-accent-strong";
 
-/** 条件显示的规则没有 options，可选项联动的规则有 */
-type TEditableRule = TLinkageRule & { options?: string[] };
+/** 条件显示的规则没有 options，可选项联动的规则有；categories 是按分类选的分类名 */
+type TEditableRule = TLinkageRule & { options?: string[]; categories?: string[] };
 
 const conditionSource = (condition: TLinkageCondition) =>
   isTypeCondition(condition) ? TYPE_SOURCE : condition.field_id;
@@ -39,6 +40,7 @@ function RuleTable({
   fields,
   typeChoices,
   targetChoices,
+  targetCategories = [],
   disabled,
   onChange,
 }: {
@@ -50,6 +52,8 @@ function RuleTable({
   typeChoices: TFieldChoice[];
   /** 当前字段的选项；给了就多一列「可选项」 */
   targetChoices?: TFieldChoice[];
+  /** 当前字段引用的数据字典的分类；非空时「可选项」可以按分类选 */
+  targetCategories?: TLinkageCategory[];
   disabled?: boolean;
   onChange: (rules: TEditableRule[]) => void;
 }) {
@@ -186,18 +190,29 @@ function RuleTable({
             })}
             {targetChoices && (
               <div role="cell" className="min-w-0 border-l border-subtle">
-                <FieldChoiceSelect
-                  variant="cell"
-                  tone="accent"
-                  multiple
-                  label={`第 ${rowIndex + 1} 行的可选项`}
-                  placeholder="选择可选项"
-                  value={rule.options ?? []}
-                  choices={targetChoices}
-                  panelMinWidth={220}
-                  disabled={disabled}
-                  onChange={(options) => onChange(rules.map((item, index) => (index === rowIndex ? { ...item, options } : item)))}
-                />
+                {targetCategories.length ? (
+                  <FieldOptionRuleSelect
+                    label={`第 ${rowIndex + 1} 行的可选项`}
+                    choices={targetChoices}
+                    categories={targetCategories}
+                    value={{ categories: rule.categories ?? [], options: rule.options ?? [] }}
+                    disabled={disabled}
+                    onChange={(next) => onChange(rules.map((item, index) => (index === rowIndex ? { ...item, ...next } : item)))}
+                  />
+                ) : (
+                  <FieldChoiceSelect
+                    variant="cell"
+                    tone="accent"
+                    multiple
+                    label={`第 ${rowIndex + 1} 行的可选项`}
+                    placeholder="选择可选项"
+                    value={rule.options ?? []}
+                    choices={targetChoices}
+                    panelMinWidth={220}
+                    disabled={disabled}
+                    onChange={(options) => onChange(rules.map((item, index) => (index === rowIndex ? { ...item, options } : item)))}
+                  />
+                )}
               </div>
             )}
             <div role="cell" className="grid place-items-center border-l border-subtle">
@@ -260,6 +275,7 @@ function SectionHeader({
 /**
  * 字段联动规则：条件显示与可选项联动各一张规则表。
  * 字段库传 `issueTypes`，「添加条件」里才有工作项类型；类型里的私有字段只属于一个类型，不传。
+ * 字段引用数据字典时传 `categories`（字典的分类），可选项联动的「可选项」可以按分类选。
  * 换一个字段编辑时要重新挂载（传 key），列顺序等界面状态才会重置。
  */
 export function FieldLinkageEditor({
@@ -267,6 +283,7 @@ export function FieldLinkageEditor({
   fieldType,
   fields,
   choices,
+  categories,
   issueTypes,
   value,
   onChange,
@@ -276,6 +293,7 @@ export function FieldLinkageEditor({
   fieldType: string;
   fields: TLinkageField[];
   choices: { key: string; label: string }[];
+  categories?: TLinkageCategory[];
   issueTypes?: TLinkageIssueType[];
   value: TFieldLinkage;
   onChange: (value: TFieldLinkage) => void;
@@ -311,6 +329,7 @@ export function FieldLinkageEditor({
     const next: TLinkageOptionsRule[] | undefined = rules?.map((rule) => ({
       conditions: rule.conditions,
       options: rule.options ?? [],
+      ...(rule.categories?.length ? { categories: rule.categories } : {}),
     }));
     onChange(next ? { ...rest, options: { rules: next } } : rest);
   };
@@ -348,6 +367,7 @@ export function FieldLinkageEditor({
               label="可选项联动规则"
               rules={optionRules}
               targetChoices={choices}
+              targetCategories={categories}
               onChange={setOptions}
             />
           )}

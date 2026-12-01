@@ -5,7 +5,8 @@
  */
 
 import type { TFieldLinkage } from "@plane/types";
-import { compactLinkage, getLinkageError } from "@/utils/field-linkage";
+import { compactLinkage, getLinkageError, linkageCategories } from "@/utils/field-linkage";
+import type { TLinkageCategory } from "@/utils/field-linkage";
 import {
   getNumberFieldConfig,
   getNumberRangeError,
@@ -157,6 +158,11 @@ export type TFieldFormState = {
    */
   option_source: "manual" | "dictionary";
   dictionary_id: string | null;
+  /**
+   * 仅前端：引用的数据字典的分类（分类名 + 其下的值），联动规则的可选项可以按分类选；手动维护选项时为空。
+   * 不随字段提交，后端保存时按字典重新算。
+   */
+  option_categories: TLinkageCategory[];
   /** 仅前端：切到数据字典前的手动选项，切回手动维护时恢复 */
   manual_options: string[] | null;
   /** 仅前端：打开表单时字段已保存的选项，用来提示改用字典后哪些现有选项不在字典内；新建为空 */
@@ -186,6 +192,7 @@ export const DEFAULT_FIELD_FORM: TFieldFormState = {
   select_default_values: [],
   option_source: "manual",
   dictionary_id: null,
+  option_categories: [],
   manual_options: null,
   saved_options: [],
   user_is_multiple: false,
@@ -304,6 +311,7 @@ export function fieldToFormState(field: TFieldDefinition): TFieldFormState {
     select_default_values: formatSelectDefaultValuesForForm(field),
     option_source: isSelectFieldType(field.field_type) && field.dictionary_id ? "dictionary" : "manual",
     dictionary_id: isSelectFieldType(field.field_type) ? (field.dictionary_id ?? null) : null,
+    option_categories: isSelectFieldType(field.field_type) && field.dictionary_id ? linkageCategories(field) : [],
     manual_options: null,
     saved_options: getSelectChoices(field),
     user_is_multiple: formatUserIsMultipleForForm(field),
