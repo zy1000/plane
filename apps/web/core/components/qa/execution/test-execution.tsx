@@ -884,9 +884,8 @@ export default function TestExecutionPage() {
       __key: `${String(s?.id ?? "")}-${String(s?.description ?? "")}-${i}`,
     }));
   }, [caseDetail]);
-  const buildStepsHtml = React.useCallback((): string => {
-    const steps = displaySteps;
-    if (!steps || steps.length === 0) return "<p></p>";
+  // 新增缺陷时预填的描述：预置环境 / 操作步骤 / 预期结果 / 实际结果，步骤按「序号. 内容」逐行列出
+  const buildDefectDescriptionHtml = React.useCallback((): string => {
     const escape = (s: string) =>
       s
         .replace(/&/g, "&amp;")
@@ -894,44 +893,40 @@ export default function TestExecutionPage() {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
-    const header =
-      '<tr style="">' +
-      '<td colspan="1" rowspan="1" colwidth="80" hidecontent="false" class="" style=""><p class="editor-paragraph-block">序号</p></td>' +
-      '<td colspan="1" rowspan="1" colwidth="260" hidecontent="false" class="" style=""><p class="editor-paragraph-block">步骤描述</p></td>' +
-      '<td colspan="1" rowspan="1" colwidth="160" hidecontent="false" class="" style=""><p class="editor-paragraph-block">预期结果</p></td>' +
-      '<td colspan="1" rowspan="1" colwidth="260" hidecontent="false" class="" style=""><p class="editor-paragraph-block">实际结果</p></td>' +
-      '<td colspan="1" rowspan="1" colwidth="140" hidecontent="false" class="" style=""><p class="editor-paragraph-block">步骤执行结果</p></td>' +
-      "</tr>";
-    const rows = steps
-      .map((s, i) => {
-        const idx = String(i + 1);
-        const desc = escape(String(s.description || ""));
-        const expected = escape(String((s as any).expected_result || s.result || ""));
-        const actual = escape(String((s as any).actual_result || ""));
-        const exec = escape(String((s as any).exec_result || ""));
-        return (
-          '<tr style="">' +
-          '<td colspan="1" rowspan="1" colwidth="80" hidecontent="false" class="" style=""><p class="editor-paragraph-block">' +
-          idx +
-          "</p></td>" +
-          '<td colspan="1" rowspan="1" colwidth="260" hidecontent="false" class="" style=""><p class="editor-paragraph-block">' +
-          desc +
-          "</p></td>" +
-          '<td colspan="1" rowspan="1" colwidth="160" hidecontent="false" class="" style=""><p class="editor-paragraph-block">' +
-          expected +
-          "</p></td>" +
-          '<td colspan="1" rowspan="1" colwidth="260" hidecontent="false" class="" style=""><p class="editor-paragraph-block">' +
-          actual +
-          "</p></td>" +
-          '<td colspan="1" rowspan="1" colwidth="140" hidecontent="false" class="" style=""><p class="editor-paragraph-block">' +
-          exec +
-          "</p></td>" +
-          "</tr>"
-        );
-      })
-      .join("");
-    return "<table><thead>" + header + "</thead><tbody>" + "<p></p>" + rows + "</tbody></table><p></p><p></p>";
-  }, [displaySteps]);
+    const textToHtml = (s: string) => escape(s).replace(/\r?\n/g, "<br>");
+    // 富文本字段（前置条件、文本模式描述）原样带入；旧数据若是纯文本则转义成段落
+    const richToHtml = (v: unknown) => {
+      const s = String(v ?? "").trim();
+      if (!s) return "<p></p>";
+      return /<[a-z][\s\S]*>/i.test(s) ? s : `<p>${textToHtml(s)}</p>`;
+    };
+    // 只列有内容的步骤，序号保持与用例步骤一致，便于三段对照
+    const numbered = (values: string[]) => {
+      const lines = values
+        .map((v, i) => (v.trim() ? `<p>${i + 1}. ${textToHtml(v.trim())}</p>` : ""))
+        .filter(Boolean);
+      return lines.length > 0 ? lines.join("") : "<p></p>";
+    };
+    const section = (label: string, body: string) => `<p><strong>${label}：</strong></p>${body}`;
+
+    const isTextMode = Number((caseDetail as any)?.mode) === 1;
+    const stepsBody = isTextMode
+      ? richToHtml((caseDetail as any)?.text_description)
+      : numbered(displaySteps.map((s) => String(s.description || "")));
+    const expectedBody = isTextMode
+      ? richToHtml((caseDetail as any)?.text_result)
+      : numbered(displaySteps.map((s) => String((s as any).expected_result || s.result || "")));
+    const actualBody = isTextMode
+      ? "<p></p>"
+      : numbered(displaySteps.map((s, i) => String(stepActualResultMap[i] ?? s.actual_result ?? "")));
+
+    return (
+      section("预置环境", richToHtml(caseDetail?.precondition)) +
+      section("操作步骤", stepsBody) +
+      section("预期结果", expectedBody) +
+      section("实际结果", actualBody)
+    );
+  }, [caseDetail, displaySteps, stepActualResultMap]);
 
   const StepsTableBase: React.FC<{
     steps?: StepItem[];
@@ -1590,7 +1585,7 @@ export default function TestExecutionPage() {
           onClose={() => setIsCreateDefectOpen(false)}
           modalTitle="新增缺陷"
           isDraft={false}
-          initialDescriptionHtml={buildStepsHtml()}
+          initialDescriptionHtml={buildDefectDescriptionHtml()}
           // 缺陷自动记上来源测试计划；计划有产品就带作默认产品
           data={{
             project_id: projectId,
