@@ -243,10 +243,11 @@ export const ProjectCaseScopeTree = ({
     const select = () => onSelectRepository(group.productId, repository.id);
 
     if (!tree || !isCurrentRepository(group, repository)) {
-      // 别的库：模块要切过去才取，箭头点了等于切到这个库
+      // 别的库：模块要切过去才取，箭头点了等于切到这个库；没有模块的库不画箭头，免得选中后箭头消失
+      const hasModules = repository.moduleCount === undefined || repository.moduleCount > 0;
       return (
         <div key={repository.id} className={cn(ROW_CLASS, rowStateClass(false))} style={{ paddingLeft }}>
-          <Chevron expanded={false} onClick={select} />
+          {hasModules ? <Chevron expanded={false} onClick={select} /> : <ChevronSlot />}
           <button type="button" onClick={select} title={repository.name} className={ROW_BUTTON_CLASS}>
             <span className="grid size-3.5 shrink-0 place-items-center text-tertiary">
               <Database className="size-3.5" />
@@ -357,7 +358,8 @@ export const ProjectCaseScopeTree = ({
   };
 
   return (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r border-subtle bg-surface-1">
+    // font-body：有用例库时左栏在用例视图的 antd Row 里（字体族被换成系统字体栈），空产品时不在，不钉住会一切换就跳
+    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r border-subtle bg-surface-1 font-body">
       <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4">
         <span className="text-14 font-semibold text-primary">产品与用例库</span>
         <IconButton

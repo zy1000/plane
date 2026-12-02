@@ -14,6 +14,8 @@ export type TScopeRepository = {
   id: string;
   name: string;
   caseCount?: number;
+  /** 模块数：左栏没选中的库据此决定有没有展开箭头（选中后看实时的模块树） */
+  moduleCount?: number;
 };
 
 export type TScopeProductGroup = {
@@ -92,6 +94,7 @@ const fetchProductRepositories = async (
         id: String(row.id),
         name: String(row.name ?? ""),
         caseCount: typeof row.case_count === "number" ? row.case_count : undefined,
+        moduleCount: typeof row.module_count === "number" ? row.module_count : undefined,
       })),
     };
   } catch {
