@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus, Search, X } from "lucide-react";
-import { Button } from "@plane/propel/button";
 import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
-import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import useLocalStorage from "@/hooks/use-local-storage";
 import { ModuleTree, type TModuleTreeProps } from "./module-tree";
 
@@ -230,20 +228,8 @@ export const ModuleTreePanel = ({
           <div className="px-2 py-3 text-13 text-tertiary">加载中…</div>
         )}
         {isEmpty && (
-          <div className="flex flex-col items-center gap-2.5 px-3 pt-12 text-13 text-tertiary">
+          <div className="flex flex-col items-center px-3 pt-12 text-13 text-tertiary">
             <span>{emptyText}</span>
-            <div className="flex items-center gap-2">
-              {onAddRoot && (
-                <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onAddRoot}>
-                  新建模块
-                </Button>
-              )}
-              {onBulkAdd && (
-                <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onBulkAdd}>
-                  批量新建
-                </Button>
-              )}
-            </div>
           </div>
         )}
         {noMatch && <NoMatchHint nodes={treeProps.nodes} query={query} />}

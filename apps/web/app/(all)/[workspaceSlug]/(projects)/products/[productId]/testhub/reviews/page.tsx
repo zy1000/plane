@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-path";
-import { ProjectProductSwitcher } from "@/components/qa/shared/testhub/case-scope-switcher";
+import {
+  ProjectReviewScopeTree,
+  type TReviewScopeModuleTree,
+} from "@/components/qa/shared/testhub/project-review-scope-tree";
 import { tmProjectProductBasePath } from "@/components/qa/shared/testhub/route-helpers";
 import { PageHead } from "@/components/core/page-title";
 import { Modal, Pagination } from "antd";
@@ -502,46 +505,51 @@ export default function ReviewsPage() {
     registerReviewSearch(handleReviewSearch);
   }, [handleReviewSearch, registerReviewSearch]);
 
+  const moduleTreeProps: TReviewScopeModuleTree = {
+    nodes: treeNodes,
+    selectedKey: selectedModuleId ?? MODULE_TREE_ROOT_KEY,
+    onSelect: handleTreeSelect,
+    expandedKeys,
+    onExpandedKeysChange: setExpandedKeys,
+    editing,
+    onEditCommit: handleEditCommit,
+    onEditCancel: () => setEditing(null),
+    getMenuItems,
+    dragMode: canEditReview ? "reparent" : "none",
+    onDrop: handleTreeDrop,
+  };
+  const handleAddRoot = canCreateReview ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined;
+  const handleBulkAdd = canCreateReview
+    ? () => setBulkParent(selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null)
+    : undefined;
+
   return (
     <div className={styles.container}>
       <PageHead title="评审" />
       <div className={styles.split}>
-        <ModuleTreePanel
-          top={
-            projectId ? (
-              <ProjectProductSwitcher
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                productId={productId}
-                onSelect={(nextProductId) =>
-                  router.push(`${tmProjectProductBasePath(workspaceSlug, projectId, nextProductId)}/reviews`)
-                }
-              />
-            ) : undefined
-          }
-          root={{ label: "全部评审", count: totalReviews }}
-          nodes={treeNodes}
-          selectedKey={selectedModuleId ?? MODULE_TREE_ROOT_KEY}
-          onSelect={handleTreeSelect}
-          expandedKeys={expandedKeys}
-          onExpandedKeysChange={setExpandedKeys}
-          editing={editing}
-          onEditCommit={handleEditCommit}
-          onEditCancel={() => setEditing(null)}
-          getMenuItems={getMenuItems}
-          dragMode={canEditReview ? "reparent" : "none"}
-          onDrop={handleTreeDrop}
-          onAddRoot={canCreateReview ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined}
-          onBulkAdd={
-            canCreateReview
-              ? () =>
-                  setBulkParent(
-                    selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null
-                  )
-              : undefined
-          }
-          railLabel={selectedModuleName || "全部评审"}
-        />
+        {projectId ? (
+          // 项目入口：左栏是「产品 › 评审模块」一棵树，当前产品那一行就是「全部评审」
+          <ProjectReviewScopeTree
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            productId={productId}
+            tree={moduleTreeProps}
+            allTotal={totalReviews}
+            onAddRoot={handleAddRoot}
+            onBulkAdd={handleBulkAdd}
+            onSelectProduct={(nextProductId) =>
+              router.push(`${tmProjectProductBasePath(workspaceSlug, projectId, nextProductId)}/reviews`)
+            }
+          />
+        ) : (
+          <ModuleTreePanel
+            root={{ label: "全部评审", count: totalReviews }}
+            {...moduleTreeProps}
+            onAddRoot={handleAddRoot}
+            onBulkAdd={handleBulkAdd}
+            railLabel={selectedModuleName || "全部评审"}
+          />
+        )}
         <div className={`${styles.right} overflow-hidden !py-0`}>
           <div className="flex h-full flex-col overflow-hidden">
             <div className="min-h-0 flex-1 overflow-hidden">

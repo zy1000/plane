@@ -151,7 +151,8 @@ export const RequirementModuleSidebar = (props: TProps) => {
             key: REFERENCED_GROUP_KEY,
             label: referencedGroup.label,
             count: referencedGroup.count,
-            icon: <Layers className="size-3.5" strokeWidth={1.75} />,
+            // 产品集一律靛色叠层图标（同项目里的产品范围树）；图标自带颜色，盖过树行给图标位的灰色
+            icon: <Layers className="size-3.5 text-label-indigo-icon" />,
             virtual: true,
             children: toReadonlyTreeNodes(referencedGroup.modules),
           }

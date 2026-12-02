@@ -2,14 +2,17 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronRight, Folder, Layers, ListChecks, Package } from "lucide-react";
+import { Folder, ListChecks } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProductProject, TProjectRequirementModuleGroup, TRequirementModule } from "@plane/types";
-import { cn } from "@plane/utils";
 import { buildProductSetTree } from "@/components/products/sets/product-set-tree";
-
-/** 模块每深一层缩进 16px，不画连接线；行高 28、13 号字，与各页共用的 ModuleTree 同一套数值 */
-const INDENT = 16;
+import {
+  ScopeProductRow,
+  ScopeSetChildren,
+  ScopeTreeHighlight,
+  ScopeTreeNote,
+  ScopeTreeRow,
+} from "@/components/products/scope-tree";
 
 /** 树里的一个产品（或产品集）：关联行补出没有需求的那些，计数和模块取自模块分组 */
 export type TProjectRequirementTreeProduct = {
@@ -61,169 +64,6 @@ const filterModules = (
   return { modules: walk(modules), expandIds };
 };
 
-/** 命中的那一段加底色 */
-const Highlight = ({ text, query }: { text: string; query: string }) => {
-  if (!query) return <>{text}</>;
-  const index = text.toLowerCase().indexOf(query);
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark className="rounded-sm bg-warning-subtle px-px text-inherit">{text.slice(index, index + query.length)}</mark>
-      {text.slice(index + query.length)}
-    </>
-  );
-};
-
-const ToggleButton = ({
-  isExpanded,
-  label,
-  onToggle,
-}: {
-  isExpanded: boolean;
-  label: string;
-  onToggle: () => void;
-}) => (
-  <button
-    type="button"
-    onClick={onToggle}
-    aria-expanded={isExpanded}
-    aria-label={label}
-    className="grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-sm text-tertiary hover:text-primary"
-  >
-    {isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-  </button>
-);
-
-const rowStateClass = (isActive: boolean, isMuted = false) =>
-  isActive
-    ? "bg-layer-transparent-active text-primary"
-    : isMuted
-      ? "text-tertiary hover:bg-layer-transparent-hover hover:text-secondary"
-      : "text-secondary hover:bg-layer-transparent-hover hover:text-primary";
-
-/** 计数：不走 cn —— 它会把 text-primary 和 text-xs 当成同组，把字号吞掉 */
-const Count = ({ value, isActive, isMuted }: { value: number; isActive: boolean; isMuted?: boolean }) => (
-  <span
-    className={`min-w-[24px] shrink-0 text-right text-xs tabular-nums ${
-      isActive ? "font-medium text-primary" : isMuted ? "text-placeholder" : "text-tertiary"
-    }`}
-  >
-    {value}
-  </span>
-);
-
-/** 「全部需求」与模块行：箭头位 + 图标 + 名称 + 计数。点箭头只展开 / 收起，点名称才切换选中 */
-const TreeRow = ({
-  depth,
-  icon,
-  label,
-  count,
-  isActive,
-  isExpanded,
-  toggleLabel,
-  onToggle,
-  onSelect,
-}: {
-  depth: number;
-  icon: ReactNode;
-  label: ReactNode;
-  count: number;
-  isActive: boolean;
-  /** undefined = 不能展开，只留出箭头位保证图标对齐 */
-  isExpanded?: boolean;
-  toggleLabel?: string;
-  onToggle?: () => void;
-  onSelect: () => void;
-}) => (
-  <div
-    style={{ paddingLeft: 6 + depth * INDENT }}
-    className={cn(
-      "flex h-7 w-full items-center gap-1 rounded-md pr-1.5 transition-colors duration-150",
-      rowStateClass(isActive)
-    )}
-  >
-    {isExpanded === undefined || !onToggle ? (
-      <span className="size-3.5 shrink-0" />
-    ) : (
-      <ToggleButton isExpanded={isExpanded} label={toggleLabel ?? ""} onToggle={onToggle} />
-    )}
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-current={isActive ? "true" : undefined}
-      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[7px] text-left outline-none"
-    >
-      <span className={cn("grid size-3.5 shrink-0 place-items-center", isActive ? "text-primary" : "text-tertiary")}>
-        {icon}
-      </span>
-      <span className={cn("min-w-0 flex-1 truncate text-13", isActive && "font-medium")}>{label}</span>
-      <Count value={count} isActive={isActive} />
-    </button>
-  </div>
-);
-
-/** 产品 / 产品集行：名称 + 着色图标（不带底色），编号只在悬停提示里；没有需求的产品灰显、不能展开 */
-const ProductRow = ({
-  product,
-  query,
-  isActive,
-  isExpanded,
-  toggleLabel,
-  onToggle,
-  onSelect,
-}: {
-  product: TProjectRequirementTreeProduct;
-  query: string;
-  isActive: boolean;
-  isExpanded?: boolean;
-  toggleLabel: string;
-  onToggle: () => void;
-  onSelect: () => void;
-}) => {
-  const isEmpty = product.total === 0;
-  const Icon = product.isSet ? Layers : Package;
-  return (
-    <div
-      className={cn(
-        "flex h-7 w-full items-center gap-1 rounded-md pr-1.5 pl-1.5 transition-colors duration-150",
-        rowStateClass(isActive, isEmpty)
-      )}
-    >
-      {isExpanded === undefined ? (
-        <span className="size-3.5 shrink-0" />
-      ) : (
-        <ToggleButton isExpanded={isExpanded} label={toggleLabel} onToggle={onToggle} />
-      )}
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={isActive ? "true" : undefined}
-        // 树里不显示编号，悬停时带出来；搜索仍按编号匹配
-        title={product.identifier ? `${product.name}（${product.identifier}）` : product.name}
-        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[7px] text-left outline-none"
-      >
-        <span
-          className={cn(
-            // 与模块行的文件夹图标同宽（14px）、同间距，同一层的产品和文件夹左边对齐
-            "grid size-3.5 shrink-0 place-items-center",
-            isEmpty ? "text-placeholder" : product.isSet ? "text-label-indigo-icon" : "text-accent-primary"
-          )}
-        >
-          <Icon className="size-3.5" />
-        </span>
-        {/* 不走 cn：它会把 text-13 和 text-primary 当同组吞掉字号 */}
-        <span
-          className={`min-w-0 flex-1 truncate text-13 ${isEmpty ? "" : "font-medium"} ${!isEmpty && !isActive ? "text-primary" : ""}`}
-        >
-          <Highlight text={product.name} query={query} />
-        </span>
-        <Count value={product.total} isActive={isActive} isMuted={isEmpty} />
-      </button>
-    </div>
-  );
-};
-
 type TProps = {
   /** 有关联需求的产品及其模块树（模块已剪掉计数为 0 的分支） */
   groups: TProjectRequirementModuleGroup[];
@@ -243,7 +83,7 @@ type TProps = {
 
 /**
  * 项目研发需求页左栏的树：「全部需求」→ 产品集（它的模块 + 挂在下面的集内产品）→ 独立产品 → 模块。
- * 没有需求的产品就地灰显、计数为 0。
+ * 没有需求的产品照常显示（不灰显），计数为 0。行的画法在 components/products/scope-tree（与项目用例 / 评审页共用）。
  *
  * 选中口径：点产品 = 只按产品筛；点模块 = 按模块筛，并带上它所属的产品。
  * 产品默认展开、模块默认收起；从 URL 带进来的选中项，所在路径会自动展开。
@@ -357,9 +197,6 @@ export const ProjectRequirementTree = (props: TProps) => {
       return next;
     });
 
-  const expandLabel = t("project_requirements.tree.expand");
-  const collapseLabel = t("project_requirements.tree.collapse");
-
   const selectProduct = (productId: string | null) => {
     onSelect(null);
     onSelectProduct(productId);
@@ -374,14 +211,14 @@ export const ProjectRequirementTree = (props: TProps) => {
       const isExpanded = isModuleExpanded(item.id);
       return (
         <Fragment key={item.id}>
-          <TreeRow
+          <ScopeTreeRow
             depth={depth}
             icon={<Folder className="size-3.5" />}
-            label={<Highlight text={item.name} query={query} />}
+            label={<ScopeTreeHighlight text={item.name} query={query} />}
+            title={item.name}
             count={item.count}
             isActive={selectedModuleId === item.id}
             isExpanded={hasChildren ? isExpanded : undefined}
-            toggleLabel={isExpanded ? collapseLabel : expandLabel}
             onToggle={visible.forcedExpandIds ? undefined : () => toggleIn(setExpandedModuleIds, item.id)}
             onSelect={() => {
               onSelect(item.id);
@@ -400,21 +237,20 @@ export const ProjectRequirementTree = (props: TProps) => {
     const isExpanded = isProductExpanded(product.id);
     return (
       <Fragment key={product.id}>
-        <ProductRow
-          product={product}
+        <ScopeProductRow
+          isSet={product.isSet}
+          name={product.name}
+          identifier={product.identifier}
           query={query}
+          count={product.total}
           isActive={selectedProductId === product.id && !selectedModuleId}
           isExpanded={canExpand ? isExpanded : undefined}
-          toggleLabel={isExpanded ? collapseLabel : expandLabel}
           onToggle={() => toggleIn(setCollapsedProductIds, product.id)}
           onSelect={() => selectProduct(product.id)}
         />
         {hasModules && isExpanded && renderModules(product.id, product.modules, 1)}
         {children.length > 0 && isExpanded && (
-          // 竖线对齐产品集的展开箭头；ml 12 + 线 1 + pl 3 = 16，即一层缩进，子产品的箭头与产品集模块的箭头对齐
-          <div className="ml-[12px] flex flex-col gap-px border-l border-subtle-1 pl-[3px]">
-            {children.map((child) => renderProduct(child))}
-          </div>
+          <ScopeSetChildren>{children.map((child) => renderProduct(child))}</ScopeSetChildren>
         )}
       </Fragment>
     );
@@ -427,9 +263,9 @@ export const ProjectRequirementTree = (props: TProps) => {
   });
 
   return (
-    <div className="flex flex-col gap-px">
+    <>
       {!query && (
-        <TreeRow
+        <ScopeTreeRow
           depth={0}
           icon={<ListChecks className="size-3.5" />}
           label={t("requirement_modules.all")}
@@ -443,8 +279,8 @@ export const ProjectRequirementTree = (props: TProps) => {
       {productTree.standalone.map((product) => renderProduct(product))}
 
       {query && visible.products.length === 0 && (
-        <p className="px-2 py-6 text-center text-13 text-tertiary">{t("project_requirements.tree.no_match")}</p>
+        <ScopeTreeNote>{t("project_requirements.tree.no_match")}</ScopeTreeNote>
       )}
-    </div>
+    </>
   );
 };

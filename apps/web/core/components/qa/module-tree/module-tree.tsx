@@ -361,9 +361,9 @@ export const ModuleTree = ({
             {renderHighlighted(label, query)}
           </span>
           {typeof count === "number" && (
-            // 不走 cn：它会把 text-xs / text-center 与 text-primary 当成同组，把字号吞掉
+            // 不走 cn：它会把 text-xs / text-right 与 text-primary 当成同组，把字号吞掉；靠右与产品范围树（products/scope-tree）的计数对齐
             <span
-              className={`min-w-[24px] shrink-0 text-center text-xs tabular-nums ${
+              className={`min-w-[24px] shrink-0 text-right text-xs tabular-nums ${
                 isSelected ? "font-medium text-primary" : isMuted ? "text-placeholder" : "text-tertiary"
               } ${menuItems.length > 0 ? "group-hover/row:hidden group-has-[[aria-expanded=true]]/row:hidden" : ""}`}
             >

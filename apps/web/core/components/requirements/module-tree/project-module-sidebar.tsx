@@ -1,11 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronsDownUp } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
-import { IconButton } from "@plane/propel/icon-button";
-import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import type { TProductProject } from "@plane/types";
+import { ScopeTreeAside } from "@/components/products/scope-tree";
 import type { TRequirementModulesStore } from "@/hooks/store/use-requirement-modules";
 import { ProjectRequirementTree } from "./project-requirement-tree";
 
@@ -24,7 +22,7 @@ type TProps = {
  * 只做浏览与筛选。产品关联的增删在项目「产品」子菜单页（components/projects/products）。
  *
  * 树的数据来自「已关联需求所涉及的产品模块」（祖先闭包 + 子树计数），项目本身不落模块字段；
- * 关联了但没有需求的产品从关联行里补出来，灰显在本组末尾。
+ * 关联了但没有需求的产品从关联行里补出来，排在本组末尾。外壳与项目用例 / 评审页共用 ScopeTreeAside。
  */
 export const ProjectRequirementModuleSidebar = (props: TProps) => {
   const {
@@ -41,55 +39,28 @@ export const ProjectRequirementModuleSidebar = (props: TProps) => {
   const [collapseSignal, setCollapseSignal] = useState(0);
 
   return (
-    <aside className="hidden w-[260px] shrink-0 flex-col border-r border-subtle bg-surface-1 sm:flex">
-      <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4">
-        <span className="text-14 font-semibold text-primary">{t("project_requirements.tree.title")}</span>
-        <IconButton
-          variant="ghost"
-          size="base"
-          icon={ChevronsDownUp}
-          aria-label={t("project_requirements.tree.collapse_all")}
-          title={t("project_requirements.tree.collapse_all")}
-          onClick={() => setCollapseSignal((value) => value + 1)}
-        />
-      </div>
-      <div className="shrink-0 px-3 pb-2">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 text-placeholder focus-within:border-accent-strong">
-          <SearchIcon className="size-3.5 shrink-0" />
-          <input
-            type="text"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("project_requirements.tree.search_placeholder")}
-            aria-label={t("project_requirements.tree.search_placeholder")}
-            className="min-w-0 flex-1 border-none bg-transparent text-13 text-primary placeholder:text-placeholder focus:outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label={t("common.clear")}
-              onClick={() => setQuery("")}
-              className="grid shrink-0 place-items-center text-tertiary hover:text-primary"
-            >
-              <CloseIcon className="size-3" />
-            </button>
-          )}
-        </label>
-      </div>
-      <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-        <ProjectRequirementTree
-          groups={store.groups}
-          total={store.total}
-          productLinks={productLinks}
-          isProductsLoading={isProductsLoading}
-          selectedProductId={selectedProductId}
-          selectedModuleId={selectedModuleId}
-          onSelect={onSelect}
-          onSelectProduct={onSelectProduct}
-          query={query}
-          collapseSignal={collapseSignal}
-        />
-      </div>
-    </aside>
+    <ScopeTreeAside
+      className="hidden sm:flex"
+      title={t("project_requirements.tree.title")}
+      searchPlaceholder={t("project_requirements.tree.search_placeholder")}
+      query={query}
+      onQueryChange={setQuery}
+      onCollapseAll={() => setCollapseSignal((value) => value + 1)}
+      collapseAllLabel={t("project_requirements.tree.collapse_all")}
+      clearLabel={t("common.clear")}
+    >
+      <ProjectRequirementTree
+        groups={store.groups}
+        total={store.total}
+        productLinks={productLinks}
+        isProductsLoading={isProductsLoading}
+        selectedProductId={selectedProductId}
+        selectedModuleId={selectedModuleId}
+        onSelect={onSelect}
+        onSelectProduct={onSelectProduct}
+        query={query}
+        collapseSignal={collapseSignal}
+      />
+    </ScopeTreeAside>
   );
 };

@@ -377,11 +377,6 @@ export const CustomerRequirementsTable = (props: TProps) => {
                 <p className="mt-1.5 text-13 leading-5 text-secondary">
                   客户提的要求记在这里，评审通过后再安排研发。
                 </p>
-                {permissions.canCreate && (
-                  <Button variant="primary" size="lg" className="mt-4" onClick={onCreate}>
-                    新建客户需求
-                  </Button>
-                )}
               </div>
             ) : (
               <div className="max-w-md">
