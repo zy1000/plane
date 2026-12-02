@@ -4,6 +4,7 @@ import { Select } from "antd";
 import { FileText, Flag, Tag } from "lucide-react";
 import { cn } from "@plane/utils";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import * as LucideIcons from "lucide-react";
 
 type Option = { value: string; label: React.ReactNode; title?: string; disabled?: boolean };
@@ -46,13 +47,6 @@ const selectClassName =
 const selectPointerClassName =
   "[&_.ant-select-selector]:!cursor-pointer [&_.ant-select-selection-search-input]:!cursor-pointer";
 
-export const priorityDotClass = (label: string) => {
-  if (label === "H" || label.includes("高")) return "bg-danger-primary";
-  if (label === "M" || label.includes("中")) return "bg-warning-primary";
-  if (label === "L" || label.includes("低")) return "bg-accent-primary";
-  return "bg-[--border-subtle]";
-};
-
 export function CaseMetaForm(props: CaseMetaFormProps) {
   const {
     disabled = false,
@@ -90,12 +84,6 @@ export function CaseMetaForm(props: CaseMetaFormProps) {
       handleCreateLabel();
     }
   };
-
-  const selectedPriorityLabel = String(
-    casePriorityOptions.find((option) => String(option.value) === String(priorityValue))?.title ??
-      casePriorityOptions.find((option) => String(option.value) === String(priorityValue))?.label ??
-      ""
-  );
 
   return (
     <div className={cn("mb-2 flex w-full min-w-0 flex-nowrap items-stretch text-body-xs-medium", disabled && "opacity-60")}>
@@ -144,15 +132,13 @@ export function CaseMetaForm(props: CaseMetaFormProps) {
       </div>
 
       <div className={fieldShell(2)}>
-        {selectedPriorityLabel ? (
-          <span className={`size-3.5 shrink-0 rounded-full ${priorityDotClass(selectedPriorityLabel)}`} />
-        ) : (
-          <Flag className="size-3.5 shrink-0 text-placeholder" />
-        )}
+        <Flag className="size-3.5 shrink-0 text-secondary" />
         <Select
           placeholder="优先级"
           options={casePriorityOptions}
           value={priorityValue}
+          labelRender={({ value }) => <CasePriorityBadge value={value as string} />}
+          optionRender={(option) => <CasePriorityBadge value={option.value as string} />}
           onChange={onPriorityChange}
           onBlur={onPriorityBlur}
           disabled={disabled}

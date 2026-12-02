@@ -2,14 +2,15 @@
 
 // 从模板导入：把工作区级模板用例库（is_template=true）中的用例复制进当前项目用例库。
 // 复制即快照，不留溯源；后端负责重新生成用例编号、按名同步标签、维护人改为当前用户，
-// 并按源用例在模板库中的模块路径在目标库自动匹配/创建同名模块链（无模块 → 落库根）。
+// 并按源用例在模板库中的模块路径在目标库自动匹配/创建同名模块链（无模块 → 落用例页左侧当前选中的模块，没选落库根）。
+// 项目入口下「导入到」的产品 / 测试库可改（默认当前所在的）。
 //
 // 选中模型：唯一事实源是全局选中用例集合 `selected`；左树（库/模块节点）与右表的
 // 勾选态全部由集合派生——勾树节点 = 拉取该子树全部用例 id 并入集合，右表可单个取消，
 // 树节点据「子树内选中数 vs 子树用例总数」自动呈现全选/半选。
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Empty, Input, Modal, Pagination, Spin, Table, Tooltip, Tree, message } from "antd";
+import { Empty, Input, Modal, Pagination, Select, Spin, Table, Tooltip, Tree, message } from "antd";
 import type { TableProps, TreeProps } from "antd";
 import { FolderInput, Layers, Library, Search, X } from "lucide-react";
 import {
@@ -21,18 +22,27 @@ import {
 import { CaseService } from "@/services/qa/case.service";
 import type { ModuleCountResponse } from "@/services/qa/case.service";
 import { RepositoryService } from "@/services/qa/repository.service";
+import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
+import { useCaseScopeTarget } from "@/components/qa/shared/testhub/use-case-scope-target";
 import {
   CASE_PICKER_MODAL_CLASS,
   CasePickerModalStyles,
-  CasePriorityPill,
   CaseTypePill,
 } from "../shared/case-picker-modal-styles";
+import { CasePriorityBadge } from "../shared/case-priority-badge";
 
 type Props = {
   isOpen: boolean;
   handleClose: () => void;
   workspaceSlug: string;
-  targetRepositoryId: string; // 当前项目用例库
+  targetRepositoryId: string; // 当前用例库（默认导入到这里）
+  targetRepositoryName?: string;
+  /** 当前用例库所属产品；配合 scopeGroups 使用 */
+  productId?: string;
+  /** 项目入口传关联产品及各自用例库：「导入到」的产品 / 测试库可改；不传只显示当前库 */
+  scopeGroups?: TScopeProductGroup[];
+  /** 用例页左侧当前选中的模块：模板里没有模块的用例放到这里（只在导入到当前库时生效） */
+  defaultModule?: { id: string; name: string } | null;
   onSuccess?: () => void; // 导入成功后由调用方刷新模块树与用例列表
 };
 
@@ -151,8 +161,16 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
   handleClose,
   workspaceSlug,
   targetRepositoryId,
+  targetRepositoryName,
+  productId,
+  scopeGroups,
+  defaultModule,
   onSuccess,
 }) => {
+  const scopeTarget = useCaseScopeTarget({ groups: scopeGroups, productId, repositoryId: targetRepositoryId, isOpen });
+  // 换到别的库后，左侧选中的模块不属于那个库，没有模块的用例就落库根
+  const fallbackModule = scopeTarget.movedElsewhere ? null : defaultModule;
+
   // 左侧：模板库 + 模块树
   const [repos, setRepos] = useState<TemplateRepo[]>([]);
   const [repoLoading, setRepoLoading] = useState<boolean>(false);
@@ -561,7 +579,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
       dataIndex: "priority",
       key: "priority",
       width: 90,
-      render: (v: number) => <CasePriorityPill value={v} />,
+      render: (v: number) => <CasePriorityBadge value={v} />,
     },
   ];
 
@@ -587,13 +605,21 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
       message.warning("请先选择要导入的用例");
       return;
     }
+    const importRepositoryId = scopeTarget.repositoryId;
+    if (!importRepositoryId) {
+      message.warning("请选择导入到的测试库");
+      return;
+    }
     setSubmitting(true);
     try {
       await caseService.importTemplateCases(workspaceSlug, {
         cases_id: casesId,
-        repository_id: targetRepositoryId,
+        repository_id: importRepositoryId,
+        ...(fallbackModule ? { module_id: fallbackModule.id } : {}),
       });
-      message.success("导入成功");
+      message.success(
+        scopeTarget.movedElsewhere && scopeTarget.targetLabel ? `已导入到「${scopeTarget.targetLabel}」` : "导入成功"
+      );
       onSuccess?.();
       handleClose();
     } catch (e) {
@@ -718,6 +744,38 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-primary">从模板导入</h3>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-secondary">
+                <span>导入到</span>
+                {scopeTarget.enabled ? (
+                  <>
+                    <Select
+                      size="small"
+                      value={scopeTarget.productId}
+                      options={scopeTarget.productOptions}
+                      onChange={scopeTarget.changeProduct}
+                      popupMatchSelectWidth={false}
+                      style={{ minWidth: 140 }}
+                      showSearch
+                      optionFilterProp="label"
+                    />
+                    <span>/</span>
+                    <Select
+                      size="small"
+                      value={scopeTarget.repositoryId}
+                      options={scopeTarget.repositoryOptions}
+                      onChange={scopeTarget.changeRepository}
+                      notFoundContent="该产品暂无用例库"
+                      popupMatchSelectWidth={false}
+                      style={{ minWidth: 140 }}
+                      showSearch
+                      optionFilterProp="label"
+                    />
+                  </>
+                ) : (
+                  <span className="font-medium text-primary">{targetRepositoryName || "当前用例库"}</span>
+                )}
+                {fallbackModule && <span>，模板中没有模块的用例放到「{fallbackModule.name}」</span>}
+              </div>
             </div>
           </div>
           <button

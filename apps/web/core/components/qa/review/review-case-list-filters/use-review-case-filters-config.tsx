@@ -123,7 +123,7 @@ export const useReviewCaseFiltersConfig = ({
     () =>
       createFilterConfig<TReviewCaseFilterProperty>({
         id: "priority",
-        label: "用例等级",
+        label: "优先级",
         icon: PriorityPropertyIcon,
         isEnabled: priorityOptions.length > 0,
         supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(priorityOptions, {

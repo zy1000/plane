@@ -52,7 +52,7 @@ import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { CasesDisplayFilters, DEFAULT_CASE_DISPLAY_PROPERTIES } from "./cases-display-filters";
 import type { TCaseDisplayProperties } from "./cases-display-filters";
 import { CasesTable } from "./cases-table";
-import { PlanCasePriorityBadge } from "@/components/qa/plans/plan-case-priority-badge";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { CasesBulkEditPanel } from "./cases-bulk-edit-panel";
 import { CasesBulkOperationsBar } from "./cases-bulk-operations-bar";
 import { useCasesBulkEdit } from "./use-cases-bulk-edit";
@@ -145,7 +145,7 @@ export type TRepositoryCasesViewProps = {
   onAllTotalChange?: (total: number | undefined) => void; // 库内用例总数变化时通知外壳（产品页的实体栏显示）
   /** 模板库绑了产品模板时传模板名：第一层由产品模板统一维护（不传时行为不变） */
   lockedRootCategoryName?: string;
-  /** 项目入口传：新建用例时所属产品 / 测试库可改（关联产品及各自用例库），建好后 onCreated 刷新树上的库计数 */
+  /** 项目入口传：新建用例 / 从模板导入时所属产品 / 测试库可改（关联产品及各自用例库），建好或导入后 onCreated 刷新树上的库计数 */
   createScope?: { groups: TScopeProductGroup[]; onCreated?: () => void };
 };
 
@@ -692,6 +692,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const selectedModuleName = selectedModuleId
     ? treeNodesFind(treeNodes, selectedModuleId)?.label
     : undefined;
+  // 导入时「没有模块的用例」默认放到左侧选中的模块（「全部用例」「未归类」不算）
+  const selectedDefaultModule =
+    selectedRealModuleId && selectedModuleName ? { id: selectedRealModuleId, name: selectedModuleName } : null;
 
   const moduleMove = useCaseModuleMove({
     workspaceSlug: workspaceSlug as string | undefined,
@@ -1092,7 +1095,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           renderReviewTag={renderReviewTag}
                           renderLastExecutionResult={renderLastExecutionResult}
                           renderTypeTag={(value) => renderEnumTag("case_type", value, "magenta")}
-                          renderPriorityTag={(value) => <PlanCasePriorityBadge value={value} />}
+                          renderPriorityTag={(value) => <CasePriorityBadge value={value} />}
                           renderUpdatedAt={(value) => formatDateTime(value || "")}
                           flashedCells={bulkEdit.flashedCells}
                         />
@@ -1213,9 +1216,14 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           handleClose={() => setIsImportModalOpen(false)}
           workspaceSlug={workspaceSlug as string}
           repositoryId={repositoryId as string}
+          targetLabel={productName ? `${productName} / ${repositoryName || ""}` : repositoryName}
+          templateMode={isTemplateMode}
+          defaultModule={selectedDefaultModule}
           onSuccess={async () => {
             await fetchCases(currentPage, pageSize, filters);
             await fetchModules();
+            // Excel 可逐行导到别的库，树上的库计数一起刷新
+            createScope?.onCreated?.();
           }}
         />
       )}
@@ -1225,9 +1233,14 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           handleClose={() => setIsTemplateImportOpen(false)}
           workspaceSlug={workspaceSlugString}
           targetRepositoryId={repositoryId}
+          targetRepositoryName={productName ? `${productName} / ${repositoryName || ""}` : repositoryName}
+          productId={productId}
+          scopeGroups={createScope?.groups}
+          defaultModule={selectedDefaultModule}
           onSuccess={() => {
             fetchModules();
             fetchCases(1, pageSize, filters);
+            createScope?.onCreated?.();
           }}
         />
       )}

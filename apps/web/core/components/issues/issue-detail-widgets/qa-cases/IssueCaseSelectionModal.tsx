@@ -12,7 +12,7 @@ import { CaseService as QaCaseService } from "@/services/qa/case.service";
 import { RepositoryService } from "@/services/qa/repository.service";
 import useDebounce from "@/hooks/use-debounce";
 import styles from "../../../qa/review/TestCaseSelectionModal.module.css";
-import { CasePriorityPill } from "@/components/qa/shared/case-picker-modal-styles";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { LinkedProductSelect, useLinkedProductFilter } from "@/components/qa/shared/linked-product-select";
 import {
   globalEnums,
@@ -362,7 +362,7 @@ export default function IssueCaseSelectionModal({
       dataIndex: "priority",
       key: "priority",
       width: 120,
-      render: (v) => <CasePriorityPill value={v} />,
+      render: (v) => <CasePriorityBadge value={v} />,
     },
   ];
 

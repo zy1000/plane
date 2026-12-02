@@ -17,6 +17,7 @@ import { useProject } from "@/hooks/store/use-project";
 import { AnalyticsService } from "@/services/analytics.service";
 import AnalyticsSectionWrapper from "../analytics-section-wrapper";
 import AnalyticsWrapper from "../analytics-wrapper";
+import { getCasePriorityLabel } from "@/components/qa/shared/case-priority-badge";
 
 type TDistributionRow = { count: number } & Record<string, any>;
 
@@ -100,12 +101,6 @@ const stageStatusColor: Record<string, string> = {
 const testTypeLabel: Record<string, string> = {
   "0": "手动",
   "1": "自动",
-};
-
-const testPriorityLabel: Record<string, string> = {
-  "0": "低",
-  "1": "中",
-  "2": "高",
 };
 
 const testCaseTypeLabel: Record<string, string> = {
@@ -261,7 +256,7 @@ function StatisticsRoot() {
       const key = String(row["priority"] ?? "1");
       return {
         key,
-        name: testPriorityLabel[key] ?? key,
+        name: getCasePriorityLabel(key) || key,
         count: row.count ?? 0,
       };
     });

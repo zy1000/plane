@@ -46,6 +46,7 @@ from plane.app.serializers.qa import CaseAttachmentSerializer, IssueListSerializ
 from plane.app.serializers.qa.case import CaseExecuteRecordSerializer
 from plane.app.views import BaseAPIView, BaseViewSet
 from plane.app.views.qa.utils import UNASSIGNED_MODULE_ID, build_module_filter_q, expand_module_subtree_ids
+from plane.app.views.qa.case_import_target import CaseImportTargetResolver, default_module_for, repository_label
 from plane.utils.import_export import parser_case_file
 from plane.db.models import TestCase, FileAsset, TestCaseComment, TestCaseActivity, PlanCase, Issue, CaseModule, \
     CaseLabel, CaseReview, CaseReviewThrough, CaseReviewRecord, TestCaseRepository, TestPlan, TestCaseVersion, \
@@ -1730,10 +1731,15 @@ class CaseAPI(BaseViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product_category'),
+            TestCaseRepository.objects.select_related('product', 'product_category'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
-        locked_names = case_locked_root_names(repository)
+        # 逐行目标库与「模块列留空」的默认模块，规则见 case_import_target
+        target_resolver = CaseImportTargetResolver(request, slug, repository)
+        default_module, module_error = default_module_for(repository, request.data.get('module_id'))
+        if module_error:
+            return Response({'error': module_error}, status=status.HTTP_400_BAD_REQUEST)
+        locked_names_cache = {}
 
         files: list[InMemoryUploadedFile] = request.FILES.getlist('file')
         if not files:
@@ -1770,15 +1776,21 @@ class CaseAPI(BaseViewSet):
         request_user_id = getattr(request.user, 'id', None)
         for data in case_data:
             try:
+                target, target_error = target_resolver.resolve(data)
+                if target_error:
+                    raise ValueError(target_error)
+                if target.id not in locked_names_cache:
+                    locked_names_cache[target.id] = case_locked_root_names(target)
+                locked_names = locked_names_cache[target.id]
                 # 绑定产品模板的库：第一层须是产品模板的一级模块。在写用例之前判，免得「已入库却报失败」
                 if locked_names is not None and data.get('module'):
                     first_name = str(data['module']).strip().strip("/").split("/")[0].strip()
                     if first_name and first_name not in locked_names:
-                        raise ValueError(case_root_missing_message(repository, first_name, column='模块'))
+                        raise ValueError(case_root_missing_message(target, first_name, column='模块'))
                 code_key = data.get('code') or ''
                 defaults = dict(
                     name=data['name'],
-                    repository_id=repository_id,
+                    repository_id=target.id,
                 )
                 if request_user_id is not None:
                     defaults['assignee_id'] = request_user_id
@@ -1800,7 +1812,7 @@ class CaseAPI(BaseViewSet):
 
                 instance, _ = TestCase.objects.update_or_create(
                     code=code_key,
-                    repository_id=repository_id,
+                    repository_id=target.id,
                     defaults=defaults
                 )
 
@@ -1817,9 +1829,11 @@ class CaseAPI(BaseViewSet):
 
                         parent = None
                         for name in module_names:
-                            module = get_or_create_case_module(repository_id, name, parent, repository=repository)
+                            module = get_or_create_case_module(target.id, name, parent, repository=target)
                             parent = module
                         instance.module = parent
+                elif default_module is not None and target.id == repository.id:
+                    instance.module = default_module
                 # 创建标签
                 # if data.get('label'):
                 #     for label in data['label']:
@@ -1851,10 +1865,11 @@ class CaseAPI(BaseViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product_category'),
+            TestCaseRepository.objects.select_related('product', 'product_category'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
-        locked_names = case_locked_root_names(repository)
+        target_resolver = CaseImportTargetResolver(request, slug, repository)
+        locked_names_cache = {}
 
         files: list[InMemoryUploadedFile] = request.FILES.getlist('file')
         if not files:
@@ -1874,11 +1889,22 @@ class CaseAPI(BaseViewSet):
 
         for row_number, data in enumerate(case_data, start=1):
             title = ""
+            target_label = ""
             errors: list[str] = []
 
             if not isinstance(data, dict):
                 errors.append('行数据格式错误')
             else:
+                target, target_error = target_resolver.resolve(data)
+                locked_names = None
+                if target_error:
+                    errors.append(target_error)
+                else:
+                    target_label = repository_label(target)
+                    if target.id not in locked_names_cache:
+                        locked_names_cache[target.id] = case_locked_root_names(target)
+                    locked_names = locked_names_cache[target.id]
+
                 name = data.get('name')
                 if isinstance(name, str):
                     title = name
@@ -1906,7 +1932,7 @@ class CaseAPI(BaseViewSet):
                         elif module_max_length and any(len(name) > module_max_length for name in module_names):
                             errors.append(f'模块名称长度不能超过{module_max_length}')
                         elif locked_names is not None and module_names[0] not in locked_names:
-                            errors.append(case_root_missing_message(repository, module_names[0], column='模块'))
+                            errors.append(case_root_missing_message(target, module_names[0], column='模块'))
 
                 steps = data.get('steps')
                 if steps not in (None, ''):
@@ -1937,6 +1963,7 @@ class CaseAPI(BaseViewSet):
                 {
                     'row_number': row_number,
                     'title': title,
+                    'target': target_label,
                     'passed': passed,
                     'error_reason': '; '.join(errors),
                 }

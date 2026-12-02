@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import wqyFontUrl from "@/app/assets/fonts/wqy-zenhei/wqy-zenhei-pdf.ttf?url";
+import { getCasePriorityLabel } from "@/components/qa/shared/case-priority-badge";
 import type { TReportAnalysis, TReportCaseRow, TReportDetail } from "@/services/qa/report.service";
 
 /**
@@ -16,7 +17,6 @@ const STATUS_META = [
   { key: "未执行", label: "未执行", color: "#c9ced6" },
 ] as const;
 
-const PRIORITY_LABEL: Record<number, string> = { 0: "低", 1: "中", 2: "高" };
 const RESULT_COLOR: Record<string, string> = {
   成功: "#16a34a",
   失败: "#dc2626",
@@ -446,17 +446,16 @@ const tableColumns: TTableColumn[] = [
   { key: "name", title: "名称", width: 126, getValue: (row) => row.name },
   {
     key: "priority_label",
-    title: "等级",
-    width: 26,
+    title: "优先级",
+    width: 32,
     align: "center",
-    getValue: (row) =>
-      row.priority === null || row.priority === undefined ? "-" : (PRIORITY_LABEL[row.priority] ?? String(row.priority)),
+    getValue: (row) => getCasePriorityLabel(row.priority) || "-",
   },
   { key: "result", title: "执行结果", width: 40, getValue: (row) => row.result },
   { key: "module", title: "所属模块", width: 56, getValue: (row) => row.module },
   { key: "assignee_name", title: "执行人", width: 46, getValue: (row) => row.assignee_name ?? "-" },
   { key: "defect_count", title: "缺陷", width: 26, align: "center", getValue: (row) => String(row.defect_count || 0) },
-  { key: "plan_name", title: "所属计划", width: 133, getValue: (row) => row.plan_name },
+  { key: "plan_name", title: "所属计划", width: 127, getValue: (row) => row.plan_name },
 ];
 const TABLE_WIDTH = tableColumns.reduce((sum, column) => sum + column.width, 0);
 const HEAD_HEIGHT = 24;

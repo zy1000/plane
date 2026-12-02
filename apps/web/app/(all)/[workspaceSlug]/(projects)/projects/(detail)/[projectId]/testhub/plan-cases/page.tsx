@@ -44,7 +44,7 @@ import {
   type TPlanCaseGroupBy,
   type TPlanCaseOrderBy,
 } from "@/components/qa/plans/plan-case-display-filters";
-import { PlanCasePriorityBadge } from "@/components/qa/plans/plan-case-priority-badge";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { PlanCasesBulkBar } from "@/components/qa/plans/plan-cases-bulk-bar";
 import { usePlanAssigneeTree } from "@/components/qa/plans/use-plan-assignee-tree";
 import { usePlanGroupTree } from "@/components/qa/plans/use-plan-group-tree";
@@ -1107,7 +1107,7 @@ export default function PlanCasesPage() {
                     renderResultTag={renderResultTag}
                     renderReviewStatusTag={renderReviewStatusTag}
                     renderTypeTag={(value) => renderTypeText(value)}
-                    renderPriorityTag={(value) => <PlanCasePriorityBadge value={value} />}
+                    renderPriorityTag={(value) => <CasePriorityBadge value={value} />}
                     renderUpdatedAt={(value) => (value ? formatDateTime(value).slice(0, 16) : "")}
                   />
                 </>

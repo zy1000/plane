@@ -24,9 +24,11 @@ import { Logo } from "@plane/propel/emoji-icon-picker";
 import { IssueService } from "@/services/issue/issue.service";
 import { ProjectService } from "@/services/project";
 import { getEnums } from "@/components/qa/shared/testhub/util";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { WorkItemSelectModal } from "./work-item-select-modal";
 import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
-import { readLastRepository, type TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
+import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
+import { useCaseScopeTarget } from "@/components/qa/shared/testhub/use-case-scope-target";
 
 // 内联 AutoResizeTextarea
 const AutoResizeTextarea = ({
@@ -540,12 +542,6 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
   const productId: string | undefined = templateMode
     ? undefined
     : (propProductId ?? (routeProductId ? String(routeProductId) : undefined));
-  // 可改范围时，提交到弹窗里选的产品 / 测试库；否则就是打开时所在的
-  const canChangeScope = !templateMode && Boolean(scopeGroups?.length);
-  const [scopeProductId, setScopeProductId] = useState<string | undefined>(productId);
-  const [scopeRepositoryId, setScopeRepositoryId] = useState<string | undefined>(repositoryId);
-  const targetProductId = canChangeScope ? scopeProductId : productId;
-  const targetRepositoryId = canChangeScope ? scopeRepositoryId : repositoryId;
   // 新建时的工作项候选按项目取；产品页没有项目语境，建好后在用例详情里关联
   const canLinkWorkItems = !templateMode && Boolean(routeProjectId);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -697,6 +693,21 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
   const [labelInput, setLabelInput] = useState("");
   const [labelList, setLabelList] = useState<any[]>([]);
 
+  // 可改范围时，提交到弹窗里选的产品 / 测试库；否则就是打开时所在的
+  const scopeTarget = useCaseScopeTarget({
+    groups: templateMode ? undefined : scopeGroups,
+    productId,
+    repositoryId,
+    isOpen,
+    // 换测试库：模块跟着库走要清空；标签也是按库建的，原来加的不再适用
+    onRepositoryChange: () => {
+      form.setFieldsValue({ module: undefined });
+      setLabelList([]);
+    },
+  });
+  const targetProductId = scopeTarget.productId;
+  const targetRepositoryId = scopeTarget.repositoryId;
+
   // 处理创建标签
   const handleCreateLabel = async () => {
     const name = labelInput.trim();
@@ -791,37 +802,6 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
     }
   };
   const [moduleOptions, setModuleOptions] = useState<{ label: string; value: string }[]>([]);
-
-  const scopeProductOptions = useMemo(
-    () =>
-      (scopeGroups ?? []).map((group) => {
-        const unavailable = group.failed ? "无权限" : group.repositories.length === 0 ? "暂无用例库" : "";
-        return {
-          value: group.productId,
-          label: unavailable ? `${group.productName}（${unavailable}）` : group.productName,
-          disabled: Boolean(unavailable),
-        };
-      }),
-    [scopeGroups]
-  );
-  const scopeRepositories = useMemo(
-    () => scopeGroups?.find((group) => group.productId === targetProductId)?.repositories ?? [],
-    [scopeGroups, targetProductId]
-  );
-
-  // 换测试库：模块跟着库走要清空；标签也是按库建的，原来加的不再适用
-  const handleScopeRepositoryChange = (nextRepositoryId?: string) => {
-    setScopeRepositoryId(nextRepositoryId);
-    form.setFieldsValue({ module: undefined });
-    if (labelList.length > 0) setLabelList([]);
-  };
-  // 换产品：测试库默认上次在这个产品下看的，没有就第一个
-  const handleScopeProductChange = (nextProductId: string) => {
-    setScopeProductId(nextProductId);
-    const repositories = scopeGroups?.find((group) => group.productId === nextProductId)?.repositories ?? [];
-    const last = readLastRepository(nextProductId);
-    handleScopeRepositoryChange((repositories.find((repo) => repo.id === last) ?? repositories[0])?.id);
-  };
 
   const flattenModules = (list: any[]): { id: string; name: string }[] => {
     const res: { id: string; name: string }[] = [];
@@ -1008,12 +988,9 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
       test_type: "",
       assignee: currentUserId,
     });
-    // 每次打开都回到当前所在的产品 / 测试库
-    setScopeProductId(productId);
-    setScopeRepositoryId(repositoryId);
     setStepMode(0);
     setEditorResetKey((k) => k + 1);
-  }, [isOpen, form, repositoryName, currentUserId, initialModuleId, productId, repositoryId]);
+  }, [isOpen, form, repositoryName, currentUserId, initialModuleId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1120,11 +1097,9 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
         createdCase = await caseService.createCase(workspaceSlug, targetProductId, payload);
       }
       // 建到了别的测试库：当前列表里看不到，提示建到了哪里
-      const targetGroup = scopeGroups?.find((group) => group.productId === targetProductId);
-      const targetRepository = targetGroup?.repositories.find((repo) => repo.id === targetRepositoryId);
       message.success(
-        canChangeScope && targetRepositoryId !== repositoryId && targetGroup && targetRepository
-          ? `测试用例已创建到「${targetGroup.productName} / ${targetRepository.name}」`
+        scopeTarget.movedElsewhere && scopeTarget.targetLabel
+          ? `测试用例已创建到「${scopeTarget.targetLabel}」`
           : "测试用例创建成功"
       );
 
@@ -1483,14 +1458,14 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
               />
             </Form.Item>
 
-            {canChangeScope ? (
+            {scopeTarget.enabled ? (
               <>
                 <Form.Item label={<span className="font-bold">所属产品</span>} required className="mb-3">
                   <Select
                     placeholder="请选择所属产品"
-                    value={scopeProductId}
-                    options={scopeProductOptions}
-                    onChange={handleScopeProductChange}
+                    value={targetProductId}
+                    options={scopeTarget.productOptions}
+                    onChange={scopeTarget.changeProduct}
                     showSearch
                     filterOption={(input, option) => (option?.label ?? "").toLowerCase().includes(input.toLowerCase())}
                   />
@@ -1498,9 +1473,9 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
                 <Form.Item label={<span className="font-bold">所属测试库</span>} required className="mb-3">
                   <Select
                     placeholder="请选择所属测试库"
-                    value={scopeRepositoryId}
-                    options={scopeRepositories.map((repo) => ({ value: repo.id, label: repo.name }))}
-                    onChange={handleScopeRepositoryChange}
+                    value={targetRepositoryId}
+                    options={scopeTarget.repositoryOptions}
+                    onChange={scopeTarget.changeRepository}
                     notFoundContent="该产品暂无用例库"
                     showSearch
                     filterOption={(input, option) => (option?.label ?? "").toLowerCase().includes(input.toLowerCase())}
@@ -1545,6 +1520,8 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
               <Select
                 placeholder="请选择优先级"
                 options={casePriorityOptions}
+                labelRender={({ value }) => <CasePriorityBadge value={value as string} />}
+                optionRender={(option) => <CasePriorityBadge value={option.value as string} />}
                 showSearch
                 filterOption={(input, option) => (option?.label ?? "").toLowerCase().includes(input.toLowerCase())}
               />

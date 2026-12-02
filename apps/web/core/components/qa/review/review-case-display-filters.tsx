@@ -58,7 +58,7 @@ const DISPLAY_PROPERTY_OPTIONS: TDisplayPropertyOption[] = [
   { key: "name", label: "名称" },
   { key: "repository", label: "用例库" },
   { key: "module", label: "模块" },
-  { key: "priority", label: "等级" },
+  { key: "priority", label: "优先级" },
   { key: "assignees", label: "评审人" },
   { key: "result", label: "评审结果" },
   { key: "created_by", label: "创建人" },

@@ -85,10 +85,10 @@ def parser_excel(file_path, mapping: dict = None, sheet_name='case') -> list[dic
     mapping = mapping or {}
     mapping1 = {"功能": 'label', '测试内容': 'name', '用例等级': 'priority', '测试目的': 'remark',
                 '预置条件': 'precondition', '测试步骤': 'description', '预期结果': 'result', '模块': 'module',
-                '编号': 'code'}
+                '编号': 'code', '所属产品': 'product', '所属测试库': 'repository'}
     mapping2 = {'功能模块': 'module', "测试项": 'label', '标题': 'name', '重要级别': 'priority', '测试目的': 'remark',
                 '测试数据及准备': 'precondition', '测试执行步骤': 'description', '预期结果': 'result',
-                '脚本编号': 'code'}
+                '脚本编号': 'code', '所属产品': 'product', '所属测试库': 'repository'}
     workbook = load_workbook(file_path)
 
     # 选择工作表

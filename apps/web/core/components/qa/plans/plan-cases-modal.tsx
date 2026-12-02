@@ -27,7 +27,7 @@ import {
   NoLinkedProductHint,
   useLinkedProductFilter,
 } from "../shared/linked-product-select";
-import { PlanCasePriorityBadge } from "./plan-case-priority-badge";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 
 type TLabel = { id?: string; name?: string } | string;
 type TestCase = {
@@ -532,7 +532,7 @@ export const PlanCasesModal: React.FC<Props> = ({
       dataIndex: "priority",
       width: 90,
       key: "priority",
-      render: (v: number) => <PlanCasePriorityBadge value={v} />,
+      render: (v: number) => <CasePriorityBadge value={v} />,
     },
   ];
 

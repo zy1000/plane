@@ -6,7 +6,7 @@
  *
  * **刻意不复用 QA 侧那三个用例选择器**（qa/review/TestCaseSelectionModal、
  * qa/plans/plan-cases-modal 等）：它们是 antd + 硬编码中文 + any，把 antd 拖进需求域
- * 不划算；而 qa/shared 的 CaseTypePill / CasePriorityPill 依赖 testhub 路由里的
+ * 不划算；而 qa/shared 的 CaseTypePill 依赖 testhub 路由里的
  * globalEnums 可变单例（由 testhub 页面 setEnums 填充），需求详情页先渲染时那个 map
  * 是空的，所有胶囊都会显示 "-"。所以这里只渲染自解释的字段：编号 / 标题 / 用例库·模块。
  */

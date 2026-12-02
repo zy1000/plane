@@ -1,4 +1,5 @@
 import type { TTestCaseActivity } from "@plane/types";
+import { getCasePriorityLabel } from "@/components/qa/shared/case-priority-badge";
 
 export const TEST_CASE_FIELD_LABELS: Record<string, string> = {
   name: "名称",
@@ -36,12 +37,6 @@ const TEST_TYPE_LABELS: Record<string, string> = {
   "1": "自动",
 };
 
-const PRIORITY_LABELS: Record<string, string> = {
-  "0": "低",
-  "1": "中",
-  "2": "高",
-};
-
 const renderText = (value: string | null | undefined, fallback = "空"): string => {
   if (value === null || value === undefined || String(value).trim() === "") return fallback;
   return String(value);
@@ -52,7 +47,7 @@ const renderChoiceText = (field: string | null, value: string | null | undefined
   if (!field) return raw;
   if (field === "type") return TYPE_LABELS[raw] ?? raw;
   if (field === "test_type") return TEST_TYPE_LABELS[raw] ?? raw;
-  if (field === "priority") return PRIORITY_LABELS[raw] ?? raw;
+  if (field === "priority") return getCasePriorityLabel(raw) || raw;
   return raw;
 };
 

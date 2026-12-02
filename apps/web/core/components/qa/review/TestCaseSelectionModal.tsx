@@ -19,10 +19,10 @@ import {
 import {
   CASE_PICKER_MODAL_CLASS,
   CasePickerModalStyles,
-  CasePriorityPill,
   CaseTreeNodeTitle,
   CaseTypePill,
 } from "../shared/case-picker-modal-styles";
+import { CasePriorityBadge } from "../shared/case-priority-badge";
 
 type TTestCase = {
   id: string;
@@ -212,7 +212,7 @@ export default function TestCaseSelectionModal({
       dataIndex: "priority",
       key: "priority",
       width: 90,
-      render: (v?: number) => <CasePriorityPill value={v} />,
+      render: (v?: number) => <CasePriorityBadge value={v} />,
     },
   ];
 

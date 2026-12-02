@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
-import { CasePriorityPill } from "@/components/qa/shared/case-picker-modal-styles";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import type { ReviewCaseListItem } from "@/services/qa/review.service";
 import type { TReviewCaseDisplayProperties } from "./review-case-display-filters";
 
@@ -140,7 +140,7 @@ export const ReviewCaseDetailTable = ({
           )}
           {isColumnVisible("module") && <ReviewCaseTableHead style={getWidthStyle("module")}>模块</ReviewCaseTableHead>}
           {isColumnVisible("priority") && (
-            <ReviewCaseTableHead style={getWidthStyle("priority")}>用例等级</ReviewCaseTableHead>
+            <ReviewCaseTableHead style={getWidthStyle("priority")}>优先级</ReviewCaseTableHead>
           )}
           {isColumnVisible("assignees") && (
             <ReviewCaseTableHead style={getWidthStyle("assignees")}>评审人</ReviewCaseTableHead>
@@ -244,7 +244,7 @@ export const ReviewCaseDetailTable = ({
                     className="h-12 border-r border-b border-subtle px-page-x py-0"
                     style={getWidthStyle("priority")}
                   >
-                    <CasePriorityPill value={record.priority} />
+                    <CasePriorityBadge value={record.priority} />
                   </TableCell>
                 )}
 

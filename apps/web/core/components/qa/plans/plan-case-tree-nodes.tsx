@@ -5,7 +5,7 @@ import { cn } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import type { TPlanAssigneeTree, TPlanGroupTree, TPlanGroupTreeNode } from "@/services/qa/plan.service";
-import { PlanCasePriorityBadge } from "./plan-case-priority-badge";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 
 /** 后端下发的颜色名 → 色点配色（与列表标签同色系） */
 const DOT_COLOR_CLASS: Record<string, string> = {
@@ -61,7 +61,7 @@ export const buildPlanCaseGroupNodes = (
   if (!tree) return [];
   const leadingFor = (node: TPlanGroupTreeNode) => {
     const name = node.name || node.id;
-    if (node.kind === "priority") return <PlanCasePriorityBadge value={node.id} className="size-4 text-10" />;
+    if (node.kind === "priority") return <CasePriorityBadge value={node.id} className="size-4 text-10" />;
     if (node.kind === "result") return <Dot color={resultColors?.[name] ?? RESULT_FALLBACK_COLOR[name]} />;
     if (node.kind === "review_status") return <Dot color={reviewStatusColors?.[name] ?? RESULT_FALLBACK_COLOR[name]} />;
     return <Shapes className="size-3.5" />;

@@ -4,20 +4,14 @@ import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Pagination } from "antd";
 import { Search } from "lucide-react";
-import { PriorityIcon, type TIssuePriorities } from "@plane/propel/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { useMember } from "@/hooks/store/use-member";
 import type { TReportCaseRow, TReportPassRate } from "@/services/qa/report.service";
 import { EXECUTION_RESULT_META, type TExecutionResultKey } from "./execution-result";
-
-const PRIORITY_META: Record<number, { label: string; icon: TIssuePriorities }> = {
-  0: { label: "低", icon: "low" },
-  1: { label: "中", icon: "medium" },
-  2: { label: "高", icon: "high" },
-};
 
 /** 定宽列；名称、所属计划两列不给宽度，平分剩余空间（计划名是长编码，定宽 250 会截掉一半） */
 const COLUMN_WIDTHS: Record<string, number> = {
@@ -183,7 +177,7 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
               编号
             </Head>
             <Head>名称</Head>
-            <Head style={getWidthStyle("priority")}>等级</Head>
+            <Head style={getWidthStyle("priority")}>优先级</Head>
             <Head style={getWidthStyle("result")}>执行结果</Head>
             <Head style={getWidthStyle("module")}>所属模块</Head>
             <Head style={getWidthStyle("assignee")}>执行人</Head>
@@ -208,7 +202,6 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
             </TableRow>
           ) : (
             rows.map((r) => {
-              const priority = r.priority === null || r.priority === undefined ? undefined : PRIORITY_META[r.priority];
               return (
                 <TableRow key={r.id} className="h-11 bg-surface-1 transition-colors hover:bg-surface-2">
                   <TableCell
@@ -225,14 +218,7 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
                     </span>
                   </TableCell>
                   <TableCell className={CELL_CLASS} style={getWidthStyle("priority")}>
-                    {priority ? (
-                      <span className="inline-flex items-center gap-1.5 text-secondary">
-                        <PriorityIcon priority={priority.icon} size={14} />
-                        {priority.label}
-                      </span>
-                    ) : (
-                      <span className="text-placeholder">-</span>
-                    )}
+                    <CasePriorityBadge value={r.priority} />
                   </TableCell>
                   <TableCell className={CELL_CLASS} style={getWidthStyle("result")}>
                     <ResultPill result={r.result} />

@@ -4,14 +4,7 @@ import { ModuleTreeTitle } from "@/components/qa/module-tree";
 
 export const CASE_PICKER_MODAL_CLASS = "qa-case-picker-modal";
 
-// 用例优先级底色：L 蓝 / M 黄 / H 红，按枚举数值取色，与标签文案无关
-const priorityPillClass: Record<number, string> = {
-  0: "bg-accent-subtle text-accent-primary",
-  1: "bg-warning-subtle text-warning-primary",
-  2: "bg-danger-subtle text-danger-primary",
-};
-
-const getEnumLabel = (group: "case_type" | "case_priority", value?: number | null) => {
+const getEnumLabel = (group: "case_type", value?: number | null) => {
   if (value === null || value === undefined) return "";
   const map = (globalEnums.Enums as any)?.[group] || {};
   return map[value] ?? map[String(value)] ?? "";
@@ -27,16 +20,6 @@ export const CaseTypePill = ({ value }: { value?: number | null }) => {
     >
       {label}
     </span>
-  );
-};
-
-export const CasePriorityPill = ({ value, label }: { value?: number | string | null; label?: string }) => {
-  const text = label ?? getEnumLabel("case_priority", value === null || value === undefined ? value : Number(value));
-  if (!text) return <span className="text-placeholder">-</span>;
-  const colorClass = priorityPillClass[Number(value)] ?? "bg-layer-1 text-secondary";
-
-  return (
-    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${colorClass}`}>{text}</span>
   );
 };
 

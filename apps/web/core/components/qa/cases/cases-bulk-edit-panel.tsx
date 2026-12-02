@@ -14,7 +14,7 @@ import type { TCaseBulkUpdatePayload } from "@/services/qa/case.service";
 import { qaCaseSetToastError } from "@/utils/qa-case-error";
 import { useTranslation } from "@plane/i18n";
 import type { TCaseTableRecord } from "./cases-table";
-import { priorityDotClass } from "./update-modal/case-meta-form";
+import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 
 export type TCaseBulkChanges = Omit<TCaseBulkUpdatePayload, "cases_id">;
 
@@ -137,7 +137,7 @@ export function CasesBulkEditPanel(props: TProps) {
     value: number | undefined,
     onChange: (value: number | undefined) => void,
     field?: "priority" | "type",
-    renderValue: (label: string) => ReactNode = (label) => label
+    renderValue: (label: string, value: number) => ReactNode = (label) => label
   ) => {
     const selected = options.find((option) => option.value === value);
     return (
@@ -152,7 +152,7 @@ export function CasesBulkEditPanel(props: TProps) {
           customButton={
             <span className="flex w-full min-w-0 items-center gap-2">
               {selected ? (
-                <span className="truncate text-primary">{renderValue(selected.label)}</span>
+                <span className="truncate text-primary">{renderValue(selected.label, selected.value)}</span>
               ) : (
                 <span className="truncate text-placeholder">{KEEP_TEXT}</span>
               )}
@@ -165,7 +165,7 @@ export function CasesBulkEditPanel(props: TProps) {
             return (
               <CustomSelect.Option key={option.value} value={option.value} className="text-13">
                 <span className="flex w-full items-center gap-2">
-                  {renderValue(option.label)}
+                  {renderValue(option.label, option.value)}
                   {current > 0 && <span className="ml-auto text-11 text-tertiary">当前 {current} 条</span>}
                 </span>
               </CustomSelect.Option>
@@ -176,12 +176,7 @@ export function CasesBulkEditPanel(props: TProps) {
     );
   };
 
-  const renderPriority = (label: string) => (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={cn("size-2 shrink-0 rounded-full", priorityDotClass(label))} />
-      {label}
-    </span>
-  );
+  const renderPriority = (label: string, value: number) => <CasePriorityBadge value={value} label={label} />;
 
   const labelSummary =
     addLabelIds.length + removeLabelIds.length === 0

@@ -9,6 +9,8 @@ import { CaseService } from "@/services/qa/case.service";
 type ValidationRow = {
   row_number: number;
   title: string;
+  /** 这一行导入到的「产品 / 测试库」（Excel「所属产品」「所属测试库」两列决定，都空 = 当前库） */
+  target?: string;
   passed: boolean;
   error_reason: string;
 };
@@ -25,13 +27,19 @@ type Props = {
   handleClose: () => void;
   workspaceSlug: string;
   repositoryId: string;
+  /** 当前用例库的显示名（「产品 / 库」）：说明两列都留空的行导到哪 */
+  targetLabel?: string;
+  /** 模板库没有所属产品，「所属产品 / 所属测试库」两列须留空，不出相关说明 */
+  templateMode?: boolean;
+  /** 用例页左侧当前选中的模块：模块列留空、导入到当前库的行放到这里 */
+  defaultModule?: { id: string; name: string } | null;
   onSuccess?: () => void | Promise<void>;
 };
 
 const caseService = new CaseService();
 
 export function ImportCaseModal(props: Props) {
-  const { isOpen, handleClose, workspaceSlug, repositoryId, onSuccess } = props;
+  const { isOpen, handleClose, workspaceSlug, repositoryId, targetLabel, templateMode, defaultModule, onSuccess } = props;
 
   const [currentStep, setCurrentStep] = useState<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -60,6 +68,14 @@ export function ImportCaseModal(props: Props) {
     () => [
       { title: "行数", dataIndex: "row_number", key: "row_number", width: 90 },
       { title: "标题", dataIndex: "title", key: "title", ellipsis: true },
+      {
+        title: "导入到",
+        dataIndex: "target",
+        key: "target",
+        width: 200,
+        ellipsis: true,
+        render: (v?: string) => v || <span className="text-placeholder">-</span>,
+      },
       {
         title: "验证结果",
         dataIndex: "passed",
@@ -185,6 +201,7 @@ export function ImportCaseModal(props: Props) {
     formData.append("file", file);
     formData.append("repository_id", repositoryId);
     formData.append("row_numbers", JSON.stringify(selectedRowKeys));
+    if (defaultModule) formData.append("module_id", defaultModule.id);
 
     setImporting(true);
     try {
@@ -260,6 +277,17 @@ export function ImportCaseModal(props: Props) {
             <div>
               <div className="text-base font-medium text-primary">2. 上传文件</div>
               <div className="mt-1 text-sm text-secondary">支持 .xlsx 文件（与模板保持一致）。</div>
+              {!templateMode && (
+                <div className="mt-1 text-sm text-secondary">
+                  「所属产品」「所属测试库」两列可逐行指定导入到哪个测试库，都留空的行导入到
+                  {targetLabel ? `「${targetLabel}」` : "当前测试库"}。
+                </div>
+              )}
+              {defaultModule && (
+                <div className="mt-1 text-sm text-secondary">
+                  模块列留空、导入到当前测试库的行，放到「{defaultModule.name}」。
+                </div>
+              )}
 
               <div className="mt-4 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
