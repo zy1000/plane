@@ -78,6 +78,15 @@ from plane.db.models import (
     CaseReviewRecord,
     CaseReviewThrough,
     TestCaseVersion,
+    Product,
+)
+from plane.utils.case_product_scope import (
+    reference_repository,
+    referenced_case_counts,
+    referenced_case_q,
+    referenced_cases,
+    referenced_repository_ids,
+    scope_product_ids_map,
 )
 from plane.utils.notify import emit
 from plane.utils.paginator import CustomPaginator
@@ -314,6 +323,9 @@ class RepositoryAPIView(BaseAPIView):
         params = request.query_params
         repository_ids = as_id_list(params.get("id")) + as_id_list(params.get("id__in"))
         product_ids = as_id_list(params.get("product_id")) + as_id_list(params.get("product_id__in"))
+        # 集内产品的「测试用例」页：reference_product_id = 本产品，列「自有 ∪ 引用了用例的产品集库」
+        # （utils/case_product_scope.py）。不和 product_id 一起传：product_id 会被 filterset 收窄成只剩自有
+        reference_ids = as_id_list(params.get("reference_product_id"))
         # 指定了库 → 逐库查看权限（模板库查模板 key）；没指定库时只校验成员身份
         error = case_scope_error(
             request,
@@ -322,18 +334,33 @@ class RepositoryAPIView(BaseAPIView):
             template_keys=TEMPLATE_READ,
             repository_ids=repository_ids,
             require_target=False,
+            # 库记录不含用例内容：引用库的实体栏凭集内产品权限可读
+            allow_reference_repository=True,
         )
-        if error is None and product_ids:
-            error = product_scope_error(request, slug, product_ids, keys=CASE_VIEW)
+        if error is None and (product_ids or reference_ids):
+            error = product_scope_error(request, slug, product_ids or reference_ids, keys=CASE_VIEW)
         if error is not None:
             return error
-        if not repository_ids and not product_ids:
+        reference_product = None
+        if reference_ids and not product_ids:
+            reference_product = Product.objects.filter(id=reference_ids[0], workspace__slug=slug).first()
+            if reference_product is None:
+                return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+            reference_q = Q(product_id=reference_product.id) | Q(id__in=referenced_repository_ids(reference_product))
+            if repository_ids and reference_product.product_set_id:
+                # 按 id 取库记录（库内页实体栏）：引用全转走之后这个库也还要取得到
+                reference_q |= Q(id__in=repository_ids, product_id=reference_product.product_set_id)
+            queryset = queryset.filter(reference_q)
+        elif not repository_ids and not product_ids:
             # 都没指定：只列这个人能读的库
             queryset = queryset.filter(readable_repository_q(request, slug, field="id"))
-        # 产品「测试用例」页左侧的用例库模块树：选中模块含子模块，none = 未归类
+        # 产品「测试用例」页左侧的用例库模块树：选中模块含子模块，none = 未归类。
+        # 引用的库挂在产品集的模块下，不属于本产品的任何模块（也不算「未归类」）
         module_q = build_module_filter_q(params.get("module_id"), CaseRepositoryModule, "module_id")
         if module_q is not None:
             queryset = queryset.filter(module_q)
+            if reference_product is not None:
+                queryset = queryset.filter(product_id=reference_product.id)
         # 每个库的用例数（项目里切换产品 / 用例库的下拉要显示）。
         # 用子查询而不是 Count("cases")：聚合会带上 GROUP BY，模型默认的 -created_at 排序就丢了
         case_counts = (
@@ -351,17 +378,54 @@ class RepositoryAPIView(BaseAPIView):
             .annotate(total=Count("id"))
             .values("total")
         )
+        case_count = Coalesce(Subquery(case_counts, output_field=IntegerField()), 0)
+        if reference_product is not None:
+            # 引用的库只数本产品引用了的用例
+            referenced_counts = (
+                referenced_cases(reference_product)
+                .filter(repository=OuterRef("pk"))
+                .order_by()
+                .values("repository")
+                .annotate(total=Count("id"))
+                .values("total")
+            )
+            case_count = Case(
+                When(product_id=reference_product.id, then=case_count),
+                default=Coalesce(Subquery(referenced_counts, output_field=IntegerField()), 0),
+                output_field=IntegerField(),
+            )
         queryset = queryset.annotate(
-            case_count=Coalesce(Subquery(case_counts, output_field=IntegerField()), 0),
+            case_count=case_count,
             module_count=Coalesce(Subquery(module_counts, output_field=IntegerField()), 0),
         )
         repositories = self.filter_queryset(queryset)
+        extra = {}
+        if reference_product is not None:
+            own_count = repositories.filter(product_id=reference_product.id).count()
+            extra["source_counts"] = {"own": own_count, "referenced": repositories.count() - own_count}
+            # 不受搜索 / 模块 / 分段影响的引用总数：页头「用例库 / 用例」统计要加上它们
+            referenced_counts = referenced_case_counts(reference_product)
+            extra["reference_totals"] = {
+                "repositories": len(referenced_counts),
+                "cases": sum(referenced_counts.values()),
+            }
+            source = params.get("source")
+            if source == "own":
+                repositories = repositories.filter(product_id=reference_product.id)
+            elif source == "referenced":
+                repositories = repositories.exclude(product_id=reference_product.id)
         paginator = self.pagination_class()
         paginated_queryset = paginator.paginate_queryset(repositories, request)
         serializer = TestCaseRepositoryDetailSerializer(
             instance=paginated_queryset, many=True
         )
-        return list_response(data=serializer.data, count=repositories.count())
+        data = serializer.data
+        if reference_product is not None:
+            for row in data:
+                product = row.get("product")
+                product_id = product.get("id") if isinstance(product, dict) else product
+                row["is_reference"] = str(product_id) != str(reference_product.id)
+        return list_response(data=data, count=repositories.count(), **extra)
 
     def delete(self, request, slug):
         plan_ids = request.data.pop("ids")
@@ -1840,7 +1904,14 @@ class CaseAPIView(BaseAPIView):
 
     @allow_product_scope(PermissionKey.PROJECT_TEST_CASE_VIEW)
     def get(self, request, slug, product_id):
-        queryset = self.product_queryset(slug, product_id)
+        product = Product.objects.get(id=product_id, workspace__slug=slug)
+        # 集内产品打开产品集的用例库（引用，utils/case_product_scope.py）：只列使用范围含本产品的用例，
+        # 行上带 is_reference。只在显式指定了这个库时并入，产品级的其他列表不受影响
+        reference_repo = reference_repository(product, request.query_params.get("repository_id"))
+        if reference_repo is not None:
+            queryset = self.queryset.filter(repository__workspace__slug=slug).filter(referenced_case_q(product))
+        else:
+            queryset = self.product_queryset(slug, product_id)
         # 按模块过滤时递归包含所有子模块，与模块树上的计数口径保持一致；"none" = 未归类。
         # module_id 是树上选中的节点，module_ids 是筛选器里选的模块，两者取交集。
         for param in ("module_id", "module_ids"):
@@ -1910,6 +1981,15 @@ class CaseAPIView(BaseAPIView):
         paginated_queryset = paginator.paginate_queryset(cases, request)
         serializer = self.serializer_class(instance=paginated_queryset, many=True)
         data = serializer.data
+        if reference_repo is not None:
+            for row in data:
+                row["is_reference"] = True
+        elif product.is_set:
+            # 产品集的用例：「使用范围」列（只含当前用户看得到的集内产品）
+            scopes = scope_product_ids_map([row["id"] for row in data], product, request.user)
+            scopes = {str(case_id): [str(pid) for pid in pids] for case_id, pids in scopes.items()}
+            for row in data:
+                row["scope_product_ids"] = scopes.get(str(row["id"]), [])
 
         return list_response(data=data, count=cases.count())
 
@@ -2202,6 +2282,8 @@ class CaseModuleAPIView(BaseAPIView):
             template_keys=TEMPLATE_READ,
             repository_ids=repository_ids,
             require_target=False,
+            # 模块树只有模块名，不含用例：引用库凭集内产品权限可读
+            allow_reference_repository=True,
         )
         if error is not None:
             return error

@@ -1,7 +1,9 @@
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { TProductSet } from "@plane/types";
+import { useProductsContext } from "@/components/products/context";
 import { RepositoryCasesView } from "@/components/qa/cases/repository-cases-view";
 import { TESTHUB_HEADER_ACTIONS_ID } from "@/components/qa/shared/testhub-header-actions";
 import { qaCaseSetToastWarning } from "@/utils/qa-case-error";
@@ -15,6 +17,32 @@ export default function TestCasesPage() {
   const [repositoryId, setRepositoryId] = useState<string | null>(repositoryIdFromUrl);
   const [repositoryName, setRepositoryName] = useState<string>("");
   const [caseTotal, setCaseTotal] = useState<number | undefined>(undefined);
+  /*
+   * 产品集相关（后端 utils/case_product_scope.py）：
+   * - 当前是产品集：用例表多「使用范围」列（集内产品来自产品集列表）；
+   * - 当前产品属于某个产品集：打开的库若是产品集的（引用），只读 + 转为自有。是不是引用看库记录的所属产品。
+   */
+  const { products, sets } = useProductsContext();
+  const product = products.find((item) => item.id === String(productId || ""));
+  const isProductSet = Boolean(product?.is_set);
+  const parentSet = isProductSet ? null : (product?.product_set_detail ?? null);
+  const setMembers = useMemo<TProductSet["products"] | undefined>(
+    () => (isProductSet ? (sets.productSets.find((item) => item.id === productId)?.products ?? []) : undefined),
+    [isProductSet, productId, sets.productSets]
+  );
+  const [repositoryProductId, setRepositoryProductId] = useState<string | null>(null);
+  // 换库后等新库记录回来再判断，免得沿用上一个库的引用状态
+  useEffect(() => {
+    setRepositoryProductId(null);
+  }, [repositoryId]);
+  const isReference = Boolean(parentSet && repositoryProductId && repositoryProductId !== String(productId || ""));
+  const reference = useMemo(
+    () =>
+      isReference && product && parentSet
+        ? { productIdentifier: product.identifier, productSetName: parentSet.name }
+        : null,
+    [isReference, parentSet, product]
+  );
   // 本页操作（搜索 / 筛选 / 新建 / 导入导出）挂到页签行右侧，正文第一行留给实体栏
   const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -62,6 +90,9 @@ export default function TestCasesPage() {
         productId={String(productId || "")}
         repositoryId={repositoryId}
         caseTotal={caseTotal}
+        referenceProductId={parentSet ? String(productId || "") : undefined}
+        referenceSetName={reference?.productSetName ?? null}
+        onRepositoryLoaded={(record) => setRepositoryProductId(record?.product?.id ? String(record.product.id) : null)}
         onRepositoryChange={({ id, name }) => {
           setRepositoryId(id);
           setRepositoryName(name ? String(name) : "");
@@ -88,6 +119,9 @@ export default function TestCasesPage() {
           repositoryName={repositoryName}
           toolbarPortalEl={toolbarHost}
           onAllTotalChange={setCaseTotal}
+          setMembers={setMembers}
+          referenceProductId={parentSet ? String(productId || "") : undefined}
+          reference={reference}
         />
       </div>
     </div>

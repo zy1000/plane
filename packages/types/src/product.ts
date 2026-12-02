@@ -102,6 +102,8 @@ export type TProductSetMember = Pick<TProduct, "id" | "name" | "identifier" | "c
   /** 这个产品引用了几条产品集需求 / 把几条转成了自有（没删的） */
   referenced_requirement_count: number;
   converted_requirement_count: number;
+  /** 这个产品引用了几条产品集用例 */
+  referenced_case_count: number;
 };
 
 export type TCreateProductPayload = {

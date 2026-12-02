@@ -1,5 +1,6 @@
 from collections import defaultdict
 
+from django.core.exceptions import ValidationError
 from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.response import Response
@@ -21,12 +22,24 @@ from plane.app.views.qa.case_scope import (
     as_id_list,
     case_scope_error,
 )
-from plane.db.models import CaseModule, TestCase
+from plane.db.models import CaseModule, Product, TestCase
+from plane.utils.case_product_scope import reference_repository, referenced_cases
 from plane.utils.product_category import (
     CaseModuleRootLocked,
     case_root_lock_message,
     case_root_lock_violation,
 )
+
+
+def _reference_product(request, slug):
+    """请求里的 reference_product_id（集内产品）；没传或不是集内产品时返回 None。权限由 case_scope_error 管。"""
+    ids = as_id_list(request.query_params.get('reference_product_id'))
+    if not ids:
+        return None
+    try:
+        return Product.objects.filter(id=ids[0], workspace__slug=slug, product_set__isnull=False).first()
+    except (ValueError, ValidationError):
+        return None
 
 
 class CaseModuleCountAPIView(BaseAPIView):
@@ -48,11 +61,26 @@ class CaseModuleCountAPIView(BaseAPIView):
             keys=CASE_VIEW,
             template_keys=TEMPLATE_READ,
             repository_ids=as_id_list(request.query_params.get('repository_id')),
+            # 只回计数、不含用例内容：引用库凭集内产品权限可读（计数下面按使用范围过滤）
+            allow_reference_repository=True,
         )
         if error is not None:
             return error
+        # 集内产品看产品集的用例库（引用）：只数使用范围含本产品的用例（utils/case_product_scope.py）
+        case_filter = Q(cases__deleted_at__isnull=True)
+        repository_cases = TestCase.objects.filter(
+            repository_id=request.query_params['repository_id'],
+            repository__workspace__slug=slug,
+        )
+        reference_product = _reference_product(request, slug)
+        if reference_product is not None and reference_repository(
+            reference_product, request.query_params['repository_id']
+        ):
+            referenced_ids = referenced_cases(reference_product).values('id')
+            case_filter &= Q(cases__id__in=referenced_ids)
+            repository_cases = repository_cases.filter(id__in=referenced_ids)
         modules = self.filter_queryset(self.get_queryset()).annotate(
-            case_count=Count('cases', filter=Q(cases__deleted_at__isnull=True))).values('id', 'parent_id', 'case_count')
+            case_count=Count('cases', filter=case_filter)).values('id', 'parent_id', 'case_count')
 
         # 每个模块的直属用例数，以及父子关系，用于把子模块的用例数累加到父模块上，
         # 与用例列表按模块过滤（递归包含子模块）的口径保持一致。
@@ -76,10 +104,6 @@ class CaseModuleCountAPIView(BaseAPIView):
             memo[mid] = total
             return total
 
-        repository_cases = TestCase.objects.filter(
-            repository_id=request.query_params['repository_id'],
-            repository__workspace__slug=slug,
-        )
         # none：没挂模块的用例数（模块树「未归类」节点），total = 各一级模块之和 + none
         result = dict(
             total=repository_cases.count(),

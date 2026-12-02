@@ -2,8 +2,12 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Layers } from "lucide-react";
+import type { TRequirementSource } from "@plane/types";
 import { Breadcrumbs } from "@plane/ui";
 import { PageHead } from "@/components/core/page-title";
+import { useProductsContext } from "@/components/products/context";
+import { RequirementSourceSwitcher } from "@/components/products/requirements/product-set/requirement-set-cells";
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { RequirementModuleSidebar, type TModuleSidebarStore } from "@/components/requirements/module-tree";
@@ -84,6 +88,18 @@ export default function TestManagementHomePage() {
   const [apiLoading, setApiLoading] = useState(false);
   // 左侧用例库模块树：null = 全部用例库，UNASSIGNED_MODULE_KEY = 未归类
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
+  /*
+   * 本产品属于某个产品集（后端 utils/case_product_scope.py）：列表并入引用了用例的产品集用例库，
+   * 多「来源」列和「全部 / 自有 / 引用」分段；引用的库只读（不能编辑 / 删除），点进去只看本产品引用的用例。
+   */
+  const { products } = useProductsContext();
+  const parentSet = products.find((item) => item.id === String(productId || ""))?.product_set_detail ?? null;
+  const [source, setSource] = useState<TRequirementSource | undefined>(undefined);
+  const [sourceCounts, setSourceCounts] = useState<{ own: number; referenced: number } | null>(null);
+  const [referenceTotals, setReferenceTotals] = useState<{ repositories: number; cases: number }>({
+    repositories: 0,
+    cases: 0,
+  });
   const moduleStore = useCaseRepositoryModules(
     workspaceSlug ? String(workspaceSlug) : undefined,
     productId ? String(productId) : undefined
@@ -205,6 +221,27 @@ export default function TestManagementHomePage() {
       ),
       ...getColumnSearchProps("name"),
     },
+    ...(parentSet
+      ? [
+          {
+            title: "来源",
+            key: "source",
+            width: 104,
+            render: (_: any, record: any) =>
+              record.is_reference ? (
+                <span
+                  title={`来自产品集「${parentSet.name}」，只读`}
+                  className="inline-flex h-[22px] items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
+                >
+                  <Layers className="size-3" />
+                  产品集
+                </span>
+              ) : (
+                <span className="text-13 text-secondary">自有</span>
+              ),
+          },
+        ]
+      : []),
     {
       title: "用例数",
       dataIndex: "case_count",
@@ -281,20 +318,24 @@ export default function TestManagementHomePage() {
       title: "操作",
       key: "actions",
       width: 96,
-      render: (_: any, record: any) => (
-        <Space>
-          <Button
-            type="text"
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => {
-              setEditing(record);
-              setModalOpen(true);
-            }}
-          />
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => confirmDelete(record)} />
-        </Space>
-      ),
+      render: (_: any, record: any) =>
+        // 引用的库归产品集维护，这里不能编辑 / 删除
+        record.is_reference ? (
+          <span className="text-placeholder">—</span>
+        ) : (
+          <Space>
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => {
+                setEditing(record);
+                setModalOpen(true);
+              }}
+            />
+            <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => confirmDelete(record)} />
+          </Space>
+        ),
     },
   ];
 
@@ -302,7 +343,8 @@ export default function TestManagementHomePage() {
     page: number = currentPage,
     size: number = pageSize,
     filterParams = filters,
-    moduleId: string | null = selectedModuleId
+    moduleId: string | null = selectedModuleId,
+    sourceParam: TRequirementSource | undefined = source
   ) => {
     if (!workspaceSlug) return;
     try {
@@ -310,10 +352,16 @@ export default function TestManagementHomePage() {
       setError(null);
       const queryParams: any = { page, page_size: size };
       if (filterParams.name) queryParams.name__icontains = filterParams.name;
-      if (productId) queryParams.product_id = String(productId);
+      // 属于产品集：用 reference_product_id 取「自有 ∪ 引用」（不能同时带 product_id，会被收窄成只剩自有）
+      if (parentSet && productId) {
+        queryParams.reference_product_id = String(productId);
+        if (sourceParam) queryParams.source = sourceParam;
+      } else if (productId) queryParams.product_id = String(productId);
       if (moduleId) queryParams.module_id = moduleId;
       const response: any = await repositoryService.getRepositories(String(workspaceSlug), queryParams);
       const list = response?.data || [];
+      setSourceCounts(response?.source_counts ?? null);
+      if (response?.reference_totals) setReferenceTotals(response.reference_totals);
       setRepositories(list);
       setTotal(response.count || list.length || 0);
       setCurrentPage(page);
@@ -369,8 +417,16 @@ export default function TestManagementHomePage() {
     setFilters({});
     setOverviewSearchValue("");
     setSelectedModuleId(null);
-    fetchRepositories(1, 20, {}, null);
-  }, [workspaceSlug, productId]);
+    setSource(undefined);
+    fetchRepositories(1, 20, {}, null, undefined);
+    // parentSet 来自产品列表，晚于首屏到达时要按引用口径重拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceSlug, productId, parentSet?.id]);
+
+  const handleSourceChange = (next: TRequirementSource | undefined) => {
+    setSource(next);
+    fetchRepositories(1, pageSize, filters, selectedModuleId, next);
+  };
 
   const handleSelectModule = (moduleId: string | null) => {
     setSelectedModuleId(moduleId);
@@ -381,6 +437,8 @@ export default function TestManagementHomePage() {
   // 选中项在被删子树里时侧栏会退回「全部」（走 handleSelectModule），其余模块的列表不受影响
   const sidebarStore: TModuleSidebarStore = {
     ...moduleStore,
+    // 「全部用例库」含引用的产品集用例库（它们不属于本产品的任何模块）
+    total: moduleStore.total + referenceTotals.repositories,
     deleteModule: async (moduleId: string) => {
       await moduleStore.deleteModule(moduleId);
       if (selectedModuleId === null || selectedModuleId === UNASSIGNED_MODULE_KEY) {
@@ -403,9 +461,24 @@ export default function TestManagementHomePage() {
           meta={
             !moduleStore.isLoading && (
               <>
-                <TestHubEntityBar.Meta label="用例库">{moduleStore.total.toLocaleString()}</TestHubEntityBar.Meta>
+                <TestHubEntityBar.Meta label="用例库">
+                  {(moduleStore.total + referenceTotals.repositories).toLocaleString()}
+                </TestHubEntityBar.Meta>
                 <TestHubEntityBar.Divider />
-                <TestHubEntityBar.Meta label="用例">{moduleStore.caseTotal.toLocaleString()}</TestHubEntityBar.Meta>
+                <TestHubEntityBar.Meta label="用例">
+                  {(moduleStore.caseTotal + referenceTotals.cases).toLocaleString()}
+                </TestHubEntityBar.Meta>
+                {parentSet && sourceCounts && (
+                  <RequirementSourceSwitcher
+                    value={source}
+                    counts={{
+                      all: sourceCounts.own + sourceCounts.referenced,
+                      own: sourceCounts.own,
+                      referenced: sourceCounts.referenced,
+                    }}
+                    onChange={handleSourceChange}
+                  />
+                )}
               </>
             )
           }

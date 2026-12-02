@@ -5532,6 +5532,7 @@ export default {
       joined_at: "Added",
       referenced_requirements: "Referenced",
       converted_requirements: "Converted",
+      referenced_cases: "Referenced cases",
       empty_title: "No products yet",
       error_title: "Unable to load products in this set",
       add_title: "Add products",

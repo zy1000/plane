@@ -167,11 +167,14 @@ def case_scope_error(
     label_ids=(),
     comment_ids=(),
     require_target=True,
+    allow_reference_repository=False,
 ):
     """请求指向的用例 / 模块 / 库 / 标签 / 评论都要通过（见模块说明）。
 
     keys：产品库（或存量项目库）上要的用例 key，任一即可；template_keys：模板库上要的工作区 key，
     None 表示不允许落在模板库。什么对象都没给时 require_target=True 返回 400。
+    allow_reference_repository：只给不返回用例内容的接口（模块树、模块计数、库记录）开 ——
+    允许凭 reference_product_id 整库只读放行产品集的库（见 _reference_readable_repository_ids）。
     """
     error = _member_error(request, slug)
     if error is not None:
@@ -208,6 +211,7 @@ def case_scope_error(
         if resolved is None:
             return _not_found()
         repo_ids |= resolved
+    comment_case_ids = set()
     if groups["comment"]:
         rows = dict(
             TestCaseComment.objects.filter(
@@ -217,8 +221,105 @@ def case_scope_error(
         if len(rows) != len(groups["comment"]):
             return _not_found("评论不存在。")
         repo_ids |= {str(value) for value in rows.values() if value}
+        comment_case_ids = {
+            str(value)
+            for value in TestCaseComment.objects.filter(id__in=list(groups["comment"])).values_list("case_id", flat=True)
+        }
 
-    return repository_permission_error(request, slug, repo_ids, keys=keys, template_keys=template_keys)
+    error = repository_permission_error(request, slug, repo_ids, keys=keys, template_keys=template_keys)
+    if error is None or not _wanted(keys) <= _wanted(CASE_VIEW):
+        return error
+    # 只读：产品集的库被集内产品引用时，凭集内产品上的用例查看权限放行（见 _reference_readable_repository_ids）
+    case_only = not (groups["repository"] or groups["module"] or groups["label"])
+    allowed = _reference_readable_repository_ids(
+        request,
+        slug,
+        repo_ids,
+        case_ids=(groups["case"] | comment_case_ids) if case_only else set(),
+        allow_repository=allow_reference_repository and not case_only,
+    )
+    if not allowed:
+        return error
+    return repository_permission_error(request, slug, repo_ids - allowed, keys=keys, template_keys=template_keys)
+
+
+def _reference_readable_repository_ids(request, slug, repo_ids, *, case_ids, allow_repository):
+    """产品集的用例库里，可凭「集内产品的用例查看权限」只读放行的库（utils/case_product_scope.py）。
+
+    - allow_repository（只有模块树、模块计数、库记录这类不返回用例内容的接口会开）且请求带
+      ``reference_product_id``（集内产品，用户能看它、并在它上面有用例查看权限）：它当前所属产品集的库
+      整库放行。用例列表不走这里，它在产品作用域接口里按使用范围过滤。
+    - 只指向用例（详情、评论、附件、版本）：库里被请求的每条用例都在某个「用户能看用例的集内产品」
+      的使用范围里，才放行这个库。带不带 reference_product_id 都一样按单条判断。
+    """
+    from plane.db.models import TestCaseProductScope
+    from plane.utils.product import can_view_product
+
+    set_repositories = {
+        str(repository_id): product_id
+        for repository_id, product_id in TestCaseRepository.objects.filter(
+            workspace__slug=slug, id__in=list(repo_ids), product__is_set=True, is_template=False
+        ).values_list("id", "product_id")
+    }
+    if not set_repositories:
+        return set()
+
+    checked = {}
+
+    def can_read_cases_of(product):
+        if product.id not in checked:
+            checked[product.id] = bool(
+                can_view_product(request.user, product) and (_product_keys(request.user, product) & _wanted(CASE_VIEW))
+            )
+        return checked[product.id]
+
+    allowed = set()
+    # 附件访问判断（user_can_access_cases）传进来的是没有 query_params 的替身请求
+    query_params = getattr(request, "query_params", None) or {}
+    reference_id = _clean(as_id_list(query_params.get("reference_product_id"))) if allow_repository else None
+    if reference_id:
+        member = (
+            Product.objects.filter(id__in=list(reference_id), workspace__slug=slug, product_set__isnull=False)
+            .select_related("workspace")
+            .first()
+        )
+        if member is not None and can_read_cases_of(member):
+            allowed |= {
+                repository_id
+                for repository_id, set_id in set_repositories.items()
+                if set_id == member.product_set_id
+            }
+
+    if case_ids:
+        case_rows = list(
+            TestCase.objects.filter(id__in=list(case_ids), repository_id__in=list(set_repositories)).values_list(
+                "id", "repository_id"
+            )
+        )
+        members_by_case = {}
+        for case_id, product_id in TestCaseProductScope.objects.filter(case_id__in=[row[0] for row in case_rows]).values_list(
+            "case_id", "product_id"
+        ):
+            members_by_case.setdefault(case_id, []).append(product_id)
+        products = {
+            product.id: product
+            for product in Product.objects.filter(
+                id__in={pid for pids in members_by_case.values() for pid in pids}, product_set__isnull=False
+            ).select_related("workspace")
+        }
+        readable_by_repository = {}
+        for case_id, repository_id in case_rows:
+            set_id = set_repositories[str(repository_id)]
+            readable = any(
+                products.get(pid) is not None
+                and products[pid].product_set_id == set_id
+                and can_read_cases_of(products[pid])
+                for pid in members_by_case.get(case_id, [])
+            )
+            key = str(repository_id)
+            readable_by_repository[key] = readable_by_repository.get(key, True) and readable
+        allowed |= {key for key, readable in readable_by_repository.items() if readable}
+    return allowed
 
 
 def readable_repository_q(request, slug, *, keys=CASE_VIEW, template_keys=TEMPLATE_READ, field="id"):

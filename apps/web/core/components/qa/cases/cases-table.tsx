@@ -59,6 +59,10 @@ export type TCaseTableRecord = {
   review?: string;
   type?: number;
   updated_at?: string;
+  /** 集内产品看产品集的用例库时，引用来的用例（只读，可转为自有） */
+  is_reference?: boolean;
+  /** 产品集的用例：使用范围里的集内产品 */
+  scope_product_ids?: string[];
 };
 
 type TResizableHeadProps = {
@@ -91,6 +95,10 @@ type TCasesTableProps = {
   setColumnWidth: (key: string, width: number) => void;
   /** 批量修改后短暂高亮的格子：行 id × 列 key */
   flashedCells?: { ids: Set<string>; columns: Set<TCaseDisplayPropertyKey> } | null;
+  /** 传了则名称后多一列「使用范围」（产品集的用例库） */
+  renderScope?: (record: TCaseTableRecord) => ReactNode;
+  /** 传了则「操作」格换成它（引用的用例只有「转为自有」） */
+  renderActions?: (record: TCaseTableRecord) => ReactNode;
 };
 
 const ResizableHead = ({ children, className, hostSelect = false, minWidth = 80, onResize, style }: TResizableHeadProps) => {
@@ -159,6 +167,8 @@ export const CasesTable = ({
   selectedCaseIds,
   setColumnWidth,
   flashedCells = null,
+  renderScope,
+  renderActions,
 }: TCasesTableProps) => {
   const selectedKeySet = useMemo(() => new Set(selectedCaseIds.map((id) => String(id))), [selectedCaseIds]);
   const currentPageIds = useMemo(() => cases.map((item) => String(item.id)), [cases]);
@@ -294,6 +304,12 @@ export const CasesTable = ({
             >
               名称
               {renderHeaderSelect("name")}
+            </ResizableHead>
+          )}
+
+          {renderScope && (
+            <ResizableHead style={getWidthStyle("scope", 200)} onResize={(width) => setColumnWidth("scope", width)}>
+              使用范围
             </ResizableHead>
           )}
 
@@ -440,6 +456,15 @@ export const CasesTable = ({
                 </TableCell>
               )}
 
+              {renderScope && (
+                <TableCell
+                  className="h-12 border-r border-b border-subtle px-page-x py-0"
+                  style={getWidthStyle("scope", 200)}
+                >
+                  {renderScope(record)}
+                </TableCell>
+              )}
+
               {isColumnVisible("product") && (
                 <TableCell className={hostCellClass("product")} style={getWidthStyle("product", 140)}>
                   {renderRowSelect("product", recordId)}
@@ -523,26 +548,30 @@ export const CasesTable = ({
                 className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
                 style={getWidthStyle("actions", 110)}
               >
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    className="text-secondary transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!canEdit}
-                    onClick={() => onEdit(record)}
-                    aria-label="编辑用例"
-                  >
-                    <EditOutlined />
-                  </button>
-                  <button
-                    type="button"
-                    className="text-red-500 hover:text-red-600 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!canDelete}
-                    onClick={() => onDelete(record)}
-                    aria-label="删除用例"
-                  >
-                    <DeleteOutlined />
-                  </button>
-                </div>
+                {renderActions ? (
+                  renderActions(record)
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="text-secondary transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={!canEdit}
+                      onClick={() => onEdit(record)}
+                      aria-label="编辑用例"
+                    >
+                      <EditOutlined />
+                    </button>
+                    <button
+                      type="button"
+                      className="text-red-500 hover:text-red-600 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={!canDelete}
+                      onClick={() => onDelete(record)}
+                      aria-label="删除用例"
+                    >
+                      <DeleteOutlined />
+                    </button>
+                  </div>
+                )}
               </TableCell>
             </TableRow>
           );

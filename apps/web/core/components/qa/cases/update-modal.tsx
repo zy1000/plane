@@ -83,8 +83,6 @@ function UpdateModalBody({
   // 增加：本地状态与失焦更新逻辑
   const params = useParams() as { workspaceSlug?: string; productId?: string; projectId?: string };
   const workspaceSlug = propWorkspaceSlug || params.workspaceSlug;
-  // 产品下的用例暂不细分权限（等权限重构），调用方没传 canEdit 就可编辑
-  const canEditCase = canEdit ?? true;
   const caseService = React.useMemo(() => new CaseService(), []);
   const reviewService = React.useMemo(() => new ReviewApiService(), []);
 
@@ -103,6 +101,19 @@ function UpdateModalBody({
   // 新增：用例数据状态
   const [caseData, setCaseData] = React.useState<any>(null);
   const productIdStr = String(propProductId || params.productId || caseData?.product_id || "");
+  /*
+   * 用例所属产品 ≠ 路由上的产品：集内产品在看引用的产品集用例（后端 utils/case_product_scope.py），只读，
+   * 要改先转为自有。抽屉和全屏页都按这条判断（全屏页不经过库内页，拿不到 canEdit）；
+   * 保存走的也是路由上的产品，本来就存不进去。
+   */
+  const isForeignProductCase = Boolean(
+    !templateMode &&
+      params.productId &&
+      caseData?.product_id &&
+      String(caseData.product_id) !== String(params.productId)
+  );
+  // 产品下的用例暂不细分权限（等权限重构），调用方没传 canEdit 就可编辑
+  const canEditCase = (canEdit ?? true) && !isForeignProductCase;
 
   // 用例数据变化时通知外部（首次加载与失焦保存后的本地合并都会触发）
   React.useEffect(() => {
@@ -571,6 +582,7 @@ function UpdateModalBody({
   };
 
   const handleChangeTestType = async (v: string) => {
+    if (!canEditCase) return;
     if (!workspaceSlug || !caseId || (!templateMode && !productIdStr)) return;
     setCaseData((prev: any) => (prev ? { ...prev, test_type: Number(v) } : prev));
     try {

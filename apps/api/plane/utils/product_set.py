@@ -7,7 +7,15 @@
 from django.db.models import Count
 from django.utils import timezone
 
-from plane.db.models import Issue, IssueProduct, Product, Requirement, RequirementProductScope, TestCase
+from plane.db.models import (
+    Issue,
+    IssueProduct,
+    Product,
+    Requirement,
+    RequirementProductScope,
+    TestCase,
+    TestCaseProductScope,
+)
 from plane.utils.product import filter_visible_products
 from plane.utils.profile_metrics import DEFECT_TYPE_CATEGORY_NAME
 
@@ -113,6 +121,17 @@ def member_requirement_counts(product_set, product_ids):
     }
 
 
+def member_case_counts(product_set, product_ids):
+    """「产品」页签「引用用例」列：各产品引用了几条产品集用例（utils/case_product_scope.py）。"""
+    return _count_by_product(
+        TestCaseProductScope.objects.filter(
+            product_id__in=product_ids,
+            case__repository__product_id=product_set.id,
+            case__deleted_at__isnull=True,
+        )
+    )
+
+
 def add_products_to_set(product_set, product_ids, user):
     """把一批产品加入产品集，返回加入的产品。任何一个不合格整批拒绝，不做部分加入。"""
     product_ids = list(dict.fromkeys(str(product_id) for product_id in product_ids))
@@ -164,5 +183,9 @@ def remove_product_from_set(product_set, product_id, user):
     if updated:
         RequirementProductScope.objects.filter(
             product_id=product_id, requirement__product_id=product_set.id
+        ).delete(soft=False)
+        # 用例的使用范围同理（utils/case_product_scope.py）
+        TestCaseProductScope.objects.filter(
+            product_id=product_id, case__repository__product_id=product_set.id
         ).delete(soft=False)
     return bool(updated)

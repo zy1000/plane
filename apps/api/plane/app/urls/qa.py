@@ -28,6 +28,11 @@ from plane.app.views.qa.case_bulk import (
     CaseBulkUpdateAPIView,
     TemplateCaseBulkUpdateAPIView,
 )
+from plane.app.views.qa.case_product_scope import (
+    CaseBulkScopeAPIView,
+    CaseScopeAPIView,
+    ReferencedCaseConvertAPIView,
+)
 from plane.app.views.qa.case_requirement import (
     CaseLinkableRequirementAPIView,
     CaseRequirementAPIView,
@@ -195,6 +200,22 @@ urlpatterns = [
         name="test-case-bulk-update",
     ),
     # 用例侧的需求关联（产品作用域）。见 views/qa/case_requirement.py
+    # --- 产品集用例：使用范围（产品集侧）与引用转为自有（集内产品侧），见 utils/case_product_scope.py ----
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/test/case/bulk-scope/",
+        CaseBulkScopeAPIView.as_view(),
+        name="test-case-bulk-scope",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/test/case/<uuid:case_id>/scope/",
+        CaseScopeAPIView.as_view(),
+        name="test-case-scope",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/test/referenced-cases/convert/",
+        ReferencedCaseConvertAPIView.as_view(),
+        name="test-referenced-case-convert",
+    ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/test/case/<uuid:case_id>/requirements/",
         CaseRequirementAPIView.as_view(),

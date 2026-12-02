@@ -18,6 +18,7 @@ from plane.utils.product_set import (
     ProductSetError,
     add_products_to_set,
     member_products_queryset,
+    member_case_counts,
     member_requirement_counts,
     product_set_stats,
     remove_product_from_set,
@@ -57,6 +58,7 @@ def _member_row(product, counts):
         "joined_at": product.product_set_joined_at,
         "referenced_requirement_count": counts["referenced"].get(product.id, 0),
         "converted_requirement_count": counts["converted"].get(product.id, 0),
+        "referenced_case_count": counts["referenced_cases"].get(product.id, 0),
     }
 
 
@@ -80,7 +82,11 @@ class ProductSetProductsEndpoint(BaseAPIView):
             .order_by("product_set_joined_at", "created_at")
         )
         members = list(members)
-        counts = member_requirement_counts(product_set, [product.id for product in members])
+        member_ids = [product.id for product in members]
+        counts = {
+            **member_requirement_counts(product_set, member_ids),
+            "referenced_cases": member_case_counts(product_set, member_ids),
+        }
         return Response([_member_row(product, counts) for product in members], status=status.HTTP_200_OK)
 
     @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")

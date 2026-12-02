@@ -7,7 +7,9 @@ import { createPortal } from "react-dom";
 import { PageHead } from "@/components/core/page-title";
 import { Col, Dropdown, Modal, Pagination, Row, Tag } from "antd";
 import { ShareAltOutlined } from "@ant-design/icons";
-import { Copy, FolderInput, FolderLock, FolderPlus, ListPlus, Lock, Pencil, Trash2 } from "lucide-react";
+import { Copy, FolderInput, FolderLock, FolderPlus, ListPlus, Lock, PackageCheck, Pencil, Trash2, Users } from "lucide-react";
+import { Button } from "@plane/propel/button";
+import type { TProductSet } from "@plane/types";
 import {
   appendUnassignedNode,
   MODULE_TREE_ROOT_KEY,
@@ -44,7 +46,7 @@ import { tmCaseBasePath } from "@/components/qa/shared/testhub/route-helpers";
 import { ChevronDownIcon } from "@plane/propel/icons";
 import { isProjectPermissionError } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { qaCaseSetToastError, qaCaseSetToastSuccess } from "@/utils/qa-case-error";
+import { qaCaseSetToastError, qaCaseSetToastSuccess, qaCaseSetToastWarning } from "@/utils/qa-case-error";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
@@ -62,6 +64,12 @@ import type { TCasesFilterQueryParams } from "./filters/expression-to-query";
 import { useCasesFilter } from "./filters/use-cases-filter";
 import { useCasesFiltersConfig } from "./filters/use-cases-filters-config";
 import type { TCaseFilterExpression } from "./filters/types";
+import { CaseScopeCell } from "./product-set/case-scope-cell";
+import { CaseScopeModal } from "./product-set/case-scope-modal";
+import type { TScopeCaseTarget } from "./product-set/case-scope-modal";
+import { CaseBulkScopeModal } from "./product-set/case-bulk-scope-modal";
+import { ConvertCasesModal } from "./product-set/convert-cases-modal";
+import type { TConvertCaseTarget } from "./product-set/convert-cases-modal";
 
 type TCreator = {
   display_name?: string;
@@ -99,6 +107,8 @@ type TestCase = {
   created_by?: TCreator;
   repository?: string;
   labels?: TLabel[];
+  is_reference?: boolean;
+  scope_product_ids?: string[];
 };
 
 type TestCaseResponse = {
@@ -121,6 +131,10 @@ const treeNodesFind = (nodes: TModuleTreeNode[], key: string): TModuleTreeNode |
 };
 // 删除走 DELETE ?id__in=，跨页全选上千条时分批发，避免 URL 超长
 const DELETE_BATCH_SIZE = 100;
+/** 批量转为自有一次最多几条（与后端 CONVERT_MAX 一致） */
+const CONVERT_MAX = 200;
+/** 按 id 补取用例时每批几条（列表接口每页上限 100） */
+const FETCH_BATCH_SIZE = 100;
 
 /** 左栏交给调用方画时拿到的模块树：数据、行内编辑、菜单、拖拽仍由本组件管 */
 export type TCaseModuleTreeSlot = {
@@ -147,6 +161,15 @@ export type TRepositoryCasesViewProps = {
   lockedRootCategoryName?: string;
   /** 项目入口传：新建用例 / 从模板导入时所属产品 / 测试库可改（关联产品及各自用例库），建好或导入后 onCreated 刷新树上的库计数 */
   createScope?: { groups: TScopeProductGroup[]; onCreated?: () => void };
+  /*
+   * 产品集相关（后端 utils/case_product_scope.py）：
+   * - setMembers：当前产品是产品集 → 名称后多「使用范围」列，可单条点开改、勾选后批量设置；
+   * - referenceProductId：当前产品属于某个产品集时传本产品 id，模块树 / 计数请求带上它（引用的库凭本产品权限读、只数引用的用例）；
+   * - reference：打开的是产品集的库（引用）→ 只读，行操作和批量条只有「转为自有」。
+   */
+  setMembers?: TProductSet["products"];
+  referenceProductId?: string;
+  reference?: { productIdentifier: string; productSetName: string } | null;
 };
 
 export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
@@ -161,7 +184,11 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     mode = "product",
     lockedRootCategoryName,
     createScope,
+    setMembers,
+    referenceProductId,
+    reference,
   } = props;
+  const isReference = Boolean(reference);
   // 模板模式：workspace 级模板库（走 template-case 接口）；产品模式走产品作用域用例接口
   const isTemplateMode = mode === "template";
   // product 模式必传；模板模式恒为 undefined
@@ -178,10 +205,11 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   // 产品下的用例暂不细分权限（等权限重构），工作区成员都可操作
   const { canViewCaseTemplates, canManageCaseTemplates, canImportExportCaseTemplates } =
     useTemplatePermissions(workspaceSlugString);
-  const canCreateCase = isTemplateMode ? canManageCaseTemplates : true;
-  const canEditCase = isTemplateMode ? canManageCaseTemplates : true;
-  const canDeleteCase = isTemplateMode ? canManageCaseTemplates : true;
-  const canImportExportCase = isTemplateMode ? canImportExportCaseTemplates : true;
+  // 引用的库（产品集的用例）在集内产品里只读：要改先转为自有
+  const canCreateCase = isTemplateMode ? canManageCaseTemplates : !isReference;
+  const canEditCase = isTemplateMode ? canManageCaseTemplates : !isReference;
+  const canDeleteCase = isTemplateMode ? canManageCaseTemplates : !isReference;
+  const canImportExportCase = isTemplateMode ? canImportExportCaseTemplates : !isReference;
   const moduleIdFromUrl = searchParams.get("moduleId");
 
   const [cases, setCases] = useState<TestCase[]>([]);
@@ -198,6 +226,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [selectingAll, setSelectingAll] = useState(false);
+  /** 产品集：改使用范围的那一条 / 批量设置的那批；引用的库：要转为自有的那些（空 = 弹窗关着） */
+  const [scopeTarget, setScopeTarget] = useState<TScopeCaseTarget | null>(null);
+  const [bulkScopeIds, setBulkScopeIds] = useState<string[]>([]);
+  const [convertTargets, setConvertTargets] = useState<TConvertCaseTarget[]>([]);
 
   // 分页状态管理
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -336,10 +368,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const fetchModules = async () => {
     if (!workspaceSlug || !repositoryId) return;
     try {
-      const moduleData = await caseService.getModules(workspaceSlug as string, repositoryId as string);
+      const moduleData = await caseService.getModules(workspaceSlug as string, repositoryId as string, referenceProductId);
 
-      // 调用新接口获取 counts
-      const countsResponse = await caseService.getModulesCount(workspaceSlug as string, repositoryId);
+      // 调用新接口获取 counts（引用的库只数本产品引用的用例）
+      const countsResponse = await caseService.getModulesCount(workspaceSlug as string, repositoryId, referenceProductId);
 
       // 提取 total、未归类数 none 和模块 countsMap
       const { total = 0, none = 0, ...countsMap } = countsResponse;
@@ -596,21 +628,24 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
 
   const treeNodes = useMemo<TModuleTreeNode[]>(() => {
     const build = (list: any[]): TModuleTreeNode[] =>
-      (Array.isArray(list) ? list : []).map((node: any) => {
-        const locked = lockedRootKeys.has(String(node?.id));
-        return {
-          key: String(node?.id),
-          label: String(node?.name ?? "-"),
-          count: getNodeCount(node),
-          icon: locked ? <FolderLock className="size-3.5" strokeWidth={1.75} /> : undefined,
-          draggable: locked ? false : undefined,
-          children: build(node?.children || []),
-        };
-      });
+      (Array.isArray(list) ? list : [])
+        // 引用的库只显示有引用用例的模块（计数含子模块，0 即整棵子树都没有）
+        .filter((node: any) => !isReference || (getNodeCount(node) ?? 0) > 0)
+        .map((node: any) => {
+          const locked = lockedRootKeys.has(String(node?.id));
+          return {
+            key: String(node?.id),
+            label: String(node?.name ?? "-"),
+            count: getNodeCount(node),
+            icon: locked ? <FolderLock className="size-3.5" strokeWidth={1.75} /> : undefined,
+            draggable: locked ? false : undefined,
+            children: build(node?.children || []),
+          };
+        });
     return appendUnassignedNode(build(modules), unassignedTotal, {
       keepWhenEmpty: selectedModuleId === UNASSIGNED_MODULE_KEY,
     });
-  }, [modules, unassignedTotal, selectedModuleId, lockedRootKeys]);
+  }, [modules, unassignedTotal, selectedModuleId, lockedRootKeys, isReference]);
 
   const handleBulkCreate = async (parent: string | null, items: TBulkModuleItem[]) => {
     const result = await caseModuleService.bulkCreateCaseModules(workspaceSlug as string, {
@@ -623,7 +658,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   };
 
   const getMenuItems = (node: TModuleTreeNode): TModuleTreeMenuItem[] => {
-    if (!repositoryId) return [];
+    if (!repositoryId || isReference) return [];
     const addItems: TModuleTreeMenuItem[] = [
       {
         key: "add",
@@ -780,6 +815,50 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     setIsUpdateModalOpen(true);
   };
 
+  // --- 产品集：使用范围（本地回写那几行，不整页重拉） ---------------------------
+  const applyScopeIds = (scopes: Record<string, string[]>, caseIds: string[]) => {
+    const touched = new Set(caseIds.map(String));
+    setCases((prev) =>
+      prev.map((item) =>
+        touched.has(String(item.id)) ? { ...item, scope_product_ids: scopes[String(item.id)] ?? [] } : item
+      )
+    );
+  };
+
+  // --- 引用的库：转为自有（批量时补齐不在当前页的行，弹窗要列编号和名称） ----------
+  const openConvertForSelection = async () => {
+    if (!workspaceSlug || !productId || !repositoryId) return;
+    if (selectedCaseIds.length > CONVERT_MAX) {
+      qaCaseSetToastWarning(`一次最多转 ${CONVERT_MAX} 条，请分批操作`);
+      return;
+    }
+    const onPage = new Map(cases.map((item) => [String(item.id), item]));
+    const missing = selectedCaseIds.filter((id) => !onPage.has(String(id)));
+    // 列表接口每页最多 100 条：分批取，免得超出的部分被悄悄丢掉
+    try {
+      for (let i = 0; i < missing.length; i += FETCH_BATCH_SIZE) {
+        const batch = missing.slice(i, i + FETCH_BATCH_SIZE);
+        const response: TestCaseResponse = await caseService.getCases(workspaceSlugString, String(productId), {
+          repository_id: repositoryId,
+          id__in: batch.join(","),
+          page_size: batch.length,
+        });
+        (response?.data || []).forEach((item) => onPage.set(String(item.id), item));
+      }
+    } catch (e) {
+      qaCaseSetToastError(e, t, "获取所选用例失败");
+      return;
+    }
+    const unresolved = selectedCaseIds.filter((id) => !onPage.has(String(id))).length;
+    if (unresolved > 0) qaCaseSetToastWarning(`有 ${unresolved} 条已不在本产品的引用里，不再列入`);
+    setConvertTargets(
+      selectedCaseIds
+        .map((id) => onPage.get(String(id)))
+        .filter((item): item is TestCase => Boolean(item))
+        .map((item) => ({ id: String(item.id), code: item.code, name: item.name }))
+    );
+  };
+
   const handleViewLastExecution = (record: TCaseTableRecord) => {
     const ws = String(workspaceSlug || "");
     // 最近一次执行在某个项目的计划里，跳到该项目的执行页
@@ -909,7 +988,8 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           ]}
         />
       )}
-      {!isTemplateMode && (
+      {/* 引用的库只读：脑图 / 新建 / 导入 / 导出都不出 */}
+      {!isTemplateMode && !isReference && (
         <button
           type="button"
           onClick={() => {
@@ -928,18 +1008,20 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           <ShareAltOutlined />
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          if (!repositoryId || !canCreateCase) return;
-          setIsCreateModalOpen(true);
-        }}
-        disabled={!repositoryId || !canCreateCase}
-        className="flex items-center justify-center gap-1.5 rounded bg-accent-primary px-3 py-1.5 text-xs font-medium whitespace-nowrap text-on-color transition-all hover:bg-accent-primary-hover focus:bg-accent-primary-hover focus:text-on-color disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        新建用例
-      </button>
-      {!isTemplateMode ? (
+      {!isReference && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!repositoryId || !canCreateCase) return;
+            setIsCreateModalOpen(true);
+          }}
+          disabled={!repositoryId || !canCreateCase}
+          className="flex items-center justify-center gap-1.5 rounded bg-accent-primary px-3 py-1.5 text-xs font-medium whitespace-nowrap text-on-color transition-all hover:bg-accent-primary-hover focus:bg-accent-primary-hover focus:text-on-color disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          新建用例
+        </button>
+      )}
+      {isReference ? null : !isTemplateMode ? (
         <div className="inline-flex items-stretch">
           <button
             type="button"
@@ -993,17 +1075,19 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           导入
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          if (!repositoryId || !canImportExportCase) return;
-          setIsExportModalOpen(true);
-        }}
-        disabled={!repositoryId || !canImportExportCase}
-        className="flex items-center justify-center gap-1.5 rounded border border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        导出
-      </button>
+      {!isReference && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!repositoryId || !canImportExportCase) return;
+            setIsExportModalOpen(true);
+          }}
+          disabled={!repositoryId || !canImportExportCase}
+          className="flex items-center justify-center gap-1.5 rounded border border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          导出
+        </button>
+      )}
     </div>
   );
 
@@ -1098,6 +1182,36 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           renderPriorityTag={(value) => <CasePriorityBadge value={value} />}
                           renderUpdatedAt={(value) => formatDateTime(value || "")}
                           flashedCells={bulkEdit.flashedCells}
+                          renderScope={
+                            setMembers
+                              ? (record) => (
+                                  <CaseScopeCell
+                                    scopeProductIds={record.scope_product_ids}
+                                    members={setMembers}
+                                    onEdit={
+                                      canEditCase
+                                        ? () => setScopeTarget({ id: record.id, code: record.code, name: record.name })
+                                        : undefined
+                                    }
+                                  />
+                                )
+                              : undefined
+                          }
+                          renderActions={
+                            isReference
+                              ? (record) => (
+                                  <button
+                                    type="button"
+                                    className="text-13 font-medium whitespace-nowrap text-accent-primary hover:underline"
+                                    onClick={() =>
+                                      setConvertTargets([{ id: record.id, code: record.code, name: record.name }])
+                                    }
+                                  >
+                                    转为自有
+                                  </button>
+                                )
+                              : undefined
+                          }
                         />
                       </div>
                       <div className="relative flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
@@ -1126,6 +1240,30 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           onMove={() => canEditCase && setIsMoveModalOpen(true)}
                           onCopy={() => canCreateCase && setIsCopyModalOpen(true)}
                           onDelete={confirmDeleteCases}
+                          hideDefaultActions={isReference}
+                          extraActions={
+                            isReference ? (
+                              <Button
+                                variant="ghost"
+                                size="lg"
+                                className="text-accent-primary"
+                                onClick={() => void openConvertForSelection()}
+                              >
+                                <PackageCheck className="size-3.5" />
+                                转为自有
+                              </Button>
+                            ) : setMembers && canEditCase ? (
+                              <Button
+                                variant="ghost"
+                                size="lg"
+                                className="text-accent-primary"
+                                onClick={() => setBulkScopeIds([...selectedCaseIds])}
+                              >
+                                <Users className="size-3.5" />
+                                设置使用范围
+                              </Button>
+                            ) : undefined
+                          }
                         />
                         <div className="flex items-center gap-4 text-sm">
                           <span className="text-secondary">
@@ -1270,6 +1408,44 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         }}
         caseId={activeCase?.id}
       />
+
+      {setMembers && productId && (
+        <>
+          <CaseScopeModal
+            workspaceSlug={workspaceSlugString}
+            productSetId={productId}
+            target={scopeTarget}
+            handleClose={() => setScopeTarget(null)}
+            onSaved={(caseId, productIds) => applyScopeIds({ [caseId]: productIds }, [caseId])}
+          />
+          <CaseBulkScopeModal
+            workspaceSlug={workspaceSlugString}
+            productSetId={productId}
+            caseIds={bulkScopeIds}
+            members={setMembers}
+            handleClose={() => setBulkScopeIds([])}
+            onSaved={(scopes) => {
+              applyScopeIds(scopes, bulkScopeIds);
+              setSelectedCaseIds([]);
+            }}
+          />
+        </>
+      )}
+      {reference && productId && (
+        <ConvertCasesModal
+          workspaceSlug={workspaceSlugString}
+          productId={productId}
+          productIdentifier={reference.productIdentifier}
+          productSetName={reference.productSetName}
+          cases={convertTargets}
+          handleClose={() => setConvertTargets([])}
+          onConverted={() => {
+            setSelectedCaseIds([]);
+            fetchModules();
+            fetchCases(1, pageSize, filters);
+          }}
+        />
+      )}
 
       {repositoryId && (
         <MoveCaseModal

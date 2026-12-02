@@ -19,6 +19,8 @@ type RepositorySelectProps = {
   hideChevron?: boolean;
   defaultRepositoryId?: string | null;
   onRepositoryChange?: (repository: { id: string | null; name?: string | null }) => void;
+  /** 本产品属于某个产品集时传本产品 id：下拉里并入引用的产品集用例库 */
+  referenceProductId?: string;
 };
 
 export const RepositorySelect: React.FC<RepositorySelectProps> = ({
@@ -30,6 +32,7 @@ export const RepositorySelect: React.FC<RepositorySelectProps> = ({
   hideChevron = false,
   defaultRepositoryId = null,
   onRepositoryChange,
+  referenceProductId,
 }) => {
   const [isOpen, setIsOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -53,7 +56,9 @@ export const RepositorySelect: React.FC<RepositorySelectProps> = ({
       try {
         const service = new RepositoryService();
         const params: any = nameQuery ? { name: nameQuery } : {};
-        if (productId) params.product_id = productId;
+        // 引用模式不能同时带 product_id（会被收窄成只剩自有的库）
+        if (referenceProductId) params.reference_product_id = referenceProductId;
+        else if (productId) params.product_id = productId;
         const resp = await service.getRepositories(workspaceSlug, params);
         const list: TRepository[] =
           resp?.data?.map((r: any) => ({ id: r.id, name: r.name, description: r.description })) ?? [];
@@ -63,7 +68,7 @@ export const RepositorySelect: React.FC<RepositorySelectProps> = ({
         setIsLoading(false);
       }
     },
-    [workspaceSlug, productId]
+    [workspaceSlug, productId, referenceProductId]
   );
 
   React.useEffect(() => {

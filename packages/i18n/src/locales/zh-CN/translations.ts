@@ -5721,6 +5721,7 @@ export default {
       joined_at: "加入时间",
       referenced_requirements: "引用需求",
       converted_requirements: "转为自有",
+      referenced_cases: "引用用例",
       empty_title: "还没有产品",
       error_title: "无法加载集内产品",
       add_title: "添加产品",

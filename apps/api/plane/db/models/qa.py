@@ -345,6 +345,17 @@ class TestCase(BaseModel):
     )
     labels = models.ManyToManyField(CaseLabel, blank=True, related_name="cases")
     issues = models.ManyToManyField(Issue, blank=True, related_name="cases")
+    # 转为自有：由产品集里哪条用例转来（utils/case_product_scope.py）。编号 = 来源编号-副编号
+    # （MP01-TC-4 → MP01-TC-4-1），副编号在同一条来源用例下流水
+    origin_case = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="converted_cases",
+        verbose_name="转自产品集用例",
+    )
+    sub_sequence_id = models.PositiveIntegerField(blank=True, null=True, verbose_name="副编号")
 
     @property
     def review(self):
@@ -399,6 +410,46 @@ class TestCase(BaseModel):
         ]
         db_table = "test_case"
         ordering = ("-created_at",)
+
+
+class TestCaseProductScope(BaseModel):
+    """使用范围：产品集里的一条用例给集内哪个产品用，一行 = 一个产品对这条用例的引用。
+
+    用例内容只有产品集里那一份，引用方实时跟随、只读；产品要改就先转为自有。用例没有
+    「每个产品一份状态」（执行结果记在测试计划里），这一行只表达「给这个产品用」。
+    取消勾选、产品移出产品集、转为自有都直接硬删这一行（同 RequirementProductScope）。
+    """
+
+    workspace = models.ForeignKey(
+        "db.Workspace",
+        on_delete=models.CASCADE,
+        related_name="case_product_scopes",
+    )
+    case = models.ForeignKey(
+        TestCase,
+        on_delete=models.CASCADE,
+        related_name="product_scopes",
+        verbose_name="产品集用例",
+    )
+    product = models.ForeignKey(
+        "db.Product",
+        on_delete=models.CASCADE,
+        related_name="case_scopes",
+        verbose_name="引用它的产品",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["case", "product"],
+                condition=Q(deleted_at__isnull=True),
+                name="case_product_scope_unique_active",
+            )
+        ]
+        indexes = [models.Index(fields=["product", "case"], name="case_scope_product_case")]
+        verbose_name = "Test Case Product Scope"
+        verbose_name_plural = "Test Case Product Scopes"
+        db_table = "test_case_product_scopes"
 
 
 class TestCaseVersion(BaseModel):

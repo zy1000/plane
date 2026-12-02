@@ -14,7 +14,8 @@ from rest_framework.response import Response
 from plane.app.permissions import PermissionKey
 from plane.app.views.qa.product_scope import allow_product_scope
 from plane.app.views.base import BaseAPIView
-from plane.db.models import RequirementTestCase, TestCase
+from plane.db.models import Product, RequirementTestCase, TestCase
+from plane.utils.case_product_scope import referenced_cases
 from plane.utils.requirement import requirement_display_id
 from plane.utils.requirement_project import RequirementLinkError
 from plane.utils.requirement_test_case import (
@@ -51,6 +52,10 @@ class CaseRequirementAPIView(CaseScopedMixin, BaseAPIView):
     def get(self, request, slug, product_id, case_id):
         """已关联的需求行。轻量反查，不走需求序列化器（那是给产品需求网格的）。"""
         case = self._get_case(slug, product_id, case_id)
+        if case is None:
+            # 集内产品打开引用的产品集用例（只读）：也能看它关联了哪些需求
+            product = Product.objects.filter(id=product_id, workspace__slug=slug).first()
+            case = referenced_cases(product).filter(id=case_id).first() if product else None
         if case is None:
             return Response(
                 {"error": "Test case not found."}, status=status.HTTP_404_NOT_FOUND

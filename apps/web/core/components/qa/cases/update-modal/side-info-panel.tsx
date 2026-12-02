@@ -139,6 +139,7 @@ export function SideInfoPanel({
                   options={caseTestTypeOptions}
                   value={testTypeValue}
                   onChange={handleChangeTestType}
+                  disabled={!canEdit}
                   placeholder="请选择测试类型"
                   aria-label="测试类型"
                   dropdownStyle={{ zIndex: 1200 }}

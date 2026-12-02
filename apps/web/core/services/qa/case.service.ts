@@ -446,9 +446,12 @@ export class CaseService extends APIService {
         throw error?.response?.data;
       });
   }
-  // 新增：获取模块列表，支持按 repositoryId 过滤
-  async getModules(workspaceSlug: string, repositoryId: string): Promise<any[]> {
-    return this.get(`/api/workspaces/${workspaceSlug}/test/module/?repository_id=${repositoryId}`)
+  // 新增：获取模块列表，支持按 repositoryId 过滤。
+  // referenceProductId：集内产品看产品集的用例库（引用）时传本产品，后端凭本产品的用例权限放行
+  async getModules(workspaceSlug: string, repositoryId: string, referenceProductId?: string): Promise<any[]> {
+    const params: Record<string, string> = { repository_id: repositoryId };
+    if (referenceProductId) params.reference_product_id = referenceProductId;
+    return this.get(`/api/workspaces/${workspaceSlug}/test/module/`, { params })
       .then((response) => response?.data || [])
       .catch((error) => {
         throw error?.response?.data;
@@ -486,8 +489,14 @@ export class CaseService extends APIService {
 
 
 
-  async getModulesCount(workspaceSlug: string, repositoryId: string): Promise<Partial<ModuleCountResponse>> {
-    const params = {repository_id:repositoryId}
+  // referenceProductId 同 getModules：传了且是引用的库时，计数只算本产品引用的用例
+  async getModulesCount(
+    workspaceSlug: string,
+    repositoryId: string,
+    referenceProductId?: string
+  ): Promise<Partial<ModuleCountResponse>> {
+    const params: Record<string, string> = { repository_id: repositoryId };
+    if (referenceProductId) params.reference_product_id = referenceProductId;
     return this.get(`/api/workspaces/${workspaceSlug}/test/module/count/`,{params})
       .then((response) => (response?.data ?? {}) as Partial<ModuleCountResponse>)
       .catch((error) => {

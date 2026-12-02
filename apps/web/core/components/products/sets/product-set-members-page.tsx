@@ -152,6 +152,7 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                   <th className={`${TH} w-36`}>{t(`${I18N}.status`)}</th>
                   <th className={`${TH} w-24 text-right`}>{t(`${I18N}.referenced_requirements`)}</th>
                   <th className={`${TH} w-24 text-right`}>{t(`${I18N}.converted_requirements`)}</th>
+                  <th className={`${TH} w-24 text-right`}>{t(`${I18N}.referenced_cases`)}</th>
                   <th className={`${TH} w-40`}>{t(`${I18N}.joined_at`)}</th>
                   {canManage && <th className={`${TH} w-24`}>{t("workspace_product_sets.fields.actions")}</th>}
                 </tr>
@@ -183,6 +184,7 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                     </td>
                     <td className={`${TH} text-right tabular-nums`}>{member.referenced_requirement_count}</td>
                     <td className={`${TH} text-right tabular-nums`}>{member.converted_requirement_count}</td>
+                    <td className={`${TH} text-right tabular-nums`}>{member.referenced_case_count ?? 0}</td>
                     <td className={`${TH} whitespace-nowrap text-secondary`}>
                       {member.joined_at ? renderFormattedDate(member.joined_at) : "-"}
                     </td>
