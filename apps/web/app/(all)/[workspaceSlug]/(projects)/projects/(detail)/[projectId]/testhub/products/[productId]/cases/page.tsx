@@ -54,7 +54,7 @@ export default function ProjectProductCasesPage() {
   const product = String(productId || "");
   const repositoryIdFromUrl = searchParams.get("repositoryId");
 
-  const { groups, repositoriesLoading } = useLinkedProductRepositories(ws || undefined, project || undefined);
+  const { groups, repositoriesLoading, refresh } = useLinkedProductRepositories(ws || undefined, project || undefined);
   const group = groups.find((item) => item.productId === product);
   const repositories = group?.repositories;
   const listReady = Boolean(group) && !repositoriesLoading;
@@ -150,6 +150,8 @@ export default function ProjectProductCasesPage() {
       productName={group?.productName}
       renderTree={renderScopeTree}
       toolbarPortalEl={toolbarHost}
+      // 新建用例默认当前产品 / 测试库 / 模块，可改到别的关联产品
+      createScope={{ groups, onCreated: () => void refresh() }}
     />
   );
 }

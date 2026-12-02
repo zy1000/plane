@@ -22,6 +22,7 @@ import {
 } from "@/components/qa/module-tree";
 import { CaseService } from "@/services/qa/case.service";
 import { CreateCaseModal } from "./create-modal";
+import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
 import { ImportCaseModal } from "./import-modal";
 import { ImportFromTemplateModal } from "./import-from-template-modal";
 import { MoveCaseModal } from "./move-modal";
@@ -144,6 +145,8 @@ export type TRepositoryCasesViewProps = {
   onAllTotalChange?: (total: number | undefined) => void; // 库内用例总数变化时通知外壳（产品页的实体栏显示）
   /** 模板库绑了产品模板时传模板名：第一层由产品模板统一维护（不传时行为不变） */
   lockedRootCategoryName?: string;
+  /** 项目入口传：新建用例时所属产品 / 测试库可改（关联产品及各自用例库），建好后 onCreated 刷新树上的库计数 */
+  createScope?: { groups: TScopeProductGroup[]; onCreated?: () => void };
 };
 
 export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
@@ -157,6 +160,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     onAllTotalChange,
     mode = "product",
     lockedRootCategoryName,
+    createScope,
   } = props;
   // 模板模式：workspace 级模板库（走 template-case 接口）；产品模式走产品作用域用例接口
   const isTemplateMode = mode === "template";
@@ -1192,11 +1196,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           repositoryName={repositoryName || ""}
           initialModuleId={selectedRealModuleId}
           templateMode={isTemplateMode}
+          scopeGroups={createScope?.groups}
           onSuccess={async () => {
             // 新增成功后刷新当前列表与分页/筛选状态
             await fetchCases(currentPage, pageSize, filters);
             fetchModules();
             fetchCases(1, pageSize, filters);
+            createScope?.onCreated?.();
           }}
         />
       )}
