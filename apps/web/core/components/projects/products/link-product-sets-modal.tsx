@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -7,9 +7,13 @@ import type { TProductSet } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ProductKindIcon } from "@/components/products/sets/product-set-tree";
+import { ProjectProductsCodeFilter } from "./project-products-code-filter";
 
 const I18N = "project_products.sets";
-const ROW_GRID = "grid grid-cols-[20px_20px_minmax(0,1fr)_112px_64px_72px] items-center gap-3 px-6";
+/** 窄屏（< sm，弹窗占满宽度）只留 展开 / 勾选 / 名称 / 编号，否则名称列会被挤没 */
+const ROW_GRID =
+  "grid grid-cols-[20px_20px_minmax(0,1fr)_112px] sm:grid-cols-[20px_20px_minmax(0,1fr)_112px_112px_64px_72px] items-center gap-3 px-6";
+const WIDE_ONLY = "hidden sm:block";
 
 type TProps = {
   isOpen: boolean;
@@ -19,7 +23,7 @@ type TProps = {
   linkedIds: ReadonlySet<string>;
   /** 本项目已关联的产品 id：展开看成员时标出哪些已经关联 */
   linkedProductIds: ReadonlySet<string>;
-  /** 本项目的项目代号：只有代号相同的产品集能关联（后端同口径校验） */
+  /** 本项目的项目代号：默认只列出代号相同的产品集，清除筛选可关联其他代号的产品集 */
   projectCode: string;
   isSubmitting: boolean;
   handleClose: () => void;
@@ -42,18 +46,32 @@ export function LinkProductSetsModal({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const code = projectCode.trim();
+  const [codeFilter, setCodeFilter] = useState<string | null>(code || null);
 
   useEffect(() => {
     if (!isOpen) return;
     setSelectedIds([]);
     setExpandedIds([]);
-  }, [isOpen]);
+    setCodeFilter(code || null);
+  }, [isOpen, code]);
   const toggleExpanded = (id: string) =>
     setExpandedIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
-  const code = projectCode.trim();
-  const candidates = productSets.filter(
-    (productSet) => !linkedIds.has(productSet.id) && (productSet.code ?? "").trim() === code
+  const pool = useMemo(
+    () => productSets.filter((productSet) => !linkedIds.has(productSet.id)),
+    [productSets, linkedIds]
+  );
+  const codeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const productSet of pool) {
+      const setCode = (productSet.code ?? "").trim();
+      if (setCode) counts.set(setCode, (counts.get(setCode) ?? 0) + 1);
+    }
+    return counts;
+  }, [pool]);
+  const candidates = pool.filter(
+    (productSet) => codeFilter === null || (productSet.code ?? "").trim() === codeFilter
   );
   const toggle = (id: string) =>
     setSelectedIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -63,7 +81,7 @@ export function LinkProductSetsModal({
       isOpen={isOpen}
       handleClose={() => !isSubmitting && handleClose()}
       position={EModalPosition.TOP}
-      width={EModalWidth.XL}
+      width={EModalWidth.XXXL}
     >
       <div className="flex max-h-[min(80vh,36rem)] min-h-0 flex-col">
         <div className="flex h-14 shrink-0 items-center justify-between px-6">
@@ -77,18 +95,39 @@ export function LinkProductSetsModal({
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <p className="shrink-0 px-6 pb-3 text-12 text-tertiary">{t(`${I18N}.code_filter_hint`, { code: code || "-" })}</p>
+        <div className="shrink-0 px-6 pb-3">
+          <ProjectProductsCodeFilter
+            compact
+            value={codeFilter}
+            currentCode={code}
+            codeCounts={codeCounts}
+            totalCount={pool.length}
+            onChange={setCodeFilter}
+          />
+        </div>
         <div className={cn(ROW_GRID, "h-9 shrink-0 border-y border-subtle bg-layer-1 text-12 font-medium text-secondary")}>
           <span />
           <span />
           <span>{t("workspace_product_sets.fields.name")}</span>
           <span>{t("workspace_product_sets.fields.identifier")}</span>
-          <span className="text-right">{t("workspace_product_sets.fields.products")}</span>
-          <span className="text-right">{t("workspace_product_sets.fields.requirements")}</span>
+          <span className={WIDE_ONLY}>{t("workspace_product_sets.fields.code")}</span>
+          <span className={cn(WIDE_ONLY, "text-right")}>{t("workspace_product_sets.fields.products")}</span>
+          <span className={cn(WIDE_ONLY, "text-right")}>{t("workspace_product_sets.fields.requirements")}</span>
         </div>
         <div className="vertical-scrollbar scrollbar-sm min-h-32 flex-1 overflow-y-auto">
           {candidates.length === 0 ? (
-            <p className="py-12 text-center text-13 text-tertiary">{t(`${I18N}.no_candidates`)}</p>
+            codeFilter !== null ? (
+              <div className="flex flex-col items-center gap-3 py-12">
+                <p className="text-13 text-tertiary">{t(`${I18N}.no_candidates_in_code`, { code: codeFilter })}</p>
+                {pool.length > 0 && (
+                  <Button variant="secondary" size="lg" type="button" onClick={() => setCodeFilter(null)}>
+                    {t("project_products.code_filter.show_all")}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="py-12 text-center text-13 text-tertiary">{t(`${I18N}.no_candidates`)}</p>
+            )
           ) : (
             candidates.map((productSet) => {
               const isExpanded = expandedIds.includes(productSet.id);
@@ -122,8 +161,9 @@ export function LinkProductSetsModal({
                       <span className="truncate font-medium">{productSet.name}</span>
                     </button>
                     <span className="truncate font-mono text-12 text-secondary">{productSet.identifier}</span>
-                    <span className="text-right tabular-nums">{members.length}</span>
-                    <span className="text-right tabular-nums">{productSet.requirement_count}</span>
+                    <span className={cn(WIDE_ONLY, "truncate text-12 text-secondary")}>{productSet.code}</span>
+                    <span className={cn(WIDE_ONLY, "text-right tabular-nums")}>{members.length}</span>
+                    <span className={cn(WIDE_ONLY, "text-right tabular-nums")}>{productSet.requirement_count}</span>
                   </div>
                   {isExpanded && members.length > 0 && (
                     <div className="mr-6 mb-1.5 ml-[94px] border-b border-subtle pb-1.5">
@@ -131,13 +171,15 @@ export function LinkProductSetsModal({
                         {members.map((member) => (
                           <div
                             key={member.id}
-                            className="grid h-9 grid-cols-[minmax(0,1fr)_112px_72px] items-center gap-3 pl-3 text-13 text-secondary"
+                            className="grid h-9 grid-cols-[minmax(0,1fr)_72px] sm:grid-cols-[minmax(0,1fr)_112px_72px] items-center gap-3 pl-3 text-13 text-secondary"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <ProductKindIcon isSet={false} />
                               <span className="truncate">{member.name}</span>
                             </span>
-                            <span className="truncate font-mono text-12 text-tertiary">{member.identifier}</span>
+                            <span className={cn(WIDE_ONLY, "truncate font-mono text-12 text-tertiary")}>
+                              {member.identifier}
+                            </span>
                             <span className="text-right text-12 text-tertiary">
                               {linkedProductIds.has(member.id) ? t(`${I18N}.member_linked`) : ""}
                             </span>

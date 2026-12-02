@@ -67,7 +67,6 @@ export function ProductSetModal({ onCreated }: { onCreated?: (productSetId: stri
 
   // 存量代号（不在字典里）当作没填：下拉显示为空，提交时要求补选
   const codeValue = isInDictionary(code) ? code : "";
-  const isCodeLocked = Boolean(productSet && productSet.products.length > 0 && isInDictionary(productSet.code?.trim() ?? ""));
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -171,14 +170,13 @@ export function ProductSetModal({ onCreated }: { onCreated?: (productSetId: stri
             editable
             styles={styles}
             error={errors.code}
-            hint={errors.code ? undefined : t(isCodeLocked ? `${I18N}.form.code_locked_hint` : `${I18N}.form.code_hint`)}
+            hint={errors.code ? undefined : t(`${I18N}.form.code_hint`)}
           >
             <div className={styles.control}>
               <DictionaryLabelSelect
                 dictionary={codeDictionary}
                 value={codeValue}
                 onChange={setCode}
-                disabled={isCodeLocked}
                 placeholder={t(`${I18N}.form.code_placeholder`)}
                 hasError={Boolean(errors.code)}
                 isLoading={isDictionaryLoading}

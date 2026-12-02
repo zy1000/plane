@@ -95,11 +95,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
           type: TOAST_TYPE.ERROR,
           title: t("error"),
           message: t(
-            code === "PRODUCT_ALREADY_IN_SET"
-              ? `${I18N}.errors.product_already_in_set`
-              : code === "PRODUCT_CODE_MISMATCH"
-                ? `${I18N}.errors.product_code_mismatch`
-                : `${I18N}.toast.failed`
+            code === "PRODUCT_ALREADY_IN_SET" ? `${I18N}.errors.product_already_in_set` : `${I18N}.toast.failed`
           ),
         });
       } finally {

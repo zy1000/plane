@@ -1,6 +1,6 @@
 /**
- * 关联产品弹窗的「项目代号」筛选：单选，null 表示全部。
- * 下拉里本项目的代号单独成组排在最前，其余代号按字母序，每项带产品数。
+ * 「项目代号」筛选：单选，null 表示全部。项目关联产品 / 产品集、产品集添加产品、产品（集）关联项目共用。
+ * 下拉里当前对象（本项目 / 本产品 / 本产品集）的代号单独成组排在最前，其余代号按字母序，每项带候选数。
  * 浮层不走 portal，直接绝对定位在弹窗里，省得和 Dialog 的层级、焦点陷阱打架。
  */
 import { useMemo, useRef, useState } from "react";
@@ -10,11 +10,11 @@ import { useTranslation } from "@plane/i18n";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
 
-export const CurrentProjectTag = () => {
+export const CurrentProjectTag = ({ label }: { label?: string }) => {
   const { t } = useTranslation();
   return (
     <span className="inline-flex h-5 shrink-0 items-center rounded-[5px] bg-accent-subtle px-1.5 text-11 font-semibold text-accent-primary">
-      {t("project_products.code_filter.current_project")}
+      {label ?? t("project_products.code_filter.current_project")}
     </span>
   );
 };
@@ -51,17 +51,22 @@ const GroupLabel = ({ children }: { children: string }) => (
 
 type TProps = {
   value: string | null;
-  /** 本项目的项目代号；项目没填时为空串，不出「本项目」分组 */
-  projectCode: string;
-  /** 各代号下的可见产品数（不含空代号） */
+  /** 当前对象（本项目 / 本产品 / 本产品集）的项目代号；没填时为空串，不出当前分组 */
+  currentCode: string;
+  /** 当前分组与标记的名称，默认「本项目」 */
+  currentLabel?: string;
+  /** 各代号下的候选数（不含空代号） */
   codeCounts: Map<string, number>;
   totalCount: number;
   onChange: (code: string | null) => void;
+  /** 小弹窗里用：高度、字号与 h-9 搜索框对齐 */
+  compact?: boolean;
 };
 
 export const ProjectProductsCodeFilter = (props: TProps) => {
-  const { value, projectCode, codeCounts, totalCount, onChange } = props;
+  const { value, currentCode, codeCounts, totalCount, onChange, compact = false } = props;
   const { t } = useTranslation();
+  const currentLabel = props.currentLabel ?? t("project_products.code_filter.current_project");
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -78,12 +83,12 @@ export const ProjectProductsCodeFilter = (props: TProps) => {
   };
 
   const otherCodes = useMemo(
-    () => [...codeCounts.keys()].filter((code) => code !== projectCode).sort((a, b) => a.localeCompare(b, "zh-CN")),
-    [codeCounts, projectCode]
+    () => [...codeCounts.keys()].filter((code) => code !== currentCode).sort((a, b) => a.localeCompare(b, "zh-CN")),
+    [codeCounts, currentCode]
   );
   const keyword = query.trim().toLowerCase();
   const matches = (code: string) => !keyword || code.toLowerCase().includes(keyword);
-  const showProjectCode = Boolean(projectCode) && matches(projectCode);
+  const showCurrentCode = Boolean(currentCode) && matches(currentCode);
   const visibleOtherCodes = otherCodes.filter(matches);
 
   return (
@@ -100,7 +105,8 @@ export const ProjectProductsCodeFilter = (props: TProps) => {
     >
       <div
         className={cn(
-          "flex h-10 max-w-[25rem] items-center overflow-hidden rounded-[10px] border bg-surface-1 transition-colors",
+          "flex max-w-[25rem] items-center overflow-hidden border bg-surface-1 transition-colors",
+          compact ? "h-9 rounded-lg" : "h-10 rounded-[10px]",
           isOpen ? "border-accent-strong" : "border-subtle-1"
         )}
       >
@@ -109,13 +115,16 @@ export const ProjectProductsCodeFilter = (props: TProps) => {
           aria-haspopup="listbox"
           aria-expanded={isOpen}
           onClick={() => (isOpen ? close() : setIsOpen(true))}
-          className="flex h-full min-w-0 items-center gap-2 pr-2.5 pl-3.5 text-14 text-primary"
+          className={cn(
+            "flex h-full min-w-0 items-center gap-2 pr-2.5 text-primary",
+            compact ? "pl-3 text-13" : "pl-3.5 text-14"
+          )}
         >
           <span className="shrink-0 text-tertiary">{t("project_products.code_filter.label")}</span>
           <span className="truncate font-medium" title={value ?? undefined}>
             {value ?? t("project_products.code_filter.all")}
           </span>
-          {value !== null && value === projectCode && <CurrentProjectTag />}
+          {value !== null && value === currentCode && <CurrentProjectTag label={currentLabel} />}
           <ChevronDown
             className={cn("size-3.75 shrink-0 text-placeholder transition-transform", isOpen && "rotate-180")}
           />
@@ -154,20 +163,20 @@ export const ProjectProductsCodeFilter = (props: TProps) => {
                 onClick={() => pick(null)}
               />
             )}
-            {showProjectCode && (
+            {showCurrentCode && (
               <>
-                <GroupLabel>{t("project_products.code_filter.current_project")}</GroupLabel>
+                <GroupLabel>{currentLabel}</GroupLabel>
                 <CodeOption
-                  label={projectCode}
-                  count={codeCounts.get(projectCode) ?? 0}
-                  isSelected={value === projectCode}
-                  onClick={() => pick(projectCode)}
+                  label={currentCode}
+                  count={codeCounts.get(currentCode) ?? 0}
+                  isSelected={value === currentCode}
+                  onClick={() => pick(currentCode)}
                 />
               </>
             )}
             {visibleOtherCodes.length > 0 && (
               <>
-                {projectCode && <GroupLabel>{t("project_products.code_filter.other_codes")}</GroupLabel>}
+                {currentCode && <GroupLabel>{t("project_products.code_filter.other_codes")}</GroupLabel>}
                 {visibleOtherCodes.map((code) => (
                   <CodeOption
                     key={code}
@@ -179,7 +188,7 @@ export const ProjectProductsCodeFilter = (props: TProps) => {
                 ))}
               </>
             )}
-            {keyword && !showProjectCode && visibleOtherCodes.length === 0 && (
+            {keyword && !showCurrentCode && visibleOtherCodes.length === 0 && (
               <p className="px-2.5 py-6 text-center text-13 text-tertiary">{t("project_products.code_filter.no_match")}</p>
             )}
           </div>

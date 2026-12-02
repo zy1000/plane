@@ -137,9 +137,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
       message:
         payload?.code === "PRODUCT_HAS_LINKED_REQUIREMENTS"
           ? t("project_products.has_linked_requirements")
-          : payload?.code === "PRODUCT_SET_CODE_MISMATCH"
-            ? t("project_products.sets.code_mismatch")
-            : (payload?.error ?? t("error")),
+          : (payload?.error ?? t("error")),
     });
   };
 

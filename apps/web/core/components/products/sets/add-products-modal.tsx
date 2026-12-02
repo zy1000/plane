@@ -7,17 +7,20 @@ import { CloseIcon } from "@plane/propel/icons";
 import type { TProduct } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ProjectProductsCodeFilter } from "@/components/projects/products/project-products-code-filter";
 import { ProductKindIcon } from "./product-set-tree";
 
 const I18N = "workspace_product_sets.members";
-const ROW_GRID = "grid grid-cols-[20px_minmax(0,1fr)_140px] items-center gap-3 px-6";
+/** 窄屏（< sm，弹窗占满宽度）不出项目代号列，否则名称列会被挤没 */
+const ROW_GRID =
+  "grid grid-cols-[20px_minmax(0,1fr)_140px] sm:grid-cols-[20px_minmax(0,1fr)_140px_140px] items-center gap-3 px-6";
 /** 工作区的产品可能有几千个，候选分页列出，靠搜索缩小范围 */
 const PAGE_SIZE = 20;
 
 type TProps = {
   isOpen: boolean;
   productSetId: string;
-  /** 产品集的项目代号：只有代号相同的产品能加入（后端同口径校验） */
+  /** 产品集的项目代号：默认只列出代号相同的产品，清除筛选可加入其他代号的产品 */
   productSetCode: string;
   /** 工作区里当前用户可见的全部产品（不含产品集） */
   products: TProduct[];
@@ -50,29 +53,43 @@ export function AddProductsModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const setCode = productSetCode.trim();
+  const [codeFilter, setCodeFilter] = useState<string | null>(setCode || null);
 
   useEffect(() => {
     if (!isOpen) return;
     setSearchQuery("");
     setSelectedIds([]);
-  }, [isOpen]);
+    setCodeFilter(setCode || null);
+  }, [isOpen, setCode]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [isOpen, searchQuery]);
+  }, [isOpen, searchQuery, codeFilter]);
 
   const query = searchQuery.trim().toLocaleLowerCase();
-  const setCode = productSetCode.trim();
+  /** 本产品集以外的产品：代号筛选的计数口径 */
+  const pool = useMemo(
+    () => products.filter((product) => product.product_set !== productSetId),
+    [products, productSetId]
+  );
+  const codeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const product of pool) {
+      const code = (product.code ?? "").trim();
+      if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return counts;
+  }, [pool]);
   const matched = useMemo(
     () =>
-      products
-        .filter((product) => product.product_set !== productSetId)
-        .filter((product) => (product.code ?? "").trim() === setCode)
+      pool
+        .filter((product) => codeFilter === null || (product.code ?? "").trim() === codeFilter)
         .filter(
           (product) =>
             !query || [product.name, product.identifier].some((text) => text.toLocaleLowerCase().includes(query))
         ),
-    [products, productSetId, query, setCode]
+    [pool, codeFilter, query]
   );
   const candidates = useMemo(() => matched.filter((product) => !product.product_set), [matched]);
   /** 已属于其他产品集的，按产品集分组（组名取产品上带的 product_set_detail） */
@@ -126,8 +143,8 @@ export function AddProductsModal({
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <div className="shrink-0 px-6 pb-3">
-          <label className="flex h-9 items-center gap-2 rounded-lg border border-subtle-1 bg-surface-1 px-3 focus-within:border-accent-strong">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-3">
+          <label className="flex h-9 min-w-48 flex-1 items-center gap-2 rounded-lg border border-subtle-1 bg-surface-1 px-3 focus-within:border-accent-strong">
             <Search className="size-4 shrink-0 text-placeholder" />
             <input
               type="search"
@@ -137,16 +154,36 @@ export function AddProductsModal({
               className="min-w-0 flex-1 bg-transparent text-13 text-primary outline-none placeholder:text-placeholder"
             />
           </label>
-          <p className="mt-2 text-12 text-tertiary">{t(`${I18N}.code_filter_hint`, { code: setCode || "-" })}</p>
+          <ProjectProductsCodeFilter
+            compact
+            value={codeFilter}
+            currentCode={setCode}
+            currentLabel={t("project_products.code_filter.current_product_set")}
+            codeCounts={codeCounts}
+            totalCount={pool.length}
+            onChange={setCodeFilter}
+          />
         </div>
         <div className={cn(ROW_GRID, "h-9 shrink-0 border-y border-subtle bg-layer-1 text-12 font-medium text-secondary")}>
           <span />
           <span>{t(`${I18N}.product`)}</span>
           <span>{t(`${I18N}.identifier`)}</span>
+          <span className="hidden sm:block">{t("workspace_product_sets.fields.code")}</span>
         </div>
         <div className="vertical-scrollbar scrollbar-sm min-h-40 flex-1 overflow-y-auto">
           {candidates.length === 0 && takenCount === 0 ? (
-            <p className="py-12 text-center text-13 text-tertiary">{t(`${I18N}.no_candidates`)}</p>
+            codeFilter !== null && !query ? (
+              <div className="flex flex-col items-center gap-3 py-12">
+                <p className="text-13 text-tertiary">{t(`${I18N}.no_candidates_in_code`, { code: codeFilter })}</p>
+                {pool.length > 0 && (
+                  <Button variant="secondary" size="lg" type="button" onClick={() => setCodeFilter(null)}>
+                    {t("project_products.code_filter.show_all")}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="py-12 text-center text-13 text-tertiary">{t(`${I18N}.no_candidates`)}</p>
+            )
           ) : (
             <>
               {candidates.length > 0 && (
@@ -163,6 +200,7 @@ export function AddProductsModal({
                         <span className="truncate font-medium">{product.name}</span>
                       </span>
                       <span className="truncate font-mono text-12 text-secondary">{product.identifier}</span>
+                      <span className="hidden truncate text-12 text-secondary sm:block">{product.code}</span>
                     </label>
                   ))}
                 </>
@@ -194,13 +232,14 @@ export function AddProductsModal({
                             {group.products.map((product) => (
                               <div
                                 key={product.id}
-                                className="grid h-9 grid-cols-[minmax(0,1fr)_140px] items-center gap-3 pr-6 pl-3 text-13 text-tertiary"
+                                className="grid h-9 grid-cols-[minmax(0,1fr)_140px] sm:grid-cols-[minmax(0,1fr)_140px_140px] items-center gap-3 pr-6 pl-3 text-13 text-tertiary"
                               >
                                 <span className="flex min-w-0 items-center gap-2.5">
                                   <ProductKindIcon isSet={false} muted />
                                   <span className="truncate">{product.name}</span>
                                 </span>
                                 <span className="truncate font-mono text-12">{product.identifier}</span>
+                                <span className="hidden truncate text-12 sm:block">{product.code}</span>
                               </div>
                             ))}
                           </div>

@@ -284,7 +284,8 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
           projects={candidateProjects}
           isProjectsLoading={loader === "init-loader"}
           links={links}
-          requiredCode={product?.is_set ? (product.code ?? "") : undefined}
+          currentCode={product?.code ?? ""}
+          isProductSet={Boolean(product?.is_set)}
           isSubmitting={isMutating}
           handleClose={() => setIsModalOpen(false)}
           onSubmit={updateProjects}

@@ -144,16 +144,6 @@ def add_products_to_set(product_set, product_ids, user):
             product_ids=[str(product.id) for product in taken],
         )
 
-    # 集内产品的项目代号必须与产品集相同（只在加入这一刻校验，之后各自改代号不追究）
-    set_code = (product_set.code or "").strip()
-    mismatched = [product for product in products if (product.code or "").strip() != set_code]
-    if mismatched:
-        raise ProductSetError(
-            "PRODUCT_CODE_MISMATCH",
-            "只能加入项目代号与产品集相同的产品。",
-            product_ids=[str(product.id) for product in mismatched],
-        )
-
     added = [product for product in products if product.product_set_id is None]
     now = timezone.now()
     Product.objects.filter(id__in=[product.id for product in added]).update(

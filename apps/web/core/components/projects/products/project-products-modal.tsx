@@ -218,7 +218,7 @@ export const ProjectProductsModal = (props: TProps) => {
               </label>
               <ProjectProductsCodeFilter
                 value={codeFilter}
-                projectCode={projectCode}
+                currentCode={projectCode}
                 codeCounts={codeCounts}
                 totalCount={items.length}
                 onChange={setCodeFilter}

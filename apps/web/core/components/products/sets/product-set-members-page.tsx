@@ -60,9 +60,7 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
           message: t(
             code === "PRODUCT_ALREADY_IN_SET"
               ? "workspace_product_sets.errors.product_already_in_set"
-              : code === "PRODUCT_CODE_MISMATCH"
-                ? "workspace_product_sets.errors.product_code_mismatch"
-                : "workspace_product_sets.toast.failed"
+              : "workspace_product_sets.toast.failed"
           ),
         });
       } finally {

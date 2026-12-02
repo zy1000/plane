@@ -15,7 +15,6 @@ import type { TIssue, TIssueExtraFieldValue, TIssueTypeExtraField } from "@plane
 // shared extra-field utilities
 import {
   ExtraFieldControl,
-  FIELD_TYPE_ICON,
   findValueForField,
   isValueEmpty,
   upsertValue,
@@ -61,12 +60,10 @@ type TFieldRowProps = {
 const ExtraFieldRow = (props: TFieldRowProps) => {
   const { field, projectId, value, onChange, disabled, error, issueId, onAssetUpload, isDraft } = props;
   const inputId = `extra-field-${field.id}`;
-  const FieldIcon = FIELD_TYPE_ICON[field.field_type] ?? FIELD_TYPE_ICON.text;
 
   return (
     <div className="space-y-1.5 py-1">
       <label htmlFor={inputId} className="flex items-center gap-1.5 text-sm text-secondary">
-        <FieldIcon className="h-3.5 w-3.5 shrink-0 text-tertiary" />
         <span className="truncate">{field.name}</span>
         {field.is_required && <span className="text-danger-primary">*</span>}
       </label>
