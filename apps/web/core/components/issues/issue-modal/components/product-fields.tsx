@@ -73,7 +73,10 @@ export const IssueProductFields = observer(function IssueProductFields(props: Pr
 
   if (isDefect) {
     return (
+      // key 不能省：没有 key 时 React 会复用下面非缺陷分支同位置的 product_id Controller，
+      // 首帧拿到的是 product_id 的字符串值，links.map 直接崩（计划带产品时从测试执行页提缺陷必现）
       <Controller
+        key="products"
         control={control}
         name="products"
         rules={{ validate: (value) => ((value?.length ?? 0) > 0 ? true : DEFECT_PRODUCT_REQUIRED_MESSAGE) }}
