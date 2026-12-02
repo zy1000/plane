@@ -12,6 +12,9 @@ export type TPlanCaseNestedCase = {
   name: string;
   repository?: string | null;
   repository_name?: string | null;
+  /** 所属产品：经用例库取，未迁到产品的存量库为空 */
+  product?: string | null;
+  product_name?: string | null;
   module?: string | null;
   type?: number | null;
   priority?: number | null;

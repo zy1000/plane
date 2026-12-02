@@ -489,6 +489,7 @@ class PlanCaseAPIView(BaseAPIView):
         queryset = PlanCase.objects.select_related(
             "case",
             "case__repository",
+            "case__repository__product",
             "case__module",
         )
         if slug:
@@ -512,6 +513,9 @@ class PlanCaseAPIView(BaseAPIView):
             "case__repository_id",
             "case__repository__id",
             "case__repository__name",
+            "case__repository__product_id",
+            "case__repository__product__id",
+            "case__repository__product__name",
             "case__module_id",
             "case__module__id",
             "case__module__name",

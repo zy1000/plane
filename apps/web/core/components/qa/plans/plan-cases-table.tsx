@@ -54,6 +54,7 @@ const FROZEN_LEFT_KEYS: TPlanCaseDisplayPropertyKey[] = ["code", "name"];
 const COLUMN_DEFS: TColumnDef[] = [
   { key: "code", label: "编号", width: 150 },
   { key: "name", label: "用例名称", width: 300 },
+  { key: "product", label: "所属产品", width: 200 },
   { key: "repository", label: "用例库", width: 150 },
   { key: "priority", label: "优先级", width: 92 },
   { key: "type", label: "类型", width: 110 },
@@ -249,6 +250,12 @@ export const PlanCasesTable = ({
           >
             {record.case?.name || ""}
           </button>
+        );
+      case "product":
+        return (
+          <span className="truncate text-13 text-secondary" title={record.case?.product_name || ""}>
+            {record.case?.product_name || ""}
+          </span>
         );
       case "repository":
         return (

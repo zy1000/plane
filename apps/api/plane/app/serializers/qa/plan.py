@@ -46,12 +46,17 @@ class PlanCaseListSerializer(ModelSerializer):
     class TestCaseLiteSerializer(ModelSerializer):
         repository = serializers.UUIDField(source="repository_id", read_only=True)
         repository_name = serializers.CharField(source="repository.name", read_only=True)
+        # 用例归属产品经用例库取（模板库无产品时为空）
+        product = serializers.UUIDField(source="repository.product_id", read_only=True, allow_null=True)
+        product_name = serializers.CharField(
+            source="repository.product.name", read_only=True, allow_null=True, default=None
+        )
         module = serializers.CharField(source="module.name", read_only=True)
 
         class Meta:
             model = TestCase
             fields = ["id", "name", "type", "priority", "updated_at", "repository", 'code', 'repository_name', 'module',
-                      'assignee' ]
+                      'assignee', 'product', 'product_name' ]
 
     plan = serializers.UUIDField(source="plan_id", read_only=True)
     assignee = serializers.UUIDField(source="assignee_id", read_only=True, allow_null=True)

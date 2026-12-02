@@ -14,6 +14,7 @@ import type { TPlanCaseEnumGroupBy } from "@/services/qa/plan.service";
 export type TPlanCaseDisplayPropertyKey =
   | "code"
   | "name"
+  | "product"
   | "repository"
   | "module"
   | "assignee"
@@ -55,6 +56,7 @@ type TOrderByOption = {
 export const DEFAULT_PLAN_CASE_DISPLAY_PROPERTIES: TPlanCaseDisplayProperties = {
   code: true,
   name: true,
+  product: true,
   repository: true,
   module: true,
   assignee: true,
@@ -68,6 +70,7 @@ export const DEFAULT_PLAN_CASE_DISPLAY_PROPERTIES: TPlanCaseDisplayProperties = 
 const DISPLAY_PROPERTY_OPTIONS: TDisplayPropertyOption[] = [
   { key: "code", label: "编号" },
   { key: "name", label: "名称" },
+  { key: "product", label: "所属产品" },
   { key: "repository", label: "用例库" },
   { key: "module", label: "模块" },
   { key: "assignee", label: "执行人" },
