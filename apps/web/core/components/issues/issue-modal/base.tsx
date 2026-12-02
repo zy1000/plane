@@ -490,7 +490,7 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
     <ModalCore
       isOpen={isOpen}
       position={EModalPosition.TOP}
-      width={isDuplicateModalOpen ? EModalWidth.VIXL : EModalWidth.XXXXL}
+      width={isDuplicateModalOpen ? EModalWidth.VIIXL : EModalWidth.VIXL}
       className="rounded-lg !bg-transparent shadow-none transition-[width] ease-linear"
     >
       {withDraftIssueWrapper ? (

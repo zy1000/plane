@@ -340,7 +340,7 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
           <form
             ref={formRef}
             onSubmit={handleSubmit((d) => handleFormSubmit(d))}
-            className="flex max-h-[min(85vh,56rem)] min-h-0 w-full flex-col"
+            className="flex max-h-[min(88vh,64rem)] min-h-0 w-full flex-col"
           >
             <div className="flex-shrink-0 rounded-t-lg bg-surface-1 p-5">
               <h3 className="text-xl font-medium text-primary pb-2">{modalTitle}</h3>

@@ -43,7 +43,7 @@ export const BugIssueModal: React.FC<BugIssueModalProps> = observer((props) => {
       <ModalCore
         isOpen={isOpen}
         position={EModalPosition.TOP}
-        width={EModalWidth.XXXXL}
+        width={EModalWidth.VIXL}
         className="rounded-lg !bg-transparent shadow-none transition-[width] ease-linear"
       >
         <BugIssueFormRoot

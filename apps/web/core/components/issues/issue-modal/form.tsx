@@ -454,7 +454,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
           <form
             ref={formRef}
             onSubmit={handleSubmit((data) => handleFormSubmit(data))}
-            className="flex max-h-[min(85vh,56rem)] min-h-0 w-full flex-col"
+            className="flex max-h-[min(88vh,64rem)] min-h-0 w-full flex-col"
           >
             <div className="flex-shrink-0 rounded-t-lg bg-surface-1 p-5">
               <h3 className="pb-2 text-h4-medium text-secondary">{modalTitle}</h3>
