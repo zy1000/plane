@@ -46,7 +46,7 @@ export type TModuleTreePanelProps = Omit<TModuleTreeProps, "query" | "className"
   title?: string;
   /** 树头左侧自定义内容（用例库切换 / 分组切换） */
   headerLeft?: ReactNode;
-  /** 树头上方的整行内容（项目里看产品用例时放产品 / 用例库切换器） */
+  /** 树头上方的整行内容（项目里看产品评审时放产品切换器） */
   top?: ReactNode;
   /** 树下面、同一个滚动区里的附加内容（产品需求页的「产品集模块」分组） */
   bottom?: ReactNode;

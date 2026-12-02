@@ -13,6 +13,8 @@ import { FilterHeader, FilterOption, FiltersDropdown } from "@/components/issues
 export type TCaseDisplayPropertyKey =
   | "code"
   | "name"
+  /** 所属产品：只在项目入口出现（产品入口由调用方隐藏） */
+  | "product"
   | "review"
   | "last_execution_result"
   | "type"
@@ -49,6 +51,7 @@ type TOrderByOption = {
 export const DEFAULT_CASE_DISPLAY_PROPERTIES: TCaseDisplayProperties = {
   code: true,
   name: true,
+  product: true,
   review: true,
   last_execution_result: true,
   type: true,
@@ -62,6 +65,7 @@ export const DEFAULT_CASE_DISPLAY_PROPERTIES: TCaseDisplayProperties = {
 const DISPLAY_PROPERTY_OPTIONS: TDisplayPropertyOption[] = [
   { key: "code", label: "用例编号" },
   { key: "name", label: "名称" },
+  { key: "product", label: "所属产品" },
   { key: "review", label: "评审结果" },
   { key: "type", label: "类型" },
   { key: "priority", label: "优先级" },

@@ -3,10 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Library, Lock } from "lucide-react";
-import { RepositoryCasesView } from "@/components/qa/cases/repository-cases-view";
+import { Database, Lock } from "lucide-react";
+import { RepositoryCasesView, type TCaseModuleTreeSlot } from "@/components/qa/cases/repository-cases-view";
 import { TESTHUB_HEADER_ACTIONS_ID } from "@/components/qa/shared/testhub-header-actions";
-import { CaseScopeSwitcher } from "@/components/qa/shared/testhub/case-scope-switcher";
+import { ProjectCaseScopeTree, useCaseScopeTreeUi } from "@/components/qa/shared/testhub/project-case-scope-tree";
 import {
   readLastRepository,
   useLinkedProductRepositories,
@@ -14,10 +14,10 @@ import {
 } from "@/components/qa/shared/testhub/project-case-scope";
 import { tmProductBasePath, tmProjectProductBasePath } from "@/components/qa/shared/testhub/route-helpers";
 
-/** 没有可看的用例库时：左栏仍留切换器（好换到别的产品），右侧给说明 */
-const ScopeOnlyLayout = ({ switcher, children }: { switcher: ReactNode; children?: ReactNode }) => (
+/** 没有可看的用例库时：左栏仍是产品与用例库树（好换到别的产品），右侧给说明 */
+const ScopeOnlyLayout = ({ tree, children }: { tree: ReactNode; children?: ReactNode }) => (
   <div className="flex h-full w-full">
-    <div className="h-full w-60 shrink-0 border-r border-subtle bg-surface-1 px-2 pt-2.5">{switcher}</div>
+    {tree}
     <div className="min-w-0 flex-1">{children}</div>
   </div>
 );
@@ -43,7 +43,7 @@ const ScopeState = ({
 
 /**
  * 项目 › 测试 › 测试用例：看的是某个关联产品的某个用例库，数据和产品入口是同一份。
- * 与产品入口的区别只在外壳：左栏顶部是「产品 + 用例库」切换器，本页操作挂到页签行右侧。
+ * 与产品入口的区别只在外壳：左栏是「产品 › 用例库 › 模块」一棵树，表格多一列所属产品，本页操作挂到页签行右侧。
  */
 export default function ProjectProductCasesPage() {
   const { workspaceSlug, projectId, productId } = useParams();
@@ -60,6 +60,7 @@ export default function ProjectProductCasesPage() {
   const listReady = Boolean(group) && !repositoriesLoading;
   const currentRepository = repositories?.find((repository) => repository.id === repositoryIdFromUrl);
 
+  const scopeTreeUi = useCaseScopeTreeUi();
   const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setToolbarHost(document.getElementById(TESTHUB_HEADER_ACTIONS_ID));
@@ -90,25 +91,26 @@ export default function ProjectProductCasesPage() {
 
   if (!ws || !project || !product) return null;
 
-  const switcher = (
-    <CaseScopeSwitcher
-      workspaceSlug={ws}
-      projectId={project}
+  const renderScopeTree = (moduleSlot?: TCaseModuleTreeSlot) => (
+    <ProjectCaseScopeTree
       groups={groups}
-      productId={product}
-      mode="repository"
-      repositoryId={repositoryIdFromUrl}
       loading={repositoriesLoading}
-      onSelect={({ productId: nextProduct, repositoryId: nextRepository }) => {
-        const query = nextRepository ? `?repositoryId=${encodeURIComponent(nextRepository)}` : "";
-        router.push(`${tmProjectProductBasePath(ws, project, nextProduct)}/cases${query}`);
-      }}
+      productId={product}
+      repositoryId={repositoryIdFromUrl}
+      moduleSlot={moduleSlot}
+      ui={scopeTreeUi}
+      onSelectRepository={(nextProduct, nextRepository) =>
+        router.push(
+          `${tmProjectProductBasePath(ws, project, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}`
+        )
+      }
+      onSelectProduct={(nextProduct) => router.push(`${tmProjectProductBasePath(ws, project, nextProduct)}/cases`)}
     />
   );
 
   if (listReady && repositories && repositories.length === 0) {
     return (
-      <ScopeOnlyLayout switcher={switcher}>
+      <ScopeOnlyLayout tree={renderScopeTree()}>
         {group?.failed ? (
           <ScopeState
             icon={<Lock className="size-[30px]" strokeWidth={1.5} />}
@@ -117,7 +119,7 @@ export default function ProjectProductCasesPage() {
           />
         ) : (
           <ScopeState
-            icon={<Library className="size-[30px]" strokeWidth={1.5} />}
+            icon={<Database className="size-[30px]" strokeWidth={1.5} />}
             title="该产品暂无用例库"
             description="用例库在产品的「测试」页中创建。"
             action={
@@ -135,7 +137,7 @@ export default function ProjectProductCasesPage() {
   }
 
   // 用例库还没定下来（等列表回来后由上面的 effect 补进链接）
-  if (!repositoryIdFromUrl) return <ScopeOnlyLayout switcher={switcher} />;
+  if (!repositoryIdFromUrl) return <ScopeOnlyLayout tree={renderScopeTree()} />;
 
   return (
     <RepositoryCasesView
@@ -145,7 +147,8 @@ export default function ProjectProductCasesPage() {
       productId={product}
       repositoryId={repositoryIdFromUrl}
       repositoryName={currentRepository?.name ?? ""}
-      treeTop={switcher}
+      productName={group?.productName}
+      renderTree={renderScopeTree}
       toolbarPortalEl={toolbarHost}
     />
   );

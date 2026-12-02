@@ -18,6 +18,7 @@ import {
   type TModuleTreeEditing,
   type TModuleTreeMenuItem,
   type TModuleTreeNode,
+  type TModuleTreeProps,
 } from "@/components/qa/module-tree";
 import { CaseService } from "@/services/qa/case.service";
 import { CreateCaseModal } from "./create-modal";
@@ -120,13 +121,25 @@ const treeNodesFind = (nodes: TModuleTreeNode[], key: string): TModuleTreeNode |
 // 删除走 DELETE ?id__in=，跨页全选上千条时分批发，避免 URL 超长
 const DELETE_BATCH_SIZE = 100;
 
+/** 左栏交给调用方画时拿到的模块树：数据、行内编辑、菜单、拖拽仍由本组件管 */
+export type TCaseModuleTreeSlot = {
+  tree: Omit<TModuleTreeProps, "root" | "query" | "baseDepth" | "className">;
+  /** 库内用例总数（树里「全部」那一行的计数） */
+  allTotal?: number;
+  onAddRoot?: () => void;
+  onBulkAdd?: () => void;
+};
+
 export type TRepositoryCasesViewProps = {
   workspaceSlug: string;
   productId?: string; // 产品模式必传（2026-11 起用例归产品）；模板模式不传
   repositoryId: string | null; // 页面在 URL/sessionStorage 解析完成前可能为 null，组件按原页面行为处理空态
   repositoryName?: string;
+  /** 传了则表格多一列「所属产品」（项目入口用；产品入口每行都是同一个产品，不传） */
+  productName?: string;
   mode?: "product" | "template";
-  treeTop?: ReactNode; // 树头上方整行内容（项目入口放产品 / 用例库切换器）
+  /** 传了则左栏整块交给调用方（项目入口的「产品 › 用例库 › 模块」一棵树），不再渲染默认的模块树面板 */
+  renderTree?: (slot: TCaseModuleTreeSlot) => ReactNode;
   toolbarPortalEl?: HTMLElement | null; // 传入后搜索/筛选/操作按钮挂到页头右侧
   onAllTotalChange?: (total: number | undefined) => void; // 库内用例总数变化时通知外壳（产品页的实体栏显示）
   /** 模板库绑了产品模板时传模板名：第一层由产品模板统一维护（不传时行为不变） */
@@ -138,7 +151,8 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     workspaceSlug,
     repositoryId,
     repositoryName,
-    treeTop,
+    productName,
+    renderTree,
     toolbarPortalEl,
     onAllTotalChange,
     mode = "product",
@@ -882,7 +896,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           ordering={ordering}
           onDisplayPropertiesChange={handleDisplayPropertiesUpdate}
           onOrderByChange={handleSortChange}
-          hiddenPropertyKeys={isTemplateMode ? ["review", "last_execution_result"] : undefined}
+          hiddenPropertyKeys={[
+            ...(isTemplateMode ? (["review", "last_execution_result"] as const) : []),
+            ...(productName ? [] : (["product"] as const)),
+          ]}
         />
       )}
       {!isTemplateMode && (
@@ -983,6 +1000,29 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     </div>
   );
 
+  const treeSlot: TCaseModuleTreeSlot = {
+    tree: {
+      nodes: treeNodes,
+      selectedKey: selectedModuleId ?? MODULE_TREE_ROOT_KEY,
+      onSelect: handleTreeSelect,
+      expandedKeys,
+      onExpandedKeysChange: setExpandedKeys,
+      editing,
+      onEditCommit: handleEditCommit,
+      onEditCancel: () => setEditing(null),
+      getMenuItems,
+      dragMode: repositoryId && canEditCase ? "sort" : "none",
+      onDrop: moduleMove.onDrop,
+    },
+    allTotal,
+    onAddRoot:
+      repositoryId && canCreateCase && !isRootLocked ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined,
+    onBulkAdd:
+      repositoryId && canCreateCase
+        ? () => setBulkParent(selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null)
+        : undefined,
+  };
+
   return (
     <>
       {/* 页面标题 */}
@@ -990,35 +1030,17 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       <div className="h-full w-full">
         <div className="flex h-full w-full flex-col">
           <Row wrap={false} className="flex-1 overflow-hidden pb-0" gutter={[0, 16]}>
-            <ModuleTreePanel
-              top={treeTop}
-              root={{ label: "全部用例", count: allTotal }}
-              nodes={treeNodes}
-              selectedKey={selectedModuleId ?? MODULE_TREE_ROOT_KEY}
-              onSelect={handleTreeSelect}
-              expandedKeys={expandedKeys}
-              onExpandedKeysChange={setExpandedKeys}
-              editing={editing}
-              onEditCommit={handleEditCommit}
-              onEditCancel={() => setEditing(null)}
-              getMenuItems={getMenuItems}
-              dragMode={repositoryId && canEditCase ? "sort" : "none"}
-              onDrop={moduleMove.onDrop}
-              onAddRoot={
-                repositoryId && canCreateCase && !isRootLocked
-                  ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY)
-                  : undefined
-              }
-              onBulkAdd={
-                repositoryId && canCreateCase
-                  ? () =>
-                      setBulkParent(
-                        selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null
-                      )
-                  : undefined
-              }
-              railLabel={selectedModuleName || "全部用例"}
-            />
+            {renderTree ? (
+              renderTree(treeSlot)
+            ) : (
+              <ModuleTreePanel
+                root={{ label: "全部用例", count: allTotal }}
+                {...treeSlot.tree}
+                onAddRoot={treeSlot.onAddRoot}
+                onBulkAdd={treeSlot.onBulkAdd}
+                railLabel={selectedModuleName || "全部用例"}
+              />
+            )}
             {/* 右侧表格 */}
             <Col flex="auto" className="h-full overflow-hidden">
               <div className="flex h-full flex-col">
@@ -1054,6 +1076,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           canDelete={canDeleteCase}
                           canEdit={canEditCase}
                           cases={cases as TCaseTableRecord[]}
+                          productName={productName}
                           selectedCaseIds={selectedCaseIds}
                           displayProperties={caseDisplayProperties}
                           columnWidths={columnWidths}

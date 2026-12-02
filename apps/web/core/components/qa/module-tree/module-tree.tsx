@@ -51,6 +51,8 @@ export type TModuleTreeProps = {
   getMenuItems?: (node: TModuleTreeNode) => TModuleTreeMenuItem[];
   dragMode?: TModuleTreeDragMode;
   onDrop?: (event: TModuleTreeDropEvent) => void;
+  /** 一级节点从第几层缩进起（嵌在别的树里时用，如项目用例页挂在用例库行下面） */
+  baseDepth?: number;
   className?: string;
 };
 
@@ -88,6 +90,7 @@ export const ModuleTree = ({
   getMenuItems,
   dragMode = "none",
   onDrop,
+  baseDepth = 0,
   className,
 }: TModuleTreeProps) => {
   const rootKey = root?.key ?? MODULE_TREE_ROOT_KEY;
@@ -413,9 +416,9 @@ export const ModuleTree = ({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
       }}
     >
-      {root && renderRow(null, 0, true)}
-      {renderNodes(visibleNodes, 0)}
-      {creatingAtRoot && renderInputRow(0, renderChevron(null, false))}
+      {root && renderRow(null, baseDepth, true)}
+      {renderNodes(visibleNodes, baseDepth)}
+      {creatingAtRoot && renderInputRow(baseDepth, renderChevron(null, false))}
     </div>
   );
 };

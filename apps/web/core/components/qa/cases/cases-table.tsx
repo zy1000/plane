@@ -19,6 +19,7 @@ import type { TCaseDisplayProperties, TCaseDisplayPropertyKey } from "@/componen
 const SELECT_HOST_ORDER: TCaseDisplayPropertyKey[] = [
   "code",
   "name",
+  "product",
   "review",
   "type",
   "priority",
@@ -73,6 +74,8 @@ type TCasesTableProps = {
   canDelete?: boolean;
   canEdit?: boolean;
   cases: TCaseTableRecord[];
+  /** 传了才有「所属产品」列（项目入口：一次看一个库，各行同一个产品） */
+  productName?: string;
   columnWidths: Record<string, number>;
   displayProperties: TCaseDisplayProperties;
   onDelete: (record: TCaseTableRecord) => void;
@@ -141,6 +144,7 @@ export const CasesTable = ({
   canDelete = true,
   canEdit = true,
   cases,
+  productName,
   columnWidths,
   displayProperties,
   onDelete,
@@ -182,7 +186,8 @@ export const CasesTable = ({
     minWidth: columnWidths[key] ?? fallback,
   });
 
-  const isColumnVisible = (key: keyof TCaseDisplayProperties) => displayProperties?.[key] ?? true;
+  const isColumnVisible = (key: keyof TCaseDisplayProperties) =>
+    key === "product" && !productName ? false : (displayProperties?.[key] ?? true);
   const selectHost = SELECT_HOST_ORDER.find((key) => isColumnVisible(key)) ?? null;
   const hostCellClass = (key: TCaseDisplayPropertyKey, recordId?: string) =>
     cn(
@@ -289,6 +294,17 @@ export const CasesTable = ({
             >
               名称
               {renderHeaderSelect("name")}
+            </ResizableHead>
+          )}
+
+          {isColumnVisible("product") && (
+            <ResizableHead
+              hostSelect={selectHost === "product"}
+              style={getWidthStyle("product", 140)}
+              onResize={(width) => setColumnWidth("product", width)}
+            >
+              所属产品
+              {renderHeaderSelect("product")}
             </ResizableHead>
           )}
 
@@ -421,6 +437,15 @@ export const CasesTable = ({
                   >
                     {record.name || "-"}
                   </button>
+                </TableCell>
+              )}
+
+              {isColumnVisible("product") && (
+                <TableCell className={hostCellClass("product")} style={getWidthStyle("product", 140)}>
+                  {renderRowSelect("product", recordId)}
+                  <span className="block truncate" title={productName}>
+                    {productName}
+                  </span>
                 </TableCell>
               )}
 
