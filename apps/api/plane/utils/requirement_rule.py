@@ -20,6 +20,10 @@
     {A,B,C}*              允许填写选项以外的值
     {A,B,C}+*             两者都要
 
+区间规则后面只能带 *（区间不能多选）：
+
+    [1,30]*               允许填写区间以外的数（日期区间是区间以外的日期）
+
 存库时标志拆成 `{expr, multiple, allow_custom}`（见 split_rule_flags / format_rule_text），
 parse_rule 只认不带标志的 expr。
 
@@ -241,23 +245,27 @@ def _parse_set(text):
 
 
 def split_rule_flags(text):
-    """`{A,B}+*` -> ("{A,B}", True, True)，即（规则原文, 多选, 允许选项以外的值）。
+    """`{A,B}+*` -> ("{A,B}", True, True)，即（规则原文, 多选, 允许规则以外的值）。
 
-    两个标志只对选项规则有意义，所以只有跟在右花括号后面的 + / * 才当标志剥掉；别的
-    写法原样返回，交给 parse_rule 去报错 —— `[1,30]+` 是写错了，不该悄悄忽略。
+    跟在右花括号后面的 + / * 都当标志剥掉；区间（`[1,30]*`、`[0,100]/5*`）后面只认 *。
+    别的写法原样返回，交给 parse_rule 去报错 —— `[1,30]+` 是写错了，不该悄悄忽略。
     """
     text = text.strip() if isinstance(text, str) else ""
     end = len(text)
     while end > 0 and text[end - 1] in _FLAG_CHARS:
         end -= 1
     suffix = text[end:]
-    if not suffix or end == 0 or text[end - 1] not in _CLOSE_BRACES:
+    if not suffix or end == 0:
         return text, False, False
-    return (
-        text[:end],
-        any(char in _MULTIPLE_FLAGS for char in suffix),
-        any(char in _ALLOW_CUSTOM_FLAGS for char in suffix),
-    )
+    if text[end - 1] in _CLOSE_BRACES:
+        return (
+            text[:end],
+            any(char in _MULTIPLE_FLAGS for char in suffix),
+            any(char in _ALLOW_CUSTOM_FLAGS for char in suffix),
+        )
+    if text[0] in _OPEN_BRACKETS and not any(char in _MULTIPLE_FLAGS for char in suffix):
+        return text[:end], False, True
+    return text, False, False
 
 
 def format_rule_text(expr, multiple, allow_custom):
@@ -304,6 +312,11 @@ def rule_has_options(parsed):
     return bool(parsed.get("ok") and parsed.get("options"))
 
 
+def rule_accepts_custom(parsed):
+    """「*」只对选项和区间有意义：选项规则收任意值，纯区间规则收区间以外的数 / 日期。"""
+    return bool(parsed.get("ok") and (parsed.get("options") or parsed.get("intervals")))
+
+
 def rule_is_usable(parsed):
     """解析成功且不是空规则 —— 只有这种规则才能拿来校验取值。"""
     return bool(parsed.get("ok")) and not parsed.get("empty")
@@ -348,6 +361,17 @@ def _check_date(interval, value):
     return date, None
 
 
+def _loose_interval_value(interval, value):
+    """不看范围，只看是不是这条区间那一类的值；是就返回规范形式，不是返回 None。"""
+    if interval["type"] != "number":
+        return _parse_date(value)
+    text = value
+    unit = interval["unit"]
+    if unit and text.endswith(unit):
+        text = text[: -len(unit)].strip()
+    return _canonical_number(text) if _NUMBER_RE.match(text) else None
+
+
 def _check_single(parsed, allow_custom, value):
     options = parsed["options"]
     if value in options:
@@ -362,6 +386,12 @@ def _check_single(parsed, allow_custom, value):
             first_error = error
     if allow_custom and options:
         return value, None
+    if allow_custom:
+        # 区间加 *：区间以外的数也收（范围、小数位、步长都不管），但得是数 / 日期
+        for interval in parsed["intervals"]:
+            normalized = _loose_interval_value(interval, value)
+            if normalized is not None:
+                return normalized, None
     return None, first_error or "not_in_options"
 
 

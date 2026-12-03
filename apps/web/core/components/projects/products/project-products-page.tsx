@@ -18,7 +18,7 @@ import {
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button, getButtonStyling } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TProduct, TProductProject } from "@plane/types";
@@ -29,6 +29,7 @@ import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import { ProductModalCore } from "@/components/products/modal";
+import { ProductSetModalCore } from "@/components/products/sets/product-set-modal";
 import { ProductKindIcon, ProductSetTreeGuide, buildProductSetTree } from "@/components/products/sets/product-set-tree";
 import {
   getCompletionRate,
@@ -49,6 +50,34 @@ import { useProjectProducts } from "@/hooks/store/use-project-products";
 import { useUserPermissions } from "@/hooks/store/user";
 import { LinkProductSetsModal } from "./link-product-sets-modal";
 import { ProjectProductsModal } from "./project-products-modal";
+
+/** 页头的「创建 ▾」「关联 ▾」：按钮样式的下拉，选项是产品 / 产品集各一项 */
+const ProductKindMenu = (props: {
+  label: string;
+  variant: "primary" | "secondary";
+  items: { isSet: boolean; label: string; onClick: () => void }[];
+}) => (
+  <CustomMenu
+    placement="bottom-end"
+    closeOnSelect
+    customButtonClassName={getButtonStyling(props.variant, "lg")}
+    customButton={
+      <>
+        {props.label}
+        <ChevronDown className="size-3.5" />
+      </>
+    }
+  >
+    {props.items.map((item) => (
+      <CustomMenu.MenuItem key={item.label} onClick={item.onClick}>
+        <span className="flex items-center gap-2">
+          <ProductKindIcon isSet={item.isSet} size="sm" />
+          {item.label}
+        </span>
+      </CustomMenu.MenuItem>
+    ))}
+  </CustomMenu>
+);
 
 export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { t } = useTranslation();
@@ -83,7 +112,8 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { products, isLoading: isProductsLoading, createProduct } = useProducts(canManage ? slug : undefined);
 
   // 项目也可以关联产品集（后端是 is_set 的产品，走同一个关联接口）
-  const { productSets } = useProductSets(canManage ? slug : undefined);
+  // 创建产品集也走这个 hook：建完它会重拉列表，关联产品集弹窗里立刻可见
+  const { productSets, createProductSet } = useProductSets(canManage ? slug : undefined);
   const [collapsedSetIds, setCollapsedSetIds] = useState<Set<string>>(() => new Set());
   const toggleSet = (setId: string) =>
     setCollapsedSetIds((current) => {
@@ -121,10 +151,13 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   /** 行级解除关联的二次确认对象。确认框里展示产品名，避免解错行 */
   const [pendingUnlink, setPendingUnlink] = useState<TProductProject | null>(null);
 
   const projectDetail = project ? getProjectById(project) : undefined;
+  /** 创建产品 / 产品集时默认选中本项目代号；项目没填代号就留空让用户自己选 */
+  const projectCode = projectDetail?.code?.trim() || undefined;
   const pageTitle = projectDetail?.name
     ? `${projectDetail.name} - ${t("project_products.title")}`
     : t("project_products.title");
@@ -176,6 +209,27 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     }
   };
 
+  /** 同 handleProductCreated：产品集已经落库，关联失败只提示去「关联产品集」里手动补 */
+  const handleProductSetCreated = async (productSetId: string) => {
+    try {
+      await updateProducts({ products: [productSetId] });
+    } catch {
+      setToast({
+        type: TOAST_TYPE.WARNING,
+        title: t("project_products.sets.create_link_failed_title"),
+        message: t("project_products.sets.create_link_failed"),
+      });
+    }
+  };
+
+  const createdNote = (
+    <p className="flex items-center gap-1.5 truncate text-12 text-tertiary">
+      <Link2 className="size-3.5 shrink-0" />
+      <span className="truncate">{t("project_products.create_modal.footer_note")}</span>
+    </p>
+  );
+  const projectChip = projectDetail?.name ? <ProjectContextChip name={projectDetail.name} /> : null;
+
   /**
    * 产品名进产品本身（默认落到产品需求页）；「本项目从它引了哪些需求」挪到需求数列，
    * 落到本项目需求页并按该产品筛选。能看到这张表的人一定看得到这些产品：产品可见范围
@@ -209,21 +263,25 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
             </Header.LeftItem>
             {canManage && (
               <Header.RightItem>
+                {/* 产品、产品集各一组「创建 / 关联」，收成两个下拉；建产品集与建产品同一条权限 */}
                 {canCreateProduct && (
-                  <Button variant="primary" size="lg" onClick={() => setIsCreateOpen(true)}>
-                    {t("workspace_products.create_product")}
-                  </Button>
+                  <ProductKindMenu
+                    label={t("project_products.create_menu")}
+                    variant="primary"
+                    items={[
+                      { isSet: false, label: t("workspace_products.create_product"), onClick: () => setIsCreateOpen(true) },
+                      { isSet: true, label: t("workspace_product_sets.create"), onClick: () => setIsCreateSetOpen(true) },
+                    ]}
+                  />
                 )}
-                <Button
+                <ProductKindMenu
+                  label={t("project_products.link_menu")}
                   variant={canCreateProduct ? "secondary" : "primary"}
-                  size="lg"
-                  onClick={() => setIsModalOpen(true)}
-                >
-                  {t("project_products.link")}
-                </Button>
-                <Button variant="secondary" size="lg" onClick={() => setIsSetModalOpen(true)}>
-                  {t("project_products.sets.link")}
-                </Button>
+                  items={[
+                    { isSet: false, label: t("project_products.link"), onClick: () => setIsModalOpen(true) },
+                    { isSet: true, label: t("project_products.sets.link"), onClick: () => setIsSetModalOpen(true) },
+                  ]}
+                />
               </Header.RightItem>
             )}
           </Header>
@@ -263,22 +321,6 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                 </div>
                 <h1 className="text-16 font-semibold text-primary">{t("project_products.empty.title")}</h1>
                 <p className="mt-2 text-13 leading-5 text-secondary">{t("project_products.empty.description")}</p>
-                {canManage && (
-                  <div className="mt-4 flex justify-center gap-2.5">
-                    {canCreateProduct && (
-                      <Button variant="primary" size="lg" onClick={() => setIsCreateOpen(true)}>
-                        {t("workspace_products.create_product")}
-                      </Button>
-                    )}
-                    <Button
-                      variant={canCreateProduct ? "secondary" : "primary"}
-                      size="lg"
-                      onClick={() => setIsModalOpen(true)}
-                    >
-                      {t("project_products.link")}
-                    </Button>
-                  </div>
-                )}
               </div>
             </div>
           ) : (
@@ -476,13 +518,23 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
           createProduct={createProduct}
           closeProductModal={() => setIsCreateOpen(false)}
           onCreated={handleProductCreated}
-          headerContext={projectDetail?.name ? <ProjectContextChip name={projectDetail.name} /> : null}
-          footerNote={
-            <p className="flex items-center gap-1.5 truncate text-12 text-tertiary">
-              <Link2 className="size-3.5 shrink-0" />
-              <span className="truncate">{t("project_products.create_modal.footer_note")}</span>
-            </p>
-          }
+          headerContext={projectChip}
+          footerNote={createdNote}
+          projectCode={projectCode}
+        />
+      )}
+
+      {canCreateProduct && (
+        <ProductSetModalCore
+          workspaceSlug={slug}
+          isOpen={isCreateSetOpen}
+          productSet={null}
+          createProductSet={createProductSet}
+          onClose={() => setIsCreateSetOpen(false)}
+          onCreated={handleProductSetCreated}
+          headerContext={projectChip}
+          footerNote={createdNote}
+          projectCode={projectCode}
         />
       )}
     </>

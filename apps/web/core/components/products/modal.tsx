@@ -61,6 +61,8 @@ export type TProductModalCoreProps = {
   headerContext?: ReactNode;
   /** 页脚左侧的一行说明 */
   footerNote?: ReactNode;
+  /** 从项目页打开时传本项目代号：创建时默认选中，下拉里标「本项目」并可清除 */
+  projectCode?: string;
 };
 
 /**
@@ -79,6 +81,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     onCreated,
     headerContext,
     footerNote,
+    projectCode,
   } = props;
   const { t } = useTranslation();
   const { getWorkspaceBySlug } = useWorkspace();
@@ -130,6 +133,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     setDescriptionHTML(product?.description_html?.trim() ? product.description_html : EMPTY_DESCRIPTION);
     setOwnerId(product?.owner ?? currentUser?.id ?? null);
     extended.reset(product);
+    if (mode === "create" && projectCode) extended.setValue("code", projectCode);
     // 老产品可能没有 logo：不注入随机默认，展示层用 PackageOpen 兜底
     setLogoProps(
       mode === "create"
@@ -148,7 +152,17 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     draftEntityId.current = uuidv4();
     resetAssets();
     setEditorVersion((version) => version + 1);
-  }, [currentUser?.id, extended.reset, isOpen, mode, product?.id, product?.updated_at, resetAssets]);
+  }, [
+    currentUser?.id,
+    extended.reset,
+    extended.setValue,
+    isOpen,
+    mode,
+    product?.id,
+    product?.updated_at,
+    projectCode,
+    resetAssets,
+  ]);
 
   const handleClose = async () => {
     if (isSaving) return;
@@ -382,6 +396,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
                 codeDictionary={getDictionaryByKey(PRODUCT_FORM_DICTIONARY_KEYS.code)}
                 isDictionaryLoading={isDictionaryLoading}
                 description={descriptionField}
+                projectCode={projectCode}
               />
               {attachmentWarning && (
                 <div className="mt-4 flex gap-3 rounded-md border border-warning-subtle bg-warning-subtle px-3 py-2.5">

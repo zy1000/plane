@@ -66,6 +66,7 @@ from plane.utils.requirement_rule import (
     describe_value_error,
     format_rule_text,
     parse_rule,
+    rule_accepts_custom,
     rule_has_options,
     rule_is_usable,
     split_rule_flags,
@@ -117,7 +118,7 @@ MULTI_VALUE_JOINER = "、"
 _MULTI_VALUE_SPLIT_RE = re.compile(r"[、,，;；\n\r]+")
 
 #: 取值规则列表头上的批注。写法与界面上的规则输入框是同一套（utils/requirement_rule.py），
-#: 「多选」「允许填写选项以外的值」写成右花括号后面的 + / *。
+#: 「多选」「允许填写选项以外的值」写成右花括号后面的 + / *；区间后面只能带 *。
 RULE_HEADER_COMMENT = "\n".join(
     (
         "取值规则写法：",
@@ -126,6 +127,7 @@ RULE_HEADER_COMMENT = "\n".join(
         "{A,B,C}*　可填写选项以外的值",
         "{A,B,C}+*　多选，且可填写选项以外的值",
         "[1,30]　区间，含两端；(0,15] 不含左端",
+        "[1,30]*　可填写区间以外的数",
         "{[1,15],Yes}　区间或选项",
         "[0.1%,2%]　带单位；[0,100]/5 按步长取值",
         "[2026-01-01,2026-12-31]　日期",
@@ -611,7 +613,7 @@ def sibling_rule(spec, siblings):
 
 
 def format_rule_cell(value):
-    """取值规则 `{expr, multiple, allow_custom}` → `{A,B}+*`（+ 多选，* 可填选项以外的值）。"""
+    """取值规则 `{expr, multiple, allow_custom}` → `{A,B}+*`（+ 多选，* 可填规则以外的值）。"""
     if not isinstance(value, dict):
         return ""
     return format_rule_text(
@@ -1421,7 +1423,7 @@ def parse_select_value(spec, raw):
 
 
 def parse_rule_cell(raw):
-    """单元格 → 取值规则的值。右花括号后面的 + / * 是标志，其余是表达式。"""
+    """单元格 → 取值规则的值。末尾的 + / * 是标志（见 split_rule_flags），其余是表达式。"""
     if _is_blank(raw):
         return None, None
     text, multiple, allow_custom = split_rule_flags(str(raw))
@@ -1434,7 +1436,7 @@ def parse_rule_cell(raw):
     return {
         "expr": text,
         "multiple": multiple and has_options,
-        "allow_custom": allow_custom and has_options,
+        "allow_custom": allow_custom and rule_accepts_custom(parsed),
     }, None
 
 

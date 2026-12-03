@@ -127,13 +127,15 @@ const RuleScalarEditor = ({ field, value, rule, onChange, variant }: TEditorProp
   const text = ruleValueEntries(value)[0] ?? "";
   const issue = ruleValueIssue(rule, value);
   const isTableCell = variant === "grid" || variant === "compact";
-  const rangeText = single ? intervalRangeText(single) : ruleEntryHint(rule.rule);
+  const baseRangeText = single ? intervalRangeText(single) : ruleEntryHint(rule.rule);
+  // 规则带 *（[1,30]*）：范围只是参考，区间以外的数也能填
+  const rangeText = rule.allowCustom && baseRangeText ? `${baseRangeText}（可超出）` : baseRangeText;
 
   const commit = (next: string) => {
     const trimmed = next.trim();
     if (!trimmed) return onChange(null);
     // 合规的值存规范形式（去单位、去前导加号、日期补零）；不合规的原样交出去，由上面标红
-    const checked = checkRuleEntry(rule.rule, false, trimmed);
+    const checked = checkRuleEntry(rule.rule, rule.allowCustom, trimmed);
     onChange(checked.ok ? checked.value : trimmed);
   };
 
@@ -147,8 +149,8 @@ const RuleScalarEditor = ({ field, value, rule, onChange, variant }: TEditorProp
           <DraftInput
             type="date"
             value={text}
-            min={single?.lo ?? undefined}
-            max={single?.hi ?? undefined}
+            min={rule.allowCustom ? undefined : (single?.lo ?? undefined)}
+            max={rule.allowCustom ? undefined : (single?.hi ?? undefined)}
             onCommit={commit}
             className={cn(EXPANDABLE_CELL_INPUT_CLASS, issue && "!text-danger-primary")}
           />

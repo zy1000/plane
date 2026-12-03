@@ -61,6 +61,7 @@ import {
   hasValidRequirementSelectOptions,
 } from "@/components/requirements/requirement-select";
 import { RequirementSelectOptionsBulkModal } from "@/components/requirements/requirement-select-options-bulk-modal";
+import { RuleSyntaxList } from "@/components/requirements/rule/requirement-rule-editor";
 import {
   builderItemKey,
   type TRequirementBuilderItem,
@@ -453,7 +454,9 @@ function RequirementFieldRow(props: TFieldRowProps) {
         })
       : field.field_type === "rule_value" && ruleSourceName
         ? t("requirement_fields.builder.rule_value_summary", { source: ruleSourceName })
-        : t(`requirement_fields.field_types.${field.field_type}`);
+        : field.field_type === "rule"
+          ? `${t("requirement_fields.field_types.rule")} · 每条需求单独填写`
+          : t(`requirement_fields.field_types.${field.field_type}`);
 
   useEffect(() => {
     if (hasSelectedChild || isDropTarget || isInvalidDropTarget) setIsCollapsed(false);
@@ -483,14 +486,17 @@ function RequirementFieldRow(props: TFieldRowProps) {
           {editor}
         </>
       ) : (
+        // 点行上任意空白处都展开编辑；拖柄、折叠、「⋯」菜单各自拦下点击
         <div
+          onClick={onSelect}
           className={cn(
-            "flex items-center gap-3 px-3 py-2.5 text-sm transition hover:bg-layer-1-hover",
+            "flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm transition hover:bg-layer-1-hover",
             isChild && "py-2"
           )}
         >
           <span
             data-sortable-drag-handle
+            onClick={(event) => event.stopPropagation()}
             className="grid size-5 shrink-0 cursor-grab place-items-center text-tertiary active:cursor-grabbing"
           >
             <GripVertical className="size-4 pointer-events-none" />
@@ -498,7 +504,10 @@ function RequirementFieldRow(props: TFieldRowProps) {
           {isForm && (
             <button
               type="button"
-              onClick={() => setIsCollapsed((value) => !value)}
+              onClick={(event) => {
+                event.stopPropagation();
+                setIsCollapsed((value) => !value);
+              }}
               className="grid size-6 shrink-0 place-items-center rounded-md text-secondary hover:bg-layer-2 hover:text-primary"
               aria-expanded={!isCollapsed}
               aria-label={t(
@@ -512,64 +521,73 @@ function RequirementFieldRow(props: TFieldRowProps) {
               />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onSelect}
-            className="min-w-0 flex-1 truncate text-left font-medium text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-accent-strong"
-          >
+          <span className="min-w-0 flex-1 truncate text-left font-medium text-primary">
             {field.name || t("requirement_fields.fields.untitled")}
             {field.is_required && (
               <span className="ml-1 font-normal text-secondary">({t("requirement_fields.fields.required")})</span>
             )}
             {isCommon && <span className={cn(COMMON_FIELD_BADGE, "ml-2 align-middle")}>通用字段</span>}
-          </button>
+          </span>
           <span className="shrink-0 text-xs text-secondary">{fieldTypeDescription}</span>
-          <CustomMenu
-            customButton={
-              <span
-                className="grid size-7 place-items-center rounded-md text-tertiary transition hover:bg-layer-1-hover hover:text-primary"
-                aria-label={t("requirement_fields.fields.actions")}
-              >
-                <MoreHorizontal className="size-4" />
-              </span>
-            }
-            placement="bottom-end"
-            portalElement={getMenuPortalElement()}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect();
+            }}
+            className="shrink-0 text-12 font-medium text-accent-primary hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-accent-strong"
           >
-            <CustomMenu.MenuItem onClick={onSelect}>
-              <MenuRowLabel icon={Settings2} label={isCommon ? "查看" : t("edit")} />
-            </CustomMenu.MenuItem>
-            <CustomMenu.MenuItem onClick={() => onInsert("above")}>
-              <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_fields.fields.insert_above")} />
-            </CustomMenu.MenuItem>
-            <CustomMenu.MenuItem onClick={() => onInsert("below")}>
-              <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_fields.fields.insert_below")} />
-            </CustomMenu.MenuItem>
-            {/* 一个通用字段在一个类型里只能用一次，不提供复制 */}
-            {!isCommon && (
-              <CustomMenu.MenuItem onClick={onDuplicate}>
-                <MenuRowLabel icon={Copy} label={t("requirement_fields.builder.duplicate_field")} />
+            {isCommon ? "查看" : t("edit")}
+          </button>
+          {/* 菜单项渲染在 portal 里，React 事件仍会沿组件树冒到行上，在这里一并拦下 */}
+          <div className="flex shrink-0" onClick={(event) => event.stopPropagation()}>
+            <CustomMenu
+              customButton={
+                <span
+                  className="grid size-7 place-items-center rounded-md text-tertiary transition hover:bg-layer-1-hover hover:text-primary"
+                  aria-label={t("requirement_fields.fields.actions")}
+                >
+                  <MoreHorizontal className="size-4" />
+                </span>
+              }
+              placement="bottom-end"
+              portalElement={getMenuPortalElement()}
+            >
+              <CustomMenu.MenuItem onClick={onSelect}>
+                <MenuRowLabel icon={Settings2} label={isCommon ? "查看" : t("edit")} />
               </CustomMenu.MenuItem>
-            )}
-            {onPromote && (
-              <CustomMenu.MenuItem onClick={onPromote}>
-                <MenuRowLabel icon={Library} label="转为通用字段" />
+              <CustomMenu.MenuItem onClick={() => onInsert("above")}>
+                <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_fields.fields.insert_above")} />
               </CustomMenu.MenuItem>
-            )}
-            {onOpenLibrary && (
-              <CustomMenu.MenuItem onClick={onOpenLibrary}>
-                <MenuRowLabel icon={ExternalLink} label="编辑通用字段" />
+              <CustomMenu.MenuItem onClick={() => onInsert("below")}>
+                <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_fields.fields.insert_below")} />
               </CustomMenu.MenuItem>
-            )}
-            {/* 保存过的字段进回收站（可恢复）；没保存过的没有值要保，直接删 */}
-            <CustomMenu.MenuItem onClick={onRemove}>
-              <MenuRowLabel
-                icon={canBin ? Archive : Trash2}
-                label={t(canBin ? "requirement_fields.builder.move_to_bin" : "requirement_fields.builder.delete_field")}
-                tone={canBin ? "default" : "danger"}
-              />
-            </CustomMenu.MenuItem>
-          </CustomMenu>
+              {/* 一个通用字段在一个类型里只能用一次，不提供复制 */}
+              {!isCommon && (
+                <CustomMenu.MenuItem onClick={onDuplicate}>
+                  <MenuRowLabel icon={Copy} label={t("requirement_fields.builder.duplicate_field")} />
+                </CustomMenu.MenuItem>
+              )}
+              {onPromote && (
+                <CustomMenu.MenuItem onClick={onPromote}>
+                  <MenuRowLabel icon={Library} label="转为通用字段" />
+                </CustomMenu.MenuItem>
+              )}
+              {onOpenLibrary && (
+                <CustomMenu.MenuItem onClick={onOpenLibrary}>
+                  <MenuRowLabel icon={ExternalLink} label="编辑通用字段" />
+                </CustomMenu.MenuItem>
+              )}
+              {/* 保存过的字段进回收站（可恢复）；没保存过的没有值要保，直接删 */}
+              <CustomMenu.MenuItem onClick={onRemove}>
+                <MenuRowLabel
+                  icon={canBin ? Archive : Trash2}
+                  label={t(canBin ? "requirement_fields.builder.move_to_bin" : "requirement_fields.builder.delete_field")}
+                  tone={canBin ? "default" : "danger"}
+                />
+              </CustomMenu.MenuItem>
+            </CustomMenu>
+          </div>
         </div>
       )}
       {isForm && !isCollapsed && children}
@@ -848,6 +866,15 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
                   onApply={updateSelectOptions}
                 />
               </div>
+            </section>
+          )}
+          {field.field_type === "rule" && (
+            <section className="rounded-lg border border-subtle bg-layer-1/40 px-3 py-3">
+              <p className="text-12 font-medium text-primary">规则写法</p>
+              <p className="mt-0.5 text-11 leading-4 text-secondary">
+                规则在每条需求里单独填写，同级的「动态取值」字段按它取值。
+              </p>
+              <RuleSyntaxList className="mt-2 grid-cols-1" />
             </section>
           )}
           {field.field_type === "rule_value" && (

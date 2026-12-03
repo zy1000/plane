@@ -13,6 +13,7 @@ import { Input } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { MODAL_FIELD_CLASS, ModalFieldError, ModalFieldLabel } from "@/components/common/form-modal";
 import { DictionaryLabelSelect } from "@/components/dropdowns/dictionary-label-select";
+import { CurrentProjectTag } from "@/components/projects/products/project-products-code-filter";
 import type { TProductExtendedFieldErrors, TProductExtendedFieldsState } from "./extended-fields";
 
 type Props = {
@@ -25,12 +26,23 @@ type Props = {
   isDictionaryLoading: boolean;
   /** 描述编辑器由弹窗传入（附件上传 / 草稿资产都在弹窗里管） */
   description: ReactNode;
+  /** 从项目页打开时的本项目代号：选中它时标「本项目」，并可一键清除 */
+  projectCode?: string;
 };
 
 /** 产品弹窗左栏的正文部分：项目代号、两个型号、描述（占满剩余高度） */
 export function ProductModalBasics(props: Props) {
-  const { workspaceSlug, editable, values, errors, onChange, codeDictionary, isDictionaryLoading, description } =
-    props;
+  const {
+    workspaceSlug,
+    editable,
+    values,
+    errors,
+    onChange,
+    codeDictionary,
+    isDictionaryLoading,
+    description,
+    projectCode,
+  } = props;
   const { t } = useTranslation();
   const codeEmpty = editable && codeDictionary !== undefined && codeDictionary.items.length === 0;
 
@@ -72,6 +84,9 @@ export function ProductModalBasics(props: Props) {
               isLoading={isDictionaryLoading}
               buttonClassName={cn(MODAL_FIELD_CLASS, "border-subtle-1 bg-layer-2", errors.code && "border-danger-strong")}
               triggerClassName="hover:bg-transparent"
+              valueSuffix={projectCode && values.code === projectCode ? <CurrentProjectTag /> : undefined}
+              onClear={projectCode ? () => onChange("code", "") : undefined}
+              clearLabel={t("common.clear")}
             />
           </div>
         ) : (

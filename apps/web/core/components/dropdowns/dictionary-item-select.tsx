@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { ChevronDownIcon } from "@plane/propel/icons";
+import type { ReactNode } from "react";
+import { ChevronDownIcon, CloseIcon } from "@plane/propel/icons";
 import type { TDataDictionary, TDataDictionaryItemLite } from "@plane/types";
 import { CustomSearchSelect } from "@plane/ui";
 import { cn } from "@plane/utils";
@@ -24,6 +25,11 @@ type Props = {
   /** 外层触发按钮的样式（如属性行里去掉它自带的悬停底色，由 buttonClassName 自己出悬停） */
   triggerClassName?: string;
   tabIndex?: number;
+  /** 选中值后面跟的标记（如项目页里代号旁的「本项目」） */
+  valueSuffix?: ReactNode;
+  /** 传了就在有值时显示清除按钮；按钮放在触发按钮外面（不能嵌套 button），绝对定位在下拉箭头左边 */
+  onClear?: () => void;
+  clearLabel?: string;
 };
 
 export function DictionaryItemSelect(props: Props) {
@@ -42,6 +48,9 @@ export function DictionaryItemSelect(props: Props) {
     hideChevron = false,
     triggerClassName,
     tabIndex,
+    valueSuffix,
+    onClear,
+    clearLabel,
   } = props;
   const items = dictionary?.items;
 
@@ -66,8 +75,9 @@ export function DictionaryItemSelect(props: Props) {
   );
 
   const selectedItem = value ? (items?.find((item) => item.id === value) ?? fallbackItem ?? null) : null;
+  const showClear = Boolean(onClear && selectedItem && !disabled);
 
-  return (
+  const select = (
     <CustomSearchSelect
       value={value}
       onChange={(itemId: string | null) => onChange(itemId ?? null)}
@@ -88,20 +98,48 @@ export function DictionaryItemSelect(props: Props) {
           )}
         >
           <span
-            className={cn("flex min-w-0 flex-1 items-center", !selectedItem && cn("text-placeholder", placeholderClassName))}
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2",
+              !selectedItem && cn("text-placeholder", placeholderClassName)
+            )}
           >
             {selectedItem ? (
-              <DictionaryValueTag
-                label={selectedItem.label}
-                color={resolveDictionaryItemColor(selectedItem, dictionary)}
-              />
+              <>
+                <DictionaryValueTag
+                  label={selectedItem.label}
+                  color={resolveDictionaryItemColor(selectedItem, dictionary)}
+                />
+                {valueSuffix}
+              </>
             ) : (
               <span className="truncate">{placeholder}</span>
             )}
           </span>
+          {/* 给外面的清除按钮让出位置 */}
+          {showClear && <span className="w-6 shrink-0" aria-hidden="true" />}
           {!hideChevron && <ChevronDownIcon className="size-3 shrink-0 text-secondary" aria-hidden="true" />}
         </div>
       }
     />
+  );
+
+  if (!onClear) return select;
+  return (
+    <div className="relative h-full w-full">
+      {select}
+      {showClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label={clearLabel}
+          className={cn(
+            "absolute top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-sm text-placeholder hover:bg-layer-transparent-hover hover:text-primary",
+            hideChevron ? "right-1.5" : "right-6"
+          )}
+        >
+          <CloseIcon className="size-3.5" />
+        </button>
+      )}
+    </div>
   );
 }

@@ -30,6 +30,7 @@ from plane.utils.requirement_rule import (
     describe_rule_error,
     describe_value_error,
     parse_rule,
+    rule_accepts_custom,
     rule_has_options,
     rule_is_usable,
     split_rule_flags,
@@ -262,8 +263,8 @@ def _canonical_asset_values(owner, value, *, image_only=False, with_meta=False):
 def _canonical_rule(field, value):
     """取值规则字段的值 -> `{expr, multiple, allow_custom}` 或 None。
 
-    expr 原样保留（只去首尾空白），解析不过就拒绝保存；规则里没有选项时两个标志没有
-    意义，一律存成 False，免得「没改内容」被比成「改了」。两个标志既可以走开关，也可以
+    expr 原样保留（只去首尾空白），解析不过就拒绝保存；标志用不上时一律存成 False（多选只对
+    选项，「*」只对选项和区间），免得「没改内容」被比成「改了」。两个标志既可以走开关，也可以
     直接写在规则后面（`{A,B}+*`，与 Excel 同一种写法），存库时一律拆出来。
     """
     name = field_attr(field, "name") or ""
@@ -286,7 +287,7 @@ def _canonical_rule(field, value):
         "expr": expr,
         "multiple": (multiple or bool(value.get("multiple"))) and has_options,
         "allow_custom": (allow_custom or bool(value.get("allow_custom")))
-        and has_options,
+        and rule_accepts_custom(parsed),
     }
 
 

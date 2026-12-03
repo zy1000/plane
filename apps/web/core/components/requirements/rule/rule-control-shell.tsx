@@ -47,14 +47,22 @@ export const RULE_INPUT_SHELL_CLASS: Record<TRuleControlVariant, string> = {
 export const ruleValueTextClass = (variant: TRuleControlVariant) =>
   variant === "detail" ? "text-body-xs-medium" : "text-13";
 
-/** 规则上的「多选 / 可自定义」小标签 */
-export const RuleFlagTags = ({ multiple, allowCustom }: { multiple: boolean; allowCustom: boolean }) => {
+/** 规则上的「多选 / 可自定义」小标签；纯区间规则的「*」叫法不同，由调用方传（见 allowCustomLabel） */
+export const RuleFlagTags = ({
+  multiple,
+  allowCustom,
+  allowCustomText = "可自定义",
+}: {
+  multiple: boolean;
+  allowCustom: boolean;
+  allowCustomText?: string;
+}) => {
   if (!multiple && !allowCustom) return null;
   const tagClass = "shrink-0 rounded bg-accent-subtle px-1.5 py-px text-11 font-medium text-accent-primary";
   return (
     <>
       {multiple && <span className={tagClass}>多选</span>}
-      {allowCustom && <span className={tagClass}>可自定义</span>}
+      {allowCustom && <span className={tagClass}>{allowCustomText}</span>}
     </>
   );
 };

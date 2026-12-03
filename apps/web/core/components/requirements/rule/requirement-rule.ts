@@ -15,7 +15,8 @@
  *   留空                      按普通文本填写
  *
  * 选项规则的右花括号后面可以带两个标志符号：{A,B,C}+ 多选，{A,B,C}* 允许填写选项以外的值，
- * {A,B,C}+* 两者都要。界面上的两个开关与它们是同一回事（见 splitRuleFlags / formatRuleText），
+ * {A,B,C}+* 两者都要；区间后面只能带 *：[1,30]* 允许填写区间以外的数（日期区间是区间以外的日期）。
+ * 界面上的两个开关与它们是同一回事（见 splitRuleFlags / formatRuleText），
  * 存库时拆成 { expr, multiple, allow_custom }，parseRule 只认不带标志的 expr。
  */
 import type { TRequirementAssetRef, TRequirementRuleValue, TRequirementValue } from "@plane/types";
@@ -274,23 +275,35 @@ const splitSetItems = (inner: string): string[] => {
 /**
  * `{A,B}+*` -> { expr: "{A,B}", multiple: true, allowCustom: true }。
  *
- * 两个标志只对选项规则有意义，所以只有跟在右花括号后面的 + / * 才当标志剥掉；别的写法
- * 原样返回，交给 parseRule 去报错 —— `[1,30]+` 是写错了，不该悄悄忽略。
+ * 跟在右花括号后面的 + / * 都当标志剥掉；区间（`[1,30]*`、`[0,100]/5*`）后面只认 *。
+ * 别的写法原样返回，交给 parseRule 去报错 —— `[1,30]+` 是写错了，不该悄悄忽略。
  */
 export const splitRuleFlags = (raw: string | null | undefined) => {
   const text = (raw ?? "").trim();
   let end = text.length;
   while (end > 0 && FLAG_CHARS.includes(text[end - 1])) end -= 1;
-  const suffix = text.slice(end);
-  if (!suffix || end === 0 || !CLOSE_BRACE.includes(text[end - 1])) {
-    return { expr: text, multiple: false, allowCustom: false };
+  const suffix = Array.from(text.slice(end));
+  if (!suffix.length || end === 0) return { expr: text, multiple: false, allowCustom: false };
+  if (CLOSE_BRACE.includes(text[end - 1])) {
+    return {
+      expr: text.slice(0, end),
+      multiple: suffix.some((char) => MULTIPLE_FLAGS.includes(char)),
+      allowCustom: suffix.some((char) => ALLOW_CUSTOM_FLAGS.includes(char)),
+    };
   }
-  return {
-    expr: text.slice(0, end),
-    multiple: Array.from(suffix).some((char) => MULTIPLE_FLAGS.includes(char)),
-    allowCustom: Array.from(suffix).some((char) => ALLOW_CUSTOM_FLAGS.includes(char)),
-  };
+  if (OPEN_BRACKET.includes(text[0]) && !suffix.some((char) => MULTIPLE_FLAGS.includes(char))) {
+    return { expr: text.slice(0, end), multiple: false, allowCustom: true };
+  }
+  return { expr: text, multiple: false, allowCustom: false };
 };
+
+/** 「*」只对选项和区间有意义：选项规则收任意值，纯区间规则收区间以外的数 / 日期 */
+export const ruleAcceptsCustom = (rule: Pick<TRuleDefinition, "options" | "intervals">) =>
+  rule.options.length > 0 || rule.intervals.length > 0;
+
+/** 「*」开关 / 标签的叫法：选项规则是「可自定义」，纯区间规则是「可超出区间」 */
+export const allowCustomLabel = (rule: Pick<TRuleDefinition, "options">) =>
+  rule.options.length > 0 ? "可自定义" : "可超出区间";
 
 /** splitRuleFlags 的反向：规则原文 + 标志符号。界面回显与 Excel 导出同一种写法 */
 export const formatRuleText = (expr: string, multiple: boolean, allowCustom: boolean) => {
@@ -371,6 +384,14 @@ const checkAgainstInterval = (interval: TRuleInterval, raw: string): TSingleChec
   return { ok: true, value };
 };
 
+/** 不看范围，只看是不是这条区间那一类的值；是就返回规范形式，不是返回 null */
+const looseIntervalValue = (interval: TRuleInterval, raw: string): string | null => {
+  if (interval.type === "date") return normalizeDate(raw);
+  let text = raw;
+  if (interval.unit && text.endsWith(interval.unit)) text = text.slice(0, -interval.unit.length).trim();
+  return PLAIN_NUMBER.test(text) ? stripPlus(text) : null;
+};
+
 /** 单个值（已去空白、非空）对一条规则的校验 */
 export const checkRuleEntry = (rule: TRuleDefinition, allowCustom: boolean, text: string): TSingleCheck => {
   if (rule.options.includes(text)) return { ok: true, value: text };
@@ -381,6 +402,13 @@ export const checkRuleEntry = (rule: TRuleDefinition, allowCustom: boolean, text
     firstError ??= result.error;
   }
   if (allowCustom && rule.options.length) return { ok: true, value: text };
+  if (allowCustom) {
+    // 区间加 *：区间以外的数也收（范围、小数位、步长都不管），但得是数 / 日期
+    for (const interval of rule.intervals) {
+      const loose = looseIntervalValue(interval, text);
+      if (loose !== null) return { ok: true, value: loose };
+    }
+  }
   return { ok: false, error: firstError ?? "not_in_options" };
 };
 
@@ -465,7 +493,7 @@ export const resolveRule = (value: TRequirementValue | undefined): TResolvedRule
     state: "ready",
     rule: { rich: parsed.rich, image: parsed.image, options: parsed.options, intervals: parsed.intervals },
     multiple: hasOptions && ruleValue.multiple,
-    allowCustom: hasOptions && ruleValue.allow_custom,
+    allowCustom: ruleAcceptsCustom(parsed) && ruleValue.allow_custom,
     expr: ruleValue.expr.trim(),
   };
 };
@@ -591,6 +619,7 @@ export const RULE_SYNTAX_EXAMPLES: Array<{ expr: string; meaning: string }> = [
   { expr: "{A,B,C}*", meaning: "可填选项以外的值" },
   { expr: "[1,30]", meaning: "区间，含两端" },
   { expr: "(0,15]", meaning: "不含左端" },
+  { expr: "[1,30]*", meaning: "可填区间以外的数" },
   { expr: "{[1,15],Yes}", meaning: "区间或选项" },
   { expr: "[0.1%,2%]", meaning: "百分比或单位" },
   { expr: "[0,100]/5", meaning: "按步长取值" },

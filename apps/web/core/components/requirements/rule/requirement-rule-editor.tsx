@@ -7,6 +7,7 @@
  *
  * 「多选」「允许填写选项以外的值」既能勾开关，也能直接写在规则后面（{A,B}+*）—— 与 Excel
  * 导入导出是同一种写法。草稿就是输入框里那一串字，开关只是替人改末尾的符号。
+ * 区间规则只有「允许填写区间以外的数」一个开关（[1,30]*）。
  */
 import { useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
@@ -16,12 +17,14 @@ import type { TRequirementRuleValue, TRequirementValue } from "@plane/types";
 import { cn } from "@plane/utils";
 import {
   RULE_SYNTAX_EXAMPLES,
+  allowCustomLabel,
   asRuleValue,
   formatRuleText,
   intervalNotation,
   intervalSummary,
   parseRule,
   resolveRule,
+  ruleAcceptsCustom,
   ruleParseErrorText,
   splitRuleFlags,
 } from "./requirement-rule";
@@ -56,7 +59,9 @@ export const RequirementRuleDisplay = ({
   const sizeClass = variant === "detail" ? "text-13" : "text-12";
   const flags =
     resolved.state === "ready"
-      ? [resolved.multiple && "多选", resolved.allowCustom && "可自定义"].filter(Boolean).join("，")
+      ? [resolved.multiple && "多选", resolved.allowCustom && allowCustomLabel(resolved.rule)]
+          .filter(Boolean)
+          .join("，")
       : "";
   // 主网格一列只有 144px，标签会把规则原文挤得只剩两三个字：那里只留原文，开关进悬停提示
   const showTags = variant !== "grid";
@@ -80,7 +85,11 @@ export const RequirementRuleDisplay = ({
         {expr}
       </span>
       {showTags && resolved.state === "ready" && (
-        <RuleFlagTags multiple={resolved.multiple} allowCustom={resolved.allowCustom} />
+        <RuleFlagTags
+          multiple={resolved.multiple}
+          allowCustom={resolved.allowCustom}
+          allowCustomText={allowCustomLabel(resolved.rule)}
+        />
       )}
     </span>
   );
@@ -123,6 +132,18 @@ const RecognizedRule = ({ rule }: { rule: TRuleDefinition }) => {
   );
 };
 
+/** 规则写法速查：编辑规则的浮层、类型编辑器里「取值规则」字段的配置面板共用 */
+export const RuleSyntaxList = ({ className }: { className?: string }) => (
+  <div className={cn("grid grid-cols-2 gap-x-5", className)}>
+    {RULE_SYNTAX_EXAMPLES.map((example) => (
+      <div key={example.expr} className="flex h-7 min-w-0 items-center justify-between gap-2">
+        <code className="truncate rounded bg-layer-1 px-1.5 py-px font-mono text-12 text-primary">{example.expr}</code>
+        <span className="shrink-0 text-12 text-tertiary">{example.meaning}</span>
+      </div>
+    ))}
+  </div>
+);
+
 const isSameRule = (left: TRequirementRuleValue | null, right: TRequirementRuleValue | null) =>
   left === right ||
   (left !== null &&
@@ -153,6 +174,12 @@ export const RequirementRuleEditor = ({
   const parsed = isOpen ? parseRule(flags.expr) : null;
   const recognized = parsed && parsed.ok && !parsed.empty ? parsed : null;
   const hasOptions = Boolean(recognized && recognized.options.length > 0);
+  const canAllowCustom = Boolean(recognized && ruleAcceptsCustom(recognized));
+  const allowCustomText = hasOptions
+    ? "允许填写选项以外的值"
+    : recognized?.intervals.every((interval) => interval.type === "date")
+      ? "允许填写区间以外的日期"
+      : "允许填写区间以外的数";
   const errorText = parsed && !parsed.ok ? ruleParseErrorText(parsed.error) : null;
   const isTableCell = variant === "grid" || variant === "compact";
 
@@ -160,7 +187,11 @@ export const RequirementRuleEditor = ({
   const commit = () => {
     if (!parsed || !parsed.ok) return;
     const next: TRequirementRuleValue | null = flags.expr
-      ? { expr: flags.expr, multiple: hasOptions && flags.multiple, allow_custom: hasOptions && flags.allowCustom }
+      ? {
+          expr: flags.expr,
+          multiple: hasOptions && flags.multiple,
+          allow_custom: canAllowCustom && flags.allowCustom,
+        }
       : null;
     if (!isSameRule(next, current)) onChange(next);
     setDraft(null);
@@ -226,26 +257,28 @@ export const RequirementRuleEditor = ({
               <RecognizedRule rule={recognized} />
             </div>
           )}
-          {hasOptions && (
+          {canAllowCustom && (
             <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-subtle px-3 py-2.5 text-13 text-primary">
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={flags.multiple}
-                  onChange={(event) => setFlags(event.target.checked, flags.allowCustom)}
-                  className="size-3.5 rounded border border-subtle accent-accent-primary"
-                />
-                多选
-                <code className={FLAG_SYMBOL_CLASS}>+</code>
-              </label>
+              {hasOptions && (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={flags.multiple}
+                    onChange={(event) => setFlags(event.target.checked, flags.allowCustom)}
+                    className="size-3.5 rounded border border-subtle accent-accent-primary"
+                  />
+                  多选
+                  <code className={FLAG_SYMBOL_CLASS}>+</code>
+                </label>
+              )}
               <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={flags.allowCustom}
-                  onChange={(event) => setFlags(flags.multiple, event.target.checked)}
+                  onChange={(event) => setFlags(hasOptions && flags.multiple, event.target.checked)}
                   className="size-3.5 rounded border border-subtle accent-accent-primary"
                 />
-                允许填写选项以外的值
+                {allowCustomText}
                 <code className={FLAG_SYMBOL_CLASS}>*</code>
               </label>
             </div>
@@ -260,18 +293,7 @@ export const RequirementRuleEditor = ({
               <ChevronRight className={cn("size-3 transition-transform", showSyntax && "rotate-90")} />
               规则写法
             </button>
-            {showSyntax && (
-              <div className="mt-1 grid grid-cols-2 gap-x-5">
-                {RULE_SYNTAX_EXAMPLES.map((example) => (
-                  <div key={example.expr} className="flex h-7 min-w-0 items-center justify-between gap-2">
-                    <code className="truncate rounded bg-layer-1 px-1.5 py-px font-mono text-12 text-primary">
-                      {example.expr}
-                    </code>
-                    <span className="shrink-0 text-12 text-tertiary">{example.meaning}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {showSyntax && <RuleSyntaxList className="mt-1" />}
           </div>
           <div className="flex justify-end gap-2 border-t border-subtle px-3 py-2.5">
             <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>
