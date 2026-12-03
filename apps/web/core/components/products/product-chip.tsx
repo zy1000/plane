@@ -81,7 +81,7 @@ export const ProductChip = (props: TProps) => {
             <Logo logo={logoProps} size={isProperty ? 12 : 14} />
           </span>
         ) : (
-          <Package className={cn("shrink-0 text-tertiary", isProperty ? "size-3" : "size-3.5")} />
+          <Package className={cn("shrink-0 text-accent-primary", isProperty ? "size-3" : "size-3.5")} />
         ))}
       {!hideIdentifier && identifier && (
         <IdentifierText

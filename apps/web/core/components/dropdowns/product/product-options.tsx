@@ -75,7 +75,7 @@ export const ProductOptions = observer(function ProductOptions(props: Props) {
           {isSet ? (
             <Layers className="h-3 w-3 flex-shrink-0 text-label-indigo-icon" />
           ) : (
-            <Package className="h-3 w-3 flex-shrink-0" />
+            <Package className="h-3 w-3 flex-shrink-0 text-accent-primary" />
           )}
           <Tooltip tooltipContent={product?.name} isMobile={isMobile}>
             <span className={cn("flex-grow truncate", isSet && "font-medium text-primary")}>{product?.name}</span>

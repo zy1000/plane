@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { observer } from "mobx-react";
-import { ChevronDown, Layers, MoreHorizontal, PackageOpen, Settings } from "lucide-react";
+import { ChevronDown, Layers, MoreHorizontal, Package, Settings } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { PRODUCT_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -34,11 +34,16 @@ type TProductRouteNavigationItem = (typeof PRODUCT_NAVIGATION_ITEMS)[number] & {
   href: string;
 };
 
-/** 产品集与产品用不同的默认图标，切换器、页签行一眼能分清当前是哪一种 */
+/** 产品集与产品用不同的默认图标，切换器、页签行一眼能分清当前是哪一种；图形和颜色同 ProductKindIcon */
 function ProductIcon({ product, size }: { product: Pick<TProduct, "logo_props"> & { is_set?: boolean }; size: number }) {
   if (product.logo_props?.in_use) return <Logo logo={product.logo_props} size={size} />;
-  const Icon = product.is_set ? Layers : PackageOpen;
-  return <Icon style={{ width: size, height: size }} />;
+  const Icon = product.is_set ? Layers : Package;
+  return (
+    <Icon
+      className={product.is_set ? "text-label-indigo-icon" : "text-accent-primary"}
+      style={{ width: size, height: size }}
+    />
+  );
 }
 
 function ProductSwitcherButton({ product }: { product: TProduct }) {
@@ -173,12 +178,7 @@ const ProductNavigationRoot = observer(function ProductNavigationRoot(props: TPr
       query: `${product.name} ${product.identifier} ${product.product_set ? (setNameById.get(product.product_set) ?? "") : ""}`,
       content: (
         <div className={cn("flex min-w-0 items-center gap-2", kind === "child" && "ml-2.5 border-l border-subtle-1 pl-2.5")}>
-          <span
-            className={cn(
-              "flex size-6 shrink-0 items-center justify-center rounded",
-              kind === "set" ? "text-label-indigo-icon" : "text-secondary"
-            )}
-          >
+          <span className="flex size-6 shrink-0 items-center justify-center rounded">
             <ProductIcon product={product} size={14} />
           </span>
           <span className={`truncate text-12 text-primary ${kind === "set" ? "font-medium" : ""}`}>{product.name}</span>
@@ -311,7 +311,7 @@ const ProductNavigationRoot = observer(function ProductNavigationRoot(props: TPr
               to={getProductTabPath(workspaceSlug, parentSet.id, "overview")}
               className="flex h-7 max-w-64 shrink-0 items-center gap-1.5 rounded-md border border-subtle px-2.5 text-13 text-secondary hover:bg-surface-2"
             >
-              <Layers className="size-3.5 shrink-0" />
+              <Layers className="size-3.5 shrink-0 text-label-indigo-icon" />
               <span className="shrink-0">{t("workspace_product_sets.title")}</span>
               <span className="truncate font-medium text-primary">{parentSet.name}</span>
             </Link>

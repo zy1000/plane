@@ -61,7 +61,7 @@ const ProductRow: FC<{ link: TProductProject; href: string; kind: "set" | "child
           ) : kind === "set" ? (
             <Layers className="size-4 text-label-indigo-icon" />
           ) : (
-            <Package className="size-4 text-tertiary" />
+            <Package className="size-4 text-accent-primary" />
           )}
         </span>
         <div className="min-w-0">

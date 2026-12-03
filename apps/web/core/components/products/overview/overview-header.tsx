@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { Layers, PackageOpen } from "lucide-react";
+import { Layers, Package } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { Logo } from "@plane/propel/emoji-icon-picker";
@@ -24,13 +24,13 @@ export function ProductOverviewHeader({ product, onEdit }: TProps) {
 
   return (
     <header className="flex flex-wrap items-center gap-3.5">
-      <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-layer-1 text-secondary">
+      <span className="grid size-11 shrink-0 place-items-center">
         {product.logo_props?.in_use ? (
           <Logo logo={product.logo_props} size={22} />
         ) : product.is_set ? (
-          <Layers className="size-5.5" strokeWidth={1.5} />
+          <Layers className="size-5.5 text-label-indigo-icon" strokeWidth={1.5} />
         ) : (
-          <PackageOpen className="size-5.5" strokeWidth={1.5} />
+          <Package className="size-5.5 text-accent-primary" strokeWidth={1.5} />
         )}
       </span>
       <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-1">

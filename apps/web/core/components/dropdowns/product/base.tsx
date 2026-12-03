@@ -158,6 +158,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
               hideText={BUTTON_VARIANTS_WITHOUT_TEXT.includes(buttonVariant)}
               placeholder={placeholder}
               label={selectedName}
+              isSet={Boolean(selectedIds[0] && getProductById(selectedIds[0])?.is_set)}
               extraCount={extraCount}
             />
           </DropdownButton>

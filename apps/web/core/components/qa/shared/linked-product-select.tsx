@@ -76,7 +76,7 @@ export function LinkedProductSelect({ links, value, onChange, className }: TLink
           {option.data.kind === "set" ? (
             <Layers className="size-3 shrink-0 text-label-indigo-icon" />
           ) : (
-            <Package className="size-3 shrink-0 text-tertiary" />
+            <Package className="size-3 shrink-0 text-accent-primary" />
           )}
           <span className="truncate">{option.label}</span>
         </span>
