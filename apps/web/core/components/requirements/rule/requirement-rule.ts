@@ -10,6 +10,7 @@
  *   [0.1%,2%]  [3V,40V]       带单位
  *   [0,100]/5                 步长
  *   [2026-01-01,2026-12-31]   日期
+ *   文本                      普通文本（与留空相同）
  *   富文本                    自由填写
  *   图片                      上传图片
  *   留空                      按普通文本填写
@@ -50,7 +51,13 @@ export type TRuleParseError =
   | "bad_step"
   | "step_on_date";
 
-export type TRuleDefinition = { rich: boolean; image: boolean; options: string[]; intervals: TRuleInterval[] };
+export type TRuleDefinition = {
+  text: boolean;
+  rich: boolean;
+  image: boolean;
+  options: string[];
+  intervals: TRuleInterval[];
+};
 
 export type TParsedRule =
   | { ok: true; empty: true }
@@ -78,6 +85,7 @@ const CLOSE_BRACE = "}｝";
 const OPEN_BRACKET = "[［【(（";
 const CLOSE_BRACKET = "]］】)）";
 const COMMA = ",，";
+const TEXT_KEYWORD = "文本";
 const RICH_KEYWORD = "富文本";
 const IMAGE_KEYWORD = "图片";
 const MULTIPLE_FLAGS = "+＋";
@@ -316,13 +324,15 @@ export const formatRuleText = (expr: string, multiple: boolean, allowCustom: boo
 export const parseRule = (raw: string | null | undefined): TParsedRule => {
   const expr = (raw ?? "").trim();
   if (!expr) return { ok: true, empty: true };
-  if (expr === RICH_KEYWORD) return { ok: true, rich: true, image: false, options: [], intervals: [] };
-  if (expr === IMAGE_KEYWORD) return { ok: true, rich: false, image: true, options: [], intervals: [] };
+  const keyword = { text: expr === TEXT_KEYWORD, rich: expr === RICH_KEYWORD, image: expr === IMAGE_KEYWORD };
+  if (keyword.text || keyword.rich || keyword.image) return { ok: true, ...keyword, options: [], intervals: [] };
 
   const first = Array.from(expr)[0];
   if (OPEN_BRACKET.includes(first)) {
     const result = parseInterval(expr);
-    return result.ok ? { ok: true, rich: false, image: false, options: [], intervals: [result.interval] } : result;
+    return result.ok
+      ? { ok: true, text: false, rich: false, image: false, options: [], intervals: [result.interval] }
+      : result;
   }
   if (!OPEN_BRACE.includes(first)) return { ok: false, error: "unrecognized" };
 
@@ -344,7 +354,7 @@ export const parseRule = (raw: string | null | undefined): TParsedRule => {
     if (options.includes(option)) return { ok: false, error: "duplicate_option" };
     options.push(option);
   }
-  return { ok: true, rich: false, image: false, options, intervals };
+  return { ok: true, text: false, rich: false, image: false, options, intervals };
 };
 
 type TSingleCheck = { ok: true; value: string } | { ok: false; error: TRuleValueError };
@@ -422,6 +432,11 @@ export const checkRuleValue = (
   value: unknown
 ): TRuleValueCheck => {
   if (value === null || value === undefined) return { ok: true, value: null };
+  if (rule.text) {
+    // 普通文本：不看内容，只去首尾空白
+    if (typeof value !== "string") return { ok: false, error: "must_be_string" };
+    return { ok: true, value: value.trim() || null };
+  }
   if (rule.rich) {
     if (typeof value !== "string") return { ok: false, error: "must_be_string" };
     return { ok: true, value };
@@ -491,7 +506,13 @@ export const resolveRule = (value: TRequirementValue | undefined): TResolvedRule
   const hasOptions = parsed.options.length > 0;
   return {
     state: "ready",
-    rule: { rich: parsed.rich, image: parsed.image, options: parsed.options, intervals: parsed.intervals },
+    rule: {
+      text: parsed.text,
+      rich: parsed.rich,
+      image: parsed.image,
+      options: parsed.options,
+      intervals: parsed.intervals,
+    },
     multiple: hasOptions && ruleValue.multiple,
     allowCustom: ruleAcceptsCustom(parsed) && ruleValue.allow_custom,
     expr: ruleValue.expr.trim(),
@@ -598,9 +619,9 @@ export const ruleValueErrorText = (error: TRuleValueError, rule: TRuleDefinition
 /** 输入框里「可以填什么」的一句提示，如「1 – 28 的整数」；多段区间用顿号连起来 */
 export const ruleEntryHint = (rule: TRuleDefinition) => rule.intervals.map(intervalSummary).join("、");
 
-/** 一个已存的取值按当前规则是否合法；规则没填时是普通文本，不判 */
+/** 一个已存的取值按当前规则是否合法；规则没填或写的是「文本」时是普通文本，不判 */
 export const ruleValueIssue = (resolved: TResolvedRule, value: TRequirementValue | undefined): string | null => {
-  if (resolved.state !== "ready" || resolved.rule.rich) return null;
+  if (resolved.state !== "ready" || resolved.rule.text || resolved.rule.rich) return null;
   // 规则改成「图片」之前填的文字还留着：不是图片
   if (resolved.rule.image) {
     return ruleValueEntries(value).length ? ruleValueErrorText("must_be_images", resolved.rule) : null;
@@ -624,6 +645,7 @@ export const RULE_SYNTAX_EXAMPLES: Array<{ expr: string; meaning: string }> = [
   { expr: "[0.1%,2%]", meaning: "百分比或单位" },
   { expr: "[0,100]/5", meaning: "按步长取值" },
   { expr: "[2026-01-01,2026-12-31]", meaning: "日期" },
+  { expr: "文本", meaning: "普通文本" },
   { expr: "富文本", meaning: "自由填写" },
   { expr: "图片", meaning: "上传图片" },
 ];

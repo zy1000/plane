@@ -102,6 +102,12 @@ const RecognizedRule = ({ rule }: { rule: TRuleDefinition }) => {
   const rest = rule.options.length - MAX_LISTED_OPTIONS;
   return (
     <div className="flex flex-wrap gap-1.5">
+      {rule.text && (
+        <span className={chipClass}>
+          <span className={kindClass}>文本</span>
+          <span className="font-medium text-success-primary">普通文本</span>
+        </span>
+      )}
       {rule.rich && (
         <span className={chipClass}>
           <span className={kindClass}>富文本</span>

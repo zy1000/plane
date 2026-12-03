@@ -4,7 +4,7 @@
  *   规则含选项            -> 下拉（单选 / 多选，可带「选项以外的值」或落在区间内的数）
  *   只有区间              -> 数值 / 日期输入框
  *   富文本 / 图片         -> 由调用方（LeafEditor）走现成的富文本编辑器 / 图片上传，不经过这里
- *   规则没写              -> 普通文本框
+ *   规则没写 / 「文本」   -> 普通文本框
  *   规则写错              -> 不可填
  *
  * 取值里的网址一律可点（RuleValueLinkedText）：只读展示、下拉格子、文本框失焦时都是。
@@ -48,7 +48,8 @@ const SEARCH_THRESHOLD = 8;
 const unitOfEntry = (rule: TReadyRule, entry: string) => {
   if (rule.rule.options.includes(entry)) return "";
   const matched = rule.rule.intervals.find(
-    (interval) => checkRuleEntry({ rich: false, image: false, options: [], intervals: [interval] }, false, entry).ok
+    (interval) =>
+      checkRuleEntry({ text: false, rich: false, image: false, options: [], intervals: [interval] }, false, entry).ok
   );
   return matched?.unit ?? "";
 };
@@ -365,7 +366,7 @@ const plainEntries = (value: TRequirementValue | undefined) =>
   ruleValueEntries(value).map((entry) => (/^\s*<[a-z][^>]*>/i.test(entry) ? stripAndTruncateHTML(entry, 180) : entry));
 
 /**
- * 规则没写：按普通文本填，复用文本字段那一套（内联输入 + 展开弹窗）。
+ * 规则没写或写的是「文本」：按普通文本填，复用文本字段那一套（内联输入 + 展开弹窗）。
  *
  * 值里带网址时，失焦状态下盖一层只读文字让网址可点，输入框藏在下面（不卸载 —— 草稿和展开
  * 弹窗的状态都在它身上）；点文字的其它位置把焦点交给输入框，靠 focus-within 换回来。
@@ -465,10 +466,10 @@ export const RequirementRuleValueEditor = ({
   rule: TResolvedRule;
   onChange: (value: TRequirementValue) => void;
   variant?: TRuleControlVariant;
-  /** 只对「规则没写」时的文本框有意义：失焦 / 回车才提交，同 LeafEditor 的 deferTextCommit */
+  /** 只对普通文本框（规则没写 / 「文本」）有意义：失焦 / 回车才提交，同 LeafEditor 的 deferTextCommit */
   deferCommit?: boolean;
 }) => {
-  if (rule.state === "none") {
+  if (rule.state === "none" || (rule.state === "ready" && rule.rule.text)) {
     return (
       <RuleValueTextEditor field={field} value={value} onChange={onChange} variant={variant} deferCommit={deferCommit} />
     );

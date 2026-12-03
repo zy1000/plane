@@ -131,6 +131,7 @@ RULE_HEADER_COMMENT = "\n".join(
         "{[1,15],Yes}　区间或选项",
         "[0.1%,2%]　带单位；[0,100]/5 按步长取值",
         "[2026-01-01,2026-12-31]　日期",
+        "文本　普通文本",
         "富文本　自由填写",
         "图片　上传图片（在系统里上传，表格里不填）",
         "留空　按普通文本填写",
@@ -700,7 +701,7 @@ def _comment_rule_header(cell, column):
         column.kind == "field"
         and field_attr(column.spec, "field_type") == RequirementFieldType.RULE
     ):
-        cell.comment = Comment(RULE_HEADER_COMMENT, "PMS", height=260, width=340)
+        cell.comment = Comment(RULE_HEADER_COMMENT, "PMS", height=280, width=340)
 
 
 def _write_header(worksheet, sheet_spec):
@@ -1445,7 +1446,7 @@ def parse_rule_value_cell(spec, raw, rule):
 
     规则有选项且勾了多选时按多选分隔符切成数组，其余整格当一个值；合法性与写序列化器
     同一套判定（utils/requirement_rule.check_rule_value）。字段配成「允许保存」时不拦。
-    规则没填时整格当普通文本收。规则是「图片」的格子不走这里（见 resolve_leaf）。
+    规则没填或写的是「文本」时整格当普通文本收。规则是「图片」的格子不走这里（见 resolve_leaf）。
     """
     if _is_blank(raw):
         return None, None

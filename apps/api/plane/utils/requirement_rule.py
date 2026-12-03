@@ -10,6 +10,7 @@
     [0.1%,2%]             带单位的区间
     [0,100]/5             按步长取值
     [2026-01-01,2026-12-31]  日期区间
+    文本                   普通文本（与留空相同）
     富文本                 自由填写
     图片                   上传图片
     留空                   按普通文本填写
@@ -36,6 +37,7 @@ import datetime
 import re
 from decimal import Decimal
 
+TEXT_KEYWORD = "文本"
 RICH_KEYWORD = "富文本"
 IMAGE_KEYWORD = "图片"
 
@@ -279,17 +281,29 @@ def format_rule_text(expr, multiple, allow_custom):
 def parse_rule(expr):
     """解析一条规则表达式（不带标志符号，见 split_rule_flags）。
 
-    成功：{"ok": True, "rich": bool, "image": bool, "options": [...], "intervals": [...]}
+    成功：{"ok": True, "text": bool, "rich": bool, "image": bool, "options": [...], "intervals": [...]}
     空串：{"ok": True, "empty": True}
     失败：{"ok": False, "error": "<错误码>"}
     """
     text = expr.strip() if isinstance(expr, str) else ""
     if not text:
         return {"ok": True, "empty": True}
-    if text == RICH_KEYWORD:
-        return {"ok": True, "rich": True, "image": False, "options": [], "intervals": []}
-    if text == IMAGE_KEYWORD:
-        return {"ok": True, "rich": False, "image": True, "options": [], "intervals": []}
+    keyword = {
+        TEXT_KEYWORD: "text",
+        RICH_KEYWORD: "rich",
+        IMAGE_KEYWORD: "image",
+    }.get(text)
+    if keyword:
+        result = {
+            "ok": True,
+            "text": False,
+            "rich": False,
+            "image": False,
+            "options": [],
+            "intervals": [],
+        }
+        result[keyword] = True
+        return result
     try:
         if text[0] in _OPEN_BRACES:
             options, intervals = _parse_set(text)
@@ -301,6 +315,7 @@ def parse_rule(expr):
         return {"ok": False, "error": exc.code}
     return {
         "ok": True,
+        "text": False,
         "rich": False,
         "image": False,
         "options": options,
@@ -401,6 +416,14 @@ def check_rule_value(parsed, multiple, allow_custom, value):
     parsed 是 parse_rule 的成功结果（非空规则）。返回
     {"ok": True, "value": 规范值} 或 {"ok": False, "error": "<错误码>"}。
     """
+    if parsed.get("text"):
+        # 普通文本：不看内容，只去首尾空白
+        if value is None:
+            return {"ok": True, "value": None}
+        if not isinstance(value, str):
+            return {"ok": False, "error": "must_be_string"}
+        return {"ok": True, "value": value.strip() or None}
+
     if parsed.get("rich"):
         if value is None:
             return {"ok": True, "value": None}

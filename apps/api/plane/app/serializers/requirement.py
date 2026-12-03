@@ -324,7 +324,8 @@ def _canonical_rule_value(field, value, *, owner, rule, current_value):
     不拦（前端标红）—— 否则逐格保存会死锁：先改规则被旧值拦，先改值又被旧规则拦。
     所以「动没动」排在形状检查前面：规则从「图片」改成别的，旧图片还挂在这一格上，
     不能因为它不是字符串就把整行拦住。
-    rule 是同一次保存后的同级取值规则（已规范化）；规则没填时按普通文本收，不校验内容。
+    rule 是同一次保存后的同级取值规则（已规范化）；规则没填或写的是「文本」时按普通文本收，
+    不校验内容。
     on_violation == "warn" 不拦取值，只规范形状。
     """
     name = field_attr(field, "name") or ""
@@ -355,6 +356,10 @@ def _canonical_rule_value(field, value, *, owner, rule, current_value):
         # 写错的规则存不进库（_canonical_rule 会拒），这一支只兜历史数据
         if blocking and not parsed["ok"]:
             raise serializers.ValidationError(f"{name}：取值规则无法识别")
+        return _reshape_rule_value(value, as_list=False), is_rich
+
+    if parsed.get("text"):
+        # 规则写的是「文本」：与规则留空一样按普通文本收，不校验内容
         return _reshape_rule_value(value, as_list=False), is_rich
 
     if is_rich:
