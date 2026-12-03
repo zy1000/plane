@@ -42,6 +42,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from plane.db.models import (
     RequirementFieldType,
@@ -803,6 +804,184 @@ def _apply_widths(worksheet, sheet_spec):
         worksheet.column_dimensions[get_column_letter(index)].width = width
 
 
+# --- 空白模板专属：填写说明、下拉、文本格式 -----------------------------------
+
+_FORM_HINT = (
+    "子表单：一条需求可以填多行。\n"
+    "第二行起只填本组各列，「编号」与「标题」留空（或与上一行合并），"
+    "系统据此识别为同一条需求。"
+)
+_PLAIN_TEXT_HINT = "纯文本。单元格内换行，导入后按段落保存。"
+_MEMBER_HINT = "填工作区成员的姓名或邮箱；重名时请填邮箱。"
+_DATE_HINT = "日期，如 2026-08-18。"
+
+#: 批注里罗列选项的长度上限 —— 选项多的选择字段会把批注撑成一整屏
+_HINT_OPTIONS_MAX_LENGTH = 300
+
+#: 内联下拉列表（`"A,B,C"`）的长度上限，Excel 的硬限制
+_INLINE_LIST_MAX_LENGTH = 255
+
+_EXCEL_MAX_ROW = 1048576
+
+
+def _template_choices(column):
+    """这一列在模板里的下拉选项；不是可枚举的列返回 None。多选做不成下拉，同样返回 None。"""
+    if column.kind == "builtin":
+        if column.key == "status":
+            return list(STATUS_LABELS.values())
+        if column.key == "priority":
+            # 导出写的是模型标签（英文），模板是给人从零填的，用中文写法 —— 导入两种都收
+            return list(PRIORITY_CHINESE_ALIASES)
+        return None
+    if column.kind != "field":
+        return None
+    field_type = field_attr(column.spec, "field_type")
+    if field_type == RequirementFieldType.BOOLEAN:
+        return ["是", "否"]
+    if (
+        field_type == RequirementFieldType.SELECT
+        and get_requirement_select_mode(column.spec) != "multiple"
+    ):
+        return _select_option_index(column.spec)[1]
+    return None
+
+
+def _inline_list_formula(choices):
+    """下拉选项 → 数据有效性的内联列表；表达不了时返回 None，改在批注里罗列。
+
+    内联写法以逗号分隔，选项本身带逗号或引号就写不进去。另起一张选项表能绕开，但多出来
+    的工作表会让导入端「只有一张表就不看表名」的判定失效，不值得。
+    """
+    if not choices or any("," in choice or '"' in choice for choice in choices):
+        return None
+    joined = ",".join(choices)
+    if len(joined) > _INLINE_LIST_MAX_LENGTH:
+        return None
+    return f'"{joined}"'
+
+
+def _template_hint(column, sheet_spec, *, has_dropdown):
+    """这一列表头批注里的填写说明；没什么可说的返回空串。"""
+    if column.kind == "sequence":
+        if sheet_spec.is_library:
+            return "必填。库内唯一的条目编号，手工填写。\n编号已存在则更新该条目，不存在则新增。"
+        return "新增请留空，由系统自动编号。\n填写已有编号表示更新该条需求。"
+    if column.kind == "module":
+        hint = (
+            f"填模块的名称路径，层级之间用 {MODULE_PATH_SEPARATOR} 分隔，如「A{MODULE_PATH_SEPARATOR}B」。\n"
+            "模块不存在时导入会自动创建；留空表示不归入任何模块。"
+        )
+        if sheet_spec.is_library:
+            hint += "\n库绑定了产品分类时，第一层只能填该分类的一级模块。"
+        return hint
+    if column.kind == "builtin":
+        return {
+            "title": f"必填，最长 {TITLE_MAX_LENGTH} 个字符。",
+            "description_html": _PLAIN_TEXT_HINT,
+            "status": "新增的需求固定为「未开始」，本列仅在更新已有需求时生效。",
+            "assignee_id": _MEMBER_HINT,
+            "start_date": _DATE_HINT,
+            "target_date": _DATE_HINT,
+            "parent_id": (
+                "填父项的编号。\n"
+                "父项在本表内且尚未导入时填「#行号」，如 #3 表示本表第 3 行那一条。"
+            ),
+        }.get(column.key, "")
+
+    parts = []
+    if field_attr(column.spec, "is_required", False):
+        parts.append("必填。")
+    field_type = field_attr(column.spec, "field_type")
+    if field_type == RequirementFieldType.RICH_TEXT:
+        parts.append(_PLAIN_TEXT_HINT)
+    elif field_type == RequirementFieldType.MEMBER:
+        parts.append(_MEMBER_HINT)
+    elif field_type == RequirementFieldType.SELECT:
+        if get_requirement_select_mode(column.spec) == "multiple":
+            parts.append(f"多选，多个值用「{MULTI_VALUE_JOINER}」分隔。")
+        labels = _select_option_index(column.spec)[1]
+        if labels and not has_dropdown:
+            listed = MULTI_VALUE_JOINER.join(labels)
+            if len(listed) > _HINT_OPTIONS_MAX_LENGTH:
+                listed = listed[:_HINT_OPTIONS_MAX_LENGTH] + "…"
+            parts.append(f"可选：{listed}")
+    elif field_type == RequirementFieldType.RULE_VALUE:
+        rule_field_id = (field_attr(column.spec, "config") or {}).get("rule_field_id")
+        rule_column = next(
+            (item for item in sheet_spec.columns if item.key == str(rule_field_id)), None
+        )
+        if rule_column is not None:
+            parts.append(f"按同一行「{rule_column.label}」列的取值规则填写。")
+    return "\n".join(parts)
+
+
+def _is_text_column(column):
+    """要不要预设成「文本」格式。
+
+    常规格式下 Excel 会改写敲进去的内容：`5%` 存成 0.05、`00:00` 存成时间、`4.10` 存成
+    4.1、`0012` 存成 12 —— 导入端拿到的是改写后的值，而且它们仍是合法文本，校验拦不住。
+    日期列反而要留常规格式（存成真日期最稳）；描述 / 富文本是成段的话，不会被改写。
+    """
+    if column.kind in ("sequence", "module"):
+        return True
+    if column.kind == "builtin":
+        return column.key in ("title", "parent_id")
+    return field_attr(column.spec, "field_type") in (
+        RequirementFieldType.TEXT,
+        RequirementFieldType.SELECT,
+        RequirementFieldType.RULE_VALUE,
+    )
+
+
+def _set_hint(cell, text):
+    # 已有批注的不覆盖：取值规则列的写法速查表（_comment_rule_header）比这里的说明更具体
+    if not text or cell.comment is not None:
+        return
+    lines = sum(-(-len(line) // 24) or 1 for line in text.split("\n"))
+    cell.comment = Comment(text, "PMS", height=30 + 18 * lines, width=320)
+
+
+def _apply_template_aids(worksheet, sheet_spec):
+    """给空白模板加上表头批注、下拉和文本格式。
+
+    三样都是表头 / 整列的属性，不产生数据行 —— 导入端读回来仍是一张只有表头的空表。
+    """
+    first_row = sheet_spec.header_rows + 1
+    for group in sheet_spec.form_groups:
+        hint = _FORM_HINT
+        if field_attr(group.spec, "is_required", False):
+            hint = f"必填，至少填一行。\n{hint}"
+        _set_hint(
+            worksheet.cell(row=1, column=sheet_spec.index_by_key[group.columns[0].key]),
+            hint,
+        )
+
+    for index, column in enumerate(sheet_spec.columns, start=1):
+        letter = get_column_letter(index)
+        formula = _inline_list_formula(_template_choices(column))
+        if formula:
+            validation = DataValidation(
+                type="list",
+                formula1=formula,
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle="取值不在可选范围内",
+                error="请从下拉列表中选择。",
+            )
+            validation.add(f"{letter}{first_row}:{letter}{_EXCEL_MAX_ROW}")
+            worksheet.add_data_validation(validation)
+
+        # 表单子列的表头在第二行，其余列在第一行（有表单时纵向合并，锚点仍是第一行）
+        header_row = 2 if column.form_id is not None else 1
+        _set_hint(
+            worksheet.cell(row=header_row, column=index),
+            _template_hint(column, sheet_spec, has_dropdown=bool(formula)),
+        )
+
+        if _is_text_column(column):
+            worksheet.column_dimensions[letter].number_format = "@"
+
+
 def write_workbook(sheet_specs, rows_by_type, ctx, *, template=False):
     """把若干 SheetSpec 与它们的行写成一个 xlsx，返回 BytesIO。"""
     workbook = Workbook()
@@ -818,6 +997,8 @@ def write_workbook(sheet_specs, rows_by_type, ctx, *, template=False):
                     worksheet, sheet_spec, requirement, ctx, cursor
                 )
         _apply_widths(worksheet, sheet_spec)
+        if template:
+            _apply_template_aids(worksheet, sheet_spec)
         worksheet.freeze_panes = worksheet.cell(
             row=sheet_spec.header_rows + 1, column=1
         )

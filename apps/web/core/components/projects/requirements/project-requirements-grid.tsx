@@ -582,7 +582,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               两种空态语义完全不同，不能共用一段文案：
               1. 筛没了 —— 有需求，只是当前筛选/搜索没命中，该给的是「清除筛选」
               2. 一条研发需求都没有 —— 提一条新的，或从产品里关联已有的；产品会自动关联进本项目，
-                 所以这里不再分「有没有关联产品」，也不再给「关联产品」
+                 所以这里不再分「有没有关联产品」，也不再给「关联产品」。
+                 创建 / 关联按钮右上角一直在，空态里不再重复放，只留标题和一句说明
             */}
             {isFilteredEmpty ? (
               <div className="max-w-md">
@@ -600,20 +601,6 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               <div className="max-w-md">
                 <p className="text-14 font-medium text-primary">{t("project_requirements.empty.title")}</p>
                 <p className="mt-1.5 text-13 leading-5 text-secondary">{t("project_requirements.empty.description")}</p>
-                {(onCreate || canManage) && (
-                  <div className="mt-4 flex justify-center gap-2.5">
-                    {onCreate && (
-                      <Button variant="primary" size="lg" onClick={onCreate}>
-                        {t("project_requirements.create")}
-                      </Button>
-                    )}
-                    {canManage && (
-                      <Button variant="secondary" size="lg" onClick={onLink}>
-                        {t("project_requirements.link")}
-                      </Button>
-                    )}
-                  </div>
-                )}
               </div>
             )}
           </div>

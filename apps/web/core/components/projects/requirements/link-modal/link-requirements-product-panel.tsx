@@ -1,16 +1,17 @@
 /**
- * 关联研发需求弹窗里的一个产品分组：组头（整组勾选 / 展开收起 / 已选数）+ 组内需求行 + 加载更多。
+ * 关联需求弹窗中间栏：只列当前选中那一个产品的候选需求。
+ * 表头勾选框只管这个产品（全选 / 取消本产品），不会碰到别的产品。
  * 行整行可点，与关联产品弹窗的表格同一套写法；勾选框只负责画，不单独接 onChange，避免点一次翻两次。
  */
-import { ChevronDown, ChevronRight, FolderOpen } from "lucide-react";
+import { FolderOpen, Link2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TLogoProps, TRequirement } from "@plane/types";
 import { Checkbox, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { REQUIREMENT_APPROVAL_PILL } from "@/components/products/requirements/approval/requirement-approval-cell";
 import { ProductKindIcon } from "@/components/products/sets/product-set-tree";
-import { ProductPickTile } from "@/components/projects/products/project-products-table";
 import { RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
+import { AutoLinkTag } from "./link-requirements-selected-rail";
 import type { TLinkableGroupState } from "./use-linkable-requirement-groups";
 
 export const LINK_ROW_GRID =
@@ -23,7 +24,7 @@ export type TLinkGroupProduct = {
   logoProps: TLogoProps | null;
   /** 这一组的来源是产品集 */
   isSet?: boolean;
-  /** 所属产品集：同一弹窗里也列出了这个产品集时，本组挂在它下面 */
+  /** 所属产品集：同一弹窗里也列出了这个产品集时，本产品挂在它下面 */
   setId?: string | null;
 };
 
@@ -91,101 +92,98 @@ const LinkRequirementRow = ({
 
 type TProps = {
   product: TLinkGroupProduct;
+  /** 已关联本项目；没关联的产品顶上提示一句，勾了它的需求提交时会把它一并关联进来 */
+  isLinked: boolean;
   total: number;
   selectedCount: number;
-  isExpanded: boolean;
-  /** 整组勾选时正在拉全组的行 */
+  /** 表头勾选时正在拉本产品的全部行 */
   isSelecting: boolean;
   state: TLinkableGroupState | undefined;
   selectedIds: ReadonlySet<string>;
   typeNames: ReadonlyMap<string, string>;
-  onToggleExpand: () => void;
-  onToggleGroup: () => void;
+  onToggleAll: () => void;
   onToggleRow: (row: TRequirement) => void;
   onLoadMore: () => void;
-  /** 挂在产品集分组下面的集内产品分组：整组往右缩进，左侧一条竖线 */
-  isNested?: boolean;
 };
 
-export const LinkRequirementsGroup = (props: TProps) => {
+export const LinkRequirementsProductPanel = (props: TProps) => {
   const {
     product,
+    isLinked,
     total,
     selectedCount,
-    isExpanded,
     isSelecting,
     state,
     selectedIds,
     typeNames,
-    onToggleExpand,
-    onToggleGroup,
+    onToggleAll,
     onToggleRow,
     onLoadMore,
-    isNested = false,
   } = props;
   const { t } = useTranslation();
   const isAllSelected = total > 0 && selectedCount >= total;
   const title = product.name || product.identifier;
   const remaining = total - (state?.rows.length ?? 0);
+  const isFirstLoad = !state || (state.isLoading && state.rows.length === 0);
 
   return (
-    <section className={cn(isNested && "ml-[29px] border-l border-subtle-1")}>
-      <div
-        className={cn(
-          "sticky top-9.5 z-[1] flex h-11.5 items-center gap-2.5 border-b border-subtle pr-5 pl-5",
-          isNested ? "bg-surface-1" : "bg-layer-1"
+    <section aria-label={title} className="flex min-h-0 min-w-0 flex-col">
+      <div className="flex h-13.5 shrink-0 items-center gap-2.5 border-b border-subtle px-5">
+        <ProductKindIcon isSet={Boolean(product.isSet)} logoProps={product.logoProps} />
+        <span className="truncate text-14 font-semibold text-primary" title={title}>
+          {title}
+        </span>
+        {product.identifier && product.identifier !== title && (
+          <span className="shrink-0 font-mono text-12 font-medium text-tertiary">{product.identifier}</span>
         )}
+        {!isLinked && <AutoLinkTag label={t("project_requirements.linkable.unlinked_tag")} />}
+        <span className="ml-auto shrink-0 text-13 text-tertiary tabular-nums">
+          {t("project_requirements.linkable.group_count", { count: total })}
+        </span>
+      </div>
+      {!isLinked && (
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-warning-subtle bg-warning-subtle px-5 text-13 text-primary">
+          <Link2 className="size-4 shrink-0 text-warning-primary" />
+          <span className="truncate">{t("project_requirements.linkable.unlinked_notice", { product: title })}</span>
+        </div>
+      )}
+
+      <div
+        data-modal-wheel-scroll
+        className="vertical-scrollbar horizontal-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto"
       >
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={isAllSelected ? true : selectedCount > 0 ? "mixed" : false}
-          aria-label={t("project_requirements.linkable.select_group", { product: title })}
-          disabled={isSelecting}
-          onClick={onToggleGroup}
-          className="flex shrink-0 disabled:cursor-wait"
-        >
-          <span className="pointer-events-none flex">
-            <Checkbox checked={isAllSelected} indeterminate={!isAllSelected && selectedCount > 0} readOnly tabIndex={-1} />
-          </span>
-        </button>
-        <button
-          type="button"
-          aria-expanded={isExpanded}
-          onClick={onToggleExpand}
-          className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left"
-        >
-          {isExpanded ? (
-            <ChevronDown className="size-3.75 shrink-0 text-tertiary" />
-          ) : (
-            <ChevronRight className="size-3.75 shrink-0 text-tertiary" />
-          )}
-          {product.isSet ? (
-            <ProductKindIcon isSet className="size-7" iconClassName="size-4" />
-          ) : (
-            <ProductPickTile logoProps={product.logoProps} size="sm" />
-          )}
-          <span className="truncate text-14 font-semibold text-primary" title={title}>
-            {title}
-          </span>
-          <span className="shrink-0 font-mono text-12 font-semibold tracking-wide text-placeholder">
-            {product.identifier}
-          </span>
-          <span
+        <div className="min-w-[36rem]">
+          <div
             className={cn(
-              "ml-auto shrink-0 text-12 tabular-nums",
-              selectedCount > 0 ? "font-medium text-accent-primary" : "text-tertiary"
+              LINK_ROW_GRID,
+              "sticky top-0 z-[1] h-9.5 border-b border-subtle bg-layer-1 text-12 font-medium text-tertiary"
             )}
           >
-            {selectedCount > 0
-              ? t("project_requirements.linkable.group_selected", { selected: selectedCount, total })
-              : t("project_requirements.linkable.group_count", { count: total })}
-          </span>
-        </button>
-      </div>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={isAllSelected ? true : selectedCount > 0 ? "mixed" : false}
+              aria-label={t("project_requirements.linkable.select_group", { product: title })}
+              title={t("project_requirements.linkable.select_group", { product: title })}
+              disabled={isSelecting || total === 0}
+              onClick={onToggleAll}
+              className="flex disabled:cursor-wait"
+            >
+              <span className="pointer-events-none flex">
+                <Checkbox
+                  checked={isAllSelected}
+                  indeterminate={!isAllSelected && selectedCount > 0}
+                  readOnly
+                  tabIndex={-1}
+                />
+              </span>
+            </button>
+            <span>{t("requirements.identifier.column")}</span>
+            <span>{t("requirement_fields.builtin.title")}</span>
+            <span>{t("requirement_fields.builtin.status")}</span>
+            <span>{t("requirement_approval.column")}</span>
+          </div>
 
-      {isExpanded && (
-        <>
           {state?.rows.map((row) => (
             <LinkRequirementRow
               key={row.id}
@@ -195,10 +193,11 @@ export const LinkRequirementsGroup = (props: TProps) => {
               onToggle={onToggleRow}
             />
           ))}
-          {state?.isLoading && (
+          {(isFirstLoad || state?.isLoading) && (
             <Loader className="space-y-1 px-5 py-2">
-              <Loader.Item height="44px" />
-              <Loader.Item height="44px" />
+              {Array.from({ length: isFirstLoad ? 6 : 2 }, (_, index) => (
+                <Loader.Item key={index} height="50px" />
+              ))}
             </Loader>
           )}
           {state && !state.isLoading && (state.error || state.hasMore) && (
@@ -217,8 +216,8 @@ export const LinkRequirementsGroup = (props: TProps) => {
               )}
             </div>
           )}
-        </>
-      )}
+        </div>
+      </div>
     </section>
   );
 };

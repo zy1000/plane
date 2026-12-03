@@ -56,7 +56,7 @@ export const RequirementPropertyBar = (props: TProps) => {
   const isLibrary = Boolean(parentScope.libraryId) && !parentScope.productId;
 
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
       {/* 模块：与状态同为旁路轴（set-module，不经 onPatch）。有 onModuleChange 才是下拉 */}
       <div className={CHIP_SHELL}>
         {onModuleChange ? (
