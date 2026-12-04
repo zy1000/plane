@@ -121,6 +121,9 @@ const formatProductSummary = (summary: TExternalIntegrationProductSyncSummary, t
     ["remote_missing", summary.remote_missing],
     ["product_owner_unmatched", summary.product_owner_unmatched],
     ["project_lead_unmatched", summary.project_lead_unmatched],
+    ["product_template_added", summary.product_template_added],
+    ["product_template_bound", summary.product_template_bound],
+    ["product_template_conflict", summary.product_template_conflict],
   ] as const;
   for (const [key, count] of tails) {
     if (count > 0) parts.push(t(`${INTEGRATIONS_I18N}.summary.${key}`, { count }));

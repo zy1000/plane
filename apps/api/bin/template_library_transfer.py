@@ -371,7 +371,6 @@ class Importer:
         # 源环境邮箱域名 -> 本环境邮箱域名（同一个人两边邮箱只差域名）
         self.email_domains = email_domains or {}
         self.users_by_domain = []
-        self.category_modules = {}
         self.dropped_columns = {}
         self.lines = []
         self.cleared_member_values = 0
@@ -649,13 +648,12 @@ class Importer:
                     or scoped.filter(name=module_row["name"]).first()
                 )
                 if module is None:
-                    # 走系统自己的入口：本环境在用这个模板的库会同步多出这个一级模块
+                    # 走系统自己的入口：本环境在用这个模板的产品会同步多出这个一级模块
                     module = add_category_module(
                         category, module_row["name"], actor=self.operator, kind=kind
                     )
                     added.append(module_row["name"])
                 self.idmap[module_row["id"]] = str(module.id)
-                self.category_modules[str(module.id)] = module
 
             if created:
                 self.say(f"  新建  {row['name']}（一级模块 {len(added)} 个）")
@@ -815,17 +813,6 @@ class Importer:
             match.save(update_fields=["config", "updated_at"])
         return added
 
-    def module_overrides(self, row, owner_has_category):
-        """受控一级模块：指到本环境的产品模板模块，名称与排序跟它走。"""
-        target_id = None
-        if owner_has_category and row.get("category_module_id"):
-            target_id = self.idmap.get(row["category_module_id"])
-        overrides = {"category_module_id": target_id}
-        if target_id:
-            module = self.category_modules[target_id]
-            overrides.update(name=module.name, sort_order=module.sort_order)
-        return overrides
-
     def clear_unmatched_members(self, data, member_field_ids):
         """成员字段存的是用户 id：本环境对不上的人置空，免得留一个谁也不是的 id。"""
         if not isinstance(data, dict) or not member_field_ids:
@@ -856,7 +843,6 @@ class Importer:
         if not self.libraries:
             return
         from plane.db.models import Requirement, RequirementLibrary, RequirementModule
-        from plane.utils.product_category import seed_library_root_modules
 
         categories = {
             row["id"]: self.idmap.get(row.get("product_category_id") or "")
@@ -884,7 +870,8 @@ class Importer:
                     row,
                     workspace_id=self.workspace_id,
                     product_id=None,
-                    **self.module_overrides(row, bool(categories[row["library_id"]])),
+                    # 库的第一层不再受产品模板控制（2026-12-03 起受控的是产品），不带受控标记
+                    category_module_id=None,
                     **self.audit(row),
                 )
                 for row in self.requirement_modules
@@ -925,14 +912,6 @@ class Importer:
             )
         self.insert(Requirement, objects)
 
-        # 本环境的产品模板若比源环境多出一级模块，库里要有对应的根模块
-        for row in self.libraries:
-            if categories[row["id"]]:
-                seed_library_root_modules(
-                    RequirementLibrary.objects.get(id=self.idmap[row["id"]]),
-                    actor=self.operator,
-                )
-
     def insert_case_repositories(self):
         if not self.repositories:
             return
@@ -943,7 +922,6 @@ class Importer:
             TestCaseRepository,
             TestCaseVersion,
         )
-        from plane.utils.product_category import seed_repository_root_modules
 
         categories = {
             row["id"]: self.idmap.get(row.get("product_category_id") or "")
@@ -971,7 +949,8 @@ class Importer:
                 self.build(
                     CaseModule,
                     row,
-                    **self.module_overrides(row, bool(categories[row["repository_id"]])),
+                    # 模板用例库的第一层同样不再受控
+                    category_module_id=None,
                     **self.audit(row),
                 )
                 for row in self.case_modules
@@ -1026,13 +1005,6 @@ class Importer:
                 for row in self.versions
             ],
         )
-
-        for row in self.repositories:
-            if categories[row["id"]]:
-                seed_repository_root_modules(
-                    TestCaseRepository.objects.get(id=self.idmap[row["id"]]),
-                    actor=self.operator,
-                )
 
     def insert_assets(self):
         if not self.assets:

@@ -34,6 +34,12 @@ urlpatterns = [
         ),
         name="product-detail",
     ),
+    # 存量产品补选产品模板前的影响预览（新建 / 收编 / 保持不变的一级模块）
+    path(
+        "workspaces/<str:slug>/products/<uuid:pk>/product-template-preview/",
+        ProductViewSet.as_view({"get": "product_template_preview"}),
+        name="product-template-preview",
+    ),
     # --- 产品概览（需求 / 测试 / 阶段评审汇总，只读） ------------------------
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/overview/",

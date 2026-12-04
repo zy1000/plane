@@ -5,11 +5,26 @@ import { Button } from "@plane/propel/button";
 import type { TProductCategoryLibrary, TProductCategoryLibraryKind } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { TypeIcon } from "@/components/common/type-icon-picker";
+import { ProductKindIcon } from "@/components/products/sets/product-set-tree";
 import { getProductCategoryLibraryPath } from "./helpers";
+
+export type TDeleteBlockedProduct = {
+  /** 同一产品可能因为需求和多个用例库各出现一行，key 要区分开 */
+  key: string;
+  name: string;
+  isSet: boolean;
+  /** 行内的类型标记，如「产品」「需求」「用例库 整机测试」 */
+  tag: string;
+  summary?: string;
+  to: string;
+};
 
 export type TDeleteBlocked = {
   name: string;
   description: string;
+  products: TDeleteBlockedProduct[];
+  /** 还有多少个相关产品当前用户看不到（不列名称） */
+  hiddenProductCount?: number;
   libraries: { id: string; name: string; kind: TProductCategoryLibraryKind; summary?: string }[];
 };
 
@@ -17,12 +32,15 @@ type Props = {
   workspaceSlug: string;
   /** null = 关着 */
   blocked: TDeleteBlocked | null;
-  /** 分类上带的在用库，用来给库补上需求类型图标 */
+  /** 模板上带的库，用来给标准需求库补上需求类型图标 */
   categoryLibraries: TProductCategoryLibrary[];
   onClose: () => void;
 };
 
-/** 删除被拦（分类在用 / 一级模块下还有内容）：列出相关标准库，点库名直接去处理 */
+const ROW_CLASS =
+  "flex h-[46px] items-center gap-2.5 border-b border-subtle px-3.5 transition-colors last:border-b-0 hover:bg-layer-1-hover";
+
+/** 删除被拦（模板在用 / 一级模块下还有内容）：列出相关产品与库，点名称直接去处理 */
 export function DeleteBlockedModal({ workspaceSlug, blocked, categoryLibraries, onClose }: Props) {
   const { t } = useTranslation();
   const logoById = new Map(categoryLibraries.map((library) => [library.id, library.requirement_type_detail?.logo_props]));
@@ -40,13 +58,29 @@ export function DeleteBlockedModal({ workspaceSlug, blocked, categoryLibraries, 
           <p className="text-13 leading-5 text-secondary">{blocked?.description}</p>
         </div>
       </div>
-      <div className="mx-6 overflow-hidden rounded-[10px] border border-subtle">
+      {/* 相关产品全都看不到时没有行可列，只在底部报个数 */}
+      <div
+        className={
+          blocked && blocked.products.length + blocked.libraries.length > 0
+            ? "vertical-scrollbar scrollbar-sm mx-6 max-h-[420px] overflow-y-auto rounded-[10px] border border-subtle"
+            : "hidden"
+        }
+      >
+        {blocked?.products.map((product) => (
+          <Link key={product.key} to={product.to} onClick={onClose} className={ROW_CLASS}>
+            <ProductKindIcon isSet={product.isSet} />
+            <span className="max-w-40 shrink-0 truncate text-12 text-tertiary">{product.tag}</span>
+            <span className="min-w-0 flex-1 truncate text-14 text-primary">{product.name}</span>
+            {product.summary && <span className="shrink-0 text-12 text-secondary">{product.summary}</span>}
+            <ChevronRight className="size-3.5 shrink-0 text-tertiary" />
+          </Link>
+        ))}
         {blocked?.libraries.map((library) => (
           <Link
             key={`${library.kind}-${library.id}`}
             to={getProductCategoryLibraryPath(workspaceSlug, library)}
             onClick={onClose}
-            className="flex h-[46px] items-center gap-2.5 border-b border-subtle px-3.5 transition-colors last:border-b-0 hover:bg-layer-1-hover"
+            className={ROW_CLASS}
           >
             {library.kind === "case" ? (
               <span className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-layer-1">
@@ -66,7 +100,17 @@ export function DeleteBlockedModal({ workspaceSlug, blocked, categoryLibraries, 
           </Link>
         ))}
       </div>
-      <div className="flex justify-end px-6 pt-[18px] pb-5">
+      <div className="flex items-center justify-between gap-3 px-6 pt-[18px] pb-5">
+        <span className="min-w-0 truncate text-12 text-tertiary">
+          {blocked?.hiddenProductCount
+            ? t(
+                blocked.products.length + blocked.libraries.length > 0
+                  ? "product_categories.hidden_products"
+                  : "product_categories.hidden_products_only",
+                { count: blocked.hiddenProductCount }
+              )
+            : null}
+        </span>
         <Button variant="secondary" size="xl" className="px-3" onClick={onClose}>
           {t("product_categories.blocked.ok")}
         </Button>

@@ -25,6 +25,7 @@ from plane.utils.requirement import (
     save_baseline_requirement_batch,
 )
 from plane.utils.product_set import member_products_queryset
+from plane.utils.product_category import locked_root_names
 from plane.utils.requirement_module import make_module_path_ensurer, module_path_index
 
 
@@ -341,12 +342,20 @@ def _next_sub_sequence(requirement):
 
 
 def _map_module_to_product(requirement, product, actor):
-    """来源需求的模块按名称路径在本产品里取或建，同标准库导入的口径。"""
+    """来源需求的模块按名称路径在本产品里取或建。
+
+    本产品第一层受产品模板控制时（产品集与成员产品可以用不同的模板），来源路径的第一层
+    不是本产品已有的一级模块就不挂模块：不能为了转换建出一个不在模板里的一级模块
+    （与用例转为自有同口径，见 utils.case_product_scope）。
+    """
     if not requirement.module_id:
         return None
     path_by_id, _ = module_path_index({"product_id": requirement.product_id})
     path = path_by_id.get(str(requirement.module_id))
     if not path:
+        return None
+    root_names = locked_root_names(product)
+    if root_names is not None and path[0] not in root_names:
         return None
     ensure = make_module_path_ensurer(
         scope_filter={"product_id": product.id}, workspace_id=product.workspace_id, actor=actor

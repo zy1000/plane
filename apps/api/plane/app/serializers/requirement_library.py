@@ -1,9 +1,7 @@
-from django.db import transaction
 from rest_framework import serializers
 
 from plane.app.serializers.product import IDENTIFIER_PATTERN
 from plane.db.models import ProductCategory, RequirementLibrary, RequirementType
-from plane.utils.product_category import seed_library_root_modules
 
 from .base import BaseSerializer
 
@@ -15,7 +13,7 @@ class RequirementLibrarySerializer(BaseSerializer):
         queryset=RequirementType.objects.all(),
     )
     requirement_type_detail = serializers.SerializerMethodField()
-    # 可空；只在创建时可写（第一层模块跟着它走，换分类会让库的第一层整体失效）
+    # 产品模板：可空、可改，只用于导入配对（产品只能导入同模板的库），不再决定库的第一层
     product_category_id = serializers.PrimaryKeyRelatedField(
         source="product_category",
         queryset=ProductCategory.objects.all(),
@@ -121,15 +119,6 @@ class RequirementLibrarySerializer(BaseSerializer):
                     }
                 )
 
-        # 产品分类同理：库的第一层就是分类的一级模块，创建后不能换
-        if self.instance and "product_category_id" in self.initial_data:
-            submitted = attrs.pop("product_category", None)
-            if getattr(submitted, "id", None) != self.instance.product_category_id:
-                raise serializers.ValidationError(
-                    {
-                        "product_category_id": "This field cannot be changed after creation."
-                    }
-                )
         product_category = attrs.get("product_category")
         if product_category is not None and product_category.workspace_id != workspace.id:
             raise serializers.ValidationError(
@@ -184,10 +173,7 @@ class RequirementLibrarySerializer(BaseSerializer):
     def create(self, validated_data):
         library = RequirementLibrary(**validated_data)
         library.full_clean(exclude=["created_by", "updated_by"])
-        with transaction.atomic():
-            library.save()
-            # 选了产品分类：把分类的一级模块建成库的根模块（受控、实时跟随）
-            seed_library_root_modules(library, actor=library.created_by)
+        library.save()
         return library
 
     def update(self, instance, validated_data):

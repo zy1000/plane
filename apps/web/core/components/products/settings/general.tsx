@@ -13,6 +13,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TLogoProps } from "@plane/types";
 import { Avatar, Loader } from "@plane/ui";
 import { getFileURL, renderFormattedDate } from "@plane/utils";
+import { FORM_VARIANT_STYLES } from "@/components/common/form-section";
 import { IdentifierInput, isValidIdentifier } from "@/components/common/identifier-input";
 import { RichTextEditor } from "@/components/editor/rich-text";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -20,6 +21,7 @@ import { PageHead } from "@/components/core/page-title";
 import { SettingsBoxedControlItem } from "@/components/settings/boxed-control-item";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 import { useProductEditorAssets } from "@/hooks/use-product-editor-assets";
+import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { WorkspaceService } from "@/services/workspace.service";
@@ -29,6 +31,12 @@ import { hasProductPermission } from "../permissions";
 import { useProductMemberCandidates } from "../use-product-member-candidates";
 import { ProductExtendedFields, useProductExtendedFields } from "../extended-fields";
 import { ProductLogoHeader } from "../logo-header";
+import {
+  ProductTemplateConfirmModal,
+  ProductTemplateFormField,
+  useProductTemplateConfirm,
+  useProductTemplateField,
+} from "../product-template";
 import { ProductSettingsHeader } from "./header";
 
 const workspaceService = new WorkspaceService();
@@ -56,6 +64,12 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
   const [ownerError, setOwnerError] = useState<string | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const extended = useProductExtendedFields({ product, mode: "edit" });
+  // 产品模板：已设置的只读；存量为空的可补选，保存前确认影响
+  const templateField = useProductTemplateField("edit");
+  const { categories: templates, isLoading: isTemplatesLoading } = useProductCategories(workspaceSlug, {
+    optionsOnly: true,
+  });
+  const templateConfirm = useProductTemplateConfirm(workspaceSlug);
 
   const { cleanupSessionAssets, commitAssets, handleDeferredAssetDelete, handleDuplicate, handleUpload, resetAssets } =
     useProductEditorAssets({
@@ -82,6 +96,7 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
     setDescriptionHTML(product.description_html?.trim() ? product.description_html : EMPTY_DESCRIPTION);
     setOwnerId(product.owner);
     extended.reset(product);
+    templateField.reset(product);
     // 老产品可能没有 logo：不注入随机默认，展示层用 PackageOpen 兜底
     setLogoProps(product.logo_props?.in_use ? product.logo_props : undefined);
     setFormError(null);
@@ -89,7 +104,7 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
     setOwnerError(null);
     resetAssets();
     setEditorVersion((version) => version + 1);
-  }, [extended.reset, product?.id, product?.updated_at, resetAssets]);
+  }, [extended.reset, product?.id, product?.updated_at, resetAssets, templateField.reset]);
 
   useEffect(
     () => () => {
@@ -125,7 +140,15 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
     setIdentifierError(null);
     setOwnerError(null);
     extended.clearErrors();
+    templateField.clearError();
     try {
+      // 存量产品补选产品模板：先确认对一级模块的影响，确认后才保存
+      if (templateField.isNewlySet && templateField.value) {
+        const templateId = templateField.value;
+        const templateName = templates.find((template) => template.id === templateId)?.name ?? "";
+        const confirmed = await templateConfirm.requestConfirm(product.id, { id: templateId, name: templateName });
+        if (!confirmed) return;
+      }
       const savedProduct = await updateProduct(product.id, {
         name: trimmedName,
         identifier,
@@ -133,6 +156,7 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
         owner: ownerId,
         ...(logoProps ? { logo_props: logoProps } : {}),
         ...extended.getPayload(),
+        ...templateField.getPayload(),
       });
       await commitAssets(descriptionHTML);
 
@@ -167,8 +191,8 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
             ? t("common.identifier.already_exists")
             : t("common.identifier.invalid")
         );
-      else if (extended.applyServerErrors(error)) {
-        // 字段级错误已在扩展字段区行内展示
+      else if (extended.applyServerErrors(error) || templateField.applyServerError(error)) {
+        // 字段级错误已在扩展字段区 / 产品模板字段行内展示
       } else setFormError(String(errorPayload.name?.[0] ?? t("workspace_products.toast.failed")));
     } finally {
       setIsSaving(false);
@@ -282,6 +306,19 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
             errors={extended.errors}
             onChange={extended.setValue}
             missingRequiredFields={extended.missingRequiredFields}
+            classificationLeadField={
+              <ProductTemplateFormField
+                workspaceSlug={workspaceSlug}
+                field={templateField}
+                editable={canEdit}
+                required={false}
+                templates={templates}
+                isLoading={isTemplatesLoading}
+                fallbackName={product.product_template_detail?.name}
+                styles={FORM_VARIANT_STYLES.settings}
+                className="md:col-span-2"
+              />
+            }
             ownerField={
               <div className="min-w-0">
                 <span className="mb-1.5 block text-body-sm-medium text-primary">
@@ -374,6 +411,8 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
           </div>
         )}
       </div>
+
+      <ProductTemplateConfirmModal {...templateConfirm.modalProps} />
 
       <DeleteProductModal
         onDeleted={() => {

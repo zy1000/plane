@@ -13,8 +13,6 @@ from plane.app.permissions import PermissionKey, allow_fine_permission
 from plane.app.serializers.qa import CaseCreateUpdateSerializer, CaseListSerializer
 from plane.app.views import BaseAPIView
 from plane.app.views.qa.case import (
-    build_source_module_path_resolver,
-    build_target_module_resolver,
     enqueue_case_asset_copy,
     sync_case_labels_by_name,
 )
@@ -26,6 +24,7 @@ from plane.app.views.qa.utils import build_case_activity_snapshot, build_module_
 from plane.bgtasks.test_case_activities_task import test_case_activity
 from plane.db.models import CaseReviewThrough, PlanCase, TestCase, TestCaseRepository, TestCaseVersion
 from plane.utils.paginator import CustomPaginator
+from plane.utils.product_category import TEMPLATE_MISMATCH_CODE, libraries_template_mismatch
 from plane.utils.response import list_response
 
 
@@ -214,11 +213,12 @@ class TemplateCaseIdsAPIView(BaseAPIView):
 
 
 class TemplateCaseImportAPIView(BaseAPIView):
-    """从模板导入：把模板用例复制进目标库，并按源模块路径在目标库自动匹配/创建模块链。
+    """从模板导入：把模板用例复制进目标库，平铺落到请求里的 module_id。
 
-    - 源用例必须属于本工作区的模板库；目标库属于本工作区（通常是项目库）。
-    - 源用例在模块 A/B 下 → 目标库按完整路径逐级 get_or_create（与 Excel 导入语义一致）；
-      源用例无模块（或源模块已软删）→ 落请求里的 module_id（目标库的模块，用例页左侧当前选中的），没传落目标库根。
+    - 源用例必须属于本工作区的模板库；目标库属于本工作区（通常是产品下的用例库）。
+    - 导入到产品下的用例库时，只能从产品模板与该产品相同的模板库导入（2026-12-03 起）。
+    - 模板库里的模块结构不带过来：全部落到 module_id（目标库的模块，用例页左侧当前选中的），
+      没传落目标库根。
     - 复制语义与 copy_case / 模块复制一致：code 重新生成、标签按名同步、
       维护人改为当前用户、不复制评审/执行记录、不建版本不入活动流；
       附件与富文本图片由 copy_case_assets 任务异步跟随（on_commit 派发）。
@@ -268,7 +268,7 @@ class TemplateCaseImportAPIView(BaseAPIView):
                 repository__workspace__slug=slug,
                 repository__is_template=True,
             )
-            .select_related("module")
+            .select_related("repository")
             .prefetch_related("labels", "issues")
         )
         found_ids = {str(c.id) for c in source_cases}
@@ -279,18 +279,22 @@ class TemplateCaseImportAPIView(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        source_module_path = build_source_module_path_resolver({c.repository_id for c in source_cases})
+        # 导入到产品下的用例库：源模板库的产品模板必须与该产品相同
+        if target_repository.product_id:
+            for category_id in {c.repository.product_category_id for c in source_cases}:
+                mismatch = libraries_template_mismatch(target_repository.product, category_id)
+                if mismatch is not None:
+                    return Response(
+                        {"error": mismatch, "code": TEMPLATE_MISMATCH_CODE},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
         created_ids = []
         copied_pairs = []
 
         with transaction.atomic():
-            resolve_target_module = build_target_module_resolver(target_repository.id)
-
             for source_case in source_cases:
-                target_module = resolve_target_module(
-                    source_module_path(source_case.module_id)
-                ) or default_module
+                target_module = default_module
                 base_fields = dict(
                     name=source_case.name,
                     precondition=source_case.precondition,

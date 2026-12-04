@@ -1,3 +1,5 @@
+import uuid
+
 from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.response import Response
@@ -10,12 +12,13 @@ from plane.app.permissions import (
 from plane.app.serializers.product import ProductSerializer, build_product_list_payload
 from plane.app.permissions.base import _get_user_product_permission_keys
 from plane.app.views.base import BaseAPIView, BaseViewSet
-from plane.db.models import DataDictionaryItem, PlanCase, Product, User, Workspace
+from plane.db.models import DataDictionaryItem, PlanCase, Product, ProductCategory, User, Workspace
 from plane.utils.product import (
     can_create_product,
     can_view_product,
     filter_visible_products,
 )
+from plane.utils.product_category import product_template_preview
 
 
 class ProductViewSet(BaseViewSet):
@@ -67,6 +70,7 @@ class ProductViewSet(BaseViewSet):
             Prefetch("hardware_level", queryset=dictionary_items),
             Prefetch("structure_level", queryset=dictionary_items),
             Prefetch("software_level", queryset=dictionary_items),
+            "product_template",
         )
 
     def get_serializer_context(self):
@@ -189,6 +193,25 @@ class ProductViewSet(BaseViewSet):
 
         product.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    def product_template_preview(self, request, slug, pk):
+        """存量产品补选产品模板前的影响预览（?product_template_id=），保存前的确认框用。"""
+        product = self._get_product(pk)
+        if product is None:
+            return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            template_id = uuid.UUID(str(request.query_params.get("product_template_id")))
+        except ValueError:
+            template_id = None
+        template = (
+            ProductCategory.objects.filter(pk=template_id, workspace__slug=slug).first()
+            if template_id
+            else None
+        )
+        if template is None:
+            return Response({"error": "Product template not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(product_template_preview(product, template), status=status.HTTP_200_OK)
 
 
 class ProductMyPermissionKeysAPIView(BaseAPIView):

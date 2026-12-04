@@ -25,6 +25,10 @@ export const getProductCategoryLibraryPath = (
     ? `/${workspaceSlug}/templates/test-cases/${library.id}`
     : `/${workspaceSlug}/templates/libraries/${library.id}`;
 
+/** 在用产品 / 删除被拦时列出的产品：需求一级模块去需求页，用例一级模块去测试页 */
+export const getProductPath = (workspaceSlug: string, productId: string, section?: "requirements" | "testhub") =>
+  `/${workspaceSlug}/products/${productId}${section ? `/${section}` : ""}`;
+
 export const includesQuery = (value: string, query: string) =>
   value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 

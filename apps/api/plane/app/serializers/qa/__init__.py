@@ -60,7 +60,7 @@ class CaseLabelListSerializer(serializers.ModelSerializer):
 
 class CaseModuleListSerializer(serializers.ModelSerializer):
     children = serializers.SerializerMethodField()
-    # 模板库绑定产品模板时的受控第一层（由产品模板统一维护）
+    # 产品下的用例库（所属产品设置了产品模板）的受控第一层，由产品模板统一维护
     locked = serializers.SerializerMethodField()
 
     class Meta:
@@ -450,7 +450,7 @@ class TestCaseRepositorySerializer(ModelSerializer):
     Serializer for creating a TestPlan.
     """
 
-    # 只有模板库可选、创建后不可改；选了之后建库时按产品模板的一级模块建受控根模块
+    # 只有模板库可选、可改：只用于导入配对（产品只能从同产品模板的模板库导入用例）
     product_category_id = serializers.PrimaryKeyRelatedField(
         source="product_category",
         queryset=ProductCategory.objects.all(),
@@ -480,13 +480,6 @@ class TestCaseRepositorySerializer(ModelSerializer):
         extra_kwargs = {"workspace": {"required": False}}
 
     def validate(self, attrs):
-        # 产品模板创建后不可改：提交原值静默忽略，改成别的报错（同标准库）
-        if self.instance is not None and "product_category_id" in self.initial_data:
-            submitted = attrs.pop("product_category", None)
-            if getattr(submitted, "id", None) != self.instance.product_category_id:
-                raise serializers.ValidationError(
-                    {"product_category_id": "产品模板创建后不能修改。"}
-                )
         is_template = attrs.get("is_template", getattr(self.instance, "is_template", False))
         product = attrs.get("product", getattr(self.instance, "product", None))
         if is_template and product is not None:
@@ -502,16 +495,16 @@ class TestCaseRepositorySerializer(ModelSerializer):
                 raise serializers.ValidationError(
                     {"product_category_id": "只有模板用例库可以选择产品模板。"}
                 )
-            workspace = self.context.get("workspace")
-            if workspace is not None and product_category.workspace_id != workspace.id:
+            # 拿不到工作区（调用方漏传 context）时一律拒绝，不能放过别的工作区的模板
+            workspace = self.context.get("workspace") or getattr(self.instance, "workspace", None)
+            if workspace is None or product_category.workspace_id != workspace.id:
                 raise serializers.ValidationError(
                     {"product_category_id": "只能选择当前工作区内的产品模板。"}
                 )
         return attrs
 
     def create(self, validated_data):
-        if not validated_data.get("product_category"):
-            return super().create(validated_data)
+        # 产品下的用例库：所属产品设置了产品模板时，按模板的用例一级模块建受控根模块
         with transaction.atomic():
             repository = super().create(validated_data)
             seed_repository_root_modules(repository, actor=repository.created_by)

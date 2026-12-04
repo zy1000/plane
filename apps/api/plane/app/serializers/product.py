@@ -2,15 +2,18 @@ import re
 from collections import defaultdict
 from operator import attrgetter
 
+from django.db import transaction
 from rest_framework import serializers
 
 from plane.app.serializers.user import UserLiteSerializer
 from plane.db.models import (
     DataDictionaryItem,
     Product,
+    ProductCategory,
     User,
     WorkspaceMember,
 )
+from plane.utils.product_category import seed_product_root_modules
 from plane.app.permissions.base import _get_user_product_permission_keys, bulk_product_permission_keys
 from plane.utils.content_validator import validate_html_content
 from plane.utils.data_dictionary import PRODUCT_DICTIONARY_FIELD_KEYS, is_project_code_in_dictionary
@@ -22,6 +25,79 @@ from .data_dictionary import DataDictionaryItemLiteSerializer
 # 首位必须是字母，且不含连字符 —— 展示编号是 "{identifier}-{sequence_id}"，
 # 标识里再出现连字符就没法反解（"A-B-1" 有两种读法）。
 IDENTIFIER_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{0,11}$")
+
+
+def _product_template_field():
+    # 产品模板（模型 ProductCategory）：新建必填、存量产品可补选、设置后不可更改，判定在
+    # _validate_product_template。required=False 是为了 PATCH 时可以不传。
+    return serializers.PrimaryKeyRelatedField(
+        source="product_template",
+        queryset=ProductCategory.objects.all(),
+        allow_null=True,
+        required=False,
+    )
+
+
+def _product_template_detail(obj):
+    if not obj.product_template_id:
+        return None
+    return {"id": str(obj.product_template_id), "name": obj.product_template.name}
+
+
+def _validate_product_template(serializer, attrs):
+    """新建必填；已设置的不能改、不能清空；未设置的可以补选。只能选本工作区的模板。"""
+    instance = serializer.instance
+    submitted_key = "product_template_id" in serializer.initial_data
+    if instance is None:
+        if attrs.get("product_template") is None:
+            raise serializers.ValidationError({"product_template_id": ["PRODUCT_TEMPLATE_REQUIRED"]})
+    elif submitted_key:
+        submitted = attrs.get("product_template")
+        submitted_id = getattr(submitted, "id", None)
+        if instance.product_template_id:
+            if submitted_id != instance.product_template_id:
+                raise serializers.ValidationError({"product_template_id": ["PRODUCT_TEMPLATE_LOCKED"]})
+            attrs.pop("product_template", None)
+        elif submitted is None:
+            attrs.pop("product_template", None)
+    template = attrs.get("product_template")
+    workspace = serializer.context.get("workspace")
+    if template is not None and (workspace is None or template.workspace_id != workspace.id):
+        raise serializers.ValidationError({"product_template_id": ["PRODUCT_TEMPLATE_INVALID"]})
+    return attrs
+
+
+class _ProductTemplateSaveMixin:
+    """首次设置产品模板（新建或补选）时，同一事务里按模板建受控的一级模块。"""
+
+    def create(self, validated_data):
+        with transaction.atomic():
+            product = super().create(validated_data)
+            seed_product_root_modules(product, actor=product.created_by)
+        return product
+
+    def update(self, instance, validated_data):
+        template = validated_data.get("product_template")
+        if template is None:
+            return super().update(instance, validated_data)
+        with transaction.atomic():
+            # 先锁产品行再判断「是不是首次设置」：validate 看的是加锁前读到的行，两个人同时给同一个
+            # 产品补选不同模板时，后到的必须看到先到的结果，否则会建出两份模板的受控根。
+            current_id = (
+                Product.objects.select_for_update()
+                .filter(pk=instance.pk)
+                .values_list("product_template_id", flat=True)
+                .first()
+            )
+            if current_id:
+                if current_id != template.id:
+                    raise serializers.ValidationError({"product_template_id": ["PRODUCT_TEMPLATE_LOCKED"]})
+                validated_data.pop("product_template")
+                instance.product_template_id = current_id
+                return super().update(instance, validated_data)
+            product = super().update(instance, validated_data)
+            seed_product_root_modules(product, actor=product.updated_by)
+        return product
 
 
 def _dictionary_item_field():
@@ -41,7 +117,9 @@ class ProductSetLiteSerializer(BaseSerializer):
         read_only_fields = fields
 
 
-class ProductSerializer(BaseSerializer):
+class ProductSerializer(_ProductTemplateSaveMixin, BaseSerializer):
+    product_template_id = _product_template_field()
+    product_template_detail = serializers.SerializerMethodField()
     description_html = serializers.CharField(
         required=False, allow_blank=True, allow_null=True
     )
@@ -170,8 +248,12 @@ class ProductSerializer(BaseSerializer):
             raise serializers.ValidationError("Product code cannot be empty.")
         return code
 
+    def get_product_template_detail(self, obj):
+        return _product_template_detail(obj)
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        attrs = _validate_product_template(self, attrs)
         # 字典值必须属于本工作区、且来自对应的系统字典（阶段字段不能塞一个「产品状态」的值）
         workspace = self.context.get("workspace")
         errors = {}
@@ -261,6 +343,8 @@ class ProductSerializer(BaseSerializer):
             "is_set",
             "product_set",
             "product_set_detail",
+            "product_template_id",
+            "product_template_detail",
             "created_at",
             "updated_at",
             "created_by",
@@ -273,6 +357,7 @@ class ProductSerializer(BaseSerializer):
             "is_set",
             "product_set",
             "product_set_detail",
+            "product_template_detail",
             "owner_detail",
             "reviewer_details",
             "stage_detail",
@@ -303,7 +388,7 @@ _DATETIME = serializers.DateTimeField()
 
 # 列表行里不输出、改放进公共表的字段
 PRODUCT_LIST_SHARED_FIELDS = frozenset(
-    {"reviewer_details", "my_permission_keys", "product_set_detail"}
+    {"reviewer_details", "my_permission_keys", "product_set_detail", "product_template_detail"}
     | {f"{field}_detail" for field in (*_USER_FIELDS, *PRODUCT_DICTIONARY_FIELD_KEYS)}
 )
 
@@ -332,6 +417,7 @@ _PRODUCT_LIST_ROW_GETTERS = {
     "logo_props": attrgetter("logo_props"),
     "is_set": attrgetter("is_set"),
     "product_set": attrgetter("product_set_id"),
+    "product_template_id": attrgetter("product_template_id"),
     "created_at": lambda product: _DATETIME.to_representation(product.created_at),
     "updated_at": lambda product: _DATETIME.to_representation(product.updated_at),
     "created_by": attrgetter("created_by_id"),
@@ -398,7 +484,9 @@ def build_product_list_payload(products, user):
 # ---------------------------------------------------------------------------
 
 
-class ProductSetSerializer(BaseSerializer):
+class ProductSetSerializer(_ProductTemplateSaveMixin, BaseSerializer):
+    product_template_id = _product_template_field()
+    product_template_detail = serializers.SerializerMethodField()
     description_html = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     owner = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False)
     owner_detail = UserLiteSerializer(source="owner", read_only=True)
@@ -411,6 +499,10 @@ class ProductSetSerializer(BaseSerializer):
     validate_owner = ProductSerializer.validate_owner
     validate_description_html = ProductSerializer.validate_description_html
     get_my_permission_keys = ProductSerializer.get_my_permission_keys
+    get_product_template_detail = ProductSerializer.get_product_template_detail
+
+    def validate(self, attrs):
+        return _validate_product_template(self, super().validate(attrs))
 
     # 项目代号必填、取自 project_code 字典（存 label）：前端加入产品、关联项目时默认按它筛选候选，后端不要求对方代号相同。
     # 值没变就不查，免得存量产品集（code 是名称的副本）改不了别的字段；前端编辑弹窗会强制补选。
@@ -439,6 +531,8 @@ class ProductSetSerializer(BaseSerializer):
             "owner",
             "owner_detail",
             "logo_props",
+            "product_template_id",
+            "product_template_detail",
             "created_at",
             "updated_at",
             "created_by",
@@ -449,6 +543,7 @@ class ProductSetSerializer(BaseSerializer):
             "id",
             "workspace",
             "owner_detail",
+            "product_template_detail",
             "created_at",
             "updated_at",
             "created_by",

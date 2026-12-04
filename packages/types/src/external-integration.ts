@@ -78,6 +78,12 @@ export type TExternalIntegrationProductSyncSummary = {
   remote_missing: number;
   product_owner_unmatched: number;
   project_lead_unmatched: number;
+  /** 远端产品大类在本地没有同名产品模板，本次新建的模板数 */
+  product_template_added: number;
+  /** 本次关联上产品模板的产品数（新建的 + 存量首次关联的） */
+  product_template_bound: number;
+  /** 本地已有模板且与远端产品大类不一致（模板设置后不可更改，保持本地） */
+  product_template_conflict: number;
   dictionary_added: { category: string[]; status: string[]; project_code: string[] };
   details: {
     local_renamed: { field: "identifier" | "name"; from: string; to: string }[];
@@ -85,6 +91,8 @@ export type TExternalIntegrationProductSyncSummary = {
     remote_missing: string[];
     unmatched_people: { employee_id: string; name: string; owner: number; project_lead: number }[];
     unmatched_values: Record<string, string[]>;
+    product_template_added: string[];
+    product_template_conflict: { name: string; identifier: string; local: string; remote: string }[];
   };
   pages: number;
 };

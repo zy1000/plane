@@ -54,6 +54,7 @@ from plane.utils.requirement import (
     soft_delete_requirement_references,
     source_display_id_map,
 )
+from plane.utils.product_category import TEMPLATE_MISMATCH_CODE
 from plane.utils.requirement_scope import origin_identifier_map
 from plane.utils.requirement_module import (
     expand_requirement_module_subtree_ids,
@@ -981,6 +982,21 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     {"error": "Requirement library not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
+            mismatch = self.library_import_error(owner, library)
+            if mismatch is not None:
+                return Response(
+                    {"error": mismatch, "code": TEMPLATE_MISMATCH_CODE},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            module_id = serializer.validated_data.get("module_id")
+            module_filter = module_scope_filter(owner)
+            if module_id and (
+                module_filter is None
+                or not RequirementModule.objects.filter(id=module_id, **module_filter).exists()
+            ):
+                return Response(
+                    {"error": "目标模块不存在。"}, status=status.HTTP_400_BAD_REQUEST
+                )
 
             duplicates = self._already_imported_item_ids(
                 layer, library, serializer.validated_data["item_ids"]
@@ -995,6 +1011,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     actor=request.user,
                     before_id=serializer.validated_data.get("before_id"),
                     after_id=serializer.validated_data.get("after_id"),
+                    module_id=module_id,
                 )
             except ValueError as exc:
                 return Response(
@@ -1027,4 +1044,8 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
 
     def resolve_library(self, library_id):
         """导入源标准库；只有产品需求的入口支持导入。"""
+        return None
+
+    def library_import_error(self, owner, library):
+        """导入配对的闸门：不能导入时返回错误文案（产品需求入口按产品模板配对）。"""
         return None

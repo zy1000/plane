@@ -22,8 +22,11 @@ const sortCategories = (categories: TProductCategory[]) =>
  *
  * 模块的增删改排后端都返回整个分类，这里直接替换那一条；排序先乐观改本地，失败回滚。
  * workspaceSlug 传 undefined 时不拉（弹窗关着时）。
+ * optionsOnly：只读的精简列表（名称 + 一级模块），工作区成员都能读；产品侧选模板、读本产品模板用它，
+ * 模板中心的维护页用完整列表（要模板库权限）。
  */
-export const useProductCategories = (workspaceSlug: string | undefined) => {
+export const useProductCategories = (workspaceSlug: string | undefined, options?: { optionsOnly?: boolean }) => {
+  const optionsOnly = options?.optionsOnly ?? false;
   const [categories, setCategories] = useState<TProductCategory[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug));
   const [isMutating, setIsMutating] = useState(false);
@@ -44,7 +47,7 @@ export const useProductCategories = (workspaceSlug: string | undefined) => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await service.list(workspaceSlug);
+      const response = optionsOnly ? await service.listOptions(workspaceSlug) : await service.list(workspaceSlug);
       setCategories(sortCategories(response));
       return response;
     } catch (requestError) {
@@ -53,7 +56,7 @@ export const useProductCategories = (workspaceSlug: string | undefined) => {
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceSlug]);
+  }, [optionsOnly, workspaceSlug]);
 
   useEffect(() => {
     void fetchCategories().catch(() => undefined);

@@ -44,6 +44,14 @@ export type TProduct = {
   /** 所属产品集（一个产品最多属于一个）。只读，加入 / 移出走产品集的「产品」页签 */
   product_set: string | null;
   product_set_detail: TProductSetLite | null;
+  /**
+   * 产品模板（模板中心「产品模板」）：需求模块树与产品下各用例库的一级模块由它统一维护、实时跟随；
+   * 导入时只能选同模板的库。新建必填，存量产品可为空、编辑时补选，设置后不可更改。
+   * 与上面的 category（字典「产品类别」）无关。
+   */
+  product_template_id: string | null;
+  /** 详情接口才有；列表接口不带（按 id 到产品模板列表里取名称） */
+  product_template_detail?: TProductTemplateLite | null;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -53,6 +61,25 @@ export type TProduct = {
 };
 
 export type TProductSetLite = Pick<TProduct, "id" | "name" | "identifier" | "logo_props">;
+
+export type TProductTemplateLite = { id: string; name: string };
+
+/** 存量产品补选产品模板前的影响预览：GET /products/<id>/product-template-preview/?product_template_id= */
+export type TProductTemplatePreview = {
+  requirement: {
+    /** 模板里有、产品第一层没有，将新建 */
+    create: string[];
+    /** 产品第一层已有同名，将转为受控（内容保留） */
+    adopt: string[];
+    /** 产品第一层里不在模板中，保持不变 */
+    keep: string[];
+  };
+  case: {
+    /** 模板的用例一级模块，产品下每个用例库各建一份 */
+    modules: string[];
+    repository_count: number;
+  };
+};
 
 /** 产品集列表行：GET /product-sets/。汇总数字只有列表接口给，增改接口的返回里没有 */
 export type TProductSet = Pick<
@@ -71,6 +98,8 @@ export type TProductSet = Pick<
   | "created_by"
   | "updated_by"
   | "my_permission_keys"
+  | "product_template_id"
+  | "product_template_detail"
 > & {
   /** 集内产品（按当前用户的产品可见范围），列表里挂在产品集下面当子行 */
   products: TProductSetListMember[];
@@ -93,6 +122,8 @@ export type TProductSetPayload = {
   code: string;
   owner?: string;
   description_html?: string | null;
+  /** 产品模板：新建必填，设置后不可更改 */
+  product_template_id?: string | null;
 };
 
 /** 产品集「产品」页签的一行：GET /product-sets/<id>/products/ */
@@ -128,6 +159,8 @@ export type TCreateProductPayload = {
   o_phase_close_date?: string | null;
   v_phase_close_date?: string | null;
   logo_props?: TLogoProps;
+  /** 产品模板：新建必填；更新时只有原来为空才能补选，设置后不可更改 */
+  product_template_id?: string | null;
 };
 
 export type TUpdateProductPayload = Partial<TCreateProductPayload>;

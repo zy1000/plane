@@ -37,6 +37,7 @@ import { CasesSearchInput } from "./cases-search";
 import { CaseModuleService } from "@/services/qa";
 import UpdateModal from "./update-modal";
 import { useQueryParams } from "@/hooks/use-query-params";
+import { useRepositoryProductTemplate } from "@/hooks/store/use-repository-product-template";
 import { CaseService as ReviewApiService } from "@/services/qa/review.service";
 import {
   formatDateTime,
@@ -157,8 +158,13 @@ export type TRepositoryCasesViewProps = {
   renderTree?: (slot: TCaseModuleTreeSlot) => ReactNode;
   toolbarPortalEl?: HTMLElement | null; // 传入后搜索/筛选/操作按钮挂到页头右侧
   onAllTotalChange?: (total: number | undefined) => void; // 库内用例总数变化时通知外壳（产品页的实体栏显示）
-  /** 模板库绑了产品模板时传模板名：第一层由产品模板统一维护（不传时行为不变） */
+  /**
+   * 受控第一层说明里显示的产品模板名。产品下的用例库跟随所属产品的产品模板（后端模块带 locked），
+   * 不传时本组件按用例库所属产品自己取；模板库不受控。
+   */
   lockedRootCategoryName?: string;
+  /** 「从模板导入」空态里的「设置产品模板」按钮（产品入口传；项目入口不传则不显示按钮） */
+  onSetProductTemplate?: () => void;
   /** 项目入口传：新建用例 / 从模板导入时所属产品 / 测试库可改（关联产品及各自用例库），建好或导入后 onCreated 刷新树上的库计数 */
   createScope?: { groups: TScopeProductGroup[]; onCreated?: () => void };
   /*
@@ -183,6 +189,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     onAllTotalChange,
     mode = "product",
     lockedRootCategoryName,
+    onSetProductTemplate,
     createScope,
     setMembers,
     referenceProductId,
@@ -201,6 +208,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const routeProjectId = routeProjectIdParam ? String(routeProjectIdParam) : undefined;
   const { updateQueryParams } = useQueryParams();
   const workspaceSlugString = String(workspaceSlug || "");
+  // 产品下的用例库：第一层由所属产品的产品模板统一维护，说明文案要模板名
+  const { template: repositoryTemplate } = useRepositoryProductTemplate(
+    workspaceSlugString || undefined,
+    isTemplateMode ? null : repositoryId
+  );
+  const lockedTemplateName =
+    lockedRootCategoryName ?? (repositoryTemplate?.case_modules.length ? repositoryTemplate.name : undefined);
   // 模板模式走工作区级模板权限（与后端 workspace.case_template.* 口径一致）；
   // 产品下的用例暂不细分权限（等权限重构），工作区成员都可操作
   const { canViewCaseTemplates, canManageCaseTemplates, canImportExportCaseTemplates } =
@@ -612,18 +626,18 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     return typeof c === "number" ? c : undefined;
   };
 
-  // 受控的只有第一层（后端 locked），只看根节点。只在模板库生效，直接认模块数据，
-  // 不等库详情返回（模板名只用于说明文案）
+  // 受控的只有第一层（后端 locked：产品下的用例库、所属产品设置了产品模板），只看根节点。
+  // 直接认模块数据，不等产品模板返回（模板名只用于说明文案）
   const lockedRootKeys = useMemo(
-    () =>
-      new Set<string>(isTemplateMode ? modules.filter((m: any) => m?.locked).map((m: any) => String(m.id)) : []),
-    [modules, isTemplateMode]
+    () => new Set<string>(modules.filter((m: any) => m?.locked).map((m: any) => String(m.id))),
+    [modules]
   );
-  const isRootLocked = lockedRootKeys.size > 0 || Boolean(lockedRootCategoryName);
+  // 产品模板有用例一级模块时不能再建第一层（后端同样拦）；模板的用例清单还是空的就不锁
+  const isRootLocked = lockedRootKeys.size > 0 || Boolean(lockedTemplateName);
   const lockedRootNote = !isRootLocked
     ? ""
-    : lockedRootCategoryName
-      ? t("product_categories.locked_root_note", { name: lockedRootCategoryName })
+    : lockedTemplateName
+      ? t("product_categories.locked_root_note", { name: lockedTemplateName })
       : t("product_categories.locked_root_note_unnamed");
 
   const treeNodes = useMemo<TModuleTreeNode[]>(() => {
@@ -1375,6 +1389,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           productId={productId}
           scopeGroups={createScope?.groups}
           defaultModule={selectedDefaultModule}
+          onSetProductTemplate={onSetProductTemplate}
           onSuccess={() => {
             fetchModules();
             fetchCases(1, pageSize, filters);

@@ -38,6 +38,8 @@ type Props = {
   className?: string;
   /** 把产品负责人放进「团队」区，与项目/测试负责人同一套控件 */
   ownerField?: ReactNode;
+  /** 「分类」区的第一项（产品模板），状态由调用方自己管 */
+  classificationLeadField?: ReactNode;
 };
 
 const TEXT_FIELDS = ["model_number", "external_model"] as const;
@@ -68,6 +70,7 @@ export const ProductExtendedFields = observer(function ProductExtendedFields(pro
     missingRequiredFields,
     className,
     ownerField,
+    classificationLeadField,
   } = props;
   const { t } = useTranslation();
   // 一次拉全量字典给 7 个下拉（6 个 FK + 项目代号）共用；查看态不请求
@@ -317,7 +320,10 @@ export const ProductExtendedFields = observer(function ProductExtendedFields(pro
         t("workspace_products.extended.classification"),
         <>
           {renderDictionaryEmptyBanners(CLASSIFICATION_FIELDS)}
-          <div className={gridClass}>{dictionaryFields(CLASSIFICATION_FIELDS)}</div>
+          <div className={gridClass}>
+            {classificationLeadField}
+            {dictionaryFields(CLASSIFICATION_FIELDS)}
+          </div>
         </>
       )}
       {group(

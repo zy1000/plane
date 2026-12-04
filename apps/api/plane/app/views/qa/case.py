@@ -58,6 +58,7 @@ from plane.utils.paginator import CustomPaginator
 from plane.utils.product_category import (
     CaseModuleRootLocked,
     case_locked_root_names,
+    case_repository_template,
     case_root_lock_message,
     case_root_missing_message,
 )
@@ -92,15 +93,16 @@ def get_or_create_case_module(repository_id, name, parent, repository=None):
         "deleted_at__isnull": True,
     }
     if parent is None:
-        # 绑定产品模板的模板库：第一层只能命中已有的受控模块，不能新建（导入 / 复制共用这道关）
+        # 受产品模板控制的用例库（所属产品设置了产品模板）：第一层只能命中已有的一级模块，
+        # 不能新建（导入 / 复制共用这道关）
         if repository is None:
             repository = (
-                TestCaseRepository.objects.select_related("product_category")
+                TestCaseRepository.objects.select_related("product__product_template")
                 .filter(pk=repository_id)
                 .first()
             )
-        if repository is not None and repository.product_category_id:
-            module = CaseModule.objects.filter(**lookup, category_module__isnull=False).first()
+        if case_repository_template(repository) is not None:
+            module = CaseModule.objects.filter(**lookup).order_by("created_at", "id").first()
             if module is None:
                 raise CaseModuleRootLocked(case_root_missing_message(repository, name))
             return module
@@ -1731,7 +1733,7 @@ class CaseAPI(BaseViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product', 'product_category'),
+            TestCaseRepository.objects.select_related('product__product_template'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
         # 逐行目标库与「模块列留空」的默认模块，规则见 case_import_target
@@ -1865,7 +1867,7 @@ class CaseAPI(BaseViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product', 'product_category'),
+            TestCaseRepository.objects.select_related('product__product_template'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
         target_resolver = CaseImportTargetResolver(request, slug, repository)
@@ -2192,8 +2194,8 @@ class CaseModuleView(BaseViewSet):
             target_repository = get_object_or_404(
                 TestCaseRepository, id=target_repository_id, workspace__slug=slug
             )
-            # 绑定产品模板的库：第一层由产品模板统一维护，不能复制成新的一级模块
-            if target_repository.product_category_id:
+            # 受产品模板控制的库：第一层由产品模板统一维护，不能复制成新的一级模块
+            if case_repository_template(target_repository) is not None:
                 raise CaseModuleRootLocked(case_root_lock_message(target_repository))
 
         # 检查目标库同级下是否已存在同名模板

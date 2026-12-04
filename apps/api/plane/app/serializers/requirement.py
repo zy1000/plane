@@ -1255,6 +1255,8 @@ class RequirementImportSerializer(serializers.Serializer):
     )
     before_id = serializers.UUIDField(required=False, allow_null=True)
     after_id = serializers.UUIDField(required=False, allow_null=True)
+    # 导入到哪个产品模块（产品页左侧当前选中的）；空 = 未归类。库里的模块结构不带过来
+    module_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs.get("before_id") and attrs.get("after_id"):

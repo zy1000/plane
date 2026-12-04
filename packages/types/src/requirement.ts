@@ -403,13 +403,13 @@ export type TCreateRequirementLibraryPayload = {
   identifier: string;
   requirement_type_id: string;
   description?: string;
-  /** 可为 null（不选分类）；创建后不可更换 */
+  /** 产品模板：可为 null（不选）、可改；只用于导入配对（产品只能导入同模板的库） */
   product_category_id?: string | null;
 };
 
 /** requirement_type_id 创建后不可变——换类型会让库内已填数据全部失效 */
 export type TUpdateRequirementLibraryPayload = Partial<
-  Pick<TRequirementLibrary, "name" | "identifier" | "description" | "is_active">
+  Pick<TRequirementLibrary, "name" | "identifier" | "description" | "is_active" | "product_category_id">
 >;
 
 /** 条目网格的表头：字段来自库所选的需求类型，只读 */
@@ -436,7 +436,7 @@ export type TRequirementModule = {
   sort_order: number;
   /** 子树累加计数（本模块与全部后代下的需求数），与列表 module_id 过滤口径一致 */
   count: number;
-  /** 仅库作用域：true = 来自产品分类的一级模块，库里不能新增同级 / 改名 / 删除 / 挪动 */
+  /** 仅产品作用域：true = 来自产品模板的一级模块，产品里不能新增同级 / 改名 / 删除 / 挪动 */
   locked?: boolean;
   children: TRequirementModule[];
 };
@@ -799,6 +799,8 @@ export type TRequirementImportPayload = {
   item_ids: string[];
   before_id?: string;
   after_id?: string;
+  /** 导入到哪个产品模块（产品页左侧当前选中的）；空 = 未归类。库里的模块结构不带过来 */
+  module_id?: string | null;
 };
 
 /** 一条还没导进目标产品的库条目。module_id 为 null = 未归类 */

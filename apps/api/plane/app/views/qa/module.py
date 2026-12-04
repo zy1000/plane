@@ -26,6 +26,7 @@ from plane.db.models import CaseModule, Product, TestCase
 from plane.utils.case_product_scope import reference_repository, referenced_cases
 from plane.utils.product_category import (
     CaseModuleRootLocked,
+    case_repository_template,
     case_root_lock_message,
     case_root_lock_violation,
 )
@@ -183,7 +184,7 @@ class CaseModuleMoveAPIView(BaseAPIView):
 
         # 产品模板受控的第一层不能移，也不能把模块移到第一层（否则整组重编号会改写受控根的顺序）
         repository = module.repository
-        if repository.product_category_id and (
+        if case_repository_template(repository) is not None and (
             module.category_module_id or target_parent is None
         ):
             raise CaseModuleRootLocked(case_root_lock_message(repository))

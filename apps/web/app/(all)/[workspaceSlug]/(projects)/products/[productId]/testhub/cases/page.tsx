@@ -4,6 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { TProductSet } from "@plane/types";
 import { useProductsContext } from "@/components/products/context";
+import { useSetProductTemplateAction } from "@/components/products/use-set-product-template-action";
 import { RepositoryCasesView } from "@/components/qa/cases/repository-cases-view";
 import { TESTHUB_HEADER_ACTIONS_ID } from "@/components/qa/shared/testhub-header-actions";
 import { qaCaseSetToastWarning } from "@/utils/qa-case-error";
@@ -24,6 +25,11 @@ export default function TestCasesPage() {
    */
   const { products, sets } = useProductsContext();
   const product = products.find((item) => item.id === String(productId || ""));
+  // 「从模板导入」空态里的「设置产品模板」：产品去设置页，产品集打开编辑弹窗
+  const openSetProductTemplate = useSetProductTemplateAction(
+    workspaceSlug ? String(workspaceSlug) : undefined,
+    productId ? String(productId) : undefined
+  );
   const isProductSet = Boolean(product?.is_set);
   const parentSet = isProductSet ? null : (product?.product_set_detail ?? null);
   const setMembers = useMemo<TProductSet["products"] | undefined>(
@@ -113,6 +119,8 @@ export default function TestCasesPage() {
       />
       <div className="min-h-0 flex-1">
         <RepositoryCasesView
+          // 产品模板从无到有（产品集在本页的编辑弹窗里补选）：整块重建，模块树与受控状态按新模板重新取
+          key={product?.product_template_id ?? "no-product-template"}
           workspaceSlug={String(workspaceSlug || "")}
           productId={String(productId || "")}
           repositoryId={repositoryId}
@@ -122,6 +130,7 @@ export default function TestCasesPage() {
           setMembers={setMembers}
           referenceProductId={parentSet ? String(productId || "") : undefined}
           reference={reference}
+          onSetProductTemplate={openSetProductTemplate}
         />
       </div>
     </div>

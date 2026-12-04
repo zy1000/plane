@@ -12,7 +12,7 @@ import { getRequirementTypePath } from "@/components/template-management/require
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { useRequirementTypes } from "@/hooks/store/use-requirement-types";
 import { useRequirementLibrariesContext } from "./context";
-import { ProductCategoryModulesPreview, ProductCategoryReadonly, ProductCategorySelect } from "./product-category-select";
+import { ProductCategorySelect } from "./product-category-select";
 
 type TFieldErrors = {
   name?: string;
@@ -25,7 +25,8 @@ type TFieldErrors = {
  * 标准库的创建 / 编辑弹窗，挂在 libraries 路由的 layout 里，列表页与条目页共用。
  *
  * 创建与编辑走同一张表单：name / identifier / description 两边都可改；
- * requirement_type 与 product_category 只在创建时可选，编辑时只读展示（后端 validate 也会拒绝改动）。
+ * requirement_type 只在创建时可选，编辑时只读展示（后端 validate 也会拒绝改动）；
+ * product_category（产品模板）只用于导入配对，新建、编辑都可改。
  */
 export function RequirementLibraryFormModal() {
   const { t } = useTranslation();
@@ -49,11 +50,11 @@ export function RequirementLibraryFormModal() {
   const [requirementTypeId, setRequirementTypeId] = useState("");
   const [productCategoryId, setProductCategoryId] = useState<string | null>(null);
   const [errors, setErrors] = useState<TFieldErrors>({});
-  // 只在创建弹窗打开时拉分类：编辑时分类只读，库上自带名称
+  // 弹窗打开时拉产品模板列表（新建、编辑都能选）
   const { categories: productCategories, isLoading: isProductCategoriesLoading } = useProductCategories(
-    isOpen && !isEditMode ? workspaceSlug : undefined
+    isOpen ? workspaceSlug : undefined,
+    { optionsOnly: true }
   );
-  const selectedProductCategory = productCategories.find((category) => category.id === productCategoryId) ?? null;
 
   const handleClose = () => {
     setIsCreateModalOpen(false);
@@ -111,6 +112,7 @@ export function RequirementLibraryFormModal() {
           name: normalizedName,
           identifier,
           description: description.trim(),
+          product_category_id: productCategoryId,
         });
         handleClose();
         setToast({
@@ -309,21 +311,16 @@ export function RequirementLibraryFormModal() {
               <span className="mb-1.5 flex items-center text-12 font-medium text-secondary">
                 {t("requirement_libraries.fields.product_category")}
               </span>
-              {libraryToEdit ? (
-                <ProductCategoryReadonly category={libraryToEdit.product_category_detail} />
-              ) : (
-                <ProductCategorySelect
-                  categories={productCategories}
-                  kind="requirement"
-                  value={productCategoryId}
-                  onChange={(value) => {
-                    setProductCategoryId(value);
-                    if (errors.productCategory) setErrors((current) => ({ ...current, productCategory: undefined }));
-                  }}
-                  disabled={isProductCategoriesLoading}
-                  hasError={Boolean(errors.productCategory)}
-                />
-              )}
+              <ProductCategorySelect
+                categories={productCategories}
+                value={productCategoryId}
+                onChange={(value) => {
+                  setProductCategoryId(value);
+                  if (errors.productCategory) setErrors((current) => ({ ...current, productCategory: undefined }));
+                }}
+                disabled={isProductCategoriesLoading}
+                hasError={Boolean(errors.productCategory)}
+              />
             </div>
           </div>
           {libraryToEdit ? (
@@ -340,8 +337,6 @@ export function RequirementLibraryFormModal() {
           ) : null}
           {errors.productCategory && <p className="mt-1.5 text-11 text-danger-primary">{errors.productCategory}</p>}
         </div>
-        {/* 选了分类：预览库会自动带出的需求一级模块 */}
-        {!isEditMode && <ProductCategoryModulesPreview category={selectedProductCategory} kind="requirement" />}
         {/* 描述 */}
         <label className="block">
           <span className="mb-1.5 flex items-center gap-1.5 text-12 font-medium text-secondary">

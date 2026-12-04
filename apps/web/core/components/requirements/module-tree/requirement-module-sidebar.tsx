@@ -53,7 +53,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
-/** markLocked：库绑了产品分类时，来自分类的一级模块换锁形文件夹图标，且不可拖动 */
+/** markLocked：产品设置了产品模板时，来自模板的一级模块换锁形文件夹图标，且不可拖动 */
 const toTreeNodes = (list: TRequirementModule[], markLocked: boolean): TModuleTreeNode[] =>
   list.map((item) => {
     const locked = markLocked && Boolean(item.locked);
@@ -82,8 +82,8 @@ type TProps = {
   /** 无写权限的成员仍可按模块过滤，只是没有增删改入口 */
   readonly?: boolean;
   /**
-   * 标准库绑了产品分类时传分类名：第一层模块由分类统一维护，树头不再能建一级模块，
-   * locked 节点只能建子模块（产品页不传，行为不变）。
+   * 产品设置了产品模板时传模板名：第一层模块由产品模板统一维护，树头不再能建一级模块，
+   * locked 节点只能建子模块（标准库页不传，库的第一层自由维护）。
    */
   lockedRootCategoryName?: string;
   /** 拖动模块成功后回调：选中的模块子树可能变了，页面据此重拉右侧列表 */
@@ -245,7 +245,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
     const targetParentId =
       position === "into" ? (targetKey === MODULE_TREE_ROOT_KEY ? null : targetKey) : parentByKey.get(targetKey);
     if (targetParentId === undefined) return;
-    // 有产品分类的库：第一层由分类维护，不能把模块提到一级，也不能在一级之间排序
+    // 设置了产品模板的产品：第一层由模板维护，不能把模块提到一级，也不能在一级之间排序
     if (isRootLocked && targetParentId === null) {
       setToast({
         type: TOAST_TYPE.ERROR,
@@ -287,7 +287,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
           ]
         : []),
     ];
-    // 来自产品分类的一级模块：只能往下建，改名 / 删除要去分类里做
+    // 来自产品模板的一级模块：只能往下建，改名 / 删除要去产品模板里做
     if (lockedKeys.has(node.key)) {
       return [
         ...addChildItems,

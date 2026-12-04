@@ -27,10 +27,12 @@ import { RequirementGrid, type TRequirementGridHandle } from "@/components/requi
 import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
 import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { useProductRequirements } from "@/hooks/store/use-product-requirements";
+import { useProductTemplate } from "@/hooks/store/use-product-template";
 import { useRequirementModules } from "@/hooks/store/use-requirement-modules";
 import { useRequirementBaselines } from "@/hooks/store/use-requirement-baselines";
 import { useRequirementApprovalInbox, useRequirementChangeRequests } from "@/hooks/store/use-requirement-changes";
 import { useProductsContext } from "../context";
+import { useSetProductTemplateAction } from "../use-set-product-template-action";
 import { useProductMemberCandidates } from "../use-product-member-candidates";
 import { RequirementBaselinesTab } from "./baseline/requirement-baselines-tab";
 import { RequirementChangesTab } from "./change/requirement-changes-tab";
@@ -39,6 +41,7 @@ import { ApprovalInboxModal } from "./approval/approval-inbox-modal";
 import { SubmitReviewModal } from "./approval/submit-review-modal";
 import { useRequirementApprovalActions } from "./approval/use-requirement-approval-actions";
 import { RequirementImportFromLibraryModal } from "./import-from-library-modal";
+import { findModuleNamePath } from "./import-library-tree";
 import { RequirementCreateActions } from "./requirement-create-actions";
 import {
   DEFAULT_VIEW_KEY,
@@ -100,6 +103,13 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
    */
   const { products, sets } = useProductsContext();
   const product = products.find((item) => item.id === productId);
+  // 产品模板：需求模块树第一层由它统一维护（受控根带 locked），导入时只列同模板的标准库；
+  // 模板还没有需求一级模块时第一层不锁，产品照常自己建（后端同口径）
+  const { template: productTemplate, isLoading: isProductTemplateLoading } = useProductTemplate(
+    workspaceSlug,
+    product?.product_template_id
+  );
+  const openSetProductTemplate = useSetProductTemplateAction(workspaceSlug, productId);
   const isProductSet = Boolean(product?.is_set);
   const parentSet = isProductSet ? null : (product?.product_set_detail ?? null);
   const setMembers = useMemo<TProductSet["products"]>(
@@ -183,6 +193,11 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
         : toAssignableModuleId(selectedModuleId),
     [moduleStore.referenced, selectedModuleId]
   );
+  /** 导入弹窗底栏「导入到」：当前可挂的模块从根到自身的名称路径（空 = 未归类） */
+  const assignableModulePath = useMemo(
+    () => findModuleNamePath(moduleStore.modules, assignableModuleId),
+    [moduleStore.modules, assignableModuleId]
+  );
   const syncedModuleRef = useRef(urlModuleId);
 
   useEffect(() => {
@@ -223,6 +238,14 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
   /** 新增 / 删除会改变模块计数与「全部」总数，纯更新不会 */
   const { saveRequirementBatch, deleteRequirements } = store;
   const { refresh: refreshModules } = moduleStore;
+  // 产品模板从无到有（产品集在本页的编辑弹窗里补选）：后端刚按模板建了受控的一级模块，左栏要重新取。
+  // undefined = 产品还没加载出来，不算「原来没有」
+  const previousTemplateIdRef = useRef<string | null | undefined>(product?.product_template_id);
+  useEffect(() => {
+    const next = product?.product_template_id;
+    if (previousTemplateIdRef.current === null && next) void refreshModules().catch(() => undefined);
+    previousTemplateIdRef.current = next;
+  }, [product?.product_template_id, refreshModules]);
   const handleBulkSave = useCallback(
     async (payload: TRequirementBatchSavePayload) => {
       const response = await saveRequirementBatch(payload);
@@ -542,6 +565,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
               selectedModuleId={selectedModuleId}
               onSelect={setSelectedModuleId}
               readonly={!canManageModules}
+              lockedRootCategoryName={productTemplate?.modules.length ? productTemplate.name : undefined}
               onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
               referencedGroup={
                 moduleStore.referenced
@@ -742,11 +766,16 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
         shouldPrefetch={shouldPrefetchImport}
         workspaceSlug={workspaceSlug ?? ""}
         productId={productId ?? ""}
+        productTemplate={productTemplate}
+        isTemplateLoading={!product || isProductTemplateLoading}
+        targetModuleId={assignableModuleId}
+        targetModulePath={assignableModulePath}
+        onSetTemplate={openSetProductTemplate}
         isMutating={store.isMutating}
         onClose={() => setIsImportOpen(false)}
         onImport={async (payloads) => {
           const responses = await store.importFromLibraries(payloads);
-          // 导入会按名称路径映射/新建产品模块，左栏要跟上
+          // 导入的需求平铺挂到当前选中的模块，左栏的模块计数要跟上
           void refreshModules().catch(() => undefined);
           if (!responses.length) return responses;
           /*

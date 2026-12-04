@@ -6,6 +6,7 @@ import type {
   TProduct,
   TProductOverview,
   TProductSetLite,
+  TProductTemplatePreview,
   TUpdateProductPayload,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
@@ -86,6 +87,8 @@ const PRODUCT_PATCH_FIELDS = [
   "external_model",
   "o_phase_close_date",
   "v_phase_close_date",
+  // 产品模板：只有存量产品补选时才会带上（设置后不可更改）
+  "product_template_id",
 ] as const satisfies readonly (keyof TUpdateProductPayload)[];
 
 export class ProductService extends APIService {
@@ -145,6 +148,21 @@ export class ProductService extends APIService {
       PRODUCT_PATCH_FIELDS.filter((key) => payload[key] !== undefined).map((key) => [key, payload[key]])
     );
     return this.patch(`/api/workspaces/${workspaceSlug}/products/${productId}/`, body)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 存量产品补选产品模板前的影响预览：将新建 / 转为受控 / 保持不变的一级模块（产品集同用） */
+  async getProductTemplatePreview(
+    workspaceSlug: string,
+    productId: string,
+    productTemplateId: string
+  ): Promise<TProductTemplatePreview> {
+    return this.get(`/api/workspaces/${workspaceSlug}/products/${productId}/product-template-preview/`, {
+      params: { product_template_id: productTemplateId },
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

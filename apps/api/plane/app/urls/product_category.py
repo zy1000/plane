@@ -7,6 +7,7 @@ from plane.app.views.product_category import (
     ProductCategoryModuleDetailEndpoint,
     ProductCategoryModuleEndpoint,
     ProductCategoryModuleReorderEndpoint,
+    ProductCategoryOptionsEndpoint,
     ProductCategoryReorderEndpoint,
 )
 
@@ -17,6 +18,12 @@ urlpatterns = [
         name="product-categories",
     ),
     # 静态段排在 <uuid> 之前
+    # 选产品模板用的精简列表（工作区成员可读，不含在用产品 / 库）
+    path(
+        "workspaces/<str:slug>/product-categories/options/",
+        ProductCategoryOptionsEndpoint.as_view(),
+        name="product-category-options",
+    ),
     path(
         "workspaces/<str:slug>/product-categories/reorder/",
         ProductCategoryReorderEndpoint.as_view(),

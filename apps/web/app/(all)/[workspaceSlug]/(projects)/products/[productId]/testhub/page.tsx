@@ -12,6 +12,7 @@ import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { RequirementModuleSidebar, type TModuleSidebarStore } from "@/components/requirements/module-tree";
 import { buildRepositoryModulePathMap, useCaseRepositoryModules } from "@/hooks/store/use-case-repository-modules";
+import { useProductTemplate } from "@/hooks/store/use-product-template";
 import { RepositoryService } from "@/services/qa/repository.service";
 import { Space, Table, Tag, Input, Button, Modal, message, Tooltip } from "antd";
 import { SearchOutlined, EditOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
@@ -93,7 +94,13 @@ export default function TestManagementHomePage() {
    * 多「来源」列和「全部 / 自有 / 引用」分段；引用的库只读（不能编辑 / 删除），点进去只看本产品引用的用例。
    */
   const { products } = useProductsContext();
-  const parentSet = products.find((item) => item.id === String(productId || ""))?.product_set_detail ?? null;
+  const currentProduct = products.find((item) => item.id === String(productId || ""));
+  const parentSet = currentProduct?.product_set_detail ?? null;
+  // 新建用例库时展示产品模板带入的用例一级模块
+  const { template: productTemplate } = useProductTemplate(
+    workspaceSlug ? String(workspaceSlug) : undefined,
+    currentProduct?.product_template_id
+  );
   const [source, setSource] = useState<TRequirementSource | undefined>(undefined);
   const [sourceCounts, setSourceCounts] = useState<{ own: number; referenced: number } | null>(null);
   const [referenceTotals, setReferenceTotals] = useState<{ repositories: number; cases: number }>({
@@ -547,6 +554,7 @@ export default function TestManagementHomePage() {
                     productId={String(productId || "")}
                     initialValues={editing}
                     modules={moduleStore.modules}
+                    productTemplate={productTemplate}
                     defaultModuleId={
                       selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null
                     }

@@ -129,6 +129,17 @@ class Product(BaseModel):
         verbose_name="所属产品集",
     )
     product_set_joined_at = models.DateTimeField(null=True, blank=True, verbose_name="加入产品集时间")
+    # 产品模板（模板中心「产品模板」，模型名 ProductCategory，与上面字典字段 category「产品类别」无关）：
+    # 本产品需求模块树、产品下各用例库的第一层由它统一维护并实时跟随，导入时只能选同模板的库，
+    # 规则见 utils.product_category。可空只为存量产品；新建必填（serializer 判），设置后不可更改。
+    product_template = models.ForeignKey(
+        "db.ProductCategory",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="products",
+        verbose_name="产品模板",
+    )
 
     def save(self, *args, **kwargs):
         # 最后一道防线 —— 真正的归一化在 ProductSerializer.validate_identifier，

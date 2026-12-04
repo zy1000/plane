@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Folder, Search, Tag, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import type { TRequirementImportPayload } from "@plane/types";
+import type { TProductCategory, TRequirementImportPayload } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
@@ -13,6 +13,7 @@ import { useImportableLibraryItems } from "@/hooks/store/use-importable-library-
 import { useLibraryItems } from "@/hooks/store/use-library-items";
 import { useLibraryModuleTrees } from "@/hooks/store/use-library-module-trees";
 import { useRequirementLibraries } from "@/hooks/store/use-requirement-libraries";
+import { ProductTemplateEmptyState } from "../product-template-empty-state";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import {
   collectModuleIds,
@@ -28,6 +29,9 @@ import { getSelectionState, useLibraryImportSelection } from "./use-library-impo
 
 /**
  * 从标准库导入条目到产品需求。
+ *
+ * 只列与本产品产品模板相同的标准库（产品没设置产品模板时给空态，引导去设置）；导入的条目
+ * 平铺落到产品页左侧当前选中的模块（底栏「导入到」），库里的模块结构不带过来。
  *
  * 左侧是一棵「需求类型 → 标准库 → 模块」的可勾选树，右侧是当前节点（及其子模块）下的
  * 条目；勾选按 `库 -> 条目 ID` 存在 useLibraryImportSelection 里，切节点不清空，所以
@@ -60,6 +64,16 @@ type TProps = {
    * 库的条目也拉回来，点开时基本是瞬开的。
    */
   shouldPrefetch?: boolean;
+  /** 本产品的产品模板：只列打了这个模板的标准库；null = 产品没设置产品模板（给空态） */
+  productTemplate: TProductCategory | null;
+  /** 产品模板还在取：这段时间按加载中处理，不要闪出「未设置产品模板」 */
+  isTemplateLoading?: boolean;
+  /** 导入到的产品模块（产品页左侧当前选中的）；null = 未归类 */
+  targetModuleId: string | null;
+  /** 目标模块从根到自身的名称路径，底栏「导入到」显示用；空数组 = 未归类 */
+  targetModulePath: string[];
+  /** 空态「设置产品模板」按钮；不传不显示按钮 */
+  onSetTemplate?: () => void;
   onClose: () => void;
   onImport: (payloads: TRequirementImportPayload[]) => Promise<unknown>;
 };
@@ -70,6 +84,11 @@ export const RequirementImportFromLibraryModal = ({
   productId,
   isMutating,
   shouldPrefetch = false,
+  productTemplate,
+  isTemplateLoading = false,
+  targetModuleId,
+  targetModulePath,
+  onSetTemplate,
   onClose,
   onImport,
 }: TProps) => {
@@ -85,7 +104,14 @@ export const RequirementImportFromLibraryModal = ({
   const listRef = useRef<HTMLDivElement>(null);
   const libraryId = activeNode?.libraryId ?? null;
 
-  const { libraries, isLoading: isLibrariesLoading } = useRequirementLibraries(workspaceSlug);
+  const { libraries: allLibraries, isLoading: isAllLibrariesLoading } = useRequirementLibraries(workspaceSlug);
+  // 只能导入与本产品产品模板相同的库（后端同样按模板配对拦截）
+  const templateId = productTemplate?.id ?? null;
+  const libraries = useMemo(
+    () => (templateId ? allLibraries.filter((library) => library.product_category_id === templateId) : []),
+    [allLibraries, templateId]
+  );
+  const isLibrariesLoading = isAllLibrariesLoading || isTemplateLoading;
   // 树上每个节点的可导条数与「勾节点」的 id 都来自这里；跟条目列表一样只在有意打开时才拉
   const {
     itemsByLibrary,
@@ -249,7 +275,8 @@ export const RequirementImportFromLibraryModal = ({
   };
 
   const handleImport = async () => {
-    const payloads = selection.toPayloads();
+    // 全部平铺落到产品页左侧当前选中的模块（null = 未归类）
+    const payloads = selection.toPayloads().map((payload) => ({ ...payload, module_id: targetModuleId }));
     if (!payloads.length) return;
     setError(null);
     try {
@@ -275,7 +302,52 @@ export const RequirementImportFromLibraryModal = ({
   const nodeCaption = activeModulePath.length
     ? [activeLibrary?.name ?? "", ...activeModulePath.slice(0, -1)].join(" / ")
     : (activeLibrary?.requirement_type_detail?.name ?? "");
-  const shownSources = selectionSources.slice(0, 3);
+  const targetLabel = targetModulePath.length
+    ? targetModulePath.join(" › ")
+    : t("requirement_modules.unassigned");
+
+  // 没设置产品模板 / 模板下没有标准库：整个弹窗只剩一块空态
+  if (!isLibrariesLoading && !libraries.length) {
+    const noTemplate = !productTemplate;
+    return (
+      <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.CENTER} width={EModalWidth.XXL}>
+        <div className="flex h-[60px] shrink-0 items-center gap-3 border-b border-subtle pr-5 pl-6">
+          <h2 className="min-w-0 flex-1 truncate text-16 font-semibold text-primary">
+            {t("workspace_products.requirements.import_modal.title")}
+          </h2>
+          <button
+            type="button"
+            className="grid size-8 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
+            onClick={onClose}
+            aria-label={t("close")}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        {noTemplate ? (
+          <ProductTemplateEmptyState
+            title={t("workspace_products.requirements.import_modal.no_template_title")}
+            description={t("workspace_products.requirements.import_modal.no_template_description")}
+            actionLabel={onSetTemplate ? t("workspace_products.requirements.import_modal.set_template") : undefined}
+            onAction={
+              onSetTemplate
+                ? () => {
+                    onClose();
+                    onSetTemplate();
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <ProductTemplateEmptyState
+            title={t("workspace_products.requirements.import_modal.no_template_libraries", {
+              name: productTemplate.name,
+            })}
+          />
+        )}
+      </ModalCore>
+    );
+  }
 
   return (
     <ModalCore
@@ -313,7 +385,24 @@ export const RequirementImportFromLibraryModal = ({
           <div className="flex min-h-0 flex-1">
             {/* 左：需求类型（分组小标题）→ 标准库 → 模块 的可勾选树，常驻 */}
             <aside className="flex w-[296px] shrink-0 flex-col border-r border-subtle">
-              <div className="shrink-0 px-3.5 pt-3.5 pb-1.5">
+              {/* 本产品的产品模板：左侧只列打了这个模板的库 */}
+              <div className="flex h-11 shrink-0 items-center gap-2 border-b border-subtle px-4 text-13">
+                <span className="shrink-0 text-tertiary">
+                  {t("workspace_products.requirements.import_modal.product_template")}
+                </span>
+                {productTemplate && (
+                  <span className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded bg-accent-subtle px-2 font-medium text-accent-primary">
+                    <Tag className="size-3 shrink-0" />
+                    <span className="truncate">{productTemplate.name}</span>
+                  </span>
+                )}
+                {!isLibrariesLoading && (
+                  <span className="ml-auto shrink-0 text-12 text-tertiary">
+                    {t("workspace_products.requirements.import_modal.library_count", { count: libraries.length })}
+                  </span>
+                )}
+              </div>
+              <div className="shrink-0 px-3.5 pt-3 pb-1.5">
                 <label className="flex h-[34px] items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 focus-within:border-accent-strong">
                   <Search className="size-[15px] shrink-0 text-placeholder" />
                   <input
@@ -576,34 +665,43 @@ export const RequirementImportFromLibraryModal = ({
           <div className="flex min-w-0 flex-1 items-center gap-4">
             {error ? (
               <span className="min-w-0 truncate text-13 text-danger-primary">{error}</span>
-            ) : selection.totalCount > 0 ? (
+            ) : (
               <>
-                <span className="shrink-0 text-13 text-primary">
-                  {t("workspace_products.requirements.import_modal.selected_prefix")}
-                  <span className="px-0.5 font-semibold text-accent-primary tabular-nums">{selection.totalCount}</span>
-                  {t("workspace_products.requirements.import_modal.selected_suffix")}
+                {selection.totalCount > 0 && (
+                  <>
+                    <span className="shrink-0 text-13 text-primary">
+                      {t("workspace_products.requirements.import_modal.selected_prefix")}
+                      <span className="px-0.5 font-semibold text-accent-primary tabular-nums">
+                        {selection.totalCount}
+                      </span>
+                      {t("workspace_products.requirements.import_modal.selected_suffix")}
+                    </span>
+                    {view === "browse" && (
+                      <button
+                        type="button"
+                        className="shrink-0 text-13 text-accent-primary hover:underline"
+                        onClick={() => setView("selected")}
+                        disabled={isMutating}
+                      >
+                        {t("workspace_products.requirements.import_modal.view_selected")}
+                      </button>
+                    )}
+                    <span className="h-4 w-px shrink-0 bg-subtle" aria-hidden />
+                  </>
+                )}
+                {/* 导入到产品页左侧当前选中的模块，平铺，不带库里的模块结构 */}
+                <span className="shrink-0 text-13 text-tertiary">
+                  {t("workspace_products.requirements.import_modal.import_to")}
                 </span>
-                {shownSources.length > 0 && (
-                  <span className="min-w-0 truncate text-13 text-tertiary">
-                    {shownSources.map((source) => `${source.name} ${source.itemIds.length}`).join(" · ")}
-                    {selectionSources.length > shownSources.length &&
-                      t("workspace_products.requirements.import_modal.sources_more", {
-                        count: selectionSources.length,
-                      })}
-                  </span>
-                )}
-                {view === "browse" && (
-                  <button
-                    type="button"
-                    className="shrink-0 text-13 text-accent-primary hover:underline"
-                    onClick={() => setView("selected")}
-                    disabled={isMutating}
-                  >
-                    {t("workspace_products.requirements.import_modal.view_selected")}
-                  </button>
-                )}
+                <span
+                  className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-subtle bg-layer-1 px-2.5 text-13 font-medium text-primary"
+                  title={targetLabel}
+                >
+                  <Folder className="size-3.5 shrink-0 text-secondary" />
+                  <span className="truncate">{targetLabel}</span>
+                </span>
               </>
-            ) : null}
+            )}
           </div>
           <div className="flex shrink-0 gap-2">
             <Button variant="secondary" size="xl" onClick={onClose} disabled={isMutating}>

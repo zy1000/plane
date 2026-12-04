@@ -18,7 +18,7 @@
    因此更新走的是「合并而非替换」data：只覆盖表里出现过的列，没出现的列（附件、图片、
    以及已停用的字段）保留原值 —— 否则一次导入就把它们全清空了。
 
-4. **模块列写名称路径**（`A/B` = A 下的子模块 B），与库→产品导入的模块映射同一口径。
+4. **模块列写名称路径**（`A/B` = A 下的子模块 B）。
    模块不是内容，与状态同为旁路轴：新增行随创建载荷挂靠，更新行走 set_requirement_module，
    不 bump version、不受评审中 / 已关闭闸门限制。路径不存在的模块在真正导入时逐级创建，
    校验预览只给提示、不落库。
@@ -1459,6 +1459,8 @@ def parse_rule_value_cell(spec, raw, rule):
         if blocking and not parsed["ok"]:
             return None, "取值规则无法识别，无法填写。"
         return text, None
+    if parsed.get("text"):
+        return text, None
     if parsed.get("rich"):
         return text_to_html(raw), None
 
@@ -1620,7 +1622,7 @@ class RequirementImportResolver:
     ):
         self.scope_identifier = scope_identifier or ""
         self.is_library = is_library
-        # 有产品分类的标准库：第一层只能是分类的一级模块，不能由导入新建
+        # 设置了产品模板的产品：第一层只能是已有的一级模块，不能由导入新建
         # （None = 不受控，见 utils.product_category）
         self.locked_root_names = locked_root_names
         self.locked_category_name = locked_category_name
@@ -2049,8 +2051,8 @@ class RequirementImportResolver:
                 and path[0] not in self.locked_root_names
             ):
                 result.errors.append(
-                    f"「{MODULE_COLUMN_LABEL}」第一层「{path[0]}」不在产品分类"
-                    f"「{self.locked_category_name}」的一级模块中。"
+                    f"「{MODULE_COLUMN_LABEL}」第一层「{path[0]}」不是本产品已有的一级模块"
+                    f"（一级模块由产品模板「{self.locked_category_name}」统一维护）。"
                 )
                 return
             if path not in self.module_id_by_path:

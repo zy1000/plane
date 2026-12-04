@@ -116,7 +116,6 @@ export default function TemplateCaseRepositoryPage() {
           repositoryName={repositoryName}
           mode="template"
           toolbarPortalEl={toolbarHost}
-          lockedRootCategoryName={productCategory?.name}
         />
       </div>
     </>

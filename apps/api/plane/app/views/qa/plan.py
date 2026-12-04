@@ -239,6 +239,8 @@ class RepositoryAPIView(BaseAPIView):
         "workspace__slug": ["exact", "icontains", "in"],
         "name": ["exact", "icontains", "in"],
         "is_template": ["exact"],
+        # 产品「从模板导入」只列与产品同模板的模板库
+        "product_category_id": ["exact"],
     }
     # search 参数在用例库名称与所属产品名称间做 OR 匹配
     search_fields = ["name", "product__name"]
@@ -297,7 +299,11 @@ class RepositoryAPIView(BaseAPIView):
             return error
         repository = get_object_or_404(self.get_queryset(), id=repository_id)
         update_serializer = self.serializer_class(
-            instance=repository, data=request.data, partial=True
+            instance=repository,
+            data=request.data,
+            partial=True,
+            # 产品模板只能选本工作区的，序列化器按它校验
+            context={"workspace": repository.workspace},
         )
         update_serializer.is_valid(raise_exception=True)
         update_serializer.save()
@@ -2350,13 +2356,14 @@ class CaseModuleAPIView(BaseAPIView):
             return error
         # get_queryset 已限本工作区
         targets = self.filter_queryset(self.get_queryset()).all()
-        # 含产品模板受控的第一层就整体拒绝，什么都不删
+        # 含产品模板受控的第一层（产品下的用例库、所属产品设置了产品模板）就整体拒绝，什么都不删
         locked = (
             targets.filter(
                 category_module__isnull=False,
-                repository__product_category__isnull=False,
+                repository__is_template=False,
+                repository__product__product_template__isnull=False,
             )
-            .select_related("repository__product_category")
+            .select_related("repository__product__product_template")
             .first()
         )
         if locked is not None:

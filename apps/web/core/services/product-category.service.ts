@@ -29,6 +29,18 @@ export class ProductCategoryService extends APIService {
       });
   }
 
+  /**
+   * 选产品模板用的精简列表（名称 + 两份一级模块）：工作区成员都能读，不含在用产品、在用库与条目数。
+   * 产品 / 产品集的表单、产品页读本产品的模板都走它 —— 那些人不一定有模板中心的权限。
+   */
+  async listOptions(workspaceSlug: string): Promise<TProductCategory[]> {
+    return this.get(`${this.root(workspaceSlug)}/options/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async create(workspaceSlug: string, payload: TProductCategoryNamePayload): Promise<TProductCategory> {
     return this.post(`${this.root(workspaceSlug)}/`, payload)
       .then((response) => response?.data)

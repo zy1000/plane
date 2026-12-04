@@ -31,8 +31,8 @@ const REASON_KEY: Record<TProductCategoryModuleSkipReason, string> = {
 export function ModuleBulkAddModal({ isOpen, category, kind, onSubmit, onClose }: Props) {
   const { t } = useTranslation();
   const existingModules = getProductCategoryModules(category, kind);
-  // 新模块只同步到跟这份清单的那类库
-  const syncLibraryCount = category.libraries.filter((library) => library.kind === kind).length;
+  // 新模块同步到用该模板的产品（需求清单进需求模块树，用例清单进产品下各用例库）
+  const syncProductCount = category.product_total;
   const [raw, setRaw] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -165,7 +165,7 @@ export function ModuleBulkAddModal({ isOpen, category, kind, onSubmit, onClose }
 
       <div className="flex items-center gap-2 border-t border-subtle px-5 py-3">
         <span className="min-w-0 flex-1 truncate text-12 text-tertiary">
-          {syncLibraryCount > 0 ? t("product_categories.bulk.sync_add", { count: syncLibraryCount }) : null}
+          {syncProductCount > 0 ? t("product_categories.bulk.sync_add", { count: syncProductCount }) : null}
         </span>
         <Button variant="secondary" size="xl" className="px-3" onClick={onClose} disabled={isSubmitting}>
           {t("cancel")}

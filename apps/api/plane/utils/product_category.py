@@ -1,24 +1,25 @@
-"""产品分类 → 标准库受控一级模块的同步规则（实时跟随）。
+"""产品模板 → 产品受控一级模块的同步规则（实时跟随）。
 
-规则（2026-10-28 用户拍板）：
-- 库可选一个产品分类，也可为空；为空的库第一层模块自由维护（存量库全部为空）。
-- 选了分类的库：建库时按分类的一级模块建根模块（``category_module`` 指回分类模块）；
-  之后分类里新增 / 改名 / 排序 / 删除一级模块，所有用该分类的活库同步变化。
-- 库里不能新增、改名、移动、删除第一层，也不能把子模块提成第一层；第一层下面随便建。
-- 删分类模块时，若某个库在对应一级模块下还有子模块或条目，整体拦截（409），
-  不做部分删除。
+模型名仍是 ProductCategory（界面叫「产品模板」），与产品上的字典字段 category「产品类别」无关。
 
-2026-11-02 起模板用例库（``TestCaseRepository`` is_template=True）同样可选产品模板，
-规则与标准库一致：根模块 ``CaseModule.category_module`` 指回分类模块，条目是用例。
-分类载荷与拦截列表里两类库合在一个 ``libraries`` 列表，用 ``kind`` 区分。
+规则（2026-12-03 用户拍板，取代 2026-10-28 起「标准库 / 模板用例库受控」的做法）：
+- 产品选一个产品模板（``Product.product_template``；新建必填，存量产品可为空、在编辑时补选，
+  设置后不可更改）。产品集同产品。
+- 产品的需求模块树：第一层 = 模板的需求一级模块（``RequirementModule.category_module`` 指回
+  模板模块）；产品下每个用例库：第一层 = 模板的用例一级模块（``CaseModule.category_module``）。
+  之后模板里新增 / 改名 / 排序 / 删除一级模块，所有用该模板的产品同步变化。
+- 产品里不能新增、改名、移动、删除受控的第一层，也不能把子模块提成第一层；第一层下面随便建。
+  补选模板前就有的、不在模板里的第一层模块保持原样（仍可改名 / 删除），只是不能再新建第一层。
+- 补选模板时：模板里有、产品里没有的建出来；产品里已有同名的第一层收编为受控（内容保留）。
+- 模板的某份清单（需求 / 用例）还是空的时候，对应的第一层不受控，产品照常自己建（2026-12-04：
+  简道云同步会按产品大类建出空模板，不放开的话这些产品一个模块都建不了）。模板以后加了模块，
+  产品里同名的被收编、其余保持原样，从那时起不能再新建第一层 —— 同「补选模板前就有的第一层」。
+- 删模板模块时，若某个产品在对应一级模块下还有子模块或条目，整体拦截（409），不做部分删除。
+- 标准库 / 模板用例库仍可选产品模板（可改），只用于导入配对：产品只能导入同模板的库。
 
-2026-11-20 起一级模块分两份清单（``ProductCategoryModule.kind``）：需求一级模块只同步到
-标准库，用例一级模块只同步到模板用例库；载荷里分别是 ``modules`` 与 ``case_modules``。
-改名 / 排序 / 删除按 ``category_module`` 外键找库里的根，天然只落到对应那类库。
-
-并发：建库生成根模块与分类的每次写入都先锁分类行（``lock_category``），彼此排队，
-免得「建库读模块列表」和「加模块找在用库」互相看不见对方未提交的数据而漏建根。
-加锁顺序统一为 分类行 → 分类模块行 → 库里的根模块。
+并发：给产品 / 用例库生成根模块与模板的每次写入都先锁模板行（``lock_category``），彼此排队，
+免得「建根读模块列表」和「加模块找在用产品」互相看不见对方未提交的数据而漏建根。
+加锁顺序统一为 模板行 → 模板模块行 → 产品 / 用例库里的根模块。
 """
 
 import uuid
@@ -33,6 +34,7 @@ from rest_framework.exceptions import APIException
 
 from plane.db.models import (
     CaseModule,
+    Product,
     ProductCategory,
     ProductCategoryModule,
     Requirement,
@@ -50,14 +52,65 @@ ROOT_LOCKED_CODE = "REQUIREMENT_MODULE_ROOT_LOCKED"
 CASE_ROOT_LOCKED_CODE = "CASE_MODULE_ROOT_LOCKED"
 CATEGORY_IN_USE_CODE = "PRODUCT_CATEGORY_IN_USE"
 CATEGORY_MODULE_IN_USE_CODE = "PRODUCT_CATEGORY_MODULE_IN_USE"
+TEMPLATE_MISMATCH_CODE = "PRODUCT_TEMPLATE_MISMATCH"
 
-# 库类型与一级模块清单类型用同一组值：哪类库就跟哪份清单
+# 在用库（导入配对用的标签）的类型，与一级模块清单类型同一组值
 LIBRARY_KIND_REQUIREMENT = MODULE_KIND_REQUIREMENT
 LIBRARY_KIND_CASE = MODULE_KIND_CASE
 
+_ORDER = ("sort_order", "created_at", "id")
+
 
 # ---------------------------------------------------------------------------
-# 读：分类列表载荷（模块 + 需求数 + 在用库）
+# 作用域 → 受控时的产品模板
+# ---------------------------------------------------------------------------
+
+
+def _owner_product(owner):
+    """需求作用域 owner（产品，或携带 product 的产品需求句柄）→ 产品；标准库与其他返回 None。"""
+    if owner is None or isinstance(owner, RequirementLibrary):
+        return None
+    if isinstance(owner, Product):
+        return owner
+    product = getattr(owner, "product", None)
+    return product if isinstance(product, Product) else None
+
+
+def requirement_owner_template(owner):
+    """需求模块作用域受控时的产品模板，不受控返回 None（标准库永远不受控；模板还没有需求
+    一级模块时也不受控）。"""
+    product = _owner_product(owner)
+    if product is None or not product.product_template_id:
+        return None
+    if not _template_modules(product.product_template_id, MODULE_KIND_REQUIREMENT).exists():
+        return None
+    return product.product_template
+
+
+def case_repository_template(repository):
+    """用例库受控时的产品模板：产品下的用例库跟随所属产品；模板库不受控，模板还没有用例
+    一级模块时也不受控。"""
+    if repository is None or repository.is_template or not repository.product_id:
+        return None
+    product = repository.product
+    if product is None or not product.product_template_id:
+        return None
+    if not _template_modules(product.product_template_id, MODULE_KIND_CASE).exists():
+        return None
+    return product.product_template
+
+
+def libraries_template_mismatch(product, library_category_id):
+    """导入配对：产品没设置产品模板，或库的产品模板与产品不同，返回错误文案；能导返回 None。"""
+    if not product.product_template_id:
+        return "本产品还没有设置产品模板，设置后才能导入同一产品模板的库。"
+    if library_category_id != product.product_template_id:
+        return f"只能导入产品模板为「{product.product_template.name}」的库。"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 读：模板列表载荷（模块 + 条目数 + 在用产品 + 在用库）
 # ---------------------------------------------------------------------------
 
 
@@ -90,23 +143,23 @@ def _fold_root_stats(modules, item_rows, owner_field):
     return stats, root_meta
 
 
-def _root_stats(library_ids):
-    """标准库：一次取模块、一次按模块聚合需求，内存里沿父链归到根，避免逐模块 COUNT。"""
+def _product_root_stats(product_ids):
+    """产品需求模块：一次取模块、一次按模块聚合需求，内存里沿父链归到根，避免逐模块 COUNT。"""
     modules = list(
-        RequirementModule.objects.filter(library_id__in=library_ids).values(
-            "id", "parent_id", "library_id", "category_module_id"
+        RequirementModule.objects.filter(product_id__in=product_ids).values(
+            "id", "parent_id", "product_id", "category_module_id"
         )
     )
     item_rows = (
-        Requirement.objects.filter(library_id__in=library_ids, module_id__isnull=False)
+        Requirement.objects.filter(product_id__in=product_ids, module_id__isnull=False)
         .values("module_id")
         .annotate(n=Count("id"))
     )
-    return _fold_root_stats(modules, item_rows, "library_id")
+    return _fold_root_stats(modules, item_rows, "product_id")
 
 
 def _case_root_stats(repository_ids):
-    """模板用例库：同 ``_root_stats``，条目是用例。
+    """产品下的用例库：同 ``_product_root_stats``，条目是用例。
 
     用例按「挂在这些库的模块上」统计，不按 TestCase.repository 过滤：update-module
     不校验同库，别的库的用例也可能挂进来，删根时会被级联硬删，必须算进去。
@@ -124,40 +177,120 @@ def _case_root_stats(repository_ids):
     return _fold_root_stats(modules, item_rows, "repository_id")
 
 
-def build_category_payloads(categories):
-    """分类列表的响应：每个分类带两份一级模块（``modules`` 需求、``case_modules`` 用例，
-    各含跨库条目数：需求数 / 用例数）与正在用它的活库（标准库在前、模板用例库在后，
-    ``kind`` 区分）。"""
+def _alive_product_repositories(**filters):
+    """产品下（非模板）、所属产品未删除的用例库。"""
+    return TestCaseRepository.objects.filter(
+        is_template=False, product__deleted_at__isnull=True, **filters
+    )
+
+
+def split_visible_products(rows, user, workspace, key="id"):
+    """把带产品 id 的行按当前用户的产品可见范围拆开：返回 ``(可见的行, 看不到的产品数)``。
+
+    模板页的在用产品、删除被拦时列出的产品都只给看得到的；看不到的只报个数，不给名称。
+    内部的删除检查仍按全部产品算。
+    """
+    rows = list(rows)
+    product_ids = {str(row[key]) for row in rows}
+    if not product_ids:
+        return rows, 0
+    # 延迟导入：utils.product 依赖权限模块，别让本文件在加载时带上它
+    from plane.utils.product import filter_visible_products
+
+    visible_ids = {
+        str(product_id)
+        for product_id in filter_visible_products(
+            Product.objects.filter(id__in=product_ids), user, workspace
+        ).values_list("id", flat=True)
+    }
+    visible = [row for row in rows if str(row[key]) in visible_ids]
+    return visible, len(product_ids - visible_ids)
+
+
+def build_category_option_payloads(categories):
+    """产品 / 产品集选产品模板、产品页读本产品模板用的精简列表：名称 + 两份一级模块。
+
+    工作区成员都能读，所以不带在用产品、在用库和条目数（那些归模板中心，另有权限）。
+    形状与 ``build_category_payloads`` 一致，缺的部分给空值，前端共用一个类型。
+    """
+    categories = list(categories)
+    modules_by_category = defaultdict(list)
+    for module in ProductCategoryModule.objects.filter(
+        category_id__in=[c.id for c in categories]
+    ).order_by(*_ORDER):
+        modules_by_category[(module.category_id, module.kind)].append(module)
+
+    def module_payloads(category, kind):
+        return [
+            {"id": str(m.id), "name": m.name, "kind": m.kind, "sort_order": m.sort_order, "item_count": 0}
+            for m in modules_by_category.get((category.id, kind), [])
+        ]
+
+    return [
+        {
+            "id": str(category.id),
+            "name": category.name,
+            "sort_order": category.sort_order,
+            "modules": module_payloads(category, MODULE_KIND_REQUIREMENT),
+            "case_modules": module_payloads(category, MODULE_KIND_CASE),
+            "products": [],
+            "product_total": 0,
+            "libraries": [],
+            "created_at": category.created_at,
+            "updated_at": category.updated_at,
+        }
+        for category in categories
+    ]
+
+
+def build_category_payloads(categories, *, user, workspace):
+    """模板中心的模板列表：每个模板带两份一级模块（``modules`` 需求、``case_modules`` 用例，各含
+    在用产品里的条目数：需求数 / 用例数）、在用产品（``products``，只列当前用户看得到的；
+    ``product_total`` 是全部个数）与打了这个模板的库（``libraries``：标准库在前、模板用例库
+    在后，``kind`` 区分）。"""
     categories = list(categories)
     category_ids = [c.id for c in categories]
     modules_by_category = defaultdict(list)
     for module in ProductCategoryModule.objects.filter(
         category_id__in=category_ids
-    ).order_by("sort_order", "created_at", "id"):
+    ).order_by(*_ORDER):
         modules_by_category[(module.category_id, module.kind)].append(module)
 
-    libraries = list(
+    libraries_by_category = defaultdict(list)
+    for library in (
         RequirementLibrary.objects.filter(product_category_id__in=category_ids)
         .select_related("requirement_type")
-        .order_by("sort_order", "created_at", "id")
-    )
-    libraries_by_category = defaultdict(list)
-    for library in libraries:
+        .order_by(*_ORDER)
+    ):
         libraries_by_category[library.product_category_id].append(library)
 
-    repositories = list(
-        TestCaseRepository.objects.filter(
-            product_category_id__in=category_ids
-        ).order_by("created_at", "id")
-    )
     repositories_by_category = defaultdict(list)
-    for repository in repositories:
+    for repository in TestCaseRepository.objects.filter(
+        is_template=True, product_category_id__in=category_ids
+    ).order_by("created_at", "id"):
         repositories_by_category[repository.product_category_id].append(repository)
 
+    products = list(
+        Product.objects.filter(product_template_id__in=category_ids)
+        .order_by("name", "id")
+        .values("id", "name", "identifier", "is_set", "product_template_id")
+    )
+    visible_products, _ = split_visible_products(products, user, workspace)
+    products_by_category = defaultdict(list)
+    for product in visible_products:
+        products_by_category[product["product_template_id"]].append(product)
+    product_total_by_category = defaultdict(int)
+    for product in products:
+        product_total_by_category[product["product_template_id"]] += 1
+
+    product_ids = [product["id"] for product in products]
+    repository_ids = list(
+        _alive_product_repositories(product_id__in=product_ids).values_list("id", flat=True)
+    )
     items_by_category_module = defaultdict(int)
     for stats, root_meta in (
-        _root_stats([library.id for library in libraries]),
-        _case_root_stats([repository.id for repository in repositories]),
+        _product_root_stats(product_ids),
+        _case_root_stats(repository_ids),
     ):
         for root_id, (_, category_module_id) in root_meta.items():
             if category_module_id:
@@ -182,6 +315,16 @@ def build_category_payloads(categories):
             "sort_order": category.sort_order,
             "modules": module_payloads(category, MODULE_KIND_REQUIREMENT),
             "case_modules": module_payloads(category, MODULE_KIND_CASE),
+            "products": [
+                {
+                    "id": str(product["id"]),
+                    "name": product["name"],
+                    "identifier": product["identifier"],
+                    "is_set": product["is_set"],
+                }
+                for product in products_by_category.get(category.id, [])
+            ],
+            "product_total": product_total_by_category.get(category.id, 0),
             "libraries": [
                 {
                     "id": str(library.id),
@@ -212,12 +355,12 @@ def build_category_payloads(categories):
 
 
 # ---------------------------------------------------------------------------
-# 写：分类模块 → 库根模块
+# 写：模板模块 → 产品 / 用例库的根模块
 # ---------------------------------------------------------------------------
 
 
 def lock_category(category_id):
-    """锁住分类行，须在事务里调用。建库生成根模块与分类的每次写入都先调它。"""
+    """锁住模板行，须在事务里调用。生成根模块与模板的每次写入都先调它。"""
     list(
         ProductCategory.objects.filter(pk=category_id)
         .select_for_update()
@@ -225,22 +368,24 @@ def lock_category(category_id):
     )
 
 
-def _active_libraries(category_id):
-    return RequirementLibrary.objects.filter(product_category_id=category_id)
+def _template_modules(category_id, kind):
+    return ProductCategoryModule.objects.filter(category_id=category_id, kind=kind).order_by(
+        *_ORDER
+    )
 
 
-def _ensure_library_root(library, category_module, actor=None):
-    """给一个库补上某个分类模块对应的根模块（已有就跳过）。
+def _ensure_product_root(product, category_module, actor=None):
+    """给一个产品补上某个模板模块对应的根模块（已有就跳过）。
 
-    库里若恰好已有同名、未受控的根模块（理论上不会出现：有分类的库第一层全部受控），
-    直接收编它，免得撞同级重名约束。
+    产品里已有同名、未受控的根模块（补选模板前建的）就收编它：内容保留，改成受控并跟随
+    模板的排序。
     """
     if RequirementModule.objects.filter(
-        library=library, category_module=category_module
+        product=product, category_module=category_module
     ).exists():
         return
     existing = RequirementModule.objects.filter(
-        library=library,
+        product=product,
         parent__isnull=True,
         name=category_module.name,
         category_module__isnull=True,
@@ -251,8 +396,8 @@ def _ensure_library_root(library, category_module, actor=None):
         existing.save(update_fields=["category_module", "sort_order", "updated_at"])
         return
     RequirementModule.objects.create(
-        workspace_id=library.workspace_id,
-        library=library,
+        workspace_id=product.workspace_id,
+        product=product,
         parent=None,
         name=category_module.name,
         sort_order=category_module.sort_order,
@@ -261,23 +406,8 @@ def _ensure_library_root(library, category_module, actor=None):
     )
 
 
-def seed_library_root_modules(library, actor=None):
-    """建库时按分类的需求一级模块建根模块，须在事务里调用。库没有分类时什么也不做。"""
-    if not library.product_category_id:
-        return
-    lock_category(library.product_category_id)
-    for category_module in ProductCategoryModule.objects.filter(
-        category_id=library.product_category_id, kind=MODULE_KIND_REQUIREMENT
-    ).order_by("sort_order", "created_at", "id"):
-        _ensure_library_root(library, category_module, actor=actor)
-
-
-def _active_repositories(category_id):
-    return TestCaseRepository.objects.filter(product_category_id=category_id)
-
-
 def _ensure_repository_root(repository, category_module, actor=None):
-    """模板用例库版的 ``_ensure_library_root``（CaseModule 没有 workspace 列）。"""
+    """用例库版的 ``_ensure_product_root``（CaseModule 没有 workspace 列）。"""
     if CaseModule.objects.filter(
         repository=repository, category_module=category_module
     ).exists():
@@ -303,19 +433,67 @@ def _ensure_repository_root(repository, category_module, actor=None):
     )
 
 
-def seed_repository_root_modules(repository, actor=None):
-    """建模板用例库时按分类的用例一级模块建根模块，须在事务里调用。库没有分类时什么也不做。"""
-    if not repository.product_category_id:
+def seed_product_root_modules(product, actor=None):
+    """产品设置产品模板后（新建或补选）按模板建根模块，须在事务里调用：需求一级模块建进
+    产品的需求模块树，用例一级模块建进产品下每个用例库。没有模板时什么也不做。"""
+    if not product.product_template_id:
         return
-    lock_category(repository.product_category_id)
-    for category_module in ProductCategoryModule.objects.filter(
-        category_id=repository.product_category_id, kind=MODULE_KIND_CASE
-    ).order_by("sort_order", "created_at", "id"):
+    lock_category(product.product_template_id)
+    for category_module in _template_modules(product.product_template_id, MODULE_KIND_REQUIREMENT):
+        _ensure_product_root(product, category_module, actor=actor)
+    case_modules = list(_template_modules(product.product_template_id, MODULE_KIND_CASE))
+    if not case_modules:
+        return
+    for repository in TestCaseRepository.objects.filter(product=product, is_template=False):
+        for category_module in case_modules:
+            _ensure_repository_root(repository, category_module, actor=actor)
+
+
+def seed_repository_root_modules(repository, actor=None):
+    """产品下新建用例库时按所属产品的产品模板建用例根模块，须在事务里调用；不受控时什么也不做。"""
+    template = case_repository_template(repository)
+    if template is None:
+        return
+    lock_category(template.id)
+    for category_module in _template_modules(template.id, MODULE_KIND_CASE):
         _ensure_repository_root(repository, category_module, actor=actor)
 
 
+def product_template_preview(product, template):
+    """给存量产品补选产品模板前的影响预览（保存前的确认框用）。
+
+    需求：``create`` 模板里有、产品第一层没有的；``adopt`` 产品第一层已有同名、将转为受控的；
+    ``keep`` 产品第一层里不在模板中、保持不变的。用例：模板的用例一级模块与产品下用例库数。
+    """
+    requirement_names = [
+        module.name for module in _template_modules(template.id, MODULE_KIND_REQUIREMENT)
+    ]
+    root_names = list(
+        RequirementModule.objects.filter(product=product, parent__isnull=True)
+        .order_by(*_ORDER)
+        .values_list("name", flat=True)
+    )
+    existing = set(root_names)
+    template_names = set(requirement_names)
+    return {
+        "requirement": {
+            "create": [name for name in requirement_names if name not in existing],
+            "adopt": [name for name in requirement_names if name in existing],
+            "keep": [name for name in root_names if name not in template_names],
+        },
+        "case": {
+            "modules": [
+                module.name for module in _template_modules(template.id, MODULE_KIND_CASE)
+            ],
+            "repository_count": TestCaseRepository.objects.filter(
+                product=product, is_template=False
+            ).count(),
+        },
+    }
+
+
 def add_category_module(category, name, actor=None, kind=MODULE_KIND_REQUIREMENT):
-    """加一个一级模块并同步到在用的库：需求清单 → 标准库，用例清单 → 模板用例库。"""
+    """加一个一级模块并同步到在用的产品：需求清单 → 产品需求模块树，用例清单 → 产品下各用例库。"""
     with transaction.atomic():
         lock_category(category.id)
         module = ProductCategoryModule.objects.create(
@@ -326,11 +504,13 @@ def add_category_module(category, name, actor=None, kind=MODULE_KIND_REQUIREMENT
             created_by=actor,
         )
         if kind == MODULE_KIND_CASE:
-            for repository in _active_repositories(category.id):
+            for repository in _alive_product_repositories(
+                product__product_template_id=category.id
+            ):
                 _ensure_repository_root(repository, module, actor=actor)
         else:
-            for library in _active_libraries(category.id):
-                _ensure_library_root(library, module, actor=actor)
+            for product in Product.objects.filter(product_template_id=category.id):
+                _ensure_product_root(product, module, actor=actor)
     return module
 
 
@@ -344,7 +524,7 @@ def bulk_add_category_modules(
 
     跳过的三种：这份清单里已有（exists）、本次输入里重复（duplicate）、超长（too_long）。
     返回 ``(created_names, skipped)``，skipped 是 ``[{"name", "reason"}]``。整批一个事务，
-    每个新模块照常同步到所有用该分类的对应那类库。
+    每个新模块照常同步到所有用该模板的产品。
     """
     existing = set(
         ProductCategoryModule.objects.filter(category=category, kind=kind).values_list(
@@ -402,32 +582,47 @@ def reorder_category_modules(category, ordered_modules, step):
             )
 
 
-def category_module_blockers(module):
-    """删分类模块前的检查：对应根模块下还有子模块或条目的活库（标准库在前、用例库在后）。"""
-    blockers = []
-    roots = list(
-        RequirementModule.objects.filter(category_module=module).select_related(
-            "library"
-        )
+def _alive_requirement_roots(module):
+    return RequirementModule.objects.filter(
+        category_module=module, product__deleted_at__isnull=True
     )
+
+
+def _alive_case_roots(module):
+    return CaseModule.objects.filter(
+        category_module=module,
+        repository__deleted_at__isnull=True,
+        repository__product__deleted_at__isnull=True,
+    )
+
+
+def category_module_blockers(module):
+    """删模板模块前的检查：对应根模块下还有子模块或条目的产品（需求在前、用例库在后）。
+
+    每项 ``{id: 产品 id, name: 产品名, kind, repository_name, child_count, item_count}``，
+    ``kind`` 为 requirement（产品需求模块树）或 case（产品下的某个用例库）。
+    """
+    blockers = []
+    roots = list(_alive_requirement_roots(module).select_related("product"))
     if roots:
-        stats, _ = _root_stats([root.library_id for root in roots])
-        for root in roots:
+        stats, _ = _product_root_stats([root.product_id for root in roots])
+        for root in sorted(roots, key=lambda r: r.product.name):
             stat = stats.get(root.id, {"children": 0, "items": 0})
             if stat["children"] or stat["items"]:
                 blockers.append(
                     {
-                        "id": str(root.library_id),
-                        "name": root.library.name,
-                        "kind": LIBRARY_KIND_REQUIREMENT,
+                        "id": str(root.product_id),
+                        "name": root.product.name,
+                        "kind": MODULE_KIND_REQUIREMENT,
+                        "repository_name": None,
                         "child_count": stat["children"],
                         "item_count": stat["items"],
                     }
                 )
     case_roots = list(
-        CaseModule.objects.filter(category_module=module)
-        .select_related("repository")
-        .order_by("repository__created_at", "repository_id")
+        _alive_case_roots(module)
+        .select_related("repository__product")
+        .order_by("repository__product__name", "repository__created_at", "repository_id")
     )
     if case_roots:
         stats, _ = _case_root_stats([root.repository_id for root in case_roots])
@@ -436,9 +631,10 @@ def category_module_blockers(module):
             if stat["children"] or stat["items"]:
                 blockers.append(
                     {
-                        "id": str(root.repository_id),
-                        "name": root.repository.name,
-                        "kind": LIBRARY_KIND_CASE,
+                        "id": str(root.repository.product_id),
+                        "name": root.repository.product.name,
+                        "kind": MODULE_KIND_CASE,
+                        "repository_name": root.repository.name,
                         "child_count": stat["children"],
                         "item_count": stat["items"],
                     }
@@ -447,8 +643,8 @@ def category_module_blockers(module):
 
 
 def lock_category_module_roots(module):
-    """删分类模块前加锁，须在事务里调用：依次锁分类行、分类模块行、各用例库里对应的
-    受控根（与建库 / 加模块 / 排序 / 改名同一加锁顺序，避免互锁）。
+    """删模板模块前加锁，须在事务里调用：依次锁模板行、模板模块行、各用例库里对应的
+    受控根（与建根 / 加模块 / 排序 / 改名同一加锁顺序，避免互锁）。
 
     删用例模块会级联硬删用例；根被锁住后，「检查有没有内容 → 删除」之间别人往根下
     挂用例或建子模块，外键检查要等本事务结束（根已删则失败），不会被悄悄删掉。根下
@@ -468,18 +664,40 @@ def lock_category_module_roots(module):
 
 
 def delete_category_module(module):
-    """调用方先确认 category_module_blockers 为空。各库里的空根模块一起硬删。"""
+    """调用方先确认 category_module_blockers 为空。活产品里的空根模块一起硬删；已删除产品里
+    残留的根不动，由外键 SET_NULL 解除受控（它们没经过内容检查，硬删可能连带删掉用例）。"""
     with transaction.atomic():
-        for root in RequirementModule.objects.filter(category_module=module):
+        for root in _alive_requirement_roots(module):
             root.delete(soft=False)
-        for root in CaseModule.objects.filter(category_module=module):
+        for root in _alive_case_roots(module):
             root.delete(soft=False)
         module.delete()
 
 
+def category_usages(category):
+    """删模板前的检查：正在用它的产品与打了它的库。返回 ``(products, libraries)``。"""
+    products = [
+        {"id": str(product.id), "name": product.name, "is_set": product.is_set}
+        for product in Product.objects.filter(product_template=category).order_by("name", "id")
+    ]
+    libraries = [
+        {"id": str(library.id), "name": library.name, "kind": LIBRARY_KIND_REQUIREMENT}
+        for library in RequirementLibrary.objects.filter(product_category=category).order_by(
+            *_ORDER
+        )
+    ] + [
+        {"id": str(repository.id), "name": repository.name, "kind": LIBRARY_KIND_CASE}
+        for repository in TestCaseRepository.objects.filter(
+            is_template=True, product_category=category
+        ).order_by("created_at", "id")
+    ]
+    return products, libraries
+
+
 def delete_category(category):
-    """调用方先确认没有活库在用。已软删的库解除引用后再硬删（RESTRICT 会算上它们）。"""
+    """调用方先确认没有活产品、活库在用。已软删的产品 / 库解除引用后再硬删（RESTRICT 会算上它们）。"""
     with transaction.atomic():
+        Product.all_objects.filter(product_template=category).update(product_template=None)
         RequirementLibrary.all_objects.filter(product_category=category).update(
             product_category=None
         )
@@ -489,80 +707,75 @@ def delete_category(category):
         category.delete()
 
 
-def libraries_using(category):
-    return [
-        {"id": str(library.id), "name": library.name, "kind": LIBRARY_KIND_REQUIREMENT}
-        for library in _active_libraries(category.id).order_by(
-            "sort_order", "created_at", "id"
-        )
-    ] + [
-        {"id": str(repository.id), "name": repository.name, "kind": LIBRARY_KIND_CASE}
-        for repository in _active_repositories(category.id).order_by("created_at", "id")
-    ]
-
-
 # ---------------------------------------------------------------------------
-# 库侧拦截
+# 产品需求侧拦截
 # ---------------------------------------------------------------------------
 
 
-def root_lock_message(library):
-    category = library.product_category
-    return f"一级模块由产品分类「{category.name}」统一维护，不能新增、改名、移动或删除。"
+def _lock_message(template):
+    return f"一级模块由产品模板「{template.name}」统一维护，不能新增、改名、移动或删除。"
 
 
-def root_lock_violation(library, *, module=None, data=None, deleting=False):
-    """库侧对模块的写操作是否碰到受控的第一层。返回错误文案或 None。
+def _root_violation(template, *, module=None, data=None, deleting=False):
+    """对模块的写操作是否碰到受控的第一层。
 
-    - 新建：parent 为空（建根）→ 违规
+    - 新建：parent 为空（建第一层）→ 违规
     - 改：受控模块的 name / parent / sort_order 有实际变化 → 违规；
-      普通模块 parent 改成空（提成第一层）→ 违规
+      普通模块从下层提到第一层 → 违规（补选模板前就在第一层的普通模块不受影响）
     - 删：受控模块 → 违规
     """
-    if library is None or not library.product_category_id:
-        return None
+    if template is None:
+        return False
     data = data or {}
     if module is None:
-        return root_lock_message(library) if not data.get("parent") else None
+        return not data.get("parent")
     locked = bool(module.category_module_id)
     if deleting:
-        return root_lock_message(library) if locked else None
+        return locked
     if locked:
         if "name" in data and str(data.get("name") or "").strip() != module.name:
-            return root_lock_message(library)
+            return True
         if "parent" in data and data.get("parent"):
-            return root_lock_message(library)
+            return True
         if "sort_order" in data:
             try:
-                changed = float(data.get("sort_order")) != float(module.sort_order)
+                return float(data.get("sort_order")) != float(module.sort_order)
             except (TypeError, ValueError):
-                changed = True
-            if changed:
-                return root_lock_message(library)
-        return None
-    if "parent" in data and not data.get("parent"):
-        return root_lock_message(library)
+                return True
+        return False
+    return "parent" in data and not data.get("parent") and module.parent_id is not None
+
+
+def root_lock_message(owner):
+    return _lock_message(requirement_owner_template(owner))
+
+
+def root_lock_violation(owner, *, module=None, data=None, deleting=False):
+    """产品需求模块的写操作是否碰到受控的第一层。返回错误文案或 None；标准库永远放行。"""
+    template = requirement_owner_template(owner)
+    if _root_violation(template, module=module, data=data, deleting=deleting):
+        return _lock_message(template)
     return None
 
 
-def locked_root_names(library):
-    """有分类的库：第一层模块名集合（Excel 导入校验用）；没有分类返回 None。"""
-    if library is None or not library.product_category_id:
+def locked_root_names(owner):
+    """受控产品：第一层模块名集合（Excel 导入校验用，含补选模板前就有的第一层）；不受控返回 None。"""
+    if requirement_owner_template(owner) is None:
         return None
     return set(
         RequirementModule.objects.filter(
-            library=library, parent__isnull=True
+            product=_owner_product(owner), parent__isnull=True
         ).values_list("name", flat=True)
     )
 
 
 # ---------------------------------------------------------------------------
-# 模板用例库侧拦截（规则同标准库，另加「改 repository」）
+# 产品下用例库侧拦截（规则同产品需求，另加「改 repository」）
 # ---------------------------------------------------------------------------
 
 
 class CaseModuleRootLocked(APIException):
-    """模板用例库的受控第一层被碰到：400 ``{"error", "code"}``。
+    """产品下用例库的受控第一层被碰到：400 ``{"error", "code"}``。
 
     直接 raise（不放进 serializer 的 validate，那样会被 DRF 包成列表）；穿出
     ``transaction.atomic()`` 时整单回滚。``str(e)`` 是文案，供 Excel 逐行失败使用。
@@ -579,14 +792,16 @@ class CaseModuleRootLocked(APIException):
 
 
 def case_root_lock_message(repository):
-    category = repository.product_category
-    return f"一级模块由产品模板「{category.name}」统一维护，不能新增、改名、移动或删除。"
+    return _lock_message(case_repository_template(repository))
 
 
 def case_root_missing_message(repository, name, *, column=None):
     prefix = f"「{column}」" if column else ""
-    category = repository.product_category
-    return f"{prefix}第一层「{name}」不在产品模板「{category.name}」的用例一级模块中。"
+    template = case_repository_template(repository)
+    return (
+        f"{prefix}第一层「{name}」不是用例库「{repository.name}」已有的一级模块"
+        f"（一级模块由产品模板「{template.name}」统一维护）。"
+    )
 
 
 def _same_id(left, right):
@@ -597,10 +812,9 @@ def _same_id(left, right):
 
 
 def case_root_lock_violation(repository, *, module=None, data=None, deleting=False):
-    """模板用例库对模块的写操作是否碰到受控第一层。返回错误文案或 None。
+    """用例库对模块的写操作是否碰到受控第一层。返回错误文案或 None。
 
-    判定直接复用 ``root_lock_violation``（只看 ``product_category_id`` 与
-    ``category_module_id``），另加：改 ``repository`` 时源库或目标库任一绑定了产品模板就拒，
+    判定同 ``_root_violation``，另加：改 ``repository`` 时源库或目标库任一受控就拒，
     免得把模块挪进 / 挪出受控库。
     """
     data = data or {}
@@ -613,26 +827,27 @@ def case_root_lock_violation(repository, *, module=None, data=None, deleting=Fal
         if data.get("repository"):
             try:
                 target = (
-                    TestCaseRepository.objects.select_related("product_category")
+                    TestCaseRepository.objects.select_related("product__product_template")
                     .filter(pk=data.get("repository"))
                     .first()
                 )
             except (TypeError, ValueError, DjangoValidationError):
                 target = None
         for repo in (repository, target):
-            if repo is not None and repo.product_category_id:
+            if case_repository_template(repo) is not None:
                 return case_root_lock_message(repo)
-    if root_lock_violation(repository, module=module, data=data, deleting=deleting):
-        return case_root_lock_message(repository)
+    template = case_repository_template(repository)
+    if _root_violation(template, module=module, data=data, deleting=deleting):
+        return _lock_message(template)
     return None
 
 
 def case_locked_root_names(repository):
-    """绑定了产品模板的用例库：受控第一层名称集合（导入 / 复制校验用）；没绑定返回 None。"""
-    if repository is None or not repository.product_category_id:
+    """受控用例库：第一层名称集合（导入 / 复制校验用，含补选模板前就有的第一层）；不受控返回 None。"""
+    if case_repository_template(repository) is None:
         return None
     return set(
-        CaseModule.objects.filter(
-            repository=repository, parent__isnull=True, category_module__isnull=False
-        ).values_list("name", flat=True)
+        CaseModule.objects.filter(repository=repository, parent__isnull=True).values_list(
+            "name", flat=True
+        )
     )

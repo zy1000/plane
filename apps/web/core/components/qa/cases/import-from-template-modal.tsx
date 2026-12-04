@@ -1,8 +1,9 @@
 "use client";
 
 // 从模板导入：把工作区级模板用例库（is_template=true）中的用例复制进当前项目用例库。
-// 复制即快照，不留溯源；后端负责重新生成用例编号、按名同步标签、维护人改为当前用户，
-// 并按源用例在模板库中的模块路径在目标库自动匹配/创建同名模块链（无模块 → 落用例页左侧当前选中的模块，没选落库根）。
+// 复制即快照，不留溯源；后端负责重新生成用例编号、按名同步标签、维护人改为当前用户。
+// 只列与目标用例库所属产品「产品模板」相同的模板库（产品没设置产品模板时给空态）；导入的用例平铺落到
+// 用例页左侧当前选中的模块（没选、或换到了别的库则落未归类），模板库里的模块结构不带过来。
 // 项目入口下「导入到」的产品 / 测试库可改（默认当前所在的）。
 //
 // 选中模型：唯一事实源是全局选中用例集合 `selected`；左树（库/模块节点）与右表的
@@ -30,6 +31,8 @@ import {
   CaseTypePill,
 } from "../shared/case-picker-modal-styles";
 import { CasePriorityBadge } from "../shared/case-priority-badge";
+import { ProductTemplateEmptyState } from "@/components/products/product-template-empty-state";
+import { useRepositoryProductTemplate } from "@/hooks/store/use-repository-product-template";
 
 type Props = {
   isOpen: boolean;
@@ -41,8 +44,10 @@ type Props = {
   productId?: string;
   /** 项目入口传关联产品及各自用例库：「导入到」的产品 / 测试库可改；不传只显示当前库 */
   scopeGroups?: TScopeProductGroup[];
-  /** 用例页左侧当前选中的模块：模板里没有模块的用例放到这里（只在导入到当前库时生效） */
+  /** 用例页左侧当前选中的模块：导入的用例全部平铺放到这里（只在导入到当前库时生效，否则落未归类） */
   defaultModule?: { id: string; name: string } | null;
+  /** 目标产品没设置产品模板时，空态里「设置产品模板」按钮的去处；不传不显示按钮 */
+  onSetProductTemplate?: () => void;
   onSuccess?: () => void; // 导入成功后由调用方刷新模块树与用例列表
 };
 
@@ -165,11 +170,19 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
   productId,
   scopeGroups,
   defaultModule,
+  onSetProductTemplate,
   onSuccess,
 }) => {
   const scopeTarget = useCaseScopeTarget({ groups: scopeGroups, productId, repositoryId: targetRepositoryId, isOpen });
-  // 换到别的库后，左侧选中的模块不属于那个库，没有模块的用例就落库根
+  // 换到别的库后，左侧选中的模块不属于那个库，用例就落未归类
   const fallbackModule = scopeTarget.movedElsewhere ? null : defaultModule;
+  // 目标用例库所属产品的产品模板：只列同模板的模板库。undefined = 还在取，null = 没设置
+  const { templateId, template } = useRepositoryProductTemplate(
+    workspaceSlug || undefined,
+    isOpen ? scopeTarget.repositoryId || targetRepositoryId : null
+  );
+  const templateIdRef = useRef<string | null | undefined>(templateId);
+  templateIdRef.current = templateId;
 
   // 左侧：模板库 + 模块树
   const [repos, setRepos] = useState<TemplateRepo[]>([]);
@@ -270,12 +283,19 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
   const fetchTemplateRepos = useCallback(
     async (search: string, autoSelectFirst: boolean) => {
       if (!workspaceSlug) return;
+      // 只列与目标产品同产品模板的模板库；产品没设置产品模板时一个都不列（界面给空态）
+      const currentTemplateId = templateIdRef.current;
+      if (!currentTemplateId) {
+        setRepos([]);
+        return;
+      }
       setRepoLoading(true);
       try {
         const params: any = {
           // 后端默认排除模板库，必须显式传 is_template
           is_template: true,
           workspace__slug: workspaceSlug,
+          product_category_id: currentTemplateId,
           page: 1,
           page_size: REPO_PAGE_SIZE,
         };
@@ -316,9 +336,9 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
     [workspaceSlug, selectScope, fetchRepoCounts]
   );
 
-  // 弹窗打开时才发请求；打开即重置全部状态
+  // 弹窗打开、或目标产品的产品模板变了（项目入口换了导入到的库）：重置全部状态再按新模板拉模板库
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || templateId === undefined) return;
     selectionEpochRef.current += 1;
     setRepos([]);
     setRepoSearchInput("");
@@ -337,7 +357,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
     if (!workspaceSlug || !targetRepositoryId) return;
     fetchTemplateRepos("", true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, templateId]);
 
   // ---- 左树派生 ----
 
@@ -774,7 +794,8 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                 ) : (
                   <span className="font-medium text-primary">{targetRepositoryName || "当前用例库"}</span>
                 )}
-                {fallbackModule && <span>，模板中没有模块的用例放到「{fallbackModule.name}」</span>}
+                <span>/</span>
+                <span className="font-medium text-primary">{fallbackModule ? fallbackModule.name : "未归类"}</span>
               </div>
             </div>
           </div>
@@ -788,12 +809,36 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Body */}
+        {/* Body：目标产品没设置产品模板时只剩空态 */}
+        {templateId === null ? (
+          <div className="flex h-[62vh] items-center justify-center">
+            <ProductTemplateEmptyState
+              title="未设置产品模板"
+              description="设置产品模板后，可导入使用同一产品模板的模板用例库。"
+              actionLabel={onSetProductTemplate ? "设置产品模板" : undefined}
+              onAction={
+                onSetProductTemplate
+                  ? () => {
+                      handleClose();
+                      onSetProductTemplate();
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        ) : (
         <div className="flex h-[62vh] overflow-hidden">
           {/* Left: 模板库 + 模块树 */}
           <div className="flex w-[300px] shrink-0 flex-col border-r border-subtle bg-layer-1/40">
             <div className="flex items-center justify-between px-3 pb-2 pt-3">
-              <span className="text-xs font-medium text-tertiary">模板用例库</span>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-tertiary">
+                模板用例库
+                {template && (
+                  <span className="truncate rounded bg-accent-subtle px-1.5 py-0.5 font-medium text-accent-primary">
+                    产品模板 {template.name}
+                  </span>
+                )}
+              </span>
               {pendingCheckKeys.size > 0 && <span className="text-xs text-tertiary">正在载入勾选范围…</span>}
             </div>
             <div className="px-3 pb-2">
@@ -814,7 +859,11 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
                         description={
                           <span className="text-xs text-tertiary">
-                            {repoSearchInput.trim() ? "未找到匹配的模板库" : "暂无模板用例库"}
+                            {repoSearchInput.trim()
+                              ? "未找到匹配的模板库"
+                              : template
+                                ? `暂无使用产品模板「${template.name}」的模板用例库`
+                                : "暂无模板用例库"}
                           </span>
                         }
                       />
@@ -874,6 +923,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
             )}
           </div>
         </div>
+        )}
 
         {/* Footer */}
         <div className="flex items-center justify-between gap-4 border-t border-subtle bg-surface-1 px-6 py-3">

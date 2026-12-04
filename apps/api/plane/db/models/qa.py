@@ -125,9 +125,9 @@ class TestCaseRepository(BaseModel):
     is_template = models.BooleanField(
         default=False, verbose_name="Is Template Repository"
     )
-    # 只有模板库可选；为空 = 第一层自由维护（存量全部为空，不回填）。选了之后第一层 =
-    # 产品模板的一级模块并实时跟随（CaseModule.category_module 指回来），见
-    # utils.product_category。创建后不可改。
+    # 只有模板库可选、可改：只用于导入配对 —— 产品只能从同产品模板的模板库导入用例。
+    # 2026-12-03 起模板库第一层不再受控；受控的是产品下的用例库，跟随所属产品的产品模板
+    # （Product.product_template），见 utils.product_category。
     product_category = models.ForeignKey(
         "db.ProductCategory",
         on_delete=models.RESTRICT,
@@ -208,7 +208,8 @@ class CaseModule(BaseModel):
         verbose_name="TestCaseRepository",
         related_name="modules",
     )
-    # 模板库绑定产品模板时，第一层模块来自产品模板的一级模块（只有根模块会有值）。
+    # 产品下的用例库（所属产品设置了产品模板）：第一层模块来自产品模板的用例一级模块
+    # （只有根模块会有值）。2026-12-03 前是绑定产品模板的模板库。
     category_module = models.ForeignKey(
         "db.ProductCategoryModule",
         on_delete=models.SET_NULL,

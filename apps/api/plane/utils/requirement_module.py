@@ -3,7 +3,7 @@
 模块是标准库 / 产品各自维护的分类树，**不是需求内容**：挂靠与移动不走审批、
 不 bump version、不进版本快照与变更单 diff（与 status 同为旁路轴，见
 utils/requirement_project.set_requirement_status 的口径说明）。本文件集中
-子树展开、树 + 计数装配、旁路写入、库→产品导入时的名称路径映射。
+子树展开、树 + 计数装配、旁路写入、名称路径索引（Excel 导入导出）。
 """
 
 from collections import defaultdict
@@ -148,7 +148,7 @@ def build_module_tree_payload(*, scope_filter, total_queryset, requirement_q=Non
             "parent": str(module.parent_id) if module.parent_id else None,
             "sort_order": module.sort_order,
             "count": subtree_count(module),
-            # 来自产品分类的一级模块：库里不能改名 / 移动 / 删除（utils.product_category）
+            # 来自产品模板的一级模块：产品里不能改名 / 移动 / 删除（utils.product_category）
             "locked": bool(module.category_module_id),
             "children": [
                 node_payload(child) for child in children_map.get(module.id, []) if visible(child)
@@ -218,7 +218,7 @@ def module_path_index(scope_filter):
     """一个库 / 产品的模块名称路径索引：`(path_by_id, id_by_path)`。
 
     一次 values 查询把整棵树载入内存再回溯父链，Excel 导出渲染模块列、导入反查
-    模块、库→产品导入回溯源路径共用这一份口径。软删的模块不在
+    模块共用这一份口径。软删的模块不在
     `RequirementModule.objects` 里，指向它们的行视为无模块（路径为空元组）。
     """
     module_map = {
@@ -275,31 +275,3 @@ def make_module_path_ensurer(*, scope_filter, workspace_id, actor=None):
         return module
 
     return ensure
-
-
-def map_library_modules_to_product(*, library, product, module_by_client_id, actor=None):
-    """库→产品导入的模块映射：按源模块的**名称路径**在产品里逐级匹配 / 创建。
-
-    源条目在模块 A/B 下 → 产品按完整路径逐级 get_or_create（A/B 与 A/C 共享 A）；
-    源条目无模块（或源模块已软删）→ 不挂。算法与 QA 的模板用例导入
-    （views/qa/template.py）一致：源 parent 链一次载入内存，目标链按路径缓存。
-
-    返回 {client_id: 目标模块 id | None}，供导入的 create dict 带上 module_id。
-    """
-    source_module_ids = {mid for mid in module_by_client_id.values() if mid}
-    if not source_module_ids:
-        return {}
-
-    source_path_by_id, _ = module_path_index({"library_id": library.id})
-    ensure = make_module_path_ensurer(
-        scope_filter={"product_id": product.id},
-        workspace_id=product.workspace_id,
-        actor=actor,
-    )
-
-    result = {}
-    for client_id, source_module_id in module_by_client_id.items():
-        path = source_path_by_id.get(str(source_module_id), ()) if source_module_id else ()
-        module = ensure(path)
-        result[client_id] = module.id if module else None
-    return result

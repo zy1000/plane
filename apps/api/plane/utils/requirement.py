@@ -29,7 +29,6 @@ from plane.db.models import (
     Workspace,
     WorkspaceMember,
 )
-from plane.utils.requirement_module import map_library_modules_to_product
 
 
 SORT_ORDER_STEP = 1000
@@ -1756,11 +1755,9 @@ def save_baseline_requirement_batch(
 
 
 def build_library_import_creates(*, library, item_ids, before_id=None, after_id=None):
-    """把选中的库条目整理成 (creates, 源父项映射, 源模块映射)。
+    """把选中的库条目整理成 (creates, 源父项映射)。
 
-    源模块映射 {client_id: 源模块 id | None} 由 import_library_items 按名称路径
-    翻译成目标产品的模块（见 utils.requirement_module.map_library_modules_to_product），
-    这里只记录出处，不做任何跨作用域解析。
+    库条目所在的模块不带过来：导入的需求统一落到调用方指定的产品模块（见 import_library_items）。
 
     data 直接深拷贝 —— 库条目与目标行引用的是同一个需求类型，字段 UUID 完全一致，
     不做任何重映射；只顺手裁掉不属于当前字段集的残留 key（字段后来被删过）。
@@ -1785,12 +1782,10 @@ def build_library_import_creates(*, library, item_ids, before_id=None, after_id=
     hidden_columns = library_hidden_builtin_columns(library.requirement_type)
     creates = []
     parent_by_client_id = {}
-    module_by_client_id = {}
     for item_id in item_ids:
         item = items_by_id[item_id]
         builtin = builtin_values_from_row(item)
         parent_by_client_id[item_id] = builtin[BUILTIN_PARENT_COLUMN]
-        module_by_client_id[item_id] = item.module_id
         builtin[BUILTIN_PARENT_COLUMN] = None
         for column in hidden_columns:
             builtin[column] = BUILTIN_COLUMN_DEFAULTS[column]
@@ -1813,7 +1808,7 @@ def build_library_import_creates(*, library, item_ids, before_id=None, after_id=
                 **({"after_id": after_id} if after_id else {}),
             }
         )
-    return creates, parent_by_client_id, module_by_client_id
+    return creates, parent_by_client_id
 
 
 def remap_imported_parents(*, model, created_rows, parent_by_client_id):
@@ -1839,28 +1834,22 @@ def remap_imported_parents(*, model, created_rows, parent_by_client_id):
 
 
 def import_library_items(
-    *, scope, library, item_ids, actor=None, before_id=None, after_id=None
+    *, scope, library, item_ids, actor=None, before_id=None, after_id=None, module_id=None
 ):
     """把标准库条目导入这个作用域的需求表。
 
-    源条目挂了模块时，按名称路径在目标产品里逐级匹配/创建同名模块链并挂上
-    （产品已有同路径模块则复用）；源条目无模块则不挂。
+    2026-12-03 起不再照搬库里的模块结构：选中的条目平铺挂到 ``module_id``（产品页左侧当前
+    选中的模块，调用方已校验属于本产品；None = 未归类）。
     """
-    creates, parent_by_client_id, module_by_client_id = build_library_import_creates(
+    creates, parent_by_client_id = build_library_import_creates(
         library=library,
         item_ids=item_ids,
         before_id=before_id,
         after_id=after_id,
     )
-    if scope.product_id and any(module_by_client_id.values()):
-        target_module_ids = map_library_modules_to_product(
-            library=library,
-            product=scope.product,
-            module_by_client_id=module_by_client_id,
-            actor=actor,
-        )
+    if module_id:
         for item in creates:
-            item["module_id"] = target_module_ids.get(item["client_id"])
+            item["module_id"] = module_id
     created_rows, updated_rows, deleted_ids = save_baseline_requirement_batch(
         scope=scope,
         creates=creates,

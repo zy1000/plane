@@ -2,12 +2,10 @@
 
 import React from "react";
 import { Modal, Form, Input, TreeSelect, message } from "antd";
+import { FolderLock, Tag } from "lucide-react";
 import { Button } from "@plane/propel/button";
-import {
-  ProductCategoryModulesPreview,
-  ProductCategoryReadonly,
-  ProductCategorySelect,
-} from "@/components/template-management/libraries/product-category-select";
+import type { TProductCategory } from "@plane/types";
+import { ProductCategorySelect } from "@/components/template-management/libraries/product-category-select";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
 import { WorkspaceService } from "@/services/workspace.service";
@@ -21,7 +19,7 @@ type Props = {
     description?: string;
     /** 所属用例库模块，null = 未归类 */
     module_id?: string | null;
-    /** 模板库：所选产品模板（创建后不可改，编辑时只读） */
+    /** 模板库：所打的产品模板（只用于导入配对，可改） */
     product_category_detail?: { id: string; name: string } | null;
   } | null;
   /** 用例库所属产品（2026-11 起用例库归产品）；模板库模式不传 */
@@ -32,6 +30,8 @@ type Props = {
   defaultModuleId?: string | null;
   /** 模板库模式：创建时固定 is_template=true、product=null */
   templateMode?: boolean;
+  /** 产品下新建用例库：所属产品的产品模板，用例库建好后第一层就是它的用例一级模块（只展示） */
+  productTemplate?: TProductCategory | null;
   onCancel: () => void;
   onSuccess: () => void;
 };
@@ -53,6 +53,7 @@ export const RepositoryModal: React.FC<Props> = ({
   modules,
   defaultModuleId,
   templateMode = false,
+  productTemplate = null,
   onCancel,
   onSuccess,
 }) => {
@@ -64,11 +65,13 @@ export const RepositoryModal: React.FC<Props> = ({
   const isCreate = !initialValues?.id;
   const [productCategoryId, setProductCategoryId] = React.useState<string | null>(null);
   const [productCategoryError, setProductCategoryError] = React.useState<string | null>(null);
-  // 只在模板库的创建弹窗打开时拉；产品用例库 / 编辑传 undefined，不发请求
+  // 只在模板库弹窗打开时拉（新建、编辑都能选）；产品用例库传 undefined，不发请求
   const { categories: productCategories, isLoading: isProductCategoriesLoading } = useProductCategories(
-    templateMode && open && isCreate ? workspaceSlug : undefined
+    templateMode && open ? workspaceSlug : undefined,
+    { optionsOnly: true }
   );
-  const selectedProductCategory = productCategories.find((category) => category.id === productCategoryId) ?? null;
+  // 产品下新建用例库时，展示将由产品模板带入的用例一级模块
+  const templateCaseModules = !templateMode && isCreate ? (productTemplate?.case_modules ?? []) : [];
 
   const repositoryService = React.useMemo(() => new RepositoryService(), []);
   const workspaceService = React.useMemo(() => new WorkspaceService(), []);
@@ -88,7 +91,7 @@ export const RepositoryModal: React.FC<Props> = ({
 
   React.useEffect(() => {
     if (!open) return;
-    setProductCategoryId(null);
+    setProductCategoryId(initialValues?.product_category_detail?.id ?? null);
     setProductCategoryError(null);
     if (!initialValues) {
       form.resetFields();
@@ -114,7 +117,7 @@ export const RepositoryModal: React.FC<Props> = ({
       // 产品在创建时决定，编辑不改挂
       if (!initialValues?.id) payload.product = templateMode ? null : productId || null;
       if (templateMode) payload.is_template = true;
-      if (templateMode && isCreate) payload.product_category_id = productCategoryId;
+      if (templateMode) payload.product_category_id = productCategoryId;
       if (showModuleField) payload.module_id = values.module_id ?? null;
 
       const entityLabel = templateMode ? "模板库" : "用例库";
@@ -194,31 +197,41 @@ export const RepositoryModal: React.FC<Props> = ({
             label="产品模板"
             validateStatus={productCategoryError ? "error" : undefined}
             help={productCategoryError ?? undefined}
-            extra={
-              isCreate && selectedProductCategory ? (
-                <div className="mt-2">
-                  <ProductCategoryModulesPreview category={selectedProductCategory} kind="case" />
-                </div>
-              ) : undefined
-            }
           >
-            {isCreate ? (
-              <ProductCategorySelect
-                categories={productCategories}
-                kind="case"
-                value={productCategoryId}
-                onChange={(next) => {
-                  setProductCategoryId(next);
-                  setProductCategoryError(null);
-                }}
-                disabled={isProductCategoriesLoading}
-                hasError={Boolean(productCategoryError)}
-                optionsClassName="z-[1100]"
-              />
-            ) : (
-              <ProductCategoryReadonly category={initialValues?.product_category_detail ?? null} />
-            )}
+            <ProductCategorySelect
+              categories={productCategories}
+              value={productCategoryId}
+              onChange={(next) => {
+                setProductCategoryId(next);
+                setProductCategoryError(null);
+              }}
+              disabled={isProductCategoriesLoading}
+              hasError={Boolean(productCategoryError)}
+              optionsClassName="z-[1100]"
+            />
           </Form.Item>
+        )}
+        {templateCaseModules.length > 0 && productTemplate && (
+          <div className="mb-6">
+            <div className="mb-2 flex items-center justify-between gap-3 text-14 text-primary">
+              <span>用例一级模块</span>
+              <span className="inline-flex min-w-0 items-center gap-1 text-12 text-tertiary">
+                <Tag className="size-3 shrink-0" />
+                <span className="truncate">产品模板 {productTemplate.name}</span>
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 rounded-lg bg-layer-1 p-3">
+              {templateCaseModules.map((module) => (
+                <span
+                  key={module.id}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5 text-13 text-primary"
+                >
+                  <FolderLock className="size-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
+                  {module.name}
+                </span>
+              ))}
+            </div>
+          </div>
         )}
         <Form.Item name="description" label="描述">
           <Input.TextArea placeholder="可填写简单描述" autoSize={{ minRows: 3, maxRows: 6 }} />

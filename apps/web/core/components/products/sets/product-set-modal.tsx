@@ -12,9 +12,16 @@ import { DictionaryLabelSelect } from "@/components/dropdowns/dictionary-label-s
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { CurrentProjectTag } from "@/components/projects/products/project-products-code-filter";
 import { useDataDictionaries } from "@/hooks/store/use-data-dictionaries";
+import { useProductCategories } from "@/hooks/store/use-product-categories";
 import type { TProductSetRequestError } from "@/hooks/store/use-product-sets";
 import { useUser } from "@/hooks/store/user";
 import { useProductsContext } from "../context";
+import {
+  ProductTemplateConfirmModal,
+  ProductTemplateFormField,
+  useProductTemplateConfirm,
+  useProductTemplateField,
+} from "../product-template";
 
 const I18N = "workspace_product_sets";
 const styles = FORM_VARIANT_STYLES.modal;
@@ -82,6 +89,13 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
   const [ownerId, setOwnerId] = useState<string | null>(null);
   const [errors, setErrors] = useState<TFieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 产品模板：新建必填；编辑时已设置的只读，存量为空的可补选（保存前确认影响）
+  const templateField = useProductTemplateField(productSet ? "edit" : "create");
+  const { categories: templates, isLoading: isTemplatesLoading } = useProductCategories(
+    isOpen ? workspaceSlug || undefined : undefined,
+    { optionsOnly: true }
+  );
+  const templateConfirm = useProductTemplateConfirm(workspaceSlug || undefined);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -90,7 +104,8 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
     setCode(productSet ? (productSet.code?.trim() ?? "") : (projectCode ?? ""));
     setOwnerId(productSet?.owner ?? currentUser?.id ?? null);
     setErrors({});
-  }, [currentUser?.id, isOpen, productSet, projectCode]);
+    templateField.reset(productSet);
+  }, [currentUser?.id, isOpen, productSet, projectCode, templateField.reset]);
 
   const errorText = (code: string | undefined) => {
     if (!code) return undefined;
@@ -116,17 +131,25 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
       code: payload.code ? undefined : t(`${I18N}.form.code_required`),
     };
     setErrors(nextErrors);
-    if (nextErrors.name || nextErrors.identifier || nextErrors.code) return;
+    const isTemplateValid = templateField.validate();
+    if (nextErrors.name || nextErrors.identifier || nextErrors.code || !isTemplateValid) return;
 
     setIsSubmitting(true);
     try {
       if (productSet) {
         if (!updateProductSet) return;
-        await updateProductSet(productSet.id, payload);
+        // 存量产品集补选产品模板：先确认对一级模块的影响，确认后才保存
+        if (templateField.isNewlySet && templateField.value) {
+          const templateId = templateField.value;
+          const templateName = templates.find((template) => template.id === templateId)?.name ?? "";
+          const confirmed = await templateConfirm.requestConfirm(productSet.id, { id: templateId, name: templateName });
+          if (!confirmed) return;
+        }
+        await updateProductSet(productSet.id, { ...payload, ...templateField.getPayload() });
         onUpdated?.(productSet.id);
         setToast({ type: TOAST_TYPE.SUCCESS, title: t("success"), message: t(`${I18N}.toast.updated`) });
       } else {
-        const created = await createProductSet(payload);
+        const created = await createProductSet({ ...payload, ...templateField.getPayload() });
         setToast({ type: TOAST_TYPE.SUCCESS, title: t("success"), message: t(`${I18N}.toast.created`) });
         await onCreated?.(created.id);
       }
@@ -139,7 +162,8 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
         code: errorText(fieldErrorCode(error, "code")),
       };
       setErrors(fieldErrors);
-      if (!fieldErrors.name && !fieldErrors.identifier && !fieldErrors.code) {
+      const hasTemplateError = templateField.applyServerError(requestError);
+      if (!fieldErrors.name && !fieldErrors.identifier && !fieldErrors.code && !hasTemplateError) {
         setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: t(`${I18N}.toast.failed`) });
       }
     } finally {
@@ -226,6 +250,16 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
               />
             </div>
           </FormFieldShell>
+          <ProductTemplateFormField
+            workspaceSlug={workspaceSlug}
+            field={templateField}
+            editable
+            required={!productSet}
+            templates={templates}
+            isLoading={isTemplatesLoading}
+            fallbackName={productSet?.product_template_detail?.name}
+            styles={styles}
+          />
           <FormFieldShell label={t(`${I18N}.fields.owner`)} required={false} editable styles={styles}>
             <div className={styles.control}>
               <MemberDropdown
@@ -253,6 +287,8 @@ export function ProductSetModalCore(props: TProductSetModalCoreProps) {
           </Button>
         </div>
       </form>
+      {/* 放在本弹窗里面，确认框才能叠在上层 */}
+      <ProductTemplateConfirmModal {...templateConfirm.modalProps} />
     </ModalCore>
   );
 }

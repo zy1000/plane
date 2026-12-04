@@ -17,6 +17,7 @@ import { EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { isValidIdentifier } from "@/components/common/identifier-input";
 import { RichTextEditor } from "@/components/editor/rich-text";
 import { useDataDictionaries } from "@/hooks/store/use-data-dictionaries";
+import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { useProductEditorAssets } from "@/hooks/use-product-editor-assets";
 import { useUser } from "@/hooks/store/user";
 import { useWorkspace } from "@/hooks/store/use-workspace";
@@ -36,6 +37,12 @@ import { ProductModalBasics } from "./modal-basics";
 import { ProductModalFooter } from "./modal-footer";
 import { ProductModalIdentity } from "./modal-identity";
 import { ProductModalProperties } from "./modal-properties";
+import {
+  ProductTemplateConfirmModal,
+  ProductTemplateRailRow,
+  useProductTemplateConfirm,
+  useProductTemplateField,
+} from "./product-template";
 
 const workspaceService = new WorkspaceService();
 const EMPTY_DESCRIPTION = "<p></p>";
@@ -108,6 +115,13 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
   const { isOpen, mode, product } = modal;
   const editable = mode !== "view";
   const extended = useProductExtendedFields({ product, mode });
+  // 产品模板：新建必填；编辑时已设置的只读，存量为空的可补选（保存前确认影响）
+  const templateField = useProductTemplateField(mode);
+  const { categories: templates, isLoading: isTemplatesLoading } = useProductCategories(
+    isOpen ? workspaceSlug : undefined,
+    { optionsOnly: true }
+  );
+  const templateConfirm = useProductTemplateConfirm(workspaceSlug);
   // 一次拉全量字典给 7 个下拉（6 个 FK + 项目代号）共用；查看态不请求
   const { isLoading: isDictionaryLoading, getDictionaryByKey } = useDataDictionaries(workspaceSlug, {
     autoFetch: isOpen && editable,
@@ -133,6 +147,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     setDescriptionHTML(product?.description_html?.trim() ? product.description_html : EMPTY_DESCRIPTION);
     setOwnerId(product?.owner ?? currentUser?.id ?? null);
     extended.reset(product);
+    templateField.reset(product);
     if (mode === "create" && projectCode) extended.setValue("code", projectCode);
     // 老产品可能没有 logo：不注入随机默认，展示层用 PackageOpen 兜底
     setLogoProps(
@@ -162,6 +177,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     product?.updated_at,
     projectCode,
     resetAssets,
+    templateField.reset,
   ]);
 
   const handleClose = async () => {
@@ -185,13 +201,15 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
         : t("common.identifier.invalid");
     const nextOwnerError = ownerId ? null : t("workspace_products.validation.owner_required");
     const isExtendedValid = extended.validate();
+    const isTemplateValid = templateField.validate();
     setFormError(nextNameError);
     setIdentifierError(nextIdentifierError);
     setOwnerError(nextOwnerError);
-    if (nextNameError || nextIdentifierError || nextOwnerError || !isExtendedValid) return;
+    if (nextNameError || nextIdentifierError || nextOwnerError || !isExtendedValid || !isTemplateValid) return;
 
     setIsSaving(true);
     extended.clearErrors();
+    templateField.clearError();
     setAttachmentWarning(false);
     const payload = {
       name: trimmedName,
@@ -200,6 +218,7 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
       owner: ownerId,
       ...(logoProps ? { logo_props: logoProps } : {}),
       ...extended.getPayload(),
+      ...templateField.getPayload(),
     };
 
     try {
@@ -216,6 +235,13 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
           await onCreated?.(savedProduct);
         }
       } else if (product && updateProduct) {
+        // 存量产品补选产品模板：先确认对一级模块的影响，确认后才保存
+        if (templateField.isNewlySet && templateField.value) {
+          const templateId = templateField.value;
+          const templateName = templates.find((template) => template.id === templateId)?.name ?? "";
+          const confirmed = await templateConfirm.requestConfirm(product.id, { id: templateId, name: templateName });
+          if (!confirmed) return;
+        }
         savedProduct = await updateProduct(product.id, payload);
       } else {
         return;
@@ -265,13 +291,14 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
         );
       }
       const hasExtendedErrors = extended.applyServerErrors(error);
+      const hasTemplateError = templateField.applyServerError(error);
       if (errorPayload.name?.[0]) {
         setFormError(
           errorPayload.name[0] === "PRODUCT_NAME_ALREADY_EXISTS"
             ? t("workspace_products.validation.name_already_exists")
             : String(errorPayload.name[0])
         );
-      } else if (!errorPayload.owner?.[0] && !errorPayload.identifier?.[0] && !hasExtendedErrors) {
+      } else if (!errorPayload.owner?.[0] && !errorPayload.identifier?.[0] && !hasExtendedErrors && !hasTemplateError) {
         setToast({ type: TOAST_TYPE.ERROR, title: t("workspace_products.toast.failed") });
       }
     } finally {
@@ -279,12 +306,15 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
     }
   };
 
-  const requiredTotal = PRODUCT_REQUIRED_EXTENDED_FIELDS.length + IDENTITY_REQUIRED_COUNT;
+  // 产品模板只在新建（必填）或已设置（锁定）时算进必填数；存量产品补选是选填
+  const templateRequired = templateField.countsAsRequired ? 1 : 0;
+  const requiredTotal = PRODUCT_REQUIRED_EXTENDED_FIELDS.length + IDENTITY_REQUIRED_COUNT + templateRequired;
   const requiredFilled =
     requiredTotal -
     getMissingRequiredFields(extended.values).length -
-    [name.trim(), identifier, ownerId].filter((value) => !value).length;
-  const hasErrors = Boolean(formError || identifierError || ownerError || extended.hasErrors);
+    [name.trim(), identifier, ownerId].filter((value) => !value).length -
+    (templateRequired && !templateField.value ? 1 : 0);
+  const hasErrors = Boolean(formError || identifierError || ownerError || extended.hasErrors || templateField.error);
 
   const descriptionField = !workspaceId ? (
     <Loader className="flex-1">
@@ -420,6 +450,17 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
               onChange={extended.setValue}
               getDictionaryByKey={getDictionaryByKey}
               isDictionaryLoading={isDictionaryLoading}
+              classificationLead={
+                <ProductTemplateRailRow
+                  workspaceSlug={workspaceSlug}
+                  field={templateField}
+                  editable={editable}
+                  required={mode === "create"}
+                  templates={templates}
+                  isLoading={isTemplatesLoading}
+                  fallbackName={product?.product_template_detail?.name}
+                />
+              }
               owner={{
                 value: ownerId,
                 onChange: (value) => {
@@ -463,6 +504,9 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
         >
           <CloseIcon className="size-4" />
         </button>
+
+        {/* 放在本弹窗里面，确认框才能叠在上层 */}
+        <ProductTemplateConfirmModal {...templateConfirm.modalProps} />
       </div>
     </ModalCore>
   );

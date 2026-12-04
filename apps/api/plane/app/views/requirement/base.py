@@ -48,6 +48,7 @@ from plane.utils.requirement import (
     requirement_types_field_payload_from_specs,
     scope_row_filter,
 )
+from plane.utils.product_category import libraries_template_mismatch
 from plane.utils.requirement_project import (
     annotate_project_ids,
     set_requirement_status,
@@ -219,6 +220,10 @@ class RequirementViewSet(BaseRequirementRowViewSet):
             slug=self.workspace_slug,
             library_id=library_id,
         )
+
+    def library_import_error(self, owner, library):
+        # 只能导入与本产品产品模板相同的标准库（产品没设置产品模板时一个都不能导）
+        return libraries_template_mismatch(owner.product, library.product_category_id)
 
     def excel_filename_stem(self, owner, layer):
         return owner.product.name or super().excel_filename_stem(owner, layer)
@@ -471,11 +476,16 @@ class RequirementViewSet(BaseRequirementRowViewSet):
                 source_library_id__isnull=False,
             ).values_list("source_library_id", "source_sequence_id")
         )
+        # 只列与本产品产品模板相同的库；产品没设置产品模板时为空（导入弹窗据此给空态）
+        template_id = owner.product.product_template_id
+        if not template_id:
+            return Response([], status=status.HTTP_200_OK)
         grouped = {}
         for library_id, item_id, sequence_id, module_id in (
             Requirement.objects.filter(
                 library__isnull=False,
                 library__workspace__slug=self.workspace_slug,
+                library__product_category_id=template_id,
             )
             .order_by("library_id", "sort_order", "created_at", "id")
             .values_list("library_id", "id", "sequence_id", "module_id")

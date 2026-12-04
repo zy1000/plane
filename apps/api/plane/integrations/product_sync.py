@@ -9,6 +9,9 @@
 - 产品类别、产品状态、项目代号缺的值补进字典；三个研发等级按 label 匹配，匹配不上留空并报告
 - 产品负责人（owner）= 远端产品负责人，项目负责人 = 远端研发项目负责人，按工号匹配本工作区活跃成员。
   owner 是必填：新建时为空 / 找不到用工作区所有者，更新时为空 / 找不到保持本地原值；项目负责人找不到留空
+- 产品大类 = 产品模板（``Product.product_template``，按名称对应，本地没有的模板自动新建成空模板）。
+  模板设置后不可更改（同界面规则），所以只在本地还没有模板时关联，同时按模板建受控的一级模块；
+  本地已有模板且与远端大类不一致的保持本地，只报告
 - 产品阶段、测试负责人、评审人、图标远端没有对应字段，同步不碰
 
 首次要建两千多个产品、每条一个事务（本地实测约 6 s，库慢时会贴近请求超时），所以 ``run_async``：设置页按钮投 Celery 执行。
@@ -20,13 +23,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from plane.app.serializers.product import IDENTIFIER_PATTERN
-from plane.db.models import Product
+from plane.db.models import Product, ProductCategory
 from plane.utils.data_dictionary import (
     PRODUCT_DICTIONARY_FIELD_KEYS,
     PROJECT_CODE_DICTIONARY_KEY,
     ensure_system_dictionaries,
 )
 from plane.utils.exception_logger import log_exception
+from plane.utils.product_category import seed_product_root_modules
 
 from .base import DIRECTION_PULL, IntegrationSpec
 from .jiandaoyun import fetch_entry_rows
@@ -60,6 +64,7 @@ FIELD_V_CLOSE = "v_pha_clos_date"  # V阶段关闭日期
 FIELD_DESCRIPTION = "prd_desc"
 FIELD_OWNER = "prd_duty_per"  # 产品负责人（人员字段 {name, username: 工号}）
 FIELD_LEAD = "rd_proj_duty_per"  # 研发项目负责人
+FIELD_TEMPLATE = "_widget_1791873265511"  # 产品大类 → 产品模板（按名称对应）
 REMOTE_FIELDS = (
     FIELD_IDENTIFIER,
     FIELD_NAME,
@@ -77,6 +82,7 @@ REMOTE_FIELDS = (
     FIELD_DESCRIPTION,
     FIELD_OWNER,
     FIELD_LEAD,
+    FIELD_TEMPLATE,
 )
 
 REQUIRED_SETTINGS = (
@@ -158,9 +164,21 @@ def normalize_rows(rows):
                 "o_phase_close_date": _date(row.get(FIELD_O_CLOSE)),
                 "v_phase_close_date": _date(row.get(FIELD_V_CLOSE)),
                 "description_html": _description_html(_text(row.get(FIELD_DESCRIPTION))),
+                "product_template": _text(row.get(FIELD_TEMPLATE)),
             }
         )
     return records, skipped
+
+
+def _ensure_product_templates(workspace, names, actor):
+    """把本地没有的产品模板按名称建出来，返回新建的名称。建的是空模板，一级模块仍在模板中心维护
+    （之后加的模块会实时跟随到已关联的产品）。"""
+    existing = set(ProductCategory.objects.filter(workspace=workspace).values_list("name", flat=True))
+    missing = [name for name in dict.fromkeys(names) if name and name not in existing]
+    with impersonate(actor or workspace.owner):
+        for name in missing:
+            ProductCategory.objects.create(workspace=workspace, name=name)
+    return missing
 
 
 class _ProductSync:
@@ -178,6 +196,9 @@ class _ProductSync:
         self.items = {
             field: _dictionary_items(workspace, PRODUCT_DICTIONARY_FIELD_KEYS[field]) for field in DICTIONARY_FIELDS
         }
+        self.templates = {template.name: template for template in ProductCategory.objects.filter(workspace=workspace)}
+        self.template_names = {template.id: name for name, template in self.templates.items()}
+        self.template_bound, self.template_conflicts = 0, []
         self.counts = {"created": 0, "updated": 0, "unchanged": 0}
         self.local_renamed, self.skipped = [], []
         self.unmatched_people = {}  # (工号, 姓名) -> {"owner": n, "project_lead": n}
@@ -258,7 +279,7 @@ class _ProductSync:
         # 用 update 不动内存里的对象：同一事务里后面的新建 / 更新失败回滚时，索引和对象仍与库一致
         Product.objects.filter(pk=holder.pk).update(**fields, updated_at=timezone.now(), updated_by=self.editor)
 
-    def _create(self, record, desired):
+    def _create(self, record, desired, template):
         owner = desired["owner"] or self.workspace.owner
         # 创建人 = 产品负责人
         with impersonate(owner):
@@ -266,9 +287,11 @@ class _ProductSync:
                 workspace=self.workspace,
                 external_source=EXTERNAL_SOURCE,
                 external_id=record["external_id"],
+                product_template=template,
                 **{**desired, "owner": owner},
             )
             product.save()
+            seed_product_root_modules(product, actor=owner)
         return product
 
     def _update(self, product, desired):
@@ -291,6 +314,29 @@ class _ProductSync:
             product.save(update_fields=[*changed, "updated_at", "updated_by"])
         return True
 
+    def _bind_template(self, product, template):
+        """给还没有产品模板的本地产品关联模板，并按模板建受控的一级模块。须在事务里调用，返回是否关联了。
+
+        模板设置后不可更改，本地已有的不动（不一致的由 apply 记进明细）。
+        """
+        if template is None or product.product_template_id:
+            return False
+        # 先锁产品行再判断是不是首次设置：与界面上的补选（_ProductTemplateSaveMixin.update）排队
+        current_id = (
+            Product.objects.select_for_update()
+            .filter(pk=product.pk)
+            .values_list("product_template_id", flat=True)
+            .first()
+        )
+        if current_id:
+            product.product_template_id = current_id
+            return False
+        product.product_template = template
+        with impersonate(self.editor):
+            product.save(update_fields=["product_template", "updated_at", "updated_by"])
+            seed_product_root_modules(product, actor=self.editor)
+        return True
+
     def apply(self, record):
         product = self.bound.get(record["external_id"])
         old_name = product.name if product is not None else None
@@ -302,14 +348,17 @@ class _ProductSync:
             return
 
         desired = self._desired(record)
+        template = self.templates.get(record["product_template"])
         with transaction.atomic():
             for holder, fields in local_changes.items():
                 self._rename_local(holder, fields)
             if product is None:
-                product = self._create(record, desired)
-                outcome = "created"
+                product = self._create(record, desired, template)
+                outcome, bound = "created", template is not None
             else:
-                outcome = "updated" if self._update(product, desired) else "unchanged"
+                changed = self._update(product, desired)
+                bound = self._bind_template(product, template)
+                outcome = "updated" if changed or bound else "unchanged"
 
         # 事务提交后再改内存对象与索引，失败时不会和库对不上
         for holder, fields in local_changes.items():
@@ -328,6 +377,17 @@ class _ProductSync:
         self.by_identifier[product.identifier] = product
         self.bound[record["external_id"]] = product
         self.counts[outcome] += 1
+        if bound:
+            self.template_bound += 1
+        elif template is not None and product.product_template_id != template.id:
+            self.template_conflicts.append(
+                {
+                    "name": product.name,
+                    "identifier": product.identifier,
+                    "local": self.template_names.get(product.product_template_id, ""),
+                    "remote": template.name,
+                }
+            )
 
 
 def sync_products(workspace, actor=None):
@@ -348,6 +408,10 @@ def sync_products(workspace, actor=None):
     }
     dictionary_added["project_code"] = _ensure_dictionary_labels(
         workspace, PROJECT_CODE_DICTIONARY_KEY, [record["code"] for record in records], actor
+    )
+
+    product_template_added = _ensure_product_templates(
+        workspace, [record["product_template"] for record in records], actor
     )
 
     sync = _ProductSync(workspace, actor, {record["identifier"] for record in records})
@@ -377,6 +441,9 @@ def sync_products(workspace, actor=None):
         "remote_missing": len(remote_missing),
         "product_owner_unmatched": sum(entry["owner"] for entry in unmatched_people),
         "project_lead_unmatched": sum(entry["project_lead"] for entry in unmatched_people),
+        "product_template_added": len(product_template_added),
+        "product_template_bound": sync.template_bound,
+        "product_template_conflict": len(sync.template_conflicts),
         "dictionary_added": dictionary_added,
         "details": {
             "local_renamed": sync.local_renamed[:DETAIL_LIMIT],
@@ -384,6 +451,8 @@ def sync_products(workspace, actor=None):
             "remote_missing": remote_missing[:DETAIL_LIMIT],
             "unmatched_people": unmatched_people[:DETAIL_LIMIT],
             "unmatched_values": {field: sorted(values) for field, values in sync.unmatched_values.items()},
+            "product_template_added": product_template_added,
+            "product_template_conflict": sync.template_conflicts[:DETAIL_LIMIT],
         },
         "pages": pages,
     }
@@ -411,6 +480,7 @@ SPEC = IntegrationSpec(
     direction=DIRECTION_PULL,
     description=(
         "从简道云「产品」表单同步产品：名称取 PMS项目名称，开发编号、项目代号等以简道云为准；"
+        "产品大类对应产品模板（按名称，缺的模板自动新建），首次关联时按模板建一级模块，已有模板的产品不改；"
         "每次以简道云为准覆盖，简道云删除的产品本地保留；不同步产品与项目的关联。"
         "每天定时同步一次（仅限已同步过的工作区），也可手动触发。"
     ),

@@ -36,11 +36,11 @@ from plane.db.models import (
     Product,
     ProductProject,
     Requirement,
-    RequirementLibrary,
     RequirementModule,
 )
 from plane.utils.product_category import (
     ROOT_LOCKED_CODE,
+    requirement_owner_template,
     root_lock_message,
     root_lock_violation,
 )
@@ -54,9 +54,8 @@ DUPLICATE_NAME_MESSAGE = "同级模块名称已存在"
 
 
 def _root_locked_response(owner, **kwargs):
-    """有产品分类的库：第一层受控，碰到就 400（规则在 utils.product_category）。"""
-    if not isinstance(owner, RequirementLibrary):
-        return None
+    """设置了产品模板的产品：第一层受控，碰到就 400（规则在 utils.product_category）。
+    标准库不受控（2026-12-03 起）。"""
     message = root_lock_violation(owner, **kwargs)
     if message is None:
         return None
@@ -306,11 +305,10 @@ class RequirementModuleMoveAPIView(_RequirementModuleScopeMixin, BaseAPIView):
         anchor = serializer.validated_data["anchor"]
         placement = serializer.validated_data["placement"]
 
-        # 有产品分类的库：受控的一级模块不能挪，普通模块也不能提到第一层
-        if (
-            isinstance(owner, RequirementLibrary)
-            and owner.product_category_id
-            and (module.category_module_id or target_parent is None)
+        # 设置了产品模板的产品：受控的一级模块不能挪，普通模块也不能挪到第一层
+        # （否则整组重编号会改写受控根的顺序）
+        if requirement_owner_template(owner) is not None and (
+            module.category_module_id or target_parent is None
         ):
             return Response(
                 {"error": root_lock_message(owner), "code": ROOT_LOCKED_CODE},

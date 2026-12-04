@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import {
   Activity,
@@ -67,6 +68,8 @@ type Props = {
     warning?: string | null;
   };
   className?: string;
+  /** 「分类」组的第一行（产品模板），状态由弹窗自己管 */
+  classificationLead?: ReactNode;
 };
 
 /**
@@ -87,6 +90,7 @@ export const ProductModalProperties = observer(function ProductModalProperties(p
     isDictionaryLoading,
     owner,
     className,
+    classificationLead,
   } = props;
   const { t, currentLocale } = useTranslation();
   // 中文写成「2026年10月8日」，其它语言沿用默认格式
@@ -232,6 +236,7 @@ export const ProductModalProperties = observer(function ProductModalProperties(p
       )}
     >
       <PropertyRailGroup title={t("workspace_products.extended.classification")}>
+        {classificationLead}
         <PropertyRailRow icon={Layers} label={label("stage_short")} required={editable}>
           {renderDictionary("stage")}
         </PropertyRailRow>
