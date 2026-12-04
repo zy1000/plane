@@ -197,12 +197,13 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
           <ContentWrapper variant={ERowVariant.HUGGING} className="overflow-hidden">
             <div className="m-0 flex h-full w-full flex-col overflow-hidden rounded border border-subtle bg-surface-1">
               <div className="vertical-scrollbar scrollbar-lg min-h-0 flex-1 overflow-auto">
-                <table className="w-full min-w-[1264px] table-fixed text-sm">
+                <table className="w-full min-w-[1376px] table-fixed text-sm">
                   <thead className="border-b border-subtle bg-layer-1">
                     <tr>
                       <th className={TH}>{t(`${I18N}.fields.name`)}</th>
                       <th className={`${TH} w-36`}>{t(`${I18N}.fields.code`)}</th>
                       <th className={`${TH} w-32`}>{t(`${I18N}.fields.identifier`)}</th>
+                      <th className={`${TH} w-28`}>{t("workspace_products.product_template.label")}</th>
                       <th className={`${TH} w-20 !text-right`}>{t(`${I18N}.fields.requirements`)}</th>
                       <th className={`${TH} w-20 !text-right`}>{t(`${I18N}.fields.cases`)}</th>
                       <th className={`${TH} w-28 !text-right`}>{t(`${I18N}.fields.open_defects`)}</th>
@@ -253,6 +254,9 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                               {productSet.code || "-"}
                             </td>
                             <td className="px-4 py-3 text-13 text-secondary tabular-nums">{productSet.identifier}</td>
+                            <td className="truncate px-4 py-3 text-13 text-secondary">
+                              {productSet.product_template_detail?.name || "-"}
+                            </td>
                             <td className="px-4 py-3 text-right text-13 text-primary tabular-nums">
                               {productSet.requirement_count}
                             </td>
@@ -295,7 +299,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                           </tr>
                           {isExpanded && members.length === 0 && (
                             <tr className="border-b border-subtle bg-layer-1/40">
-                              <td colSpan={9} className="relative py-2.5 pr-4 pl-[75px] text-13 text-tertiary">
+                              <td colSpan={10} className="relative py-2.5 pr-4 pl-[75px] text-13 text-tertiary">
                                 <ProductSetTreeGuide left={GUIDE_LEFT} isLast />
                                 {t(`${I18N}.members.empty_title`)}
                               </td>
@@ -325,6 +329,9 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                                     {member.code || "-"}
                                   </td>
                                   <td className="px-4 py-2.5 text-13 text-secondary tabular-nums">{member.identifier}</td>
+                                  <td className="truncate px-4 py-2.5 text-13 text-secondary">
+                                    {member.product_template_detail?.name || "-"}
+                                  </td>
                                   <td className="px-4 py-2.5 text-right text-13 text-primary tabular-nums">
                                     {member.requirement_count}
                                   </td>

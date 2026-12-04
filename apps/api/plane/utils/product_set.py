@@ -67,7 +67,7 @@ def product_set_stats(product_sets, user):
         filter_visible_products(
             Product.objects.filter(workspace_id=workspace.id, product_set_id__in=set_ids), user, workspace
         )
-        .select_related("owner__avatar_asset")
+        .select_related("owner__avatar_asset", "product_template")
         .order_by("product_set_joined_at", "created_at")
     )
     # 产品集与集内产品一起统计，一类数字一次分组查询
@@ -98,6 +98,12 @@ def product_set_stats(product_sets, user):
                 "code": member.code,
                 "owner_detail": UserLiteSerializer(member.owner).data if member.owner_id else None,
                 "updated_at": member.updated_at,
+                # 与 ProductSerializer.product_template_detail 同格式
+                "product_template_detail": (
+                    {"id": str(member.product_template_id), "name": member.product_template.name}
+                    if member.product_template_id
+                    else None
+                ),
                 **{key: by_product.get(member.id, 0) for key, by_product in counts.items()},
             }
         )

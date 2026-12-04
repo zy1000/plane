@@ -109,7 +109,10 @@ export type TProductSet = Pick<
 };
 
 /** 产品集列表里的一个集内产品：GET /product-sets/ 的 products[] */
-export type TProductSetListMember = Pick<TProduct, "id" | "name" | "identifier" | "code" | "owner_detail" | "updated_at"> & {
+export type TProductSetListMember = Pick<
+  TProduct,
+  "id" | "name" | "identifier" | "code" | "owner_detail" | "updated_at" | "product_template_detail"
+> & {
   requirement_count: number;
   case_count: number;
   open_defect_count: number;
