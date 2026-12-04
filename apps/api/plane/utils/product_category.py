@@ -103,9 +103,9 @@ def case_repository_template(repository):
 def libraries_template_mismatch(product, library_category_id):
     """导入配对：产品没设置产品模板，或库的产品模板与产品不同，返回错误文案；能导返回 None。"""
     if not product.product_template_id:
-        return "本产品还没有设置产品模板，设置后才能导入同一产品模板的库。"
+        return "本产品还没有设置产品大类，设置后才能导入同一产品大类的库。"
     if library_category_id != product.product_template_id:
-        return f"只能导入产品模板为「{product.product_template.name}」的库。"
+        return f"只能导入产品大类为「{product.product_template.name}」的库。"
     return None
 
 
@@ -713,7 +713,7 @@ def delete_category(category):
 
 
 def _lock_message(template):
-    return f"一级模块由产品模板「{template.name}」统一维护，不能新增、改名、移动或删除。"
+    return f"一级模块由产品大类「{template.name}」统一维护，不能新增、改名、移动或删除。"
 
 
 def _root_violation(template, *, module=None, data=None, deleting=False):
@@ -800,7 +800,7 @@ def case_root_missing_message(repository, name, *, column=None):
     template = case_repository_template(repository)
     return (
         f"{prefix}第一层「{name}」不是用例库「{repository.name}」已有的一级模块"
-        f"（一级模块由产品模板「{template.name}」统一维护）。"
+        f"（一级模块由产品大类「{template.name}」统一维护）。"
     )
 
 

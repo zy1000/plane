@@ -490,7 +490,7 @@ class RequirementModule(BaseModel):
         super().clean()
         if self.category_module_id and (self.parent_id or not self.product_id):
             raise ValidationError(
-                {"category_module": "只有产品的根模块可以来自产品模板。"}
+                {"category_module": "只有产品的根模块可以来自产品大类。"}
             )
         # 跨行规则，DB 表达不了：父模块必须同属一个库/产品
         if self.parent_id:

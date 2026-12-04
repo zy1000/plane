@@ -813,9 +813,9 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
         {templateId === null ? (
           <div className="flex h-[62vh] items-center justify-center">
             <ProductTemplateEmptyState
-              title="未设置产品模板"
-              description="设置产品模板后，可导入使用同一产品模板的模板用例库。"
-              actionLabel={onSetProductTemplate ? "设置产品模板" : undefined}
+              title="未设置产品大类"
+              description="设置产品大类后，可导入使用同一产品大类的模板用例库。"
+              actionLabel={onSetProductTemplate ? "设置产品大类" : undefined}
               onAction={
                 onSetProductTemplate
                   ? () => {
@@ -835,7 +835,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                 模板用例库
                 {template && (
                   <span className="truncate rounded bg-accent-subtle px-1.5 py-0.5 font-medium text-accent-primary">
-                    产品模板 {template.name}
+                    产品大类 {template.name}
                   </span>
                 )}
               </span>
@@ -862,7 +862,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                             {repoSearchInput.trim()
                               ? "未找到匹配的模板库"
                               : template
-                                ? `暂无使用产品模板「${template.name}」的模板用例库`
+                                ? `暂无使用产品大类「${template.name}」的模板用例库`
                                 : "暂无模板用例库"}
                           </span>
                         }

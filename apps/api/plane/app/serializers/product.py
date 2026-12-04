@@ -430,7 +430,7 @@ if set(_PRODUCT_LIST_ROW_GETTERS) | {"reviewers"} | PRODUCT_LIST_SHARED_FIELDS !
 
 
 def build_product_list_payload(products, user):
-    """产品列表响应：products 是行，users / dictionary_items / product_sets / permission_sets
+    """产品列表响应：products 是行，users / dictionary_items / product_sets / product_templates / permission_sets
     是行里 id、下标指向的公共表。"""
     # 评审人只要 id；顺序同 product.reviewers 的默认顺序（User 按 -created_at）
     reviewer_ids = defaultdict(list)
@@ -456,6 +456,8 @@ def build_product_list_payload(products, user):
     users = User.objects.filter(id__in=user_ids).select_related("avatar_asset")
     items = DataDictionaryItem.all_objects.filter(id__in=item_ids).select_related("dictionary")
     product_sets = Product.objects.filter(id__in=set_ids) if set_ids else []
+    template_ids = {product.product_template_id for product in products} - {None}
+    templates = ProductCategory.objects.filter(id__in=template_ids).only("id", "name") if template_ids else []
 
     keys_by_product = bulk_product_permission_keys(user, products)
     permission_sets, set_index, rows = [], {}, []
@@ -475,6 +477,8 @@ def build_product_list_payload(products, user):
         "users": {str(row["id"]): row for row in UserLiteSerializer(users, many=True).data},
         "dictionary_items": {str(row["id"]): row for row in DataDictionaryItemLiteSerializer(items, many=True).data},
         "product_sets": {str(row["id"]): row for row in ProductSetLiteSerializer(product_sets, many=True).data},
+        # 与 _product_template_detail 同格式
+        "product_templates": {str(template.id): {"id": str(template.id), "name": template.name} for template in templates},
         "permission_sets": permission_sets,
     }
 

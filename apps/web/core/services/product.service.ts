@@ -6,6 +6,7 @@ import type {
   TProduct,
   TProductOverview,
   TProductSetLite,
+  TProductTemplateLite,
   TProductTemplatePreview,
   TUpdateProductPayload,
 } from "@plane/types";
@@ -24,6 +25,7 @@ type TProductSharedField =
   | "structure_level_detail"
   | "software_level_detail"
   | "product_set_detail"
+  | "product_template_detail"
   | "my_permission_keys";
 
 /**
@@ -35,6 +37,7 @@ type TProductListResponse = {
   users: Record<string, IUserLite>;
   dictionary_items: Record<string, TDataDictionaryItemLite>;
   product_sets: Record<string, TProductSetLite>;
+  product_templates: Record<string, TProductTemplateLite>;
   permission_sets: string[][];
 };
 
@@ -44,6 +47,7 @@ const hydrateProductList = (response: TProductListResponse): TProduct[] => {
     users,
     dictionary_items: dictionaryItems,
     product_sets: productSets,
+    product_templates: productTemplates,
     permission_sets: permissionSets,
   } = response;
   const user = (id: string | null) => (id ? (users[id] ?? null) : null);
@@ -61,6 +65,7 @@ const hydrateProductList = (response: TProductListResponse): TProduct[] => {
     structure_level_detail: dictionaryItem(row.structure_level),
     software_level_detail: dictionaryItem(row.software_level),
     product_set_detail: row.product_set ? (productSets[row.product_set] ?? null) : null,
+    product_template_detail: row.product_template_id ? (productTemplates[row.product_template_id] ?? null) : null,
     my_permission_keys: permissionSets[permissionSet] ?? [],
   }));
 };

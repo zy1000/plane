@@ -36,8 +36,8 @@ import { ProductKindIcon } from "./sets/product-set-tree";
 import { useProductListFiltering } from "./filters/use-product-list-filter";
 import { hasProductPermission } from "./permissions";
 
-/** 名称列之后各列宽度：代号 / 编号 / 阶段 / 状态 / 负责人 / 更新时间 / 操作（4 个图标按钮），与项目列表同档 */
-const PRODUCT_COLUMN_WIDTHS = [168, 112, 112, 112, 140, 112, 160];
+/** 名称列之后各列宽度：代号 / 编号 / 产品模板 / 阶段 / 状态 / 负责人 / 更新时间 / 操作（4 个图标按钮），与项目列表同档 */
+const PRODUCT_COLUMN_WIDTHS = [168, 112, 120, 112, 112, 140, 112, 160];
 const PRODUCT_TABLE_MIN_WIDTH = NAME_COLUMN_MIN_WIDTH + PRODUCT_COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0);
 
 const ProductDictionaryCell = ({ item }: { item: TProduct["stage_detail"] }) =>
@@ -180,6 +180,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
                       </th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.code")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.identifier")}</th>
+                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.product_template.label")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.stage")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.status")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.owner")}</th>
@@ -212,6 +213,9 @@ export const ProductsRoot = observer(function ProductsRoot() {
                           </td>
                           <td className="px-4 py-3">
                             <TextCell value={product.identifier} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <TextCell value={product.product_template_detail?.name} />
                           </td>
                           <td className="px-4 py-3">
                             <ProductDictionaryCell item={product.stage_detail} />

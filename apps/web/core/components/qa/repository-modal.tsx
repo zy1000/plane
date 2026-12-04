@@ -217,7 +217,7 @@ export const RepositoryModal: React.FC<Props> = ({
               <span>用例一级模块</span>
               <span className="inline-flex min-w-0 items-center gap-1 text-12 text-tertiary">
                 <Tag className="size-3 shrink-0" />
-                <span className="truncate">产品模板 {productTemplate.name}</span>
+                <span className="truncate">产品大类 {productTemplate.name}</span>
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5 rounded-lg bg-layer-1 p-3">

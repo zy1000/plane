@@ -2052,7 +2052,7 @@ class RequirementImportResolver:
             ):
                 result.errors.append(
                     f"「{MODULE_COLUMN_LABEL}」第一层「{path[0]}」不是本产品已有的一级模块"
-                    f"（一级模块由产品模板「{self.locked_category_name}」统一维护）。"
+                    f"（一级模块由产品大类「{self.locked_category_name}」统一维护）。"
                 )
                 return
             if path not in self.module_id_by_path:
