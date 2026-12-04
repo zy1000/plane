@@ -40,6 +40,9 @@ export const useCustomerRequirementDetail = (
   const [error, setError] = useState<string | null>(null);
   /** 作用域代际号：换了一条需求后，上一条晚到的响应不能落进来 */
   const scopeRef = useRef(0);
+  /** 当前是哪一条。详情之外发起的动作（加 / 解关联）回调可能晚到，靠它认出自己已经过期 */
+  const currentKeyRef = useRef("");
+  currentKeyRef.current = `${workspaceSlug}/${projectId}/${requirementId}`;
 
   const hasScope = Boolean(workspaceSlug && projectId && requirementId);
 
@@ -94,6 +97,15 @@ export const useCustomerRequirementDetail = (
     },
     [workspaceSlug, projectId, requirementId]
   );
+
+  /**
+   * 详情之外的动作（加 / 解关联）改了历史：重拉轮次与历史。
+   * 闭包里记着创建它时是哪一条；调用时已经换成别的需求（请求晚到）就丢掉，不能把旧需求的历史填进新需求。
+   */
+  const reloadTrail = useCallback(async () => {
+    if (currentKeyRef.current !== `${workspaceSlug}/${projectId}/${requirementId}`) return;
+    await refreshTrail(scopeRef.current);
+  }, [projectId, refreshTrail, requirementId, workspaceSlug]);
 
   /** 跑一个返回详情的动作：替换详情、重拉轮次与历史。没有作用域时直接抛错 */
   const runAction = useCallback(
@@ -213,5 +225,6 @@ export const useCustomerRequirementDetail = (
     uploadAttachment,
     deleteAttachment,
     getAttachmentUrl,
+    reloadTrail,
   };
 };

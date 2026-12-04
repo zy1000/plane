@@ -51,6 +51,18 @@ const describe = (activity: TCustomerRequirementActivity): ReactNode => {
       return "创建了需求";
     case "deleted":
       return <>删除了附件 <Value>{from}</Value></>;
+    case "linked":
+      return (
+        <>
+          关联了{field === "dev_requirement" ? "研发需求" : "工作项"} <Value>{to}</Value>
+        </>
+      );
+    case "unlinked":
+      return (
+        <>
+          取消关联{field === "dev_requirement" ? "研发需求" : "工作项"} <Value>{from}</Value>
+        </>
+      );
     case "review_submitted": {
       const reviewers = Array.isArray(extra?.reviewers) ? (extra.reviewers as string[]).join("、") : "";
       const rule = getApprovalTypeLabel(

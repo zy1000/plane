@@ -10,12 +10,12 @@ import { Info } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { ISearchIssueResponse } from "@plane/types";
 import { EModalPosition, EModalWidth, Loader, ModalCore, ToggleSwitch } from "@plane/ui";
-import { cn } from "@plane/utils";
 import { useProject } from "@/hooks/store/use-project";
 import type { TIssueType } from "@/services/project";
 import { useProjectIssueTypes } from "./use-project-issue-types";
 import type { TWorkItemPickerKind } from "./use-work-item-picker";
-import { PICKER_PAGE_SIZE, useWorkItemPicker } from "./use-work-item-picker";
+import { hasScopeToggle, PICKER_PAGE_SIZE, useWorkItemPicker } from "./use-work-item-picker";
+import { PickerTabButton } from "./picker-tab-button";
 import { WorkItemPickerEmpty } from "./work-item-picker-empty";
 import { WorkItemPickerFooter, WorkItemPickerPager } from "./work-item-picker-footer";
 import { WorkItemPickerHeader } from "./work-item-picker-header";
@@ -28,9 +28,13 @@ const I18N = "work_item_picker";
 type Props = {
   workspaceSlug: string | undefined;
   projectId: string | undefined;
-  /** 加到哪儿：迭代 / 发布 / 模块 / 阶段 */
+  /** 加到哪儿：迭代 / 发布 / 模块 / 阶段；关联类：研发需求 / 客户需求 */
   kind: TWorkItemPickerKind;
+  /** 关联类在新建弹窗里还没有对象时不传：候选不做排除 */
   targetId: string | undefined;
+  /** 关联类弹窗的标题与对象名（编号 + 标题）；迭代等四种不用传 */
+  title?: string;
+  targetLabel?: string;
   isOpen: boolean;
   handleClose: () => void;
   handleOnSubmit: (data: ISearchIssueResponse[]) => Promise<void>;
@@ -38,30 +42,8 @@ type Props = {
 
 type TTab = "available" | "selected";
 
-const TabButton = (props: { active: boolean; label: string; count: number; strong?: boolean; onClick: () => void }) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={props.active}
-    className={cn(
-      "relative flex items-center gap-2 px-1.5 text-14 font-medium",
-      props.active
-        ? "font-semibold text-primary after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded-t-sm after:bg-accent-primary"
-        : "text-tertiary hover:text-secondary"
-    )}
-    onClick={props.onClick}
-  >
-    {props.label}
-    <span
-      className={cn(
-        "grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-11 font-semibold tabular-nums",
-        props.strong ? "bg-accent-primary text-on-color" : "bg-layer-2 text-tertiary"
-      )}
-    >
-      {props.count}
-    </span>
-  </button>
-);
+/** 关联类（研发需求 / 客户需求的「关联工作项」）：新建时可以没有目标对象 */
+const isLinkPickerKind = (kind: TWorkItemPickerKind) => kind === "requirement" || kind === "customer_requirement";
 
 const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
   props: Omit<Props, "isOpen" | "workspaceSlug" | "projectId" | "targetId"> & {
@@ -71,7 +53,8 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
     searchInputRef: React.MutableRefObject<HTMLInputElement | null>;
   }
 ) {
-  const { workspaceSlug, projectId, kind, targetId, handleClose, handleOnSubmit, searchInputRef } = props;
+  const { workspaceSlug, projectId, kind, targetId, title, targetLabel, handleClose, handleOnSubmit, searchInputRef } =
+    props;
   const { t } = useTranslation();
   const { getProjectIdentifierById } = useProject();
   const picker = useWorkItemPicker({ workspaceSlug, projectId, kind, targetId });
@@ -83,7 +66,8 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
   const [tab, setTab] = useState<TTab>("available");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const lastColumn: TPickerLastColumn = kind !== "module" && picker.includeOther ? kind : "created";
+  const lastColumn: TPickerLastColumn = hasScopeToggle(kind) && picker.includeOther ? kind : "created";
+  const isLinkKind = isLinkPickerKind(kind);
   const showBanner =
     tab === "available" && picker.pageSelection === "all" && picker.total > picker.rows.length && !picker.isLoading;
 
@@ -94,6 +78,8 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
     try {
       await handleOnSubmit(picker.selectedRows);
       handleClose();
+    } catch {
+      // 调用方已经提示过；弹窗保持打开，选择不丢
     } finally {
       setIsSubmitting(false);
     }
@@ -163,23 +149,29 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
 
   return (
     <div className="flex h-[min(90vh,51.25rem)] min-h-0 flex-col">
-      <WorkItemPickerHeader kind={kind} targetId={targetId} onClose={handleClose} />
+      <WorkItemPickerHeader
+        kind={kind}
+        targetId={targetId}
+        title={title}
+        targetLabel={targetLabel}
+        onClose={handleClose}
+      />
 
       <div role="tablist" className="flex h-11.5 shrink-0 items-stretch gap-3 border-b border-subtle px-5 sm:px-7">
-        <TabButton
+        <PickerTabButton
           active={tab === "available"}
           label={t(`${I18N}.tabs.available`)}
           count={picker.total}
           onClick={() => setTab("available")}
         />
-        <TabButton
+        <PickerTabButton
           active={tab === "selected"}
           label={t(`${I18N}.tabs.selected`)}
           count={picker.selectedCount}
           strong={picker.selectedCount > 0}
           onClick={() => setTab("selected")}
         />
-        {kind !== "module" && (
+        {hasScopeToggle(kind) && (
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-13 whitespace-nowrap text-secondary">
             <ToggleSwitch value={picker.includeOther} onChange={picker.setIncludeOther} size="sm" />
             {t(`${I18N}.scope.${kind}`)}
@@ -257,13 +249,14 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
           ) : null
         }
         moveHint={
-          kind !== "module" && picker.moveCount > 0
+          hasScopeToggle(kind) && picker.moveCount > 0
             ? t(`${I18N}.move_hint.${kind}`, { count: picker.moveCount })
             : undefined
         }
         selectedCount={picker.selectedCount}
         isSubmitting={isSubmitting}
         isBusy={picker.isSelectingAll}
+        submitLabel={isLinkKind ? (count) => (count > 0 ? `关联 ${count} 项` : "关联") : undefined}
         onCancel={handleClose}
         onSubmit={() => void onSubmit()}
       />
@@ -273,6 +266,7 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
 
 /**
  * 迭代 / 发布 / 模块 / 阶段「添加工作项」弹窗：表格 + 多选筛选 + 排序 + 分页 + 跨页选择。
+ * 研发需求 / 客户需求详情的「关联工作项」也用它（kind = requirement / customer_requirement）。
  * 迭代、发布、阶段可打开「包含已在其他迭代/发布/阶段中的」：迭代、阶段加入即从原处移走，发布则同时属于多个。
  */
 export function AddWorkItemsModal(props: Props) {
@@ -288,12 +282,12 @@ export function AddWorkItemsModal(props: Props) {
       className="rounded-2xl sm:max-w-[75rem]"
       initialFocus={searchInputRef}
     >
-      {workspaceSlug && projectId && targetId && (
+      {workspaceSlug && projectId && (targetId || isLinkPickerKind(props.kind)) && (
         <AddWorkItemsModalContent
           {...props}
           workspaceSlug={workspaceSlug}
           projectId={projectId}
-          targetId={targetId}
+          targetId={targetId ?? ""}
           searchInputRef={searchInputRef}
         />
       )}

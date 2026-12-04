@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from .base import BaseAPIView
 from plane.db.seed_data.issue_scheme import BUG, EPIC, FEATURE, STORY, TASK
 from plane.db.models import (
+    CustomerRequirementIssue,
     Issue,
     IssueRelation,
     IssueType,
@@ -162,6 +163,14 @@ class IssueSearchEndpoint(BaseAPIView):
 
         return issues
 
+    def exclude_issues_linked_to_customer_requirement(self, issues: QuerySet, customer_requirement_id: str) -> QuerySet:
+        """排除已挂这条客户需求的工作项（多对多，写法同 exclude_issues_linked_to_requirement）。"""
+        return issues.exclude(
+            id__in=CustomerRequirementIssue.objects.filter(customer_requirement_id=customer_requirement_id)
+            .order_by()
+            .values_list("issue_id", flat=True)
+        )
+
     def exclude_issues_in_module(self, issues: QuerySet, module: str) -> QuerySet:
         """
         Exclude issues in a module
@@ -251,6 +260,7 @@ class IssueSearchEndpoint(BaseAPIView):
         cycle = request.query_params.get("cycle", "false")
         release = request.query_params.get("release", "false")
         exclude_requirement_id = request.query_params.get("exclude_requirement_id")
+        exclude_customer_requirement_id = request.query_params.get("exclude_customer_requirement_id")
         module = request.query_params.get("module", False)
         sub_issue = request.query_params.get("sub_issue", "false")
         target_date = request.query_params.get("target_date", True)
@@ -343,6 +353,9 @@ class IssueSearchEndpoint(BaseAPIView):
 
         if exclude_requirement_id:
             issues = self.exclude_issues_linked_to_requirement(issues, exclude_requirement_id)
+
+        if exclude_customer_requirement_id:
+            issues = self.exclude_issues_linked_to_customer_requirement(issues, exclude_customer_requirement_id)
 
         if module:
             issues = self.exclude_issues_in_module(issues, module)

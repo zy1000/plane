@@ -25,9 +25,11 @@ import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
 import { useIssuesActions } from "@/hooks/use-issues-actions";
 // services
 import { FileService } from "@/services/file.service";
+import { CustomerRequirementService } from "@/services/customer-requirement.service";
 import { ReleaseService } from "@/services/release.service";
 const fileService = new FileService();
 const releaseService = new ReleaseService();
+const customerRequirementService = new CustomerRequirementService();
 // local imports
 import { CreateIssueToastActionItems } from "../create-issue-toast-action-items";
 import { DraftIssueLayout } from "./draft-issue-layout";
@@ -175,7 +177,11 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
     if (!workspaceSlug || !payload.project_id) return;
 
     try {
-      const { release_ids: releaseIdsToLink, ...createPayload } = payload;
+      const {
+        release_ids: releaseIdsToLink,
+        customer_requirement_ids: customerRequirementIdsToLink,
+        ...createPayload
+      } = payload;
       let response: TIssue | undefined;
       // if draft issue, use draft issue store to create issue
       if (is_draft_issue) {
@@ -251,6 +257,18 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
           if (toLink.length > 0) {
             await runAssociation("发布", () => addIssueToReleases(response, toLink));
           }
+        }
+        if (customerRequirementIdsToLink && customerRequirementIdsToLink.length > 0 && response.project_id) {
+          const projectIdOfIssue = response.project_id;
+          await runAssociation("客户需求", async () => {
+            await customerRequirementService.linkToOwner(
+              workspaceSlug.toString(),
+              projectIdOfIssue,
+              "issue",
+              response.id,
+              customerRequirementIdsToLink
+            );
+          });
         }
       }
 

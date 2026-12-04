@@ -44,6 +44,7 @@ import { useUserPermissions } from "@/hooks/store/user";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // plane web components
 import { IssueIdentifier } from "@/plane-web/components/issues/issue-details/issue-identifier";
+import { CustomerRequirementProperty } from "./customer-requirement-property";
 
 type TIssueDefaultPropertiesProps = {
   control: Control<TIssue>;
@@ -62,6 +63,8 @@ type TIssueDefaultPropertiesProps = {
   setValue?: UseFormSetValue<TIssue>;
   /** 显示「测试计划」下拉（缺陷来源），只有缺陷新建弹窗打开 */
   showTestPlan?: boolean;
+  /** 新建（非草稿）时才出「客户需求」：建成后在 base.tsx 里挂上 */
+  showCustomerRequirements?: boolean;
 };
 
 export const IssueDefaultProperties = observer(function IssueDefaultProperties(props: TIssueDefaultPropertiesProps) {
@@ -80,6 +83,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
     setSelectedParentIssue,
     setValue,
     showTestPlan = false,
+    showCustomerRequirements = false,
   } = props;
   // states
   const [parentIssueListModalOpen, setParentIssueListModalOpen] = useState(false);
@@ -363,6 +367,23 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
                 tabIndex={getIndex("stage_id")}
               />
             </div>
+          )}
+        />
+      )}
+      {showCustomerRequirements && projectId && workspaceSlug && (
+        <Controller
+          control={control}
+          name="customer_requirement_ids"
+          render={({ field: { value, onChange } }) => (
+            <CustomerRequirementProperty
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              value={value ?? []}
+              onChange={(ids) => {
+                onChange(ids);
+                handleFormChange();
+              }}
+            />
           )}
         />
       )}

@@ -8,6 +8,7 @@ import { Inbox, Layers, Rocket, SearchX } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { CycleIcon } from "@plane/propel/icons";
 import type { TWorkItemPickerKind } from "./use-work-item-picker";
+import { hasScopeToggle } from "./use-work-item-picker";
 
 const I18N = "work_item_picker.empty";
 
@@ -25,7 +26,7 @@ export const WorkItemPickerEmpty = (props: {
 }) => {
   const { kind, query, narrowed, includeOther, projectIdentifier, onIncludeOther } = props;
   const { t } = useTranslation();
-  const canWiden = kind !== "module" && !includeOther;
+  const canWiden = hasScopeToggle(kind) && !includeOther;
   const WidenIcon = kind === "release" ? Rocket : kind === "stage" ? Layers : CycleIcon;
 
   return (

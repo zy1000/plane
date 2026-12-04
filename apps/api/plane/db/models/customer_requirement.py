@@ -1,7 +1,8 @@
 """客户需求（自研模块）。
 
 客户需求只能在项目里建，放在项目「需求」页里、与研发需求并排的另一类视图。它是一张独立的表：
-不复用研发需求（``Requirement``）的类型字段、版本、变更单，本期两者之间也没有关联。
+不复用研发需求（``Requirement``）的类型字段、版本、变更单。与工作项、研发需求是多对多关联
+（``CustomerRequirementIssue`` / ``CustomerRequirementDevRequirement``，都限本项目）。
 
 - 编号 ``code`` = ``UR`` + 北京时间 YYMM + 流水号（如 UR2612001），工作区内按月从 001 起，
   由 ``utils/customer_requirement.py::next_code`` 在咨询锁里取。删掉的编号不复用，所以唯一约束
@@ -332,3 +333,81 @@ class CustomerRequirementActivity(ProjectBaseModel):
 
     def __str__(self):
         return f"{self.requirement_id} {self.field} {self.verb}"
+
+
+class CustomerRequirementIssue(ProjectBaseModel):
+    """客户需求 ↔ 工作项，真多对多，纯关联：不派生任何状态。
+
+    两端都限本项目（写入口校验），project 冗余自客户需求。客户需求已关闭时关联只读（两侧入口都拦）。
+    规则在 ``utils/customer_requirement_link.py``，三处入口（客户需求 / 工作项 / 研发需求详情）共用。
+    """
+
+    customer_requirement = models.ForeignKey(
+        CustomerRequirement,
+        on_delete=models.CASCADE,
+        related_name="issue_links",
+        verbose_name="客户需求",
+    )
+    issue = models.ForeignKey(
+        "db.Issue",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_links",
+        verbose_name="工作项",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_issues"
+        ordering = ("-created_at",)
+        verbose_name = "Customer Requirement Issue"
+        verbose_name_plural = "Customer Requirement Issues"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_requirement", "issue"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_issue_unique_active",
+            )
+        ]
+        indexes = [models.Index(fields=["issue", "customer_requirement"], name="cust_req_issue_by_issue")]
+
+    def __str__(self):
+        return f"{self.customer_requirement_id} @ issue {self.issue_id}"
+
+
+class CustomerRequirementDevRequirement(ProjectBaseModel):
+    """客户需求 ↔ 研发需求，真多对多，纯关联。
+
+    研发需求只能是本项目引用着的（``RequirementProject``）；需求从项目里移除时这些行同步软删。
+    已关闭的研发需求不能新挂、可以解除。
+    """
+
+    customer_requirement = models.ForeignKey(
+        CustomerRequirement,
+        on_delete=models.CASCADE,
+        related_name="dev_requirement_links",
+        verbose_name="客户需求",
+    )
+    requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_links",
+        verbose_name="研发需求",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_dev_requirements"
+        ordering = ("-created_at",)
+        verbose_name = "Customer Requirement Dev Requirement"
+        verbose_name_plural = "Customer Requirement Dev Requirements"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_requirement", "requirement"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_dev_req_unique_active",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["requirement", "project"], name="cust_req_dev_req_by_req"),
+        ]
+
+    def __str__(self):
+        return f"{self.customer_requirement_id} @ requirement {self.requirement_id}"

@@ -67,6 +67,36 @@ def order_picker_issues(issues: QuerySet, order_by: str, order: str) -> QuerySet
     return issues.order_by(primary, "-created_at", "id")
 
 
+REQUIREMENT_ORDER_FIELDS = {"priority", "sequence_id", "created_at", "updated_at"}
+
+
+def order_picker_requirements(requirements: QuerySet, order_by: str, order: str) -> QuerySet:
+    """「关联研发需求」表格选择器的排序，口径同 order_picker_issues（优先级 desc = 紧急在前）。
+    编号排序按产品标识 + 流水号（编号是 产品-序号）。不在白名单时按创建时间倒序。"""
+    if order_by not in REQUIREMENT_ORDER_FIELDS:
+        order_by, order = "created_at", "desc"
+    descending = order != "asc"
+
+    if order_by == "priority":
+        requirements = requirements.annotate(
+            priority_rank=Case(
+                *[When(priority=key, then=Value(rank)) for key, rank in PRIORITY_RANK.items()],
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        )
+        keys = [F("priority_rank").desc() if descending else F("priority_rank").asc()]
+    elif order_by == "sequence_id":
+        keys = [
+            F("product__identifier").desc() if descending else F("product__identifier").asc(),
+            F("sequence_id").desc(nulls_last=True) if descending else F("sequence_id").asc(nulls_last=True),
+        ]
+    else:
+        keys = [F(order_by).desc() if descending else F(order_by).asc()]
+
+    return requirements.order_by(*keys, "-created_at", "id")
+
+
 def build_picker_rows(issue_ids: list) -> list:
     """按 issue_ids 的顺序返回行，附负责人、所在迭代、所在发布、所在阶段。"""
     if not issue_ids:

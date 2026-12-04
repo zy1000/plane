@@ -87,10 +87,12 @@ export const WorkItemPickerFooter = (props: {
   isSubmitting: boolean;
   /** 「选择全部 N 条」还在拉：先别让提交 */
   isBusy?: boolean;
+  /** 主按钮文案，默认「添加 / 添加 N 项」；关联类弹窗传「关联 / 关联 N 项」 */
+  submitLabel?: (count: number) => string;
   onCancel: () => void;
   onSubmit: () => void;
 }) => {
-  const { left, moveHint, selectedCount, isSubmitting, isBusy = false, onCancel, onSubmit } = props;
+  const { left, moveHint, selectedCount, isSubmitting, isBusy = false, submitLabel, onCancel, onSubmit } = props;
   const { t } = useTranslation();
 
   return (
@@ -114,9 +116,11 @@ export const WorkItemPickerFooter = (props: {
       >
         {isSubmitting
           ? t(`${I18N}.adding`)
-          : selectedCount > 0
-            ? t(`${I18N}.add_count`, { count: selectedCount })
-            : t(`${I18N}.add`)}
+          : submitLabel
+            ? submitLabel(selectedCount)
+            : selectedCount > 0
+              ? t(`${I18N}.add_count`, { count: selectedCount })
+              : t(`${I18N}.add`)}
       </Button>
     </div>
   );

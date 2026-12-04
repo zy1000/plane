@@ -6,7 +6,7 @@
 
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
-import { CalendarDays, Layers, Rocket, X } from "lucide-react";
+import { FileText, Layers, Rocket, UserRound } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { CycleIcon, ModuleIcon } from "@plane/propel/icons";
 import { renderFormattedDate } from "@plane/utils";
@@ -14,6 +14,7 @@ import { useCycle } from "@/hooks/store/use-cycle";
 import { useModule } from "@/hooks/store/use-module";
 import { useProjectStage } from "@/hooks/store/use-project-stage";
 import { useRelease } from "@/hooks/store/use-release";
+import { PickerModalHeader } from "./picker-modal-header";
 import type { TWorkItemPickerKind } from "./use-work-item-picker";
 
 const I18N = "work_item_picker";
@@ -25,13 +26,18 @@ const dateRange = (start?: string | null, end?: string | null) => {
   return `${from ?? "—"} – ${to ?? "—"}`;
 };
 
-/** 标题 + 「加到哪儿」：迭代 / 模块 / 阶段显示起止日期，发布显示计划发布日 */
+/**
+ * 标题 + 「加到哪儿」：迭代 / 模块 / 阶段显示起止日期，发布显示计划发布日；
+ * 关联类（研发需求 / 客户需求）由调用方给标题和对象名（编号 + 标题）。
+ */
 export const WorkItemPickerHeader = observer(function WorkItemPickerHeader(props: {
   kind: TWorkItemPickerKind;
   targetId: string;
+  title?: string;
+  targetLabel?: string;
   onClose: () => void;
 }) {
-  const { kind, targetId, onClose } = props;
+  const { kind, targetId, title, targetLabel, onClose } = props;
   const { t } = useTranslation();
   const { getCycleById } = useCycle();
   const { getReleaseById } = useRelease();
@@ -57,6 +63,10 @@ export const WorkItemPickerHeader = observer(function WorkItemPickerHeader(props
     icon = <Layers className="size-3.5 shrink-0 text-placeholder" />;
     name = stage?.name;
     meta = dateRange(stage?.start_date, stage?.end_date);
+  } else if (kind === "requirement" || kind === "customer_requirement") {
+    const Icon = kind === "requirement" ? FileText : UserRound;
+    icon = <Icon className="size-3.5 shrink-0 text-placeholder" />;
+    name = targetLabel;
   } else {
     const module = getModuleById(targetId);
     icon = <ModuleIcon className="size-3.5 shrink-0 text-placeholder" />;
@@ -65,31 +75,12 @@ export const WorkItemPickerHeader = observer(function WorkItemPickerHeader(props
   }
 
   return (
-    <div className="flex shrink-0 items-start gap-4 px-5 pt-5 pb-3 sm:px-7">
-      <div className="min-w-0 flex-1">
-        <h2 className="text-18 leading-7 font-semibold text-primary">{t(`${I18N}.title.${kind}`)}</h2>
-        {name && (
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-13 whitespace-nowrap text-tertiary">
-            {icon}
-            <span className="min-w-0 truncate font-medium text-secondary">{name}</span>
-            {meta && (
-              <>
-                <span className="mx-1.5 h-3 w-px shrink-0 bg-layer-3" />
-                <CalendarDays className="size-3.5 shrink-0 text-placeholder" />
-                <span className="shrink-0 tabular-nums">{meta}</span>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <button
-        type="button"
-        aria-label={t("close")}
-        className="-mr-2 grid size-8 shrink-0 place-items-center rounded-md text-placeholder hover:bg-layer-1 hover:text-secondary"
-        onClick={onClose}
-      >
-        <X className="size-4.5" />
-      </button>
-    </div>
+    <PickerModalHeader
+      title={title ?? t(`${I18N}.title.${kind}`)}
+      icon={icon}
+      name={name}
+      meta={meta}
+      onClose={onClose}
+    />
   );
 });

@@ -8,7 +8,7 @@
 
 import React from "react";
 import { observer } from "mobx-react";
-import { Paperclip, FlaskConical, Package, ShieldAlert } from "lucide-react";
+import { Paperclip, FlaskConical, Package, ShieldAlert, UserRound } from "lucide-react";
 import { PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { LinkIcon, ViewsIcon, RelationPropertyIcon, RequirementIcon } from "@plane/propel/icons";
@@ -25,6 +25,10 @@ import { SubIssuesActionButton } from "./sub-issues";
 import { IssueDetailWidgetButton } from "./widget-button";
 import IssueCaseSelectionModal from "./qa-cases/IssueCaseSelectionModal";
 import { WorkItemRequirementsActionButton } from "./work-item-requirements";
+import {
+  WorkItemCustomerRequirementsActionButton,
+  useCanManageWorkItemCustomerRequirements,
+} from "./work-item-customer-requirements";
 import { WorkItemRisksActionButton, useIsDefectWorkItem } from "./work-item-risks";
 import { openIssueProductsModal } from "./products/root";
 import { useRiskPermissions } from "@/components/risks/permissions";
@@ -70,6 +74,7 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
   // peek 可能从工作区级视图打开，靠路由回退会判错项目
   const canManageRequirements =
     !disabled && allowProjectPermissionKeys([PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY], workspaceSlug, projectId);
+  const canManageCustomerRequirements = useCanManageWorkItemCustomerRequirements(workspaceSlug, projectId, disabled);
   // 关联风险只对缺陷开放（风险 ↔ 缺陷多对多），且要项目成员角色
   const isDefect = useIsDefectWorkItem(workspaceSlug, projectId, issueId, issueServiceType);
   const { canEdit: canEditRisks } = useRiskPermissions(workspaceSlug, projectId);
@@ -154,6 +159,26 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
                     showLabel={false}
                     title={t("project_requirements.container.link_button")}
                     icon={<RequirementIcon className="h-3.5 w-3.5 flex-shrink-0" />}
+                    disabled={disabled}
+                  />
+                }
+                disabled={disabled}
+                issueServiceType={issueServiceType}
+              />
+            </WidgetGroupTooltip>
+          </div>
+        )}
+        {!hideWidgets?.includes("customer-requirements") && canManageCustomerRequirements && (
+          <div className={WIDGET_GROUP_SEGMENT}>
+            <WidgetGroupTooltip content="关联客户需求">
+              <WorkItemCustomerRequirementsActionButton
+                className={WIDGET_GROUP_TRIGGER_CLASS}
+                customButton={
+                  <IssueDetailWidgetButton
+                    asContentOnly
+                    showLabel={false}
+                    title="关联客户需求"
+                    icon={<UserRound className="h-3.5 w-3.5 flex-shrink-0" />}
                     disabled={disabled}
                   />
                 }

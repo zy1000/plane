@@ -12,3 +12,9 @@ from .module import (
     CustomerRequirementModuleDetailAPIView,
     CustomerRequirementModuleMoveAPIView,
 )
+from .link import (
+    CustomerRequirementDevRequirementViewSet,
+    CustomerRequirementIssueViewSet,
+    IssueCustomerRequirementViewSet,
+    RequirementCustomerRequirementViewSet,
+)

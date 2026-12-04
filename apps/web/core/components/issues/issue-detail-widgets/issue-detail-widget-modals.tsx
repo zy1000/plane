@@ -13,10 +13,13 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { ISearchIssueResponse, TIssue, TIssueServiceType, TWorkItemWidgets } from "@plane/types";
 // components
 import { ExistingIssuesListModal } from "@/components/core/modals/existing-issues-list-modal";
-import { ProjectRequirementLinkModal } from "@/components/requirements/project-requirement-link-modal";
+import { CustomerRequirementPickerModal } from "@/components/customer-requirements/customer-requirement-picker-modal";
+import { RequirementPickerModal } from "@/components/requirements/requirement-picker-modal";
 import { RiskSelectModal } from "@/components/risks/risk-select-modal";
 // hooks
+import { useOwnerCustomerRequirements } from "@/hooks/store/use-customer-requirement-links";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import { useProject } from "@/hooks/store/use-project";
 import { getRiskError } from "@/hooks/store/use-risks";
 import { useWorkItemRequirements } from "@/hooks/store/use-work-item-requirements";
 import { useWorkItemRisks } from "@/hooks/store/use-work-item-risks";
@@ -47,6 +50,9 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
     setIssueLinkData,
     isWorkItemRequirementLinkModalOpen,
     toggleWorkItemRequirementLinkModal,
+    isWorkItemCustomerRequirementLinkModalOpen,
+    toggleWorkItemCustomerRequirementLinkModal,
+    issue: { getIssueById },
     isWorkItemRiskLinkModalOpen,
     toggleWorkItemRiskLinkModal,
     isCreateIssueModalOpen,
@@ -68,6 +74,16 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
   const handleLinkOperations = useLinkOperations(workspaceSlug, projectId, issueId, issueServiceType);
   // 与「关联需求」折叠区块共用同一个 SWR key，这里 link 成功后区块自动刷新
   const { linkRequirements } = useWorkItemRequirements(workspaceSlug, projectId, issueId);
+  // 同上：与「关联客户需求」区块共用 SWR key
+  const { customerRequirements: linkedCustomerRequirements, linkCustomerRequirements } = useOwnerCustomerRequirements({
+    workspaceSlug,
+    projectId,
+    owner: "issue",
+    ownerId: issueId,
+  });
+  const { getProjectIdentifierById } = useProject();
+  const issue = getIssueById(issueId);
+  const issueLabel = issue ? `${getProjectIdentifierById(projectId)}-${issue.sequence_id} ${issue.name}` : undefined;
   // 与「关联风险」区块共用同一个 SWR key，link 成功后区块自动刷新。只在弹窗打开期间挂上
   // issueId：弹窗只有缺陷才打得开，这样非缺陷的工作项不会多发一条会 400 的请求
   const { risks: linkedRisks, linkRisks } = useWorkItemRisks(
@@ -133,6 +149,12 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
       message: t("project_requirements.toast.linked", { count: requirementIds.length }),
     });
     setLastWidgetAction("requirements");
+  };
+
+  const handleWorkItemCustomerRequirementLinkSubmit = async (customerRequirementIds: string[]) => {
+    await linkCustomerRequirements(customerRequirementIds);
+    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${customerRequirementIds.length} 条客户需求` });
+    setLastWidgetAction("customer-requirements");
   };
 
   /** 失败在这里 toast（翻 risk.errors.<code>）并把错误抛回去，弹窗据此保持打开 */
@@ -235,13 +257,28 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
       )}
 
       {!hideWidgets?.includes("requirements") && (
-        <ProjectRequirementLinkModal
+        <RequirementPickerModal
           isOpen={isWorkItemRequirementLinkModalOpen}
           workspaceSlug={workspaceSlug}
           projectId={projectId}
-          excludeIssueId={issueId}
-          handleClose={() => toggleWorkItemRequirementLinkModal(false)}
+          targetKind="issue"
+          targetLabel={issueLabel}
+          exclude={{ issueId }}
+          onClose={() => toggleWorkItemRequirementLinkModal(false)}
           onSubmit={handleWorkItemRequirementLinkSubmit}
+        />
+      )}
+
+      {!hideWidgets?.includes("customer-requirements") && (
+        <CustomerRequirementPickerModal
+          isOpen={isWorkItemCustomerRequirementLinkModalOpen}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          targetKind="issue"
+          targetLabel={issueLabel}
+          excludeIds={linkedCustomerRequirements.map((item) => item.id)}
+          onClose={() => toggleWorkItemCustomerRequirementLinkModal(false)}
+          onSubmit={handleWorkItemCustomerRequirementLinkSubmit}
         />
       )}
 

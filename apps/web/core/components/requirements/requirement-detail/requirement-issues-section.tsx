@@ -18,7 +18,7 @@ import { Tooltip } from "@plane/propel/tooltip";
 import type { ISearchIssueResponse, TIssue, TRequirement, TRequirementIssue } from "@plane/types";
 import { AlertModalCore, ControlLink, Loader } from "@plane/ui";
 import { cn, generateWorkItemLink } from "@plane/utils";
-import { ExistingIssuesListModal } from "@/components/core/modals/existing-issues-list-modal";
+import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { CreateUpdateIssueModal } from "@/components/issues/issue-modal/modal";
 import { IssuePeekOverview } from "@/components/issues/peek-overview";
@@ -171,7 +171,8 @@ type TProps = {
    * 拆分弹窗的预填来源（标题/描述/优先级/迭代）。项目侧传列表行（TProjectRequirement）
    * 天然满足 —— 项目侧看到的就是已通过评审的那一版内容，linked_cycle_ids 也只有它注解。
    */
-  requirement: Pick<TRequirement, "title" | "description_html" | "priority"> & {
+  requirement: Pick<TRequirement, "title" | "description_html" | "priority"> &
+    Partial<Pick<TRequirement, "display_id">> & {
     /** 恰好一个未取消迭代时拆分预填迭代；多个不猜，留给用户在弹窗里自己选 */
     linked_cycle_ids?: string[];
   };
@@ -337,12 +338,15 @@ export const RequirementIssuesSection = observer(function RequirementIssuesSecti
       />
 
       {/* 候选池由服务端只排除已挂**本**需求的工作项 —— 多对多，挂过别的需求的仍可再挂到这条上 */}
-      <ExistingIssuesListModal
+      <AddWorkItemsModal
         workspaceSlug={workspaceSlug}
         projectId={projectId}
+        kind="requirement"
+        targetId={requirementId}
+        title="关联工作项"
+        targetLabel={[requirement.display_id, requirement.title].filter(Boolean).join(" ")}
         isOpen={isLinkModalOpen}
         handleClose={() => setIsLinkModalOpen(false)}
-        searchParams={{ exclude_requirement_id: requirementId }}
         handleOnSubmit={handleLinkExisting}
       />
 

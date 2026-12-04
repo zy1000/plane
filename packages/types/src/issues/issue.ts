@@ -109,6 +109,8 @@ export type TBaseIssue = {
   cycle_id: string | null;
   module_ids: string[] | null;
   release_ids: string[] | null;
+  /** 仅新建弹窗暂存：工作项建成后另调接口挂上这些客户需求，不随创建请求提交、接口也不返回 */
+  customer_requirement_ids?: string[];
   type_id: string | null;
   type_name?: string | null;
   /** 产品 / 产品模块（需求模块）：第一个关联产品的镜像；*_name 由列表接口随行带出，只读 */
@@ -257,6 +259,7 @@ export type TWorkItemWidgets =
   | "attachments"
   | "qa-cases"
   | "requirements"
+  | "customer-requirements"
   | "risks"
   | "products";
 

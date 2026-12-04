@@ -4,7 +4,7 @@
  * 决定出不出现；一段都没有就整条不渲染。
  */
 import type { ReactNode } from "react";
-import { FlaskConical, Link2, Paperclip, Split } from "lucide-react";
+import { FlaskConical, Link2, Paperclip, Split, UserRound } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
@@ -32,6 +32,8 @@ type TProps = {
   onSplit?: (projectId?: string) => void;
   onLinkIssue?: (projectId?: string) => void;
   onLinkTestCase?: () => void;
+  /** 关联客户需求：与关联工作项一样落到具体项目（客户需求是项目里的） */
+  onLinkCustomerRequirement?: (projectId?: string) => void;
   /**
    * 产品侧拆分/关联工作项要落到具体项目。多于一个时按钮展开项目菜单；
    * 不传（项目侧）则直接回调。
@@ -139,12 +141,12 @@ const IssueProjectAction = ({
 };
 
 export const RequirementRelationActionButtons = (props: TProps) => {
-  const { onSplit, onLinkIssue, onLinkTestCase, issueProjects, attachmentUploads } = props;
+  const { onSplit, onLinkIssue, onLinkTestCase, onLinkCustomerRequirement, issueProjects, attachmentUploads } = props;
   const { t } = useTranslation();
   const splitLabel = t("project_requirements.issues.split");
   const linkIssueLabel = t("project_requirements.issues.link_existing");
   const linkCaseLabel = t("requirement_detail.test_cases.link_existing");
-  const hasIssueActions = Boolean(onSplit || onLinkIssue || onLinkTestCase);
+  const hasIssueActions = Boolean(onSplit || onLinkIssue || onLinkTestCase || onLinkCustomerRequirement);
   if (!hasIssueActions && !attachmentUploads) return null;
 
   return (
@@ -184,6 +186,18 @@ export const RequirementRelationActionButtons = (props: TProps) => {
               onClick={onLinkTestCase}
             />
           </GroupTooltip>
+        </div>
+      )}
+      {onLinkCustomerRequirement && (
+        <div className={WIDGET_GROUP_SEGMENT}>
+          <IssueProjectAction
+            projects={issueProjects}
+            tooltip="关联客户需求"
+            title="关联客户需求"
+            showLabel={false}
+            icon={<UserRound className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+            onPick={onLinkCustomerRequirement}
+          />
         </div>
       )}
       {attachmentUploads && (

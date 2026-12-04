@@ -75,12 +75,24 @@ type TEditorProps = {
   hasError?: boolean;
   /** 描述给高一点的起始高度，验收标准用默认的 */
   tall?: boolean;
+  /** 自定起始高度（覆盖 tall），如新建弹窗里描述要占满左栏：`min-h-[220px]` */
+  minHeightClassName?: string;
 };
 
 export const CustomerRequirementRichTextEditor = observer(function CustomerRequirementRichTextEditor(
   props: TEditorProps
 ) {
-  const { editorId, workspaceSlug, projectId, value, onChange, placeholder, hasError, tall = false } = props;
+  const {
+    editorId,
+    workspaceSlug,
+    projectId,
+    value,
+    onChange,
+    placeholder,
+    hasError,
+    tall = false,
+    minHeightClassName,
+  } = props;
   const { getWorkspaceBySlug } = useWorkspace();
   const { uploadEditorAsset, duplicateEditorAsset } = useEditorAsset();
   const workspaceId = getWorkspaceBySlug(workspaceSlug)?.id?.toString();
@@ -169,7 +181,7 @@ export const CustomerRequirementRichTextEditor = observer(function CustomerRequi
         onDeferredAssetDelete={async (assetId) => {
           pendingAssetDeletions.add(assetId);
         }}
-        containerClassName={cn("pt-2 pr-3", tall ? "min-h-[160px]" : "min-h-[88px]")}
+        containerClassName={cn("pt-2 pr-3", minHeightClassName ?? (tall ? "min-h-[160px]" : "min-h-[88px]"))}
       />
     </div>
   );

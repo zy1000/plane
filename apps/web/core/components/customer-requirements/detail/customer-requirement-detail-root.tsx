@@ -44,6 +44,7 @@ import { useCustomerRequirementPermissions } from "../permissions";
 import { CustomerRequirementReviewDecisionModal } from "../review-decision-modal";
 import { CustomerRequirementSubmitReviewModal } from "../submit-review-modal";
 import { CustomerRequirementActivityList } from "./customer-requirement-activity";
+import { CustomerRequirementRelations } from "./customer-requirement-relations";
 import { CustomerRequirementReviewBanner, CustomerRequirementReviewRecords } from "./customer-requirement-review";
 import { CustomerRequirementSidebar } from "./customer-requirement-sidebar";
 import { useCustomerRequirementEditSession } from "./use-customer-requirement-edit-session";
@@ -146,6 +147,7 @@ export const CustomerRequirementDetailRoot = ({
     uploadAttachment,
     deleteAttachment,
     getAttachmentUrl,
+    reloadTrail,
   } = useCustomerRequirementDetail(workspaceSlug, projectId, requirementId);
   const [tab, setTab] = useState<TTab>("reviews");
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -155,7 +157,10 @@ export const CustomerRequirementDetailRoot = ({
   const isDrawer = variant === "drawer";
   const titleHost = useHeaderSlot(CUSTOMER_REQUIREMENT_HEADER_TITLE_ID);
   const actionsHost = useHeaderSlot(CUSTOMER_REQUIREMENT_HEADER_ACTIONS_ID);
-  const hasOpenModal = isDeleteOpen || isCloseOpen || isSubmitReviewOpen || decision !== null;
+  /** 关联区的选择弹窗、工作项抽屉开着（它们自己处理 Esc） */
+  const [isRelationOverlayOpen, setIsRelationOverlayOpen] = useState(false);
+  const hasOpenModal =
+    isDeleteOpen || isCloseOpen || isSubmitReviewOpen || decision !== null || isRelationOverlayOpen;
 
   useKeypress("Escape", () => {
     if (isDrawer && onClose && requirementId && !hasOpenModal) onClose();
@@ -423,6 +428,17 @@ export const CustomerRequirementDetailRoot = ({
                 onDownload={(assetId) => void handleDownload(assetId)}
                 onDelete={(assetId) => run(() => deleteAttachment(assetId))}
                 getFileURL={getAttachmentUrl}
+              />
+            </div>
+
+            <div className="border-t border-subtle pt-4 pb-4 empty:hidden">
+              <CustomerRequirementRelations
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+                requirement={detail}
+                editable={permissions.canEdit && detail.status !== "closed"}
+                onChanged={reloadTrail}
+                onOverlayOpenChange={setIsRelationOverlayOpen}
               />
             </div>
 

@@ -9,6 +9,7 @@ from plane.app.serializers.issue import IssueBatchUpdateSerializer
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.app.views import BaseAPIView
 from plane.db.models import (
+    CustomerRequirementIssue,
     Issue,
     IssueTransitionRecord,
     RequirementIssue,
@@ -176,6 +177,7 @@ class IssueBatchUpdate(BaseAPIView):
         )
         # 同步软删关联行，保证需求侧工作项计数准确 —— 不能等 Celery 级联清理
         RequirementIssue.objects.filter(issue_id__in=valid_ids).delete()
+        CustomerRequirementIssue.objects.filter(issue_id__in=valid_ids).delete()
         for pk in valid_ids:
             issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
             issue.delete()

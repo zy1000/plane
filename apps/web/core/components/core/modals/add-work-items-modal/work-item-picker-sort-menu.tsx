@@ -10,7 +10,6 @@ import { useOutsideClickDetector } from "@plane/hooks";
 import { useTranslation } from "@plane/i18n";
 import type { TWorkItemPickerOrderBy } from "@plane/types";
 import { cn } from "@plane/utils";
-import type { TPickerSort } from "./use-work-item-picker";
 
 const I18N = "work_item_picker.sort";
 
@@ -39,8 +38,13 @@ const MenuItem = (props: { label: string; active: boolean; onClick: () => void }
  * 排序下拉：字段 + 方向两段单选。浮层就地定位、不走 portal（长在 ModalCore 里，
  * portal 出去会被当成点了弹窗外面）；Esc 只关下拉。
  */
-export const WorkItemPickerSortMenu = (props: { sort: TPickerSort; onChange: (sort: TPickerSort) => void }) => {
-  const { sort, onChange } = props;
+export const WorkItemPickerSortMenu = <T extends TWorkItemPickerOrderBy = TWorkItemPickerOrderBy>(props: {
+  sort: { orderBy: T; order: "asc" | "desc" };
+  onChange: (sort: { orderBy: T; order: "asc" | "desc" }) => void;
+  /** 可选字段；默认工作项那五个。关联研发需求 / 客户需求只给其中几个 */
+  fields?: T[];
+}) => {
+  const { sort, onChange, fields = FIELDS as T[] } = props;
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -78,7 +82,7 @@ export const WorkItemPickerSortMenu = (props: { sort: TPickerSort; onChange: (so
         >
           <p className="px-3 pt-2.5 pb-1 text-12 font-medium text-placeholder">{t(`${I18N}.field`)}</p>
           <div className="px-1 pb-1">
-            {FIELDS.map((field) => (
+            {fields.map((field) => (
               <MenuItem
                 key={field}
                 label={t(`${I18N}.fields.${field}`)}

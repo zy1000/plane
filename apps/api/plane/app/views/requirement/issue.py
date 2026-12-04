@@ -42,6 +42,46 @@ from plane.db.models import (
 from plane.utils.issue_product import autofill_issue_product_from_requirements
 
 
+def lightweight_issue_rows(issues):
+    """关联区块用的轻量工作项行（需求 / 客户需求的「工作项」块共用），不走 issue_on_results / grouper
+    重型链路。调用方给的查询集**含归档** —— 归档不是进度回退，仍算研发事实，前端按 archived_at 置灰。
+    state 三列拍平给出：前端完成率、行内状态色都靠 state_group / state_color，不再逐行查 State。"""
+    return (
+        issues
+        .annotate(
+            assignee_ids=Coalesce(
+                Subquery(
+                    IssueAssignee.objects.filter(
+                        issue_id=OuterRef("pk"),
+                        assignee__member_project__is_active=True,
+                    )
+                    .values("issue_id")
+                    .annotate(arr=ArrayAgg("assignee_id", distinct=True))
+                    .values("arr")
+                ),
+                Value([], output_field=ArrayField(UUIDField())),
+            )
+        )
+        .order_by("-created_at")
+        .values(
+            "id",
+            "name",
+            "sequence_id",
+            "priority",
+            "project_id",
+            "type_id",
+            "state_id",
+            "assignee_ids",
+            "archived_at",
+            "created_at",
+            "updated_at",
+            state_name=F("state__name"),
+            state_group=F("state__group"),
+            state_color=F("state__color"),
+        )
+    )
+
+
 class RequirementIssueViewSet(BaseViewSet):
     """需求 ↔ 工作项。供工作项数 / 完成率统计。"""
 
@@ -53,43 +93,12 @@ class RequirementIssueViewSet(BaseViewSet):
         网格的）。Issue.objects **含归档** —— 归档不是进度回退，仍算研发事实，
         前端按 archived_at 置灰。state 三列拍平给出：前端完成率、行内状态色
         都靠 state_group / state_color，不再逐行查 State。"""
-        issues = (
+        issues = lightweight_issue_rows(
             Issue.objects.filter(
                 workspace__slug=slug,
                 project_id=project_id,
                 issue_requirements__requirement_id=requirement_id,
                 issue_requirements__deleted_at__isnull=True,
-            )
-            .annotate(
-                assignee_ids=Coalesce(
-                    Subquery(
-                        IssueAssignee.objects.filter(
-                            issue_id=OuterRef("pk"),
-                            assignee__member_project__is_active=True,
-                        )
-                        .values("issue_id")
-                        .annotate(arr=ArrayAgg("assignee_id", distinct=True))
-                        .values("arr")
-                    ),
-                    Value([], output_field=ArrayField(UUIDField())),
-                )
-            )
-            .order_by("-created_at")
-            .values(
-                "id",
-                "name",
-                "sequence_id",
-                "priority",
-                "project_id",
-                "type_id",
-                "state_id",
-                "assignee_ids",
-                "archived_at",
-                "created_at",
-                "updated_at",
-                state_name=F("state__name"),
-                state_group=F("state__group"),
-                state_color=F("state__color"),
             )
         )
         return Response(issues, status=status.HTTP_200_OK)

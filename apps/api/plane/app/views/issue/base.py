@@ -60,6 +60,7 @@ from plane.bgtasks.issue_description_version_task import issue_description_versi
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import (
+    CustomerRequirementIssue,
     CycleIssue,
     FileAsset,
     IntakeIssue,
@@ -963,6 +964,7 @@ class IssueViewSet(BaseViewSet):
 
         # 同步软删关联行，保证需求侧工作项计数准确 —— 不能等 Celery 级联清理
         RequirementIssue.objects.filter(issue_id=pk).delete()
+        CustomerRequirementIssue.objects.filter(issue_id=pk).delete()
         issue.delete()
         # delete the issue from recent visits
         UserRecentVisit.objects.filter(

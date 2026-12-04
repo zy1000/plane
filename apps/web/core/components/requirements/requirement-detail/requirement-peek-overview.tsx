@@ -239,6 +239,9 @@ export const RequirementPeekOverview = (props: TProps) => {
   useKeypress("Escape", () => {
     // 工作项抽屉叠在需求抽屉上时，Esc 先关工作项，别把需求一起带走
     if (issueDetail.peekIssue) return;
+    // 抽屉里开着的弹窗（拆分 / 关联工作项 / 关联用例 / 关联客户需求等，都是 Headless UI Dialog）
+    // 自己在 window 上处理 Esc；这里挂在 document 上会先收到，得让给它
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     if (isOpen) requestClose();
   });
 

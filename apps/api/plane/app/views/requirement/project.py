@@ -45,6 +45,7 @@ from plane.app.views.requirement.mixins import (
 )
 from plane.app.views.requirement.row_base import annotate_pending
 from plane.db.models import (
+    CustomerRequirementDevRequirement,
     Product,
     Project,
     Requirement,
@@ -67,6 +68,7 @@ from plane.utils.requirement_change import (
     RequirementChangeError,
     submit_change_request,
 )
+from plane.utils.work_item_picker import order_picker_requirements
 from plane.utils.requirement_project import (
     RequirementLinkError,
     apply_project_requirement_list_filters,
@@ -292,11 +294,32 @@ class ProjectRequirementViewSet(BaseViewSet):
                 .values_list("requirement_id", flat=True)
             )
 
+        # 客户需求的「关联研发需求」选择器用：排除已挂这条客户需求的行
+        exclude_customer_requirement_id = request.query_params.get(
+            "exclude_customer_requirement_id"
+        )
+        if exclude_customer_requirement_id:
+            queryset = queryset.exclude(
+                id__in=CustomerRequirementDevRequirement.objects.filter(
+                    customer_requirement_id=exclude_customer_requirement_id,
+                    project_id=project_id,
+                )
+                .order_by()
+                .values_list("requirement_id", flat=True)
+            )
+
         queryset, error = self._apply_common_query(
             request, queryset, specs=specs, by_requirement_type=by_requirement_type
         )
         if error is not None:
             return error
+
+        # 表格选择器的列头排序；不带 order_by 时保持项目内排序（主列表）
+        order_by = request.query_params.get("order_by")
+        if order_by:
+            queryset = order_picker_requirements(
+                queryset, order_by, request.query_params.get("order", "desc")
+            )
 
         product_ids = split_query_csv(request.query_params.get("product_id"))
         facet_product_id = product_ids[0] if len(product_ids) == 1 else None
@@ -605,6 +628,9 @@ class ProjectRequirementViewSet(BaseViewSet):
         RequirementIssue.objects.filter(
             requirement_id=requirement_id, project_id=project_id
         ).delete()
+        CustomerRequirementDevRequirement.objects.filter(
+            requirement_id=requirement_id, project_id=project_id
+        ).delete()
         link.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -755,6 +781,9 @@ class RequirementProjectsViewSet(BaseViewSet):
                 requirement_id=requirement.id, project_id__in=removed_ids
             ).delete()
             RequirementIssue.objects.filter(
+                requirement_id=requirement.id, project_id__in=removed_ids
+            ).delete()
+            CustomerRequirementDevRequirement.objects.filter(
                 requirement_id=requirement.id, project_id__in=removed_ids
             ).delete()
             RequirementProject.objects.filter(

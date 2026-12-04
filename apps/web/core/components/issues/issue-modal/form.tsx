@@ -586,6 +586,7 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
                   handleFormChange={handleFormChange}
                   setSelectedParentIssue={setSelectedParentIssue}
                   setValue={setValue}
+                  showCustomerRequirements={!data?.id && !isDraft}
                 />
               </div>
               {showActionButtons && (

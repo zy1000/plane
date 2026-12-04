@@ -8,13 +8,18 @@
  * 语境已定，直接开弹窗。用例关联是需求级的，两侧都不需要项目。
  *
  * 子需求与附件两侧都有；库条目、范围抽屉、个人页不传 relations，就只剩这两块。
+ *
+ * 客户需求块（哪些客户需求关联了这条研发需求）也按项目落：产品侧先选项目，项目侧直接开。
  */
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirement, TRequirementAssetRef } from "@plane/types";
+import { PERMISSION_KEYS } from "@plane/constants";
 import { useProductProjects } from "@/hooks/store/use-product-projects";
+import { useUserPermissions } from "@/hooks/store/user";
+import { RequirementCustomerRequirementsSection } from "./requirement-customer-requirements-section";
 import { RequirementAttachmentsSection } from "./requirement-attachments-section";
 import { RequirementIssuesByProject } from "./requirement-issues-by-project";
 import { RequirementIssuesSection } from "./requirement-issues-section";
@@ -77,6 +82,8 @@ const useRelationActions = ({
   const [isSplitOpen, setIsSplitOpen] = useState(false);
   const [isLinkIssueOpen, setIsLinkIssueOpen] = useState(false);
   const [isLinkCaseOpen, setIsLinkCaseOpen] = useState(false);
+  /** 「关联客户需求」弹窗落在哪个项目；null = 关着 */
+  const [customerPickerProjectId, setCustomerPickerProjectId] = useState<string | null>(null);
 
   /** 产品侧的候选项目；项目侧 undefined，操作条按钮直接回调 */
   const issueProjects = useMemo(() => {
@@ -90,7 +97,7 @@ const useRelationActions = ({
     }));
   }, [links, projectId, requirement.project_ids, t]);
 
-  const beginIssueAction = (kind: "split" | "link", picked?: string) => {
+  const beginIssueAction = (kind: "split" | "link" | "customer", picked?: string) => {
     const resolved = projectId ?? picked ?? (issueProjects?.length === 1 ? issueProjects[0].id : undefined);
     if (!resolved) {
       setToast({
@@ -98,6 +105,10 @@ const useRelationActions = ({
         title: t("error"),
         message: t("project_requirements.issues.link_project_first"),
       });
+      return;
+    }
+    if (kind === "customer") {
+      setCustomerPickerProjectId(resolved);
       return;
     }
     setPickedProjectId(resolved);
@@ -115,6 +126,8 @@ const useRelationActions = ({
     setIsLinkIssueOpen,
     isLinkCaseOpen,
     setIsLinkCaseOpen,
+    customerPickerProjectId,
+    closeCustomerPicker: () => setCustomerPickerProjectId(null),
     beginIssueAction,
   };
 };
@@ -136,6 +149,14 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
   // 工作项 / 用例的端点都落在产品作用域；库条目没有产品，也就没有这两块
   const productId = isLibrary ? undefined : entityId;
   const canManage = Boolean(relations && productId && relations.canManage);
+  const { allowProjectPermissionKeys } = useUserPermissions();
+  // 关联客户需求改的是客户需求那边：项目侧要本项目的需求编辑权限；产品侧选完项目由后端按项目校验。
+  // 已关闭的研发需求不能新挂（已有的可以在块里解除）
+  const canLinkCustomerRequirements =
+    canManage &&
+    requirement.status !== "closed" &&
+    (!relations?.projectId ||
+      allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_EDIT], workspaceSlug, relations.projectId));
 
   const uploads = useRequirementAttachmentUploads({ workspaceSlug, entityId, onChange: onAttachmentsChange });
   const actions = useRelationActions({ workspaceSlug, productId, requirement, projectId: relations?.projectId });
@@ -152,6 +173,9 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         onSplit={canManage ? (pickedId) => actions.beginIssueAction("split", pickedId) : undefined}
         onLinkIssue={canManage ? (pickedId) => actions.beginIssueAction("link", pickedId) : undefined}
         onLinkTestCase={canManage ? () => actions.setIsLinkCaseOpen(true) : undefined}
+        onLinkCustomerRequirement={
+          canLinkCustomerRequirements ? (pickedId) => actions.beginIssueAction("customer", pickedId) : undefined
+        }
         attachmentUploads={readOnly ? undefined : uploads}
       />
 
@@ -223,6 +247,18 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
           hideWhenEmpty
           linkModalOpen={actions.isLinkCaseOpen}
           onLinkModalOpenChange={actions.setIsLinkCaseOpen}
+        />
+      )}
+
+      {/* 客户需求：哪些客户需求关联了这条研发需求（按项目落，与工作项同） */}
+      {relations && productId && (
+        <RequirementCustomerRequirementsSection
+          workspaceSlug={workspaceSlug}
+          requirement={requirement}
+          projectId={relations.projectId}
+          projects={actions.issueProjects}
+          pickerProjectId={actions.customerPickerProjectId}
+          onPickerClose={actions.closeCustomerPicker}
         />
       )}
 

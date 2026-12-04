@@ -35,7 +35,8 @@ export const PropertyRailGroup = ({ title, children }: { title: string; children
 );
 
 type TPropertyRailRowProps = {
-  icon: LucideIcon;
+  /** 不传就只有字段名（新建客户需求的属性栏不带图标） */
+  icon?: LucideIcon;
   label: string;
   required?: boolean;
   /** 值已填但校验不过（如完成日期早于开始日期）时，在值下方出一行红字；缺值的错误走红色占位，不用这里 */
@@ -56,7 +57,7 @@ export const PropertyRailRow = ({
 }: TPropertyRailRowProps) => (
   <div className={cn("grid min-h-9 grid-cols-[122px_minmax(0,1fr)] items-center", className)}>
     <span className="flex min-w-0 items-center gap-2 text-13 text-tertiary">
-      <Icon className="size-3.75 shrink-0 text-placeholder" strokeWidth={1.8} />
+      {Icon && <Icon className="size-3.75 shrink-0 text-placeholder" strokeWidth={1.8} />}
       <span className="truncate">
         {label}
         {required && <span className="ml-0.5 text-danger-primary">*</span>}

@@ -23,6 +23,8 @@ from django.utils import timezone
 from plane.db.models import (
     CustomerRequirement,
     CustomerRequirementActivity,
+    CustomerRequirementDevRequirement,
+    CustomerRequirementIssue,
     CustomerRequirementModule,
     CustomerRequirementReview,
     CustomerRequirementReviewDecision,
@@ -293,6 +295,10 @@ def delete_requirements(requirements):
     with transaction.atomic():
         for requirement in requirements:
             requirement.delete()
+        # 实例 delete() 的级联走 Celery（有窗口期），关联行在这里同步软删
+        ids = [requirement.pk for requirement in requirements]
+        CustomerRequirementIssue.objects.filter(customer_requirement_id__in=ids).delete()
+        CustomerRequirementDevRequirement.objects.filter(customer_requirement_id__in=ids).delete()
     return [str(requirement.pk) for requirement in requirements]
 
 

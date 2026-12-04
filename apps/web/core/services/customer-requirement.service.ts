@@ -3,6 +3,9 @@ import { FileUploadService, generateFileUploadPayload, getFileMetaDataForUpload 
 import type {
   TCreateRequirementModulePayload,
   TFileSignedURLResponse,
+  TProjectRequirement,
+  TProjectRequirementsResponse,
+  TRequirementIssue,
   TMoveRequirementModulePayload,
   TRequirementModule,
   TUpdateRequirementModulePayload,
@@ -22,6 +25,9 @@ import type {
   TCustomerRequirementSubmitReviewPayload,
   TCustomerRequirementWritePayload,
 } from "@/types/customer-requirement";
+
+/** 反方向关联从哪一侧看：工作项详情 / 研发需求详情 */
+export type TCustomerRequirementLinkOwner = "issue" | "requirement";
 
 /** 客户需求模块树：节点形状与需求模块一致，侧栏共用 */
 export type TCustomerRequirementModuleTree = {
@@ -190,6 +196,115 @@ export class CustomerRequirementService extends APIService {
     return this.unwrap<{ download_url: string }>(
       this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/files/${assetId}/download/`)
     ).then((data) => data?.download_url);
+  }
+
+  // --- 关联：工作项 / 研发需求（三处入口同一份数据，规则在后端 utils/customer_requirement_link.py） ---
+
+  private projectBase(workspaceSlug: string, projectId: string) {
+    return `/api/workspaces/${workspaceSlug}/projects/${projectId}`;
+  }
+
+  /** 客户需求 → 工作项：行与研发需求的「工作项」块同形（含归档，前端置灰） */
+  listLinkedIssues(workspaceSlug: string, projectId: string, requirementId: string): Promise<TRequirementIssue[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/issues/`));
+  }
+
+  linkIssues(workspaceSlug: string, projectId: string, requirementId: string, issueIds: string[]): Promise<unknown> {
+    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/issues/`, { issues: issueIds }));
+  }
+
+  unlinkIssue(workspaceSlug: string, projectId: string, requirementId: string, issueId: string): Promise<unknown> {
+    return this.unwrap(this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/issues/${issueId}/`));
+  }
+
+  /**
+   * 客户需求 → 研发需求：接口是分页信封（行与工作项详情「关联需求」同形），每页上限 100。
+   * 关联条数没有上限（选择弹窗能跨页多选），这里顺着 next_cursor 拉完，块里的计数和解除才是全的。
+   */
+  async listLinkedDevRequirements(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string
+  ): Promise<TProjectRequirement[]> {
+    const url = `${this.base(workspaceSlug, projectId)}/${requirementId}/dev-requirements/`;
+    const rows: TProjectRequirement[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.unwrap<TProjectRequirementsResponse>(
+        this.get(url, { params: { per_page: 100, ...(cursor ? { cursor } : {}) } })
+      );
+      rows.push(...(page?.results ?? []));
+      if (!page?.next_page_results || !page.next_cursor) return rows;
+      cursor = page.next_cursor;
+    }
+  }
+
+  linkDevRequirements(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    devRequirementIds: string[]
+  ): Promise<unknown> {
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/dev-requirements/`, {
+        requirements: devRequirementIds,
+      })
+    );
+  }
+
+  unlinkDevRequirement(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    devRequirementId: string
+  ): Promise<unknown> {
+    return this.unwrap(
+      this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/dev-requirements/${devRequirementId}/`)
+    );
+  }
+
+  /**
+   * 反方向：某个工作项 / 研发需求挂了哪些客户需求。``owner`` 指明从哪一侧看：
+   * issue = 工作项详情，requirement = 研发需求详情（项目侧；产品侧按需求进过的项目逐个调）。
+   */
+  private ownerBase(workspaceSlug: string, projectId: string, owner: TCustomerRequirementLinkOwner, ownerId: string) {
+    const segment = owner === "issue" ? "issues" : "requirements";
+    return `${this.projectBase(workspaceSlug, projectId)}/${segment}/${ownerId}/customer-requirements`;
+  }
+
+  listByOwner(
+    workspaceSlug: string,
+    projectId: string,
+    owner: TCustomerRequirementLinkOwner,
+    ownerId: string
+  ): Promise<TCustomerRequirement[]> {
+    return this.unwrap(this.get(`${this.ownerBase(workspaceSlug, projectId, owner, ownerId)}/`));
+  }
+
+  linkToOwner(
+    workspaceSlug: string,
+    projectId: string,
+    owner: TCustomerRequirementLinkOwner,
+    ownerId: string,
+    customerRequirementIds: string[]
+  ): Promise<unknown> {
+    return this.unwrap(
+      this.post(`${this.ownerBase(workspaceSlug, projectId, owner, ownerId)}/`, {
+        customer_requirements: customerRequirementIds,
+      })
+    );
+  }
+
+  unlinkFromOwner(
+    workspaceSlug: string,
+    projectId: string,
+    owner: TCustomerRequirementLinkOwner,
+    ownerId: string,
+    customerRequirementId: string
+  ): Promise<unknown> {
+    return this.unwrap(
+      this.delete(`${this.ownerBase(workspaceSlug, projectId, owner, ownerId)}/${customerRequirementId}/`)
+    );
   }
 
   // --- 模块树 -----------------------------------------------------------------

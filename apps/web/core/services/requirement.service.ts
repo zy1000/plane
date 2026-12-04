@@ -137,8 +137,13 @@ export type TRequirementListParams = {
   exclude_release_id?: string;
   /** 关联选择器用：排除已关联到该工作项的行 */
   exclude_issue_id?: string;
+  /** 关联选择器用：排除已关联到该客户需求的行 */
+  exclude_customer_requirement_id?: string;
   /** 关联选择器用：排除已关闭的需求（主列表不带 —— 项目页仍要看到已关闭需求） */
   excludeClosed?: boolean;
+  /** 表格选择器的列头排序；不传保持项目内排序 */
+  orderBy?: "priority" | "sequence_id" | "created_at" | "updated_at";
+  order?: "asc" | "desc";
   /** 左侧模块树的过滤（含子模块）；模块归产品，项目侧只读 */
   moduleId?: string;
   /** profile「需求」tab：与本人关系 assigned / created / overdue，逗号分隔取并集 */
@@ -169,7 +174,11 @@ const buildRequirementListParams = (params: TRequirementListParams) => ({
   ...(params.exclude_cycle_id ? { exclude_cycle_id: params.exclude_cycle_id } : {}),
   ...(params.exclude_release_id ? { exclude_release_id: params.exclude_release_id } : {}),
   ...(params.exclude_issue_id ? { exclude_issue_id: params.exclude_issue_id } : {}),
+  ...(params.exclude_customer_requirement_id
+    ? { exclude_customer_requirement_id: params.exclude_customer_requirement_id }
+    : {}),
   ...(params.excludeClosed ? { exclude_closed: "true" } : {}),
+  ...(params.orderBy ? { order_by: params.orderBy, order: params.order ?? "desc" } : {}),
   ...(params.moduleId ? { module_id: params.moduleId } : {}),
   ...(params.userRelation ? { user_relation: params.userRelation } : {}),
   ...(params.searchIn ? { search_in: params.searchIn } : {}),

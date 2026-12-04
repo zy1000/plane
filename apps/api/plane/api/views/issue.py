@@ -63,6 +63,7 @@ from plane.app.permissions import (
 )
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.db.models import (
+    CustomerRequirementIssue,
     Issue,
     IssueAssignee,
     IssueActivity,
@@ -826,6 +827,7 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
         # 同步软删关联行，保证需求侧工作项计数准确 —— 不能等 Celery 级联清理
         RequirementIssue.objects.filter(issue_id=pk).delete()
+        CustomerRequirementIssue.objects.filter(issue_id=pk).delete()
         issue.delete()
         issue_activity.delay(
             type="issue.activity.deleted",

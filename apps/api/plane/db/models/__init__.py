@@ -231,6 +231,8 @@ from .risk import (
 from .customer_requirement import (
     CustomerRequirement,
     CustomerRequirementActivity,
+    CustomerRequirementDevRequirement,
+    CustomerRequirementIssue,
     CustomerRequirementModule,
     CustomerRequirementReview,
     CustomerRequirementReviewDecision,

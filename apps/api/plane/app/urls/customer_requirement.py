@@ -3,7 +3,9 @@ from django.urls import path
 from plane.app.views.customer_requirement import (
     CustomerRequirementActivityEndpoint,
     CustomerRequirementBulkEndpoint,
+    CustomerRequirementDevRequirementViewSet,
     CustomerRequirementFileAPI,
+    CustomerRequirementIssueViewSet,
     CustomerRequirementModuleAPIView,
     CustomerRequirementModuleBulkAPIView,
     CustomerRequirementModuleDetailAPIView,
@@ -11,10 +13,13 @@ from plane.app.views.customer_requirement import (
     CustomerRequirementOptionsEndpoint,
     CustomerRequirementReviewViewSet,
     CustomerRequirementViewSet,
+    IssueCustomerRequirementViewSet,
+    RequirementCustomerRequirementViewSet,
 )
 
 BASE = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirements"
 MODULES = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirement-modules"
+PROJECT = "workspaces/<str:slug>/projects/<uuid:project_id>"
 
 urlpatterns = [
     path(
@@ -94,6 +99,47 @@ urlpatterns = [
         f"{BASE}/<uuid:requirement_id>/files/<uuid:asset_id>/download/",
         CustomerRequirementFileAPI.as_view({"get": "download"}),
         name="customer-requirement-file-download",
+    ),
+    # 关联：客户需求 ↔ 工作项 / 研发需求（三处入口，见 views/customer_requirement/link.py）
+    path(
+        f"{BASE}/<uuid:requirement_id>/issues/",
+        CustomerRequirementIssueViewSet.as_view({"get": "list", "post": "create"}),
+        name="customer-requirement-issues",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/issues/<uuid:issue_id>/",
+        CustomerRequirementIssueViewSet.as_view({"delete": "destroy"}),
+        name="customer-requirement-issue-detail",
+    ),
+    path(
+        f"{BASE}/<uuid:container_id>/dev-requirements/",
+        CustomerRequirementDevRequirementViewSet.as_view({"get": "list", "post": "create"}),
+        name="customer-requirement-dev-requirements",
+    ),
+    path(
+        f"{BASE}/<uuid:container_id>/dev-requirements/<uuid:requirement_id>/",
+        CustomerRequirementDevRequirementViewSet.as_view({"delete": "destroy"}),
+        name="customer-requirement-dev-requirement-detail",
+    ),
+    path(
+        f"{PROJECT}/issues/<uuid:issue_id>/customer-requirements/",
+        IssueCustomerRequirementViewSet.as_view({"get": "list", "post": "create"}),
+        name="issue-customer-requirements",
+    ),
+    path(
+        f"{PROJECT}/issues/<uuid:issue_id>/customer-requirements/<uuid:customer_requirement_id>/",
+        IssueCustomerRequirementViewSet.as_view({"delete": "destroy"}),
+        name="issue-customer-requirement-detail",
+    ),
+    path(
+        f"{PROJECT}/requirements/<uuid:requirement_id>/customer-requirements/",
+        RequirementCustomerRequirementViewSet.as_view({"get": "list", "post": "create"}),
+        name="requirement-customer-requirements",
+    ),
+    path(
+        f"{PROJECT}/requirements/<uuid:requirement_id>/customer-requirements/<uuid:customer_requirement_id>/",
+        RequirementCustomerRequirementViewSet.as_view({"delete": "destroy"}),
+        name="requirement-customer-requirement-detail",
     ),
     # 模块树
     path(f"{MODULES}/", CustomerRequirementModuleAPIView.as_view(), name="customer-requirement-modules"),

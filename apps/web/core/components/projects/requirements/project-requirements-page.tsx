@@ -433,6 +433,8 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
           })
         : t("project_requirements.toast.created"),
     });
+    // 弹窗还要拿新需求的 id 挂上已选的客户需求
+    return response;
   };
 
   const handleUnlink = async () => {
@@ -655,6 +657,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
       {isCreateOpen && (
         <ProjectRequirementCreateModal
           workspaceSlug={slug}
+          projectId={project}
           projectName={projectDetail?.name}
           products={visibleProducts}
           isProductsLoading={isVisibleProductsLoading}

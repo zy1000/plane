@@ -9,7 +9,18 @@ import type { TProjectIssuesSearchParams, TWorkItemPickerOrderBy, TWorkItemPicke
 import useDebounce from "@/hooks/use-debounce";
 import { ProjectService } from "@/services/project";
 
-export type TWorkItemPickerKind = "cycle" | "release" | "module" | "stage";
+/**
+ * 加到哪儿：迭代 / 发布 / 模块 / 阶段；requirement / customer_requirement 是「关联工作项」（研发需求、客户需求详情），
+ * 多对多，只排除已挂这一条的，没有「包含已在其他…中的」开关。
+ */
+export type TWorkItemPickerKind = "cycle" | "release" | "module" | "stage" | "requirement" | "customer_requirement";
+
+/** 有「包含已在其他迭代 / 发布 / 阶段中的」开关的几种 */
+export const hasScopeToggle = (kind: TWorkItemPickerKind): kind is "cycle" | "release" | "stage" =>
+  kind === "cycle" || kind === "release" || kind === "stage";
+
+/** 客户需求的排除参数还没进 @plane/types，在这里补上 */
+type TPickerSearchParams = TProjectIssuesSearchParams & { exclude_customer_requirement_id?: string };
 
 export type TPickerFilterKey = "typeIds" | "stateGroups" | "priorities" | "assigneeIds";
 
@@ -68,7 +79,7 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
   /** 「选择全部 N 条」的批次号：用户手动移除 / 清空时作废进行中的那一轮，免得结果回填 */
   const bulkSeq = useRef(0);
 
-  const baseParams = useMemo((): TProjectIssuesSearchParams => {
+  const baseParams = useMemo((): TPickerSearchParams => {
     const csv = (values: string[]) => (values.length ? values.join(",") : undefined);
     return {
       search: debouncedSearch,
@@ -84,6 +95,9 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
       ...(kind === "release" && { release: true, release_id: targetId, include_other_releases: includeOther }),
       ...(kind === "module" && { module: targetId }),
       ...(kind === "stage" && { stage: true, stage_id: targetId, include_other_stages: includeOther }),
+      // 关联类在新建弹窗里还没有对象（targetId 为空）：不排除
+      ...(kind === "requirement" && targetId && { exclude_requirement_id: targetId }),
+      ...(kind === "customer_requirement" && targetId && { exclude_customer_requirement_id: targetId }),
     };
   }, [debouncedSearch, filters, includeOther, kind, mine, sort, targetId]);
   const queryKey = useMemo(() => JSON.stringify(baseParams), [baseParams]);

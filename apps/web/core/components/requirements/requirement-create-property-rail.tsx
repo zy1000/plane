@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Folder } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TRequirementBuiltinValues, TRequirementPriority } from "@plane/types";
@@ -25,6 +26,8 @@ type TProps = {
   moduleId: string | null;
   moduleName: string | null;
   onModuleChange: (moduleId: string | null, moduleName: string | null) => void;
+  /** 计划组之后再接的分组（项目里提研发需求时的「关联 · 客户需求」） */
+  extra?: ReactNode;
 };
 
 /** 「计划」组的内置列；父需求单独进「归属」组 */
@@ -43,6 +46,7 @@ export const RequirementCreatePropertyRail = ({
   moduleId,
   moduleName,
   onModuleChange,
+  extra,
 }: TProps) => {
   const { t, currentLocale } = useTranslation();
   const unset = t("requirement_grid.data.unset");
@@ -150,6 +154,13 @@ export const RequirementCreatePropertyRail = ({
               </PropertyRailRow>
             ))}
           </PropertyRailGroup>
+        </>
+      )}
+
+      {extra && (
+        <>
+          <div className="h-px shrink-0 bg-layer-3" aria-hidden />
+          {extra}
         </>
       )}
     </aside>

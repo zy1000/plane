@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 
 from plane.db.models import (
+    CustomerRequirementDevRequirement,
     Product,
     ProjectMember,
     Requirement,
@@ -1539,6 +1540,7 @@ def soft_delete_requirement_references(requirement_ids):
         RequirementRelease,
         RequirementIssue,
         RequirementTestCase,
+        CustomerRequirementDevRequirement,
     ):
         link_model.objects.filter(requirement_id__in=ids).delete()
     # 产品集需求的使用范围：引用它的产品不该再看到一条已删的需求

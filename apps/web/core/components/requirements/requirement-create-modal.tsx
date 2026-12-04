@@ -114,6 +114,8 @@ type TProps = {
   scopeField?: TRequirementCreateScopeField;
   /** 页脚左侧的一句说明；有报错时让位给报错 */
   footerNote?: ReactNode;
+  /** 右栏「计划」组之后再接的分组（项目里提研发需求时的「关联 · 客户需求」） */
+  railExtra?: ReactNode;
   onClose: () => void;
   onSave: (payload: TRequirementBatchSavePayload) => Promise<unknown>;
   onUpload: (file: globalThis.File, imageOnly: boolean) => Promise<TRequirementAssetRef>;
@@ -194,6 +196,7 @@ export const RequirementCreateModal = ({
   headerContext,
   scopeField,
   footerNote,
+  railExtra,
   onClose,
   onSave,
   onUpload,
@@ -668,6 +671,7 @@ export const RequirementCreateModal = ({
               setDraftModuleId(nextId);
               setDraftModuleName(nextName);
             }}
+            extra={railExtra}
           />
         </div>
 

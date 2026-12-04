@@ -671,6 +671,8 @@ class ProjectViewSet(BaseViewSet):
         # 项目下的需求关联行随级联软删,但级联是异步的;这里同步软删关联行,
         # 让产品侧的需求数 / 关联项目立刻对得上。删除项目不改需求状态（只升不降）
         from plane.db.models import (
+            CustomerRequirementDevRequirement,
+            CustomerRequirementIssue,
             RequirementCycle,
             RequirementIssue,
             RequirementProject,
@@ -680,6 +682,8 @@ class ProjectViewSet(BaseViewSet):
         RequirementCycle.objects.filter(project_id=pk).delete()
         RequirementRelease.objects.filter(project_id=pk).delete()
         RequirementIssue.objects.filter(project_id=pk).delete()
+        CustomerRequirementIssue.objects.filter(project_id=pk).delete()
+        CustomerRequirementDevRequirement.objects.filter(project_id=pk).delete()
         RequirementProject.objects.filter(project_id=pk).delete()
         project.delete()
         webhook_activity.delay(
