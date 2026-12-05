@@ -55,9 +55,10 @@ export const ProjectViewLayoutRoot = observer(function ProjectViewLayoutRoot() {
   const projectView = viewId ? getViewById(viewId) : undefined;
   const workItemFilters = viewId ? issuesFilter?.getIssueFilters(viewId) : undefined;
   const activeLayout = workItemFilters?.displayFilters?.layout;
+  // 「更新视图」的比对和保存取已存的显示设置原样：功能关闭时的分组回落只影响显示和查询
   const initialWorkItemFilters = projectView
     ? {
-        displayFilters: workItemFilters?.displayFilters,
+        displayFilters: viewId ? issuesFilter?.getSavedIssueFilters(viewId)?.displayFilters : undefined,
         displayProperties: workItemFilters?.displayProperties,
         kanbanFilters: workItemFilters?.kanbanFilters,
         richFilters: projectView.rich_filters,

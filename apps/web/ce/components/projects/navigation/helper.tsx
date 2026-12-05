@@ -7,21 +7,16 @@
 // plane imports
 import { EProjectFeatureKey } from "@plane/constants";
 import { CycleIcon, IntakeIcon, ModuleIcon, PageIcon, ViewsIcon, WorkItemsIcon } from "@plane/propel/icons";
+import type { IPartialProject } from "@plane/types";
 import { Rocket } from "lucide-react";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import type { TNavigationItem } from "@/components/workspace/sidebar/project-navigation";
 
 export const getProjectFeatureNavigation = (
   workspaceSlug: string,
   projectId: string,
-  project: {
-    cycle_view: boolean;
-    module_view: boolean;
-    release_view: boolean;
-    issue_views_view: boolean;
-    page_view: boolean;
-    inbox_view: boolean;
-  }
+  project: IPartialProject
 ): TNavigationItem[] => [
   {
     i18n_key: "sidebar.work_items",
@@ -38,7 +33,7 @@ export const getProjectFeatureNavigation = (
     name: "Sprints",
     href: `/${workspaceSlug}/projects/${projectId}/cycles`,
     icon: CycleIcon,
-    shouldRender: project.cycle_view,
+    shouldRender: isProjectFeatureEnabled(project, "cycle_view"),
     sortOrder: 3,
   },
   {
@@ -47,7 +42,7 @@ export const getProjectFeatureNavigation = (
     name: "Modules",
     href: `/${workspaceSlug}/projects/${projectId}/modules`,
     icon: ModuleIcon,
-    shouldRender: project.module_view,
+    shouldRender: isProjectFeatureEnabled(project, "module_view"),
     sortOrder: 2,
   },
   {
@@ -56,7 +51,7 @@ export const getProjectFeatureNavigation = (
     name: "Releases",
     href: `/${workspaceSlug}/projects/${projectId}/releases`,
     icon: Rocket,
-    shouldRender: project.release_view,
+    shouldRender: isProjectFeatureEnabled(project, "release_view"),
     sortOrder: 3.5,
   },
   {
@@ -65,7 +60,7 @@ export const getProjectFeatureNavigation = (
     name: "Views",
     href: `/${workspaceSlug}/projects/${projectId}/views`,
     icon: ViewsIcon,
-    shouldRender: project.issue_views_view,
+    shouldRender: isProjectFeatureEnabled(project, "issue_views_view"),
     sortOrder: 4,
   },
   {
@@ -74,7 +69,7 @@ export const getProjectFeatureNavigation = (
     name: "Pages",
     href: `/${workspaceSlug}/projects/${projectId}/pages`,
     icon: PageIcon,
-    shouldRender: project.page_view,
+    shouldRender: isProjectFeatureEnabled(project, "page_view"),
     sortOrder: 5,
   },
   {
@@ -83,7 +78,7 @@ export const getProjectFeatureNavigation = (
     name: "Intake",
     href: `/${workspaceSlug}/projects/${projectId}/intake`,
     icon: IntakeIcon,
-    shouldRender: project.inbox_view,
+    shouldRender: isProjectFeatureEnabled(project, "intake_view"),
     sortOrder: 6,
   },
 ];

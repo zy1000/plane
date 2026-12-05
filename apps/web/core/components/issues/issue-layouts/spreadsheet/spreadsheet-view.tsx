@@ -10,6 +10,7 @@ import { observer } from "mobx-react";
 import { SPREADSHEET_SELECT_GROUP, SPREADSHEET_PROPERTY_LIST } from "@plane/constants";
 // types
 import type { TIssue, IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
+import { isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { MultipleSelectGroup, getEntitiesWithSelected } from "@/components/core/multiple-select";
 // hooks
@@ -77,8 +78,9 @@ export const SpreadsheetView = observer(function SpreadsheetView(props: Props) {
   const spreadsheetColumnsList = isWorkspaceLevel
     ? SPREADSHEET_PROPERTY_LIST
     : SPREADSHEET_PROPERTY_LIST.filter((property) => {
-        if (property === "cycle" && !currentProjectDetails?.cycle_view) return false;
-        if (property === "modules" && !currentProjectDetails?.module_view) return false;
+        if (property === "cycle" && !isProjectFeatureEnabled(currentProjectDetails, "cycle_view")) return false;
+        if (property === "modules" && !isProjectFeatureEnabled(currentProjectDetails, "module_view")) return false;
+        if (property === "release" && !isProjectFeatureEnabled(currentProjectDetails, "release_view")) return false;
         return true;
       });
 

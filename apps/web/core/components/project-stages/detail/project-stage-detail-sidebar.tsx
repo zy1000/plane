@@ -10,8 +10,10 @@ import { Button } from "@plane/propel/button";
 import { StateGroupIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProjectStage, TUpdateProjectStagePayload } from "@plane/types";
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { getProjectStageWorkloadTotal } from "@/hooks/store/use-project-stages";
 import { useCycleFilter } from "@/hooks/store/use-cycle-filter";
+import { useProject } from "@/hooks/store/use-project";
 import { useProjectStage } from "@/hooks/store/use-project-stage";
 import { useStageTypes } from "@/hooks/store/use-stage-types";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -92,6 +94,9 @@ export const ProjectStageDetailSidebar = observer(function ProjectStageDetailSid
   const { stageTypes } = useStageTypes(workspaceSlug);
   const { canManage } = useProjectStagePermissions(workspaceSlug, projectId);
   const { updateFilters: updateCycleFilters } = useCycleFilter();
+  const { getProjectById } = useProject();
+  // 项目关了「迭代」功能时不出迭代数这一行
+  const showCycleCount = isProjectFeatureEnabled(getProjectById(projectId), "cycle_view");
   const [form, setForm] = useState<TProjectStageFormMode | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -199,16 +204,20 @@ export const ProjectStageDetailSidebar = observer(function ProjectStageDetailSid
           )}
         </Value>
 
-        <dt className="text-tertiary">{t(`${I18N}.table.cycle_count`)}</dt>
-        <Value>
-          {cycleTotal > 0 ? (
-            <button type="button" className="text-accent-primary hover:underline" onClick={openCycles}>
-              {t(`${I18N}.detail.count_unit`, { count: cycleTotal })}
-            </button>
-          ) : (
-            <Blank />
-          )}
-        </Value>
+        {showCycleCount && (
+          <>
+            <dt className="text-tertiary">{t(`${I18N}.table.cycle_count`)}</dt>
+            <Value>
+              {cycleTotal > 0 ? (
+                <button type="button" className="text-accent-primary hover:underline" onClick={openCycles}>
+                  {t(`${I18N}.detail.count_unit`, { count: cycleTotal })}
+                </button>
+              ) : (
+                <Blank />
+              )}
+            </Value>
+          </>
+        )}
       </dl>
 
       <Section

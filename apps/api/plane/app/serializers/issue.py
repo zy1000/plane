@@ -56,7 +56,7 @@ from plane.db.seed_data.issue_scheme import (
     STORY as SYSTEM_STORY,
     TASK as SYSTEM_TASK,
 )
-from plane.utils.issue_scheme import is_type_visible_to_project, project_scheme_id
+from plane.utils.issue_scheme import disabled_type_error, is_type_visible_to_project, project_scheme_id
 from plane.utils.issue_stage import validate_stage_in_project
 from plane.utils.issue_test_plan import validate_test_plan_in_project
 from plane.utils.issue_product import (
@@ -292,6 +292,9 @@ class IssueCreateSerializer(BaseSerializer):
         # 类型必须在本项目所用的方案里（跟随项目：还要被所属研发模式关联）
         if attrs.get("type") and not is_type_visible_to_project(attrs["type"].id, self.context.get("project_id")):
             raise serializers.ValidationError("Issue type is not valid please pass a valid type_id")
+        type_error = disabled_type_error(attrs.get("type"), self.instance)
+        if type_error:
+            raise serializers.ValidationError({"error": type_error})
 
         if attrs.get("state"):
             state = attrs["state"]

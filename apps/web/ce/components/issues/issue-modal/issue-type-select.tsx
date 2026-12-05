@@ -103,8 +103,12 @@ export const IssueTypeSelect = observer(<T extends Partial<TIssueFields>>(props:
   const { workspaceSlug } = useParams();
   const { isMobile } = usePlatformOS();
   const { issueTypes, isLoading, error } = useProjectIssueTypes(workspaceSlug?.toString(), projectId || undefined);
+  // 停用的类型不能再用来新建，下拉里不列；已是该类型的工作项，当前值仍按全量 issueTypes 显示
   const selectableTypes = useMemo(
-    () => (categoryName ? issueTypes?.filter((type) => type.category_name === categoryName) : issueTypes),
+    () =>
+      issueTypes?.filter(
+        (type) => type.is_active !== false && (!categoryName || type.category_name === categoryName)
+      ),
     [issueTypes, categoryName]
   );
 

@@ -21,6 +21,7 @@ type Props = {
   handleUpdate: (updatedDisplayProperties: Partial<IIssueDisplayProperties>) => void;
   cycleViewDisabled?: boolean;
   moduleViewDisabled?: boolean;
+  releaseViewDisabled?: boolean;
   isEpic?: boolean;
 };
 
@@ -31,6 +32,7 @@ export const FilterDisplayProperties = observer(function FilterDisplayProperties
     handleUpdate,
     cycleViewDisabled = false,
     moduleViewDisabled = false,
+    releaseViewDisabled = false,
     isEpic = false,
   } = props;
   // hooks
@@ -47,6 +49,8 @@ export const FilterDisplayProperties = observer(function FilterDisplayProperties
         return !cycleViewDisabled;
       case "modules":
         return !moduleViewDisabled;
+      case "release":
+        return !releaseViewDisabled;
       default:
         return true;
     }

@@ -141,6 +141,7 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         canUpdateModeView={tabs.canUpdateModeView}
         onUpdateModeView={tabs.saveActiveView}
         onSaveAsProjectView={openSaveAsProjectView}
+        viewsDisabled={tabs.isViewsFeatureOff}
         trailing={trailing}
       />
 

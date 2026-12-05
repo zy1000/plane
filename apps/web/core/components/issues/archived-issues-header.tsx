@@ -14,6 +14,7 @@ import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane
 import { EIssuesStoreType } from "@plane/types";
 import { EHeaderVariant, Header } from "@plane/ui";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { ArchiveTabsList } from "@/components/archives";
 import { DisplayFiltersSelection, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { WorkItemFiltersToggle } from "@/components/work-item-filters/filters-toggle";
@@ -68,8 +69,9 @@ export const ArchivedIssuesHeader = observer(function ArchivedIssuesHeader() {
             layoutDisplayFiltersOptions={
               activeLayout ? ISSUE_DISPLAY_FILTERS_BY_PAGE.archived_issues.layoutOptions[activeLayout] : undefined
             }
-            cycleViewDisabled={!currentProjectDetails?.cycle_view}
-            moduleViewDisabled={!currentProjectDetails?.module_view}
+            cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+            moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+            releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
           />
         </FiltersDropdown>
       </Header.RightItem>

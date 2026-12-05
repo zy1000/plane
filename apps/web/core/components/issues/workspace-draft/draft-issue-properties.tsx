@@ -11,7 +11,7 @@ import { useParams } from "next/navigation";
 import { DueDatePropertyIcon, StartDatePropertyIcon } from "@plane/propel/icons";
 // types
 import type { TIssuePriorities, TWorkspaceDraftIssue } from "@plane/types";
-import { getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate } from "@plane/utils";
+import { getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate, isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { CycleDropdown } from "@/components/dropdowns/cycle";
 import { DateDropdown } from "@/components/dropdowns/date";
@@ -227,7 +227,7 @@ export const DraftIssueProperties = observer(function DraftIssueProperties(props
       </div>
 
       {/* modules */}
-      {projectDetails?.module_view && (
+      {isProjectFeatureEnabled(projectDetails, "module_view") && (
         <div className="h-5" onClick={handleEventPropagation}>
           <ModuleDropdown
             buttonContainerClassName="truncate max-w-40"
@@ -244,7 +244,7 @@ export const DraftIssueProperties = observer(function DraftIssueProperties(props
       )}
 
       {/* cycles */}
-      {projectDetails?.cycle_view && (
+      {isProjectFeatureEnabled(projectDetails, "cycle_view") && (
         <div className="h-5" onClick={handleEventPropagation}>
           <CycleDropdown
             buttonContainerClassName="truncate max-w-40"

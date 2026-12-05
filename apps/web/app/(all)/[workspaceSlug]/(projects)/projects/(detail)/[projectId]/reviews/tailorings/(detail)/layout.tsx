@@ -1,6 +1,7 @@
 import { Outlet } from "react-router";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { ProjectFeatureGate } from "@/components/project/feature-gate";
 import { ReviewTailoringDetailHeader } from "./header";
 
 /**
@@ -12,7 +13,9 @@ export default function ProjectReviewTailoringDetailLayout() {
     <>
       <AppHeader header={<ReviewTailoringDetailHeader />} />
       <ContentWrapper>
-        <Outlet />
+        <ProjectFeatureGate featureKey="review_view">
+          <Outlet />
+        </ProjectFeatureGate>
       </ContentWrapper>
     </>
   );

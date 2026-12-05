@@ -21,7 +21,7 @@ import { ParentPropertyIcon } from "@plane/propel/icons";
 import type { ISearchIssueResponse, TIssue } from "@plane/types";
 // ui
 import { CustomMenu, Tooltip } from "@plane/ui";
-import { cn, getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
+import { cn, getDate, renderFormattedPayloadDate, getTabIndex, isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { CycleDropdown } from "@/components/dropdowns/cycle";
 import { DateDropdown } from "@/components/dropdowns/date";
@@ -260,7 +260,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           </div>
         )}
       />
-      {projectDetails?.cycle_view && (
+      {isProjectFeatureEnabled(projectDetails, "cycle_view") && (
         <Controller
           control={control}
           name="cycle_id"
@@ -284,7 +284,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           )}
         />
       )}
-      {projectDetails?.module_view && workspaceSlug && (
+      {isProjectFeatureEnabled(projectDetails, "module_view") && workspaceSlug && (
         <Controller
           control={control}
           name="module_ids"
@@ -310,7 +310,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
           )}
         />
       )}
-      {projectDetails?.release_view && workspaceSlug && (
+      {isProjectFeatureEnabled(projectDetails, "release_view") && workspaceSlug && (
         <Controller
           control={control}
           name="release_ids"

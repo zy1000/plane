@@ -12,6 +12,7 @@ import { PROJECT_NOTES_VIEW_PERMISSION_KEY, PROJECT_SETTINGS_EDIT_PERMISSION_KEY
 import { useTranslation } from "@plane/i18n";
 import type { TPageNavigationTabs } from "@plane/types";
 // assets
+import { isProjectFeatureEnabled } from "@plane/utils";
 import darkPagesAsset from "@/app/assets/empty-state/disabled-feature/pages-dark.webp?url";
 import lightPagesAsset from "@/app/assets/empty-state/disabled-feature/pages-light.webp?url";
 // components
@@ -64,7 +65,7 @@ function ProjectPagesPage({ params }: Route.ComponentProps) {
   }
 
   // No access to cycle
-  if (currentProjectDetails?.page_view === false)
+  if (!!currentProjectDetails && !isProjectFeatureEnabled(currentProjectDetails, "page_view"))
     return (
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState

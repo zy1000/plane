@@ -5,6 +5,8 @@ import { PERMISSION_KEYS, PROJECT_VIEWS_CREATE_PERMISSION_KEY } from "@plane/con
 import { setToast, TOAST_TYPE } from "@plane/propel/toast";
 import { EViewAccess } from "@plane/types";
 import type { IProjectView } from "@plane/types";
+import { isProjectFeatureEnabled } from "@plane/utils";
+import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { isModeView, useModeViewContext } from "./mode-view";
@@ -15,6 +17,7 @@ const ACTIVE_ALL = "all";
 /** 分了类的页面里，第一类之外的固定页签在偏好 / 本地存储里的值：kind:<key> */
 const KIND_PREFIX = "kind:";
 const DEFAULT_COMPARE_KEYS: TViewSnapshotKey[] = ["rich_filters", "display_filters", "display_properties"];
+const NO_VIEWS: IProjectView[] = [];
 
 const getStorageKey = (projectId: string, scope: string) => `plane:view-tabs:${projectId}:${scope}:active`;
 
@@ -92,6 +95,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
   } = params;
   // store hooks
   const { getScopedProjectViews, fetchViews, createView, updateView, deleteView } = useProjectView();
+  const { getPartialProjectById } = useProject();
   const { data: currentUser } = useUser();
   const { allowProjectPermissionKeys } = useUserPermissions();
   const preferences = useViewTabPreferences(workspaceSlug, projectId, scope);
@@ -103,13 +107,19 @@ export const useViewTabs = (params: TViewTabsParams) => {
   const applyRef = useRef(apply);
   applyRef.current = apply;
 
+  // 项目「视图」功能关着（模式位 AND 项目位）：页签栏只剩固定页签，不拉视图、不套用默认视图、不给保存 / 新建 / 管理。
+  // 视图本身不删，功能重新打开后照旧。项目信息还没到时先不定，等它到了再初始化。
+  const project = getPartialProjectById(projectId);
+  const isViewsFeatureOff = !!project && !isProjectFeatureEnabled(project, "issue_views_view");
+
   useSWR(
-    workspaceSlug && projectId ? `VIEW_TABS_${workspaceSlug}_${projectId}_${scope}` : null,
+    workspaceSlug && projectId && !isViewsFeatureOff ? `VIEW_TABS_${workspaceSlug}_${projectId}_${scope}` : null,
     () => fetchViews(workspaceSlug, projectId, scope),
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
 
-  const views = getScopedProjectViews(projectId, scope);
+  const scopedViews = getScopedProjectViews(projectId, scope);
+  const views = !project ? undefined : isViewsFeatureOff ? NO_VIEWS : scopedViews;
   const isReady = !!views && preferences.isLoaded;
 
   const kindsRef = useRef(kindsParams);
@@ -222,7 +232,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
       ? compareKeys.filter((key) => !isEqual(normalizePart(current[key]), normalizePart(activeView[key])))
       : [];
   const isDirty = (() => {
-    if (!current) return false;
+    if (!current || isViewsFeatureOff) return false;
     if (!activeView) return Object.keys(normalizePart(current.rich_filters)).length > 0;
     return changedParts.length > 0;
   })();
@@ -270,7 +280,8 @@ export const useViewTabs = (params: TViewTabsParams) => {
   // permissions
   // 管理别人建的公共视图：project.view.manage（同后端 IssueViewViewSet._is_project_admin）
   const isProjectAdmin = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_VIEW_MANAGE], workspaceSlug, projectId);
-  const canCreate = allowProjectPermissionKeys([PROJECT_VIEWS_CREATE_PERMISSION_KEY], workspaceSlug, projectId);
+  const canCreate =
+    !isViewsFeatureOff && allowProjectPermissionKeys([PROJECT_VIEWS_CREATE_PERMISSION_KEY], workspaceSlug, projectId);
   // 研发模式视图在项目里不能改名、改可见范围、删除（去模板中心），只有研发模式维护人能把改动更新上去
   const canEditView = useCallback(
     (view: IProjectView) =>
@@ -446,6 +457,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
 
   return {
     isReady,
+    isViewsFeatureOff,
     views: orderedViews,
     visibleViews,
     hiddenViews,

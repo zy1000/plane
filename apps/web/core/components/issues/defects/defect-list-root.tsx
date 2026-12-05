@@ -400,11 +400,15 @@ export const DefectListRoot = observer(function DefectListRoot() {
   );
 
   // ── 视图页签：记住用户条件 + 显示设置，进页时把记住的视图应用上来 ──────────
+  // 显示设置取已存的原样：功能关闭时的分组回落只影响显示和查询，不算「改过」，也不能跟着保存进视图
+  const savedDisplayFilters = projectId
+    ? issuesFilter?.getSavedIssueFilters(projectId, scope)?.displayFilters
+    : undefined;
   const currentViewSnapshot: TViewSnapshot | undefined =
     storeFilters && areDefectFiltersInitialized
       ? {
           rich_filters: userVisibleFilters,
-          display_filters: storeFilters.displayFilters,
+          display_filters: savedDisplayFilters,
           display_properties: storeFilters.displayProperties,
         }
       : undefined;

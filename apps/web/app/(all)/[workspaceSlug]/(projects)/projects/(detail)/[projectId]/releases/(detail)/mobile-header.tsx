@@ -15,6 +15,7 @@ import { CalendarLayoutIcon, BoardLayoutIcon, ListLayoutIcon, ChevronDownIcon } 
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties, EIssueLayoutTypes } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 import { CustomMenu } from "@plane/ui";
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { WorkItemsModal } from "@/components/analytics/work-items/modal";
 import { DisplayFiltersSelection, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { IssueLayoutIcon } from "@/components/issues/issue-layouts/layout-icon";
@@ -113,8 +114,8 @@ export const ReleaseIssuesMobileHeader = observer(function ReleaseIssuesMobileHe
               displayProperties={issueFilters?.displayProperties ?? {}}
               handleDisplayPropertiesUpdate={handleDisplayProperties}
               ignoreGroupedFilters={["module"]}
-              cycleViewDisabled={!currentProjectDetails?.cycle_view}
-              moduleViewDisabled={!currentProjectDetails?.module_view}
+              cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+              moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
             />
           </FiltersDropdown>
         </div>

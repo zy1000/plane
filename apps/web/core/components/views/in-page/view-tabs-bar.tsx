@@ -65,6 +65,8 @@ type TViewTabsBarProps = {
   canUpdateModeView: (view: IProjectView) => boolean;
   onUpdateModeView: () => Promise<void> | void;
   onSaveAsProjectView: (view: IProjectView) => void;
+  /** 项目「视图」功能关着：只剩固定页签，固定页签不再点开「设为默认 / 管理视图」菜单 */
+  viewsDisabled?: boolean;
   /** 栏最右侧的页面自有控件（如需求页的类型切换），排在「保存 / 放弃」之后 */
   trailing?: ReactNode;
 };
@@ -152,6 +154,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
     canUpdateModeView,
     onUpdateModeView,
     onSaveAsProjectView,
+    viewsDisabled = false,
     trailing,
   } = props;
   // refs
@@ -272,7 +275,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
   /** 固定页签：当前的（没改动时）点开是小菜单，其余点了切过去 */
   const renderBuiltinTab = (tab: TViewBuiltinTab) => {
     const isDefault = defaultViewId === tab.tabId;
-    if (tab.isActive && !isDirty)
+    if (tab.isActive && !isDirty && !viewsDisabled)
       return (
         <CustomMenu
           key={tab.tabId}
@@ -298,7 +301,13 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         </CustomMenu>
       );
     return (
-      <button key={tab.tabId} type="button" onClick={tab.onSelect} className={getViewUnderlineTabClassName(tab.isActive)}>
+      <button
+        key={tab.tabId}
+        type="button"
+        // 视图功能关着时当前固定页签只是个标题，点它不清筛选
+        onClick={viewsDisabled && tab.isActive ? undefined : tab.onSelect}
+        className={getViewUnderlineTabClassName(tab.isActive)}
+      >
         <ViewTabContent label={tab.label} icon={tab.icon} isDirty={tab.isActive && isDirty} />
       </button>
     );

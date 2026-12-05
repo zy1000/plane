@@ -26,7 +26,7 @@ from plane.db.models import (
     User,
     EstimatePoint,
 )
-from plane.utils.issue_scheme import is_type_visible_to_project, project_default_issue_type
+from plane.utils.issue_scheme import disabled_type_error, is_type_visible_to_project, project_default_issue_type
 from plane.utils.issue_stage import validate_stage_in_project
 from plane.utils.issue_test_plan import validate_test_plan_in_project
 from plane.utils.content_validator import (
@@ -136,6 +136,16 @@ class IssueSerializer(BaseSerializer):
         # Check state belongs to the issue's type when the state is type-scoped
         if data.get("type") and not is_type_visible_to_project(data["type"].id, self.context.get("project_id")):
             raise serializers.ValidationError("Issue type is not valid please pass a valid type_id")
+        type_error = disabled_type_error(data.get("type"), self.instance)
+        if type_error:
+            raise serializers.ValidationError({"error": type_error})
+        # 新建没传类型时用项目默认类型；项目没有可用类型（比如全部停用）就拒绝，不能存成无类型
+        if (
+            self.instance is None
+            and not data.get("type")
+            and project_default_issue_type(self.context.get("project_id")) is None
+        ):
+            raise serializers.ValidationError({"error": "Issue type is not valid please pass a valid type_id"})
 
         if data.get("state"):
             state = data["state"]

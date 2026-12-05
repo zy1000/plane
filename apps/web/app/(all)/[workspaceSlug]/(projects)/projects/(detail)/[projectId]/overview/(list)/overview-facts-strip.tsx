@@ -14,6 +14,16 @@ type Props = {
   onReleasesClick?: () => void;
   onTestPlansClick?: () => void;
   onCaseReviewsClick?: () => void;
+  /** 项目关了「迭代」/「发布」功能时不显示对应的事实数 */
+  showCycles?: boolean;
+  showReleases?: boolean;
+};
+
+/** xl 下一行排满：按实际格数给列数 */
+const XL_GRID_COLS: Record<number, string> = {
+  4: "xl:grid-cols-4",
+  5: "xl:grid-cols-5",
+  6: "xl:grid-cols-6",
 };
 
 type TFact = {
@@ -27,7 +37,7 @@ type TFact = {
   onClick?: () => void;
 };
 
-/** Hero 底部拉通整行的六个事实数，每格可点开对应明细弹窗 */
+/** Hero 底部拉通整行的事实数（最多六个），每格可点开对应明细弹窗 */
 export const OverviewFactsStrip: FC<Props> = ({
   memberCount,
   totalHours,
@@ -38,6 +48,8 @@ export const OverviewFactsStrip: FC<Props> = ({
   onReleasesClick,
   onTestPlansClick,
   onCaseReviewsClick,
+  showCycles = true,
+  showReleases = true,
 }) => {
   const { t } = useTranslation();
 
@@ -50,7 +62,7 @@ export const OverviewFactsStrip: FC<Props> = ({
     return inProgress(statistic?.releases?.in_progress_count);
   })();
 
-  const facts: TFact[] = [
+  const allFacts: TFact[] = [
     {
       key: "members",
       icon: Users,
@@ -104,9 +116,12 @@ export const OverviewFactsStrip: FC<Props> = ({
       onClick: onCaseReviewsClick,
     },
   ];
+  const facts = allFacts.filter(
+    (fact) => (fact.key !== "cycles" || showCycles) && (fact.key !== "releases" || showReleases)
+  );
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
+    <div className={`grid grid-cols-2 sm:grid-cols-3 ${XL_GRID_COLS[facts.length] ?? "xl:grid-cols-6"}`}>
       {facts.map((fact) => {
         const Icon = fact.icon;
         return (

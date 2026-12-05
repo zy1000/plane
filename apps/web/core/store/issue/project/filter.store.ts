@@ -24,6 +24,7 @@ import type {
 } from "@plane/types";
 import { EIssuesStoreType, LOGICAL_OPERATOR } from "@plane/types";
 import { handleIssueQueryParamsByLayout } from "@plane/utils";
+import { applyDisabledGroupByFallback } from "../helpers/disabled-group-by";
 import type { IBaseIssueFilterStore } from "../helpers/issue-filter-helper.store";
 import { IssueFilterHelperStore } from "../helpers/issue-filter-helper.store";
 // helpers
@@ -117,6 +118,8 @@ export interface IProjectIssuesFilter extends IBaseIssueFilterStore {
     scope?: TProjectIssueScope
   ) => Partial<Record<TIssueParams, string | boolean>>;
   getIssueFilters(projectId: string, scope?: TProjectIssueScope): IIssueFilters | undefined;
+  /** 已存的设置原样，不做功能关闭时的分组回落；页内视图页签比对「改没改过」、保存视图用这份 */
+  getSavedIssueFilters(projectId: string, scope?: TProjectIssueScope): IIssueFilters | undefined;
   // action
   fetchFilters: (workspaceSlug: string, projectId: string, scope?: TProjectIssueScope) => Promise<void>;
   updateFilterExpression: (
@@ -227,6 +230,14 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
   }
 
   getIssueFilters(projectId: string, scope: TProjectIssueScope = this.activeScope) {
+    // 项目关了迭代 / 模块 / 发布功能时，已存的按它分组读出来回落（不改写已存的设置）
+    return applyDisabledGroupByFallback(
+      this.getSavedIssueFilters(projectId, scope),
+      this.rootIssueStore.rootStore.projectRoot.project.getProjectById(projectId)
+    );
+  }
+
+  getSavedIssueFilters(projectId: string, scope: TProjectIssueScope = this.activeScope) {
     const displayFilters = this.filters[getProjectIssueScopeKey(projectId, scope)] || undefined;
     if (isEmpty(displayFilters)) return undefined;
 

@@ -25,7 +25,11 @@ type Props = {
   projectId: string;
   planId?: string;
   onClosed?: () => void;
+  /** 能用的来源；项目关了「迭代」或「发布」功能时只给剩下的那个，只剩一个就不出顶部切换 */
+  tabs?: TPlanPlanningTab[];
 };
+
+const ALL_TABS: TPlanPlanningTab[] = ["cycle", "release"];
 
 type TRow = {
   id: string;
@@ -77,6 +81,7 @@ export const PlanPlanningModal = ({
   workspaceSlug,
   projectId,
   planId,
+  tabs = ALL_TABS,
 }: Props) => {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -240,13 +245,19 @@ export const PlanPlanningModal = ({
           tabIndex={-1}
           className="vertical-scrollbar scrollbar-sm flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-subtle px-6 pt-5 pb-1 outline-none"
         >
-          <div className="inline-flex w-fit gap-0.5 rounded-lg border border-subtle bg-layer-1 p-0.5">
+          <div
+            className={cn("inline-flex w-fit gap-0.5 rounded-lg border border-subtle bg-layer-1 p-0.5", {
+              hidden: tabs.length < 2,
+            })}
+          >
             {(
               [
                 { key: "cycle" as const, label: "迭代", count: cycleRows.length },
                 { key: "release" as const, label: "发布", count: releaseRows.length },
               ]
-            ).map((item) => (
+            )
+              .filter((item) => tabs.includes(item.key))
+              .map((item) => (
               <button
                 key={item.key}
                 type="button"

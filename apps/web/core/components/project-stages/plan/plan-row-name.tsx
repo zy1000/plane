@@ -41,6 +41,7 @@ export const PlanRowName = observer(function PlanRowName({
   issueHref,
   onToggle,
   onShowAll,
+  showCycles = true,
   onEditStage,
   onChangeOwner,
 }: {
@@ -56,6 +57,8 @@ export const PlanRowName = observer(function PlanRowName({
   issueHref: (sequenceId: number, issueId: string) => string;
   onToggle: (rowId: string) => void;
   onShowAll: (nodeId: string) => void;
+  /** 项目关了「迭代」功能：没有迭代层，「不在迭代中」这一行改叫「工作项」 */
+  showCycles?: boolean;
   onEditStage: (stage: TProjectStage) => void;
   onChangeOwner: (change: TPlanOwnerChange) => void;
 }) {
@@ -113,7 +116,11 @@ export const PlanRowName = observer(function PlanRowName({
           </Link>
         );
       case "nocycle":
-        return <span className="min-w-0 truncate text-13 font-medium text-secondary">{t(`${I18N}.no_cycle`)}</span>;
+        return (
+          <span className="min-w-0 truncate text-13 font-medium text-secondary">
+            {t(showCycles ? `${I18N}.no_cycle` : `${I18N}.legend.issue`)}
+          </span>
+        );
       case "issue":
         return (
           <Link

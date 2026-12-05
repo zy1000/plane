@@ -21,6 +21,9 @@ type Props = {
   statistic: TProjectOverviewStatisticResponse | null;
   isLoading: boolean;
   onViewAll: (section: OverviewProgressSection) => void;
+  /** 项目关了「迭代」/「发布」功能时不显示对应的一段 */
+  showCycle?: boolean;
+  showRelease?: boolean;
 };
 
 type TTone = "info" | "warning" | "danger" | "success" | "neutral";
@@ -220,7 +223,15 @@ const TestPlanItem: FC<{ plan: TProjectStatisticTestPlan; href: string }> = ({ p
 };
 
 /** 概览「进行中」卡：当前迭代、发布、测试计划各取一条最紧要的 */
-export const OverviewOngoingCard: FC<Props> = ({ workspaceSlug, projectId, statistic, isLoading, onViewAll }) => {
+export const OverviewOngoingCard: FC<Props> = ({
+  workspaceSlug,
+  projectId,
+  statistic,
+  isLoading,
+  onViewAll,
+  showCycle = true,
+  showRelease = true,
+}) => {
   const { t } = useTranslation();
   const base = `/${workspaceSlug}/projects/${projectId}`;
 
@@ -239,28 +250,32 @@ export const OverviewOngoingCard: FC<Props> = ({ workspaceSlug, projectId, stati
           </Loader>
         ) : (
           <>
-            <Section
-              label={t("project_overview.ongoing.cycle")}
-              total={statistic?.cycles?.total_count ?? 0}
-              onViewAll={() => onViewAll("cycle")}
-            >
-              {cycle ? (
-                <CycleItem cycle={cycle} href={`${base}/cycles/${cycle.id}/overview`} />
-              ) : (
-                <EmptyLine text={t("project_overview.ongoing.empty_cycle")} />
-              )}
-            </Section>
-            <Section
-              label={t("project_overview.ongoing.release")}
-              total={statistic?.releases?.total_count ?? 0}
-              onViewAll={() => onViewAll("release")}
-            >
-              {release ? (
-                <ReleaseItem release={release} href={`${base}/releases/${release.id}/overview`} />
-              ) : (
-                <EmptyLine text={t("project_overview.ongoing.empty_release")} />
-              )}
-            </Section>
+            {showCycle && (
+              <Section
+                label={t("project_overview.ongoing.cycle")}
+                total={statistic?.cycles?.total_count ?? 0}
+                onViewAll={() => onViewAll("cycle")}
+              >
+                {cycle ? (
+                  <CycleItem cycle={cycle} href={`${base}/cycles/${cycle.id}/overview`} />
+                ) : (
+                  <EmptyLine text={t("project_overview.ongoing.empty_cycle")} />
+                )}
+              </Section>
+            )}
+            {showRelease && (
+              <Section
+                label={t("project_overview.ongoing.release")}
+                total={statistic?.releases?.total_count ?? 0}
+                onViewAll={() => onViewAll("release")}
+              >
+                {release ? (
+                  <ReleaseItem release={release} href={`${base}/releases/${release.id}/overview`} />
+                ) : (
+                  <EmptyLine text={t("project_overview.ongoing.empty_release")} />
+                )}
+              </Section>
+            )}
             <Section
               label={t("project_overview.ongoing.test_plan")}
               total={statistic?.test_plans?.total_count ?? 0}

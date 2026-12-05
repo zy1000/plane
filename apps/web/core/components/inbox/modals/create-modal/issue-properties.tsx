@@ -11,7 +11,7 @@ import { ETabIndices } from "@plane/constants";
 import { ParentPropertyIcon } from "@plane/propel/icons";
 import type { ISearchIssueResponse, TIssue } from "@plane/types";
 import { CustomMenu } from "@plane/ui";
-import { renderFormattedPayloadDate, getDate, getTabIndex } from "@plane/utils";
+import { renderFormattedPayloadDate, getDate, getTabIndex, isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { CycleDropdown } from "@/components/dropdowns/cycle";
 import { DateDropdown } from "@/components/dropdowns/date";
@@ -131,7 +131,7 @@ export const InboxIssueProperties = observer(function InboxIssueProperties(props
       </div>
 
       {/* cycle */}
-      {isVisible && (
+      {isVisible && isProjectFeatureEnabled(getProjectById(projectId), "cycle_view") && (
         <div className="h-7">
           <CycleDropdown
             value={data?.cycle_id || ""}
@@ -145,7 +145,7 @@ export const InboxIssueProperties = observer(function InboxIssueProperties(props
       )}
 
       {/* module */}
-      {isVisible && getProjectById(projectId)?.module_view && (
+      {isVisible && isProjectFeatureEnabled(getProjectById(projectId), "module_view") && (
         <div className="h-7">
           <ModuleDropdown
             value={data?.module_ids || []}

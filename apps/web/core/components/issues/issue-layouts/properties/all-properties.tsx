@@ -26,6 +26,7 @@ import type { TIssue, IIssueDisplayProperties, TIssuePriorities } from "@plane/t
 import {
   cn,
   getDate,
+  isProjectFeatureEnabled,
   renderFormattedPayloadDate,
   generateWorkItemLink,
   shouldHighlightIssueDueDate,
@@ -518,7 +519,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         {!isEpic && (
           <>
             {/* modules */}
-            {projectDetails?.module_view && (
+            {isProjectFeatureEnabled(projectDetails, "module_view") && (
               <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="modules">
                 <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
                   <ModuleDropdown
@@ -538,7 +539,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             )}
 
             {/* cycles */}
-            {projectDetails?.cycle_view && (
+            {isProjectFeatureEnabled(projectDetails, "cycle_view") && (
               <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="cycle">
                 <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
                   <CycleDropdown
@@ -557,22 +558,24 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
             )}
 
             {/* releases */}
-            <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="release">
-              <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
-                <ReleaseDropdown
-                  buttonContainerClassName="truncate max-w-40"
-                  projectId={issue?.project_id}
-                  value={issue?.release_ids ?? []}
-                  onChange={handleRelease}
-                  disabled={isReadOnly}
-                  renderByDefault={isMobile}
-                  multiple
-                  buttonVariant="border-with-text"
-                  showCount
-                  showTooltip
-                />
-              </div>
-            </WithDisplayPropertiesHOC>
+            {isProjectFeatureEnabled(projectDetails, "release_view") && (
+              <WithDisplayPropertiesHOC displayProperties={displayProperties} displayPropertyKey="release">
+                <div className="h-5" onFocus={handleEventPropagation} onClick={handleEventPropagation}>
+                  <ReleaseDropdown
+                    buttonContainerClassName="truncate max-w-40"
+                    projectId={issue?.project_id}
+                    value={issue?.release_ids ?? []}
+                    onChange={handleRelease}
+                    disabled={isReadOnly}
+                    renderByDefault={isMobile}
+                    multiple
+                    buttonVariant="border-with-text"
+                    showCount
+                    showTooltip
+                  />
+                </div>
+              </WithDisplayPropertiesHOC>
+            )}
           </>
         )}
       </>

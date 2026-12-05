@@ -8,6 +8,7 @@ import { Outlet } from "react-router";
 // components
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { ProjectFeatureGate } from "@/components/project/feature-gate";
 import { ReleasesListHeader } from "./header";
 
 export default function ProjectReleasesListLayout() {
@@ -15,7 +16,9 @@ export default function ProjectReleasesListLayout() {
     <>
       <AppHeader header={<ReleasesListHeader />} />
       <ContentWrapper>
-        <Outlet />
+        <ProjectFeatureGate featureKey="release_view">
+          <Outlet />
+        </ProjectFeatureGate>
       </ContentWrapper>
     </>
   );

@@ -14,6 +14,7 @@ import { useTranslation } from "@plane/i18n";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
 // hooks
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { useIssues } from "@/hooks/store/use-issues";
 // plane web imports
 import type { TProject } from "@/plane-web/types";
@@ -124,8 +125,9 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
           handleDisplayFiltersUpdate={handleDisplayFilters}
           displayProperties={scopedIssueFilters?.displayProperties ?? {}}
           handleDisplayPropertiesUpdate={handleDisplayProperties}
-          cycleViewDisabled={!currentProjectDetails?.cycle_view}
-          moduleViewDisabled={!currentProjectDetails?.module_view}
+          cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+          moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+          releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
           isEpic={storeType === EIssuesStoreType.EPIC}
           groupBySection={displayGroupBySection}
         />

@@ -490,6 +490,8 @@ class _RowResolver:
                 issue_type = self.type_by_system_key.get(system_key) if system_key else None
             if issue_type is None:
                 result.errors.append(f"类型「{type_value}」在项目中不存在")
+            elif not issue_type.is_active:
+                result.errors.append(f"类型「{type_value}」已停用，不能用来新建工作项")
         result.resolved[FIELD_TYPE] = issue_type
 
         # state（强制 backlog） ----------------------------------------------

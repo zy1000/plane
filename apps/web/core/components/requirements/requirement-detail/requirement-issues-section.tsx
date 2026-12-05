@@ -17,7 +17,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { ISearchIssueResponse, TIssue, TRequirement, TRequirementIssue } from "@plane/types";
 import { AlertModalCore, ControlLink, Loader } from "@plane/ui";
-import { cn, generateWorkItemLink } from "@plane/utils";
+import { cn, generateWorkItemLink, isProjectFeatureEnabled } from "@plane/utils";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { CreateUpdateIssueModal } from "@/components/issues/issue-modal/modal";
@@ -208,7 +208,7 @@ export const RequirementIssuesSection = observer(function RequirementIssuesSecti
     hideList = false,
   } = props;
   const { t } = useTranslation();
-  const { getProjectIdentifierById } = useProject();
+  const { getProjectIdentifierById, getProjectById } = useProject();
   const { issues, isLoading, linkIssues, unlinkIssue } = useRequirementIssues({
     workspaceSlug,
     projectId,
@@ -226,7 +226,10 @@ export const RequirementIssuesSection = observer(function RequirementIssuesSecti
   const [isUnlinking, setIsUnlinking] = useState(false);
 
   const projectIdentifier = getProjectIdentifierById(projectId) || undefined;
-  const linkedCycleIds = requirement.linked_cycle_ids ?? [];
+  // 项目关了「迭代」功能就不预填迭代：弹窗里那个字段已经藏了，预填的值会悄悄带上
+  const linkedCycleIds = isProjectFeatureEnabled(getProjectById(projectId), "cycle_view")
+    ? (requirement.linked_cycle_ids ?? [])
+    : [];
   const completedCount = issues.filter((issue) => issue.state_group === "completed").length;
   const showList = !hideList && (issues.length > 0 || !hideWhenEmpty);
 

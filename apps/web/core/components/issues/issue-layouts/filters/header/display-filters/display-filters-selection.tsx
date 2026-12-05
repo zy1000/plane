@@ -31,6 +31,7 @@ type Props = {
   ignoreGroupedFilters?: Partial<TIssueGroupByOptions>[];
   cycleViewDisabled?: boolean;
   moduleViewDisabled?: boolean;
+  releaseViewDisabled?: boolean;
   isEpic?: boolean;
   /** 页面自己的「分组方式」，替换默认的分组方式区块（如缺陷页按维度切换左栏） */
   groupBySection?: React.ReactNode;
@@ -46,6 +47,7 @@ export const DisplayFiltersSelection = observer(function DisplayFiltersSelection
     ignoreGroupedFilters = [],
     cycleViewDisabled = false,
     moduleViewDisabled = false,
+    releaseViewDisabled = false,
     isEpic = false,
     groupBySection,
   } = props;
@@ -60,6 +62,9 @@ export const DisplayFiltersSelection = observer(function DisplayFiltersSelection
   if (moduleViewDisabled) {
     ignoreGroupedFilters.push("module");
   }
+  if (releaseViewDisabled) {
+    ignoreGroupedFilters.push("release");
+  }
 
   return (
     <div className="vertical-scrollbar relative scrollbar-sm h-full w-full divide-y divide-subtle-1 overflow-hidden overflow-y-auto px-2.5">
@@ -72,6 +77,7 @@ export const DisplayFiltersSelection = observer(function DisplayFiltersSelection
             handleUpdate={handleDisplayPropertiesUpdate}
             cycleViewDisabled={cycleViewDisabled}
             moduleViewDisabled={moduleViewDisabled}
+            releaseViewDisabled={releaseViewDisabled}
             isEpic={isEpic}
           />
         </div>

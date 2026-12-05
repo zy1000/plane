@@ -4,7 +4,7 @@ import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
 import type { TIssue } from "@plane/types";
-import { cn } from "@plane/utils";
+import { cn, isProjectFeatureEnabled } from "@plane/utils";
 import { format } from "date-fns";
 // components
 import { Button } from "@plane/propel/button";
@@ -79,7 +79,10 @@ export const BulkOperationsActionBar = observer(function BulkOperationsActionBar
   const { issueMap, issues } = useIssues(storeType);
   const { getProjectStates, getStateById } = useProjectState();
   const { getProjectById } = useProject();
-  const isModuleEnabled = getProjectById(projectId)?.module_view ?? false;
+  const isModuleEnabled = isProjectFeatureEnabled(getProjectById(projectId), "module_view");
+  // 项目关了迭代 / 发布，批量操作条里也不给选
+  const isCycleEnabled = isProjectFeatureEnabled(getProjectById(projectId), "cycle_view");
+  const isReleaseEnabled = isProjectFeatureEnabled(getProjectById(projectId), "release_view");
   const projectStates = getProjectStates(projectId ? projectId.toString() : undefined);
   const bulkStateCompatibility = getBulkStateCompatibility({
     issueIds: selectedEntityIds,
@@ -467,16 +470,18 @@ export const BulkOperationsActionBar = observer(function BulkOperationsActionBar
             noLabelBorder
             fullHeight={false}
           />
-          <CycleDropdown
-            projectId={projectId ? projectId.toString() : undefined}
-            value={selectedCycleId}
-            onChange={(cycleId) => setSelectedCycleId(cycleId)}
-            disabled={false}
-            placeholder="Select cycle"
-            buttonVariant="transparent-with-text"
-            buttonContainerClassName={actionPillContainerClassName}
-            buttonClassName={actionPillClassName}
-          />
+          {isCycleEnabled && (
+            <CycleDropdown
+              projectId={projectId ? projectId.toString() : undefined}
+              value={selectedCycleId}
+              onChange={(cycleId) => setSelectedCycleId(cycleId)}
+              disabled={false}
+              placeholder="Select cycle"
+              buttonVariant="transparent-with-text"
+              buttonContainerClassName={actionPillContainerClassName}
+              buttonClassName={actionPillClassName}
+            />
+          )}
           {isModuleEnabled && (
             <ModuleDropdown
               projectId={projectId ? projectId.toString() : undefined}
@@ -492,19 +497,21 @@ export const BulkOperationsActionBar = observer(function BulkOperationsActionBar
               showTooltip
             />
           )}
-          <ReleaseDropdown
-            projectId={projectId ? projectId.toString() : undefined}
-            value={selectedReleaseIds}
-            onChange={(releaseIds) => setSelectedReleaseIds(releaseIds ?? [])}
-            disabled={false}
-            placeholder="Select releases"
-            buttonVariant="transparent-with-text"
-            buttonContainerClassName={actionPillContainerClassName}
-            buttonClassName={actionPillClassName}
-            multiple
-            showCount
-            showTooltip
-          />
+          {isReleaseEnabled && (
+            <ReleaseDropdown
+              projectId={projectId ? projectId.toString() : undefined}
+              value={selectedReleaseIds}
+              onChange={(releaseIds) => setSelectedReleaseIds(releaseIds ?? [])}
+              disabled={false}
+              placeholder="Select releases"
+              buttonVariant="transparent-with-text"
+              buttonContainerClassName={actionPillContainerClassName}
+              buttonClassName={actionPillClassName}
+              multiple
+              showCount
+              showTooltip
+            />
+          )}
           <ProductDropdown
             projectId={projectId ? projectId.toString() : undefined}
             value={selectedProductId}

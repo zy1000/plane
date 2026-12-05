@@ -7,12 +7,15 @@
 import { Outlet } from "react-router";
 // components
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { ProjectFeatureGate } from "@/components/project/feature-gate";
 
 export default function ProjectArchiveCyclesLayout() {
   // 页签栏下直接是「工作项 / 迭代 / 模块 / 发布」归档页签，不再单独一行面包屑
   return (
     <ContentWrapper>
-      <Outlet />
+      <ProjectFeatureGate featureKey="cycle_view">
+        <Outlet />
+      </ProjectFeatureGate>
     </ContentWrapper>
   );
 }

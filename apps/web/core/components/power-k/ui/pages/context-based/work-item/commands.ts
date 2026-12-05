@@ -25,7 +25,7 @@ import { LinkIcon, TrashIcon, ContrastIcon, DiceIcon, DoubleCircleIcon } from "@
 import { setToast, TOAST_TYPE } from "@plane/propel/toast";
 import type { ICycle, IIssueLabel, IModule, TIssue, TIssuePriorities } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
-import { copyTextToClipboard } from "@plane/utils";
+import { copyTextToClipboard, isProjectFeatureEnabled } from "@plane/utils";
 // components
 import type { TPowerKCommandConfig } from "@/components/power-k/core/types";
 // hooks
@@ -347,8 +347,8 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
         }
       },
       modifierShortcut: "shift+c",
-      isEnabled: () => Boolean(projectDetails?.cycle_view && isEditingAllowed),
-      isVisible: () => Boolean(projectDetails?.cycle_view && isEditingAllowed),
+      isEnabled: () => Boolean(isProjectFeatureEnabled(projectDetails, "cycle_view") && isEditingAllowed),
+      isVisible: () => Boolean(isProjectFeatureEnabled(projectDetails, "cycle_view") && isEditingAllowed),
       closeOnSelect: true,
     },
     {
@@ -379,8 +379,8 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
         }
       },
       modifierShortcut: "shift+m",
-      isEnabled: () => Boolean(projectDetails?.module_view && isEditingAllowed),
-      isVisible: () => Boolean(projectDetails?.module_view && isEditingAllowed),
+      isEnabled: () => Boolean(isProjectFeatureEnabled(projectDetails, "module_view") && isEditingAllowed),
+      isVisible: () => Boolean(isProjectFeatureEnabled(projectDetails, "module_view") && isEditingAllowed),
       closeOnSelect: false,
     },
     {

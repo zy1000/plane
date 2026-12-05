@@ -22,6 +22,7 @@ import type {
 import { EIssuesStoreType } from "@plane/types";
 import { handleIssueQueryParamsByLayout } from "@plane/utils";
 import { IssueFiltersService } from "@/services/issue_filter.service";
+import { applyDisabledGroupByFallback } from "../helpers/disabled-group-by";
 import type { IBaseIssueFilterStore } from "../helpers/issue-filter-helper.store";
 import { IssueFilterHelperStore } from "../helpers/issue-filter-helper.store";
 import type { IIssueRootStore } from "../root.store";
@@ -84,7 +85,11 @@ export class ReleaseIssuesFilter extends IssueFilterHelperStore implements IRele
   getIssueFilters(releaseId: string) {
     const displayFilters = this.filters[releaseId] || undefined;
     if (isEmpty(displayFilters)) return undefined;
-    return this.computedIssueFilters(displayFilters);
+    // 项目关了迭代 / 模块 / 发布功能时，已存的按它分组读出来回落（不改写已存的设置）
+    return applyDisabledGroupByFallback(
+      this.computedIssueFilters(displayFilters),
+      this.rootIssueStore.rootStore.projectRoot.project.getProjectById(this.rootIssueStore.projectId)
+    );
   }
 
   getAppliedFilters(releaseId: string) {

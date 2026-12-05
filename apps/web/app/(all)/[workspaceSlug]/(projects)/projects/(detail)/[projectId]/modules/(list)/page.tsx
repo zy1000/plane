@@ -12,7 +12,7 @@ import { useTheme } from "next-themes";
 import { PROJECT_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import type { TModuleFilters } from "@plane/types";
-import { calculateTotalFilters } from "@plane/utils";
+import { calculateTotalFilters, isProjectFeatureEnabled } from "@plane/utils";
 // assets
 import darkModulesAsset from "@/app/assets/empty-state/disabled-feature/modules-dark.webp?url";
 import lightModulesAsset from "@/app/assets/empty-state/disabled-feature/modules-light.webp?url";
@@ -69,7 +69,7 @@ function ProjectModulesPage({ params }: Route.ComponentProps) {
   );
 
   // No access to
-  if (currentProjectDetails?.module_view === false)
+  if (!!currentProjectDetails && !isProjectFeatureEnabled(currentProjectDetails, "module_view"))
     return (
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState

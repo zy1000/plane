@@ -4,6 +4,7 @@ import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { Button as PlaneButton } from "@plane/propel/button";
 import PlanCasesModal from "@/components/qa/plans/plan-cases-modal";
 import PlanPlanningModal, { type TPlanPlanningTab } from "@/components/qa/plans/plan-planning-modal";
@@ -23,6 +24,7 @@ import {
 } from "@/services/qa/plan.service";
 import { formatDateTime, globalEnums } from "@/components/qa/shared/testhub/util";
 import { useUser } from "@/hooks/store/user";
+import { useProject } from "@/hooks/store/use-project";
 import { useTranslation } from "@plane/i18n";
 import {
   qaCaseErrorContent,
@@ -129,6 +131,7 @@ function getTreeNodeKey(node: any): string {
 
 export default function PlanCasesPage() {
   const { t } = useTranslation();
+  const { getProjectById } = useProject();
   const { workspaceSlug, projectId } = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -357,10 +360,17 @@ export default function PlanCasesPage() {
     lastSelectionContextKeyRef.current = selectionContextKey;
   }, [selectionContextKey]);
 
+  // 项目关了「迭代」/「发布」功能，对应的规划来源一起收掉
+  const planProject = getProjectById(projectId ? String(projectId) : undefined);
+  const planningTabs: TPlanPlanningTab[] = (["cycle", "release"] as const).filter((tab) =>
+    isProjectFeatureEnabled(planProject, tab === "cycle" ? "cycle_view" : "release_view")
+  );
   const dropdownItems = [
-    { key: "by_iteration", label: "通过迭代规划" },
-    { key: "by_release", label: "通过发布规划" },
-  ];
+    { key: "by_iteration", label: "通过迭代规划", tab: "cycle" as const },
+    { key: "by_release", label: "通过发布规划", tab: "release" as const },
+  ]
+    .filter((item) => planningTabs.includes(item.tab))
+    .map(({ key, label }) => ({ key, label }));
 
   useEffect(() => {
     if (!workspaceSlug || !planId) return;
@@ -944,7 +954,13 @@ export default function PlanCasesPage() {
             onDisplayPropertiesChange={handleDisplayPropertiesUpdate}
             onOrderByChange={handleSortChange}
           />
-          <div className="inline-flex items-center [&>*:first-child]:rounded-r-none [&>*:last-child]:rounded-l-none">
+          <div
+            className={
+              dropdownItems.length > 0
+                ? "inline-flex items-center [&>*:first-child]:rounded-r-none [&>*:last-child]:rounded-l-none"
+                : "inline-flex items-center"
+            }
+          >
             <PlaneButton
               variant="primary"
               size="xl"
@@ -956,6 +972,7 @@ export default function PlanCasesPage() {
             >
               规划用例
             </PlaneButton>
+            {dropdownItems.length > 0 && (
             <Dropdown
               menu={{
                 items: dropdownItems.map((item) => Object.assign({}, item, { disabled: !canEditPlan })),
@@ -976,6 +993,7 @@ export default function PlanCasesPage() {
                 <ChevronDownIcon className="h-4 w-4" />
               </PlaneButton>
             </Dropdown>
+            )}
           </div>
           <PlanCreateDefectButton
             workspaceSlug={String(workspaceSlug || "")}
@@ -1204,6 +1222,7 @@ export default function PlanCasesPage() {
           <PlanPlanningModal
             isOpen={isPlanningModalOpen}
             initialTab={planningTab}
+            tabs={planningTabs}
             onClose={() => setIsPlanningModalOpen(false)}
             workspaceSlug={String(workspaceSlug)}
             projectId={String(projectId)}

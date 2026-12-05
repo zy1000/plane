@@ -23,6 +23,7 @@ import type {
 import { EIssuesStoreType } from "@plane/types";
 import { handleIssueQueryParamsByLayout } from "@plane/utils";
 import { IssueFiltersService } from "@/services/issue_filter.service";
+import { applyDisabledGroupByFallback } from "../helpers/disabled-group-by";
 import type { IBaseIssueFilterStore } from "../helpers/issue-filter-helper.store";
 import { IssueFilterHelperStore } from "../helpers/issue-filter-helper.store";
 // helpers
@@ -104,7 +105,11 @@ export class CycleIssuesFilter extends IssueFilterHelperStore implements ICycleI
 
     const _filters: IIssueFilters = this.computedIssueFilters(displayFilters);
 
-    return _filters;
+    // 项目关了迭代 / 模块 / 发布功能时，已存的按它分组读出来回落（不改写已存的设置）
+    return applyDisabledGroupByFallback(
+      _filters,
+      this.rootIssueStore.rootStore.projectRoot.project.getProjectById(this.rootIssueStore.projectId)
+    );
   }
 
   getAppliedFilters(cycleId: string) {

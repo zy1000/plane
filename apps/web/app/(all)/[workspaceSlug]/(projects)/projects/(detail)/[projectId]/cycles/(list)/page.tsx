@@ -18,6 +18,7 @@ import {
 import { useTranslation } from "@plane/i18n";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
 // assets
+import { isProjectFeatureEnabled } from "@plane/utils";
 import darkEmptyState from "@/app/assets/empty-state/disabled-feature/cycles-dark.webp?url";
 import lightEmptyState from "@/app/assets/empty-state/disabled-feature/cycles-light.webp?url";
 // components
@@ -77,7 +78,7 @@ function ProjectCyclesPage({ params }: Route.ComponentProps) {
   }
 
   // No access to cycle
-  if (currentProjectDetails?.cycle_view === false)
+  if (!!currentProjectDetails && !isProjectFeatureEnabled(currentProjectDetails, "cycle_view"))
     return (
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState

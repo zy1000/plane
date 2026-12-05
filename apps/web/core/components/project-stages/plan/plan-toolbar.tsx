@@ -20,6 +20,7 @@ export const PlanToolbar = ({
   scale,
   onScaleChange,
   onToday,
+  showCycles = true,
 }: {
   search: string;
   onSearchChange: (search: string) => void;
@@ -29,6 +30,8 @@ export const PlanToolbar = ({
   scale: TPlanScale;
   onScaleChange: (scale: TPlanScale) => void;
   onToday: () => void;
+  /** 项目关了「迭代」功能时不出迭代的图例和层级 */
+  showCycles?: boolean;
 }) => {
   const { t } = useTranslation();
   const count = (value: number) => <b className="font-semibold text-primary tabular-nums">{value}</b>;
@@ -40,16 +43,18 @@ export const PlanToolbar = ({
           <span className="h-[11px] w-5 rounded-[3px] bg-accent-primary" />
           {t(`${I18N}.legend.stage`)} {count(counts.stages)}
         </span>
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="h-2 w-5 rounded-full border-[1.5px]"
-            style={{
-              borderColor: PLAN_CYCLE_COLORS.border,
-              background: `linear-gradient(90deg, ${PLAN_CYCLE_COLORS.fill} 0 50%, ${PLAN_CYCLE_COLORS.track} 50% 100%)`,
-            }}
-          />
-          {t(`${I18N}.legend.cycle`)} {count(counts.cycles)}
-        </span>
+        {showCycles && (
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="h-2 w-5 rounded-full border-[1.5px]"
+              style={{
+                borderColor: PLAN_CYCLE_COLORS.border,
+                background: `linear-gradient(90deg, ${PLAN_CYCLE_COLORS.fill} 0 50%, ${PLAN_CYCLE_COLORS.track} 50% 100%)`,
+              }}
+            />
+            {t(`${I18N}.legend.cycle`)} {count(counts.cycles)}
+          </span>
+        )}
         <span className="inline-flex items-center gap-2">
           <span className="h-1 w-5 rounded-full bg-[#F59E0B]" />
           {t(`${I18N}.legend.issue`)} {count(counts.issues)}
@@ -74,7 +79,9 @@ export const PlanToolbar = ({
           size="sm"
           value={level}
           onChange={onLevelChange}
-          options={(["stage", "cycle", "issue"] as const).map((key) => ({ key, label: t(`${I18N}.level.${key}`) }))}
+          options={(["stage", "cycle", "issue"] as const)
+            .filter((key) => key !== "cycle" || showCycles)
+            .map((key) => ({ key, label: t(`${I18N}.level.${key}`) }))}
         />
         <span className="h-[18px] border-l border-subtle" />
         <PlanSegmented

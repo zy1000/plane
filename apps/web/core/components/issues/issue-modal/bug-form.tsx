@@ -31,6 +31,7 @@ import {
 import { useIssueModal } from "@/hooks/context/use-issue-modal";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
+import { useProjectIssueTypes } from "@/hooks/store/use-project-issue-types";
 import { useProjectState } from "@/hooks/store/use-project-state";
 import { useUser } from "@/hooks/store/user/user-user";
 import { useIssueDescriptionTemplate } from "@/hooks/use-issue-description-template";
@@ -160,6 +161,10 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
   const [projectInitDone, setProjectInitDone] = useState<boolean>(false);
 
   const projectDetails = projectId ? getProjectById(projectId) : undefined;
+  // 类型已加载、却没有已启用的缺陷类型：不能建。不带类型提交的话，后端会落到项目默认的普通类型上，建出来的不是缺陷
+  const { issueTypes } = useProjectIssueTypes(workspaceSlug?.toString(), projectId || undefined);
+  const isDefectTypeUnavailable =
+    !!issueTypes && !issueTypes.some((type) => type.is_active !== false && type.category_name === "缺陷");
   const isDisabled = isSubmitting || isApplyingTemplate;
   const { getIndex } = getTabIndex(ETabIndices.ISSUE_FORM, isMobile);
 
@@ -294,6 +299,14 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
     }
     if (!workspaceSlug || !projectId) {
       setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: "缺少项目或空间信息，无法创建缺陷" });
+      return;
+    }
+    if (!getValues<"type_id">("type_id")) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: t("error"),
+        message: isDefectTypeUnavailable ? "该项目没有已启用的缺陷类型，不能新增缺陷" : "请选择缺陷类型",
+      });
       return;
     }
     const payload: Partial<TIssue> = {
@@ -477,6 +490,11 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
                   className="flex items-center justify-end gap-4 pb-3 pt-6 border-t-[0.5px] border-subtle"
                   tabIndex={getIndex("create_more")}
                 >
+                  {isDefectTypeUnavailable && (
+                    <span className="mr-auto text-caption-md-regular text-danger-primary">
+                      该项目没有已启用的缺陷类型，不能新增缺陷。
+                    </span>
+                  )}
                   <div className="flex items-center gap-2">
                     <div tabIndex={getIndex("discard_button")}>
                       <Button
@@ -505,7 +523,11 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
                         ref={submitBtnRef}
                         loading={creating || isSubmitting}
                         disabled={
-                          isDisabled || creating || !projectId || !(allowedProjectIds && allowedProjectIds.length > 0)
+                          isDisabled ||
+                          creating ||
+                          !projectId ||
+                          !(allowedProjectIds && allowedProjectIds.length > 0) ||
+                          isDefectTypeUnavailable
                         }
                       >
                         {creating || isSubmitting ? primaryButtonText.loading : primaryButtonText.default}

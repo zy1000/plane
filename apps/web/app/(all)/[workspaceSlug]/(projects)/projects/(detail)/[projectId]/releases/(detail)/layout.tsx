@@ -7,6 +7,7 @@
 import { Outlet } from "react-router";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { ProjectFeatureGate } from "@/components/project/feature-gate";
 import { ReleaseIssuesHeader } from "./header";
 import { ReleaseIssuesMobileHeader } from "./mobile-header";
 
@@ -15,7 +16,9 @@ export default function ProjectReleaseIssuesLayout() {
     <>
       <AppHeader header={<ReleaseIssuesHeader />} mobileHeader={<ReleaseIssuesMobileHeader />} />
       <ContentWrapper>
-        <Outlet />
+        <ProjectFeatureGate featureKey="release_view">
+          <Outlet />
+        </ProjectFeatureGate>
       </ContentWrapper>
     </>
   );

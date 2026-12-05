@@ -22,6 +22,7 @@ import type { ICustomSearchSelectOption, IIssueDisplayFilterOptions, IIssueDispl
 import { EIssuesStoreType, EViewAccess, EIssueLayoutTypes } from "@plane/types";
 import { Breadcrumbs, Header, BreadcrumbNavigationSearchDropdown } from "@plane/ui";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { SwitcherIcon, SwitcherLabel } from "@/components/common/switcher-label";
 import { DisplayFiltersSelection, FiltersDropdown, LayoutSelection } from "@/components/issues/issue-layouts/filters";
@@ -183,8 +184,9 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
                 handleDisplayFiltersUpdate={handleDisplayFilters}
                 displayProperties={issueFilters?.displayProperties ?? {}}
                 handleDisplayPropertiesUpdate={handleDisplayProperties}
-                cycleViewDisabled={!currentProjectDetails?.cycle_view}
-                moduleViewDisabled={!currentProjectDetails?.module_view}
+                cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+                moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+                releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
               />
             </FiltersDropdown>
           )}

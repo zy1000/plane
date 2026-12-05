@@ -11,6 +11,7 @@ import { useParams, usePathname } from "next/navigation";
 // types
 import type { IProject } from "@plane/types";
 // hooks
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { useProject } from "@/hooks/store/use-project";
 
 const ARCHIVES_TAB_LIST: {
@@ -26,17 +27,17 @@ const ARCHIVES_TAB_LIST: {
   {
     key: "cycles",
     label: "迭代",
-    shouldRender: (projectDetails) => projectDetails.cycle_view,
+    shouldRender: (projectDetails) => isProjectFeatureEnabled(projectDetails, "cycle_view"),
   },
   {
     key: "modules",
     label: "模块",
-    shouldRender: (projectDetails) => projectDetails.module_view,
+    shouldRender: (projectDetails) => isProjectFeatureEnabled(projectDetails, "module_view"),
   },
   {
     key: "releases",
     label: "发布",
-    shouldRender: (projectDetails) => projectDetails.release_view,
+    shouldRender: (projectDetails) => isProjectFeatureEnabled(projectDetails, "release_view"),
   },
 ];
 

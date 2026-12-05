@@ -13,7 +13,7 @@ import { PROJECT_SETTINGS_EDIT_PERMISSION_KEY, PROJECT_VIEWS_VIEW_PERMISSION_KEY
 import { useTranslation } from "@plane/i18n";
 import type { EViewAccess, TViewFilterProps } from "@plane/types";
 import { Header, EHeaderVariant } from "@plane/ui";
-import { calculateTotalFilters } from "@plane/utils";
+import { calculateTotalFilters, isProjectFeatureEnabled } from "@plane/utils";
 // assets
 import darkViewsAsset from "@/app/assets/empty-state/disabled-feature/views-dark.webp?url";
 import lightViewsAsset from "@/app/assets/empty-state/disabled-feature/views-light.webp?url";
@@ -86,7 +86,7 @@ function ProjectViewsPage({ params }: Route.ComponentProps) {
   }
 
   // Show the disabled-feature empty state only when the project has no existing views.
-  if (currentProjectDetails?.issue_views_view === false && isViewsFetched && !hasExistingViews)
+  if (!!currentProjectDetails && !isProjectFeatureEnabled(currentProjectDetails, "issue_views_view") && isViewsFetched && !hasExistingViews)
     return (
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState

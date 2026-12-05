@@ -2,6 +2,7 @@
 
 import type { SyntheticEvent } from "react";
 import { useMemo, useState } from "react";
+import { useParams } from "next/navigation";
 import { Layers, Rocket } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -9,6 +10,7 @@ import { DueDatePropertyIcon, RequirementIcon } from "@plane/propel/icons";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TProjectRequirement, TRequirementItemStatus, TRequirementTypeSchema } from "@plane/types";
 import { AlertModalCore, CustomMenu, Loader, Row } from "@plane/ui";
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { TypeIcon } from "@/components/common/type-icon-picker";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -16,6 +18,7 @@ import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { ProductChip } from "@/components/products/product-chip";
 import { RequirementStatusCell } from "@/components/requirements";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
+import { useProject } from "@/hooks/store/use-project";
 
 /**
  * 迭代 / 发布「范围 · 需求」子页共用的列表。
@@ -62,6 +65,10 @@ export const ScopeRequirementsSection = (props: TProps) => {
     onOpenDetail,
   } = props;
   const { t } = useTranslation();
+  // 项目关了「发布」功能时，迭代范围里不露目标发布
+  const { projectId } = useParams();
+  const { getProjectById } = useProject();
+  const showRelease = isProjectFeatureEnabled(getProjectById(projectId?.toString()), "release_view");
   /** 解除关联的二次确认对象。确认框里展示编号 + 标题，避免解错行 */
   const [pendingUnlinkRow, setPendingUnlinkRow] = useState<TProjectRequirement | null>(null);
   const requirementTypeById = useMemo(
@@ -211,7 +218,7 @@ export const ScopeRequirementsSection = (props: TProps) => {
 
                   {/* 目标发布：最新在途/已发布的发布单，也是研发之后的下一站。
                       壳与工作项行 ReleaseDropdown（border-with-text）对齐。 */}
-                  {row.latest_release_name && (
+                  {showRelease && row.latest_release_name && (
                     <div className="h-5">
                       <Tooltip tooltipContent={row.latest_release_name}>
                         <span className="inline-flex h-5 max-w-40 items-center gap-1.5 rounded-sm border-[0.5px] border-strong px-1.5 text-caption-md-medium text-secondary">

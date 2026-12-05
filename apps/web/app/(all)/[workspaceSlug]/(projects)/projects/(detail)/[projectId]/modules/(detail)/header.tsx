@@ -30,7 +30,7 @@ import type {
 } from "@plane/types";
 import { EIssuesStoreType, EIssueLayoutTypes } from "@plane/types";
 import { Breadcrumbs, BreadcrumbNavigationSearchDropdown, CustomMenu, Header } from "@plane/ui";
-import { cn } from "@plane/utils";
+import { cn, isProjectFeatureEnabled } from "@plane/utils";
 import { WorkItemsModal } from "@/components/analytics/work-items/modal";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
@@ -263,8 +263,9 @@ export const ModuleIssuesHeader = observer(function ModuleIssuesHeader() {
                 displayProperties={issueFilters?.displayProperties ?? {}}
                 handleDisplayPropertiesUpdate={handleDisplayProperties}
                 ignoreGroupedFilters={["module"]}
-                cycleViewDisabled={!currentProjectDetails?.cycle_view}
-                moduleViewDisabled={!currentProjectDetails?.module_view}
+                cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+                moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+                releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
               />
             </FiltersDropdown>
 

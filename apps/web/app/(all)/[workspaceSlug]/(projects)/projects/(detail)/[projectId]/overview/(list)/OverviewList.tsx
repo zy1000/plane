@@ -9,7 +9,7 @@ import {
 import { useTranslation } from "@plane/i18n";
 import type { IProject } from "@plane/types";
 import { Avatar } from "@plane/ui";
-import { cn, getDate, getFileURL, renderFormattedDate } from "@plane/utils";
+import { cn, getDate, getFileURL, isProjectFeatureEnabled, renderFormattedDate } from "@plane/utils";
 import { ProjectActivity } from "@/components/project/project-activity";
 import { useMember } from "@/hooks/store/use-member";
 import { useUserPermissions } from "@/hooks/store/user";
@@ -90,6 +90,9 @@ export const OverviewListView: FC<TPageView> = observer((props) => {
   const { project, workspaceSlug } = props;
   const router = useAppRouter();
   const { t } = useTranslation();
+  // 项目关了迭代 / 发布，概览里对应的事实数和「进行中」段落一起收掉
+  const isCycleEnabled = isProjectFeatureEnabled(project, "cycle_view");
+  const isReleaseEnabled = isProjectFeatureEnabled(project, "release_view");
   const {
     project: { getProjectMemberIds },
   } = useMember();
@@ -181,6 +184,8 @@ export const OverviewListView: FC<TPageView> = observer((props) => {
               onReleasesClick={() => setProgressListSection("release")}
               onTestPlansClick={() => setProgressListSection("plan")}
               onCaseReviewsClick={() => setProgressListSection("review")}
+              showCycles={isCycleEnabled}
+              showReleases={isReleaseEnabled}
             />
           </OverviewHero>
         </Reveal>
@@ -196,6 +201,8 @@ export const OverviewListView: FC<TPageView> = observer((props) => {
               statistic={statistic}
               isLoading={isStatisticLoading}
               onViewAll={setProgressListSection}
+              showCycle={isCycleEnabled}
+              showRelease={isReleaseEnabled}
             />
           </Reveal>
 

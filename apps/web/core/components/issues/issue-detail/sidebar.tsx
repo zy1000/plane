@@ -21,7 +21,13 @@ import {
   EstimatePropertyIcon,
   ParentPropertyIcon,
 } from "@plane/propel/icons";
-import { cn, getDate, renderFormattedPayloadDate, shouldHighlightIssueDueDate } from "@plane/utils";
+import {
+  cn,
+  getDate,
+  isProjectFeatureEnabled,
+  renderFormattedPayloadDate,
+  shouldHighlightIssueDueDate,
+} from "@plane/utils";
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
@@ -284,7 +290,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </div>
             )}
 
-            {projectDetails?.module_view && (
+            {isProjectFeatureEnabled(projectDetails, "module_view") && (
               <div className="flex min-h-8 gap-1">
                 <div className="flex w-1/3 flex-shrink-0 gap-1 pt-2 text-sm text-secondary">
                   <ModuleIcon className="h-4 w-4 flex-shrink-0" />
@@ -301,7 +307,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </div>
             )}
 
-            {projectDetails?.cycle_view && (
+            {isProjectFeatureEnabled(projectDetails, "cycle_view") && (
               <div className="flex h-8 items-center gap-1">
                 <div className="flex w-1/3 flex-shrink-0 items-center gap-1 text-sm text-secondary">
                   <CycleIcon className="h-4 w-4 flex-shrink-0" />
@@ -319,20 +325,22 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
               </div>
             )}
 
-            <div className="flex min-h-8 gap-1">
-              <div className="flex w-1/3 flex-shrink-0 gap-1 pt-2 text-sm text-secondary">
-                <Rocket className="h-4 w-4 flex-shrink-0" />
-                <span>发布</span>
+            {isProjectFeatureEnabled(projectDetails, "release_view") && (
+              <div className="flex min-h-8 gap-1">
+                <div className="flex w-1/3 flex-shrink-0 gap-1 pt-2 text-sm text-secondary">
+                  <Rocket className="h-4 w-4 flex-shrink-0" />
+                  <span>发布</span>
+                </div>
+                <IssueReleaseSelect
+                  className="w-2/3 flex-grow"
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                  issueId={issueId}
+                  issueOperations={issueOperations}
+                  disabled={!isEditable}
+                />
               </div>
-              <IssueReleaseSelect
-                className="w-2/3 flex-grow"
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                issueId={issueId}
-                issueOperations={issueOperations}
-                disabled={!isEditable}
-              />
-            </div>
+            )}
 
             {!isDefectType && (
               <>

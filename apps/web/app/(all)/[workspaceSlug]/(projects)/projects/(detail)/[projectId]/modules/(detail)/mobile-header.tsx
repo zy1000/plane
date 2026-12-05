@@ -15,6 +15,7 @@ import type { IIssueDisplayFilterOptions, IIssueDisplayProperties, EIssueLayoutT
 import { EIssuesStoreType } from "@plane/types";
 import { CustomMenu } from "@plane/ui";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { WorkItemsModal } from "@/components/analytics/work-items/modal";
 import { DisplayFiltersSelection, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { IssueLayoutIcon } from "@/components/issues/issue-layouts/layout-icon";
@@ -140,8 +141,9 @@ export const ModuleIssuesMobileHeader = observer(function ModuleIssuesMobileHead
               displayProperties={issueFilters?.displayProperties ?? {}}
               handleDisplayPropertiesUpdate={handleDisplayProperties}
               ignoreGroupedFilters={["module"]}
-              cycleViewDisabled={!currentProjectDetails?.cycle_view}
-              moduleViewDisabled={!currentProjectDetails?.module_view}
+              cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+              moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+              releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
             />
           </FiltersDropdown>
         </div>

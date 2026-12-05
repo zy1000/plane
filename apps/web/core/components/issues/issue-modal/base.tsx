@@ -11,9 +11,10 @@ import { useParams } from "next/navigation";
 // Plane imports
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { TBaseIssue, TIssue } from "@plane/types";
+import type { IPartialProject, TBaseIssue, TIssue } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { isProjectFeatureEnabled } from "@plane/utils";
 // hooks
 import { useIssueModal } from "@/hooks/context/use-issue-modal";
 import { useCycle } from "@/hooks/store/use-cycle";
@@ -36,6 +37,22 @@ import { DraftIssueLayout } from "./draft-issue-layout";
 import { IssueFormRoot } from "./form";
 import type { IssueFormProps } from "./form";
 import type { IssuesModalProps } from "./modal";
+
+/**
+ * 项目关了迭代 / 模块 / 发布功能时，新建不带这几项关联：复制、草稿带过来的值，选择器已经隐藏，
+ * 用户看不到也去不掉。只管新建，原工作项的关联不动。
+ */
+const omitDisabledAssociations = (
+  payload: Partial<TIssue>,
+  project: IPartialProject | undefined
+): Partial<TIssue> => {
+  if (!project) return payload;
+  const next = { ...payload };
+  if (next.cycle_id && !isProjectFeatureEnabled(project, "cycle_view")) next.cycle_id = null;
+  if (next.module_ids?.length && !isProjectFeatureEnabled(project, "module_view")) next.module_ids = [];
+  if (next.release_ids?.length && !isProjectFeatureEnabled(project, "release_view")) next.release_ids = [];
+  return next;
+};
 
 export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueModalBase(props: IssuesModalProps) {
   const {
@@ -80,7 +97,7 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
   const { issues: draftIssues } = useIssues(EIssuesStoreType.WORKSPACE_DRAFT);
   const { fetchIssue } = useIssueDetail();
   const { allowedProjectIds, handleCreateSubWorkItem } = useIssueModal();
-  const { getProjectByIdentifier } = useProject();
+  const { getProjectById, getProjectByIdentifier } = useProject();
   // current store details
   const { createIssue, updateIssue } = useIssuesActions(storeType);
   // derived values
@@ -171,10 +188,14 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
   };
 
   const handleCreateIssue = async (
-    payload: Partial<TIssue>,
+    formPayload: Partial<TIssue>,
     is_draft_issue: boolean = false
   ): Promise<TIssue | undefined> => {
-    if (!workspaceSlug || !payload.project_id) return;
+    if (!workspaceSlug || !formPayload.project_id) return;
+    const payload = {
+      ...omitDisabledAssociations(formPayload, getProjectById(formPayload.project_id)),
+      project_id: formPayload.project_id,
+    };
 
     try {
       const {

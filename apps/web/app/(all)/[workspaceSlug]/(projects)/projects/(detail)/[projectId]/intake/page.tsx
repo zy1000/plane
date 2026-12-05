@@ -12,6 +12,7 @@ import { PROJECT_INTAKE_VIEW_PERMISSION_KEY, PROJECT_SETTINGS_EDIT_PERMISSION_KE
 import { useTranslation } from "@plane/i18n";
 import { EInboxIssueCurrentTab } from "@plane/types";
 // assets
+import { isProjectFeatureEnabled } from "@plane/utils";
 import darkIntakeAsset from "@/app/assets/empty-state/disabled-feature/intake-dark.webp?url";
 import lightIntakeAsset from "@/app/assets/empty-state/disabled-feature/intake-light.webp?url";
 // components
@@ -57,7 +58,7 @@ function ProjectInboxPage({ params }: Route.ComponentProps) {
   }
 
   // No access to inbox
-  if (currentProjectDetails?.inbox_view === false)
+  if (!!currentProjectDetails && !isProjectFeatureEnabled(currentProjectDetails, "intake_view"))
     return (
       <div className="flex h-full w-full items-center justify-center">
         <DetailedEmptyState
@@ -105,7 +106,7 @@ function ProjectInboxPage({ params }: Route.ComponentProps) {
           workspaceSlug={workspaceSlug}
           projectId={projectId}
           inboxIssueId={inboxIssueId || undefined}
-          inboxAccessible={currentProjectDetails?.inbox_view || false}
+          inboxAccessible={isProjectFeatureEnabled(currentProjectDetails, "intake_view")}
           navigationTab={currentNavigationTab}
         />
       </div>

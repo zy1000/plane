@@ -15,6 +15,7 @@ import {
 } from "@plane/constants";
 import { ContrastIcon, DiceIcon, LayersIcon } from "@plane/propel/icons";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import type { TPowerKCommandConfig, TPowerKContext } from "@/components/power-k/core/types";
 // hooks
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
@@ -86,8 +87,8 @@ export const usePowerKCreationCommandsRecord = (): Record<TPowerKCreationCommand
       icon: FileText,
       keySequence: "nd",
       action: () => toggleCreatePageModal({ isOpen: true }),
-      isEnabled: (ctx) => Boolean(getProjectDetails(ctx)?.page_view && canCreatePage(ctx)),
-      isVisible: (ctx) => Boolean(ctx.params.projectId && getProjectDetails(ctx)?.page_view && canCreatePage(ctx)),
+      isEnabled: (ctx) => Boolean(isProjectFeatureEnabled(getProjectDetails(ctx), "page_view") && canCreatePage(ctx)),
+      isVisible: (ctx) => Boolean(ctx.params.projectId && isProjectFeatureEnabled(getProjectDetails(ctx), "page_view") && canCreatePage(ctx)),
       closeOnSelect: true,
     },
     create_view: {
@@ -98,8 +99,8 @@ export const usePowerKCreationCommandsRecord = (): Record<TPowerKCreationCommand
       icon: Layers,
       keySequence: "nv",
       action: () => toggleCreateViewModal(true),
-      isEnabled: (ctx) => Boolean(getProjectDetails(ctx)?.issue_views_view && canCreateView(ctx)),
-      isVisible: (ctx) => Boolean(ctx.params.projectId && getProjectDetails(ctx)?.issue_views_view && canCreateView(ctx)),
+      isEnabled: (ctx) => Boolean(isProjectFeatureEnabled(getProjectDetails(ctx), "issue_views_view") && canCreateView(ctx)),
+      isVisible: (ctx) => Boolean(ctx.params.projectId && isProjectFeatureEnabled(getProjectDetails(ctx), "issue_views_view") && canCreateView(ctx)),
       closeOnSelect: true,
     },
     create_cycle: {
@@ -110,8 +111,8 @@ export const usePowerKCreationCommandsRecord = (): Record<TPowerKCreationCommand
       icon: ContrastIcon,
       keySequence: "nc",
       action: () => toggleCreateCycleModal(true),
-      isEnabled: (ctx) => Boolean(getProjectDetails(ctx)?.cycle_view && canCreateCycle(ctx)),
-      isVisible: (ctx) => Boolean(ctx.params.projectId && getProjectDetails(ctx)?.cycle_view && canCreateCycle(ctx)),
+      isEnabled: (ctx) => Boolean(isProjectFeatureEnabled(getProjectDetails(ctx), "cycle_view") && canCreateCycle(ctx)),
+      isVisible: (ctx) => Boolean(ctx.params.projectId && isProjectFeatureEnabled(getProjectDetails(ctx), "cycle_view") && canCreateCycle(ctx)),
       closeOnSelect: true,
     },
     create_module: {
@@ -122,8 +123,8 @@ export const usePowerKCreationCommandsRecord = (): Record<TPowerKCreationCommand
       icon: DiceIcon,
       keySequence: "nm",
       action: () => toggleCreateModuleModal(true),
-      isEnabled: (ctx) => Boolean(getProjectDetails(ctx)?.module_view && canCreateModule(ctx)),
-      isVisible: (ctx) => Boolean(ctx.params.projectId && getProjectDetails(ctx)?.module_view && canCreateModule(ctx)),
+      isEnabled: (ctx) => Boolean(isProjectFeatureEnabled(getProjectDetails(ctx), "module_view") && canCreateModule(ctx)),
+      isVisible: (ctx) => Boolean(ctx.params.projectId && isProjectFeatureEnabled(getProjectDetails(ctx), "module_view") && canCreateModule(ctx)),
       closeOnSelect: true,
     },
     create_project: {

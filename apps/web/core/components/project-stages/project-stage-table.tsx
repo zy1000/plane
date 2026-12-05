@@ -205,6 +205,7 @@ export const ProjectStageTable = ({
   selection,
   actions,
   flashedCells,
+  showCycleCount = true,
 }: {
   projectId: string;
   /** 全量阶段（含折叠起来没出行的），迭代 / 工作项列要按子树合计 */
@@ -221,12 +222,17 @@ export const ProjectStageTable = ({
   selection?: TProjectStageTableSelection;
   actions?: TProjectStageRowActions;
   flashedCells?: TProjectStageFlashedCells | null;
+  /** 项目关了「迭代」功能时不出「迭代」计数列 */
+  showCycleCount?: boolean;
 }) => {
   const { t } = useTranslation();
   const { workspaceSlug } = useParams();
   const router = useAppRouter();
   const { updateFilters: updateCycleFilters } = useCycleFilter();
-  const columns = PROJECT_STAGE_COLUMNS;
+  const columns = useMemo(
+    () => (showCycleCount ? PROJECT_STAGE_COLUMNS : PROJECT_STAGE_COLUMNS.filter((column) => column !== "cycle_count")),
+    [showCycleCount]
+  );
   const cycleTotals = useMemo(() => sumProjectStageSubtree(stages, (stage) => stage.cycle_count ?? 0), [stages]);
   // 列表口径（同阶段详情页的条数）：issue_count 含已归档 / 草稿，只给删除确认用
   const issueTotals = useMemo(() => sumProjectStageSubtree(stages, getProjectStageIssueTotal), [stages]);

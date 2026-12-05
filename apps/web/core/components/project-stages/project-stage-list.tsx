@@ -8,7 +8,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProjectStage, TUpdateProjectStagePayload } from "@plane/types";
 import { EProjectStageStatus, PROJECT_STAGE_MAX_WORKLOAD_RATIO } from "@plane/types";
 import { AlertModalCore, Loader } from "@plane/ui";
-import { cn } from "@plane/utils";
+import { cn, isProjectFeatureEnabled } from "@plane/utils";
 import { PageSearchInput } from "@/components/pages/list/search-input";
 import { useProject } from "@/hooks/store/use-project";
 import { getProjectStageError, useProjectStages } from "@/hooks/store/use-project-stages";
@@ -335,6 +335,7 @@ export const ProjectStageList = observer(function ProjectStageList({
             stages={stages}
             rows={rows}
             today={today}
+            showCycleCount={isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
             workloadRemaining={workloadRemaining}
             canManage={canManage}
             expandedIds={expandedIds}

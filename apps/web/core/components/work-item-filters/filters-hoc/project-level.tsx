@@ -19,6 +19,7 @@ import { setToast, TOAST_TYPE } from "@plane/propel/toast";
 import type { IProjectView, TWorkItemFilterExpression } from "@plane/types";
 import { EViewAccess } from "@plane/types";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { removeNillKeys } from "@/components/issues/issue-layouts/utils";
 import { CreateUpdateProjectViewModal } from "@/components/views/modal";
 // hooks
@@ -76,11 +77,11 @@ export const ProjectLevelWorkItemFiltersHOC = observer(function ProjectLevelWork
   const isCurrentUserOwner = viewDetails ? viewDetails.owned_by === currentUser?.id : false;
   const canCreateView = useMemo(
     () =>
-      projectDetails?.issue_views_view === true &&
+      isProjectFeatureEnabled(projectDetails, "issue_views_view") &&
       enableSaveView &&
       !props.saveViewOptions?.isDisabled &&
       canCreateProjectView,
-    [projectDetails?.issue_views_view, enableSaveView, props.saveViewOptions?.isDisabled, canCreateProjectView]
+    [projectDetails, enableSaveView, props.saveViewOptions?.isDisabled, canCreateProjectView]
   );
   const canUpdateView = useMemo(
     () =>

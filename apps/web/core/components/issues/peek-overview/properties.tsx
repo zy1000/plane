@@ -12,7 +12,7 @@ import { useTranslation } from "@plane/i18n";
 // ui icons
 import { CycleIcon, EstimatePropertyIcon, ModuleIcon, LabelPropertyIcon } from "@plane/propel/icons";
 import { EIssueServiceType } from "@plane/types";
-import { cn, renderFormattedDate, renderFormattedTime } from "@plane/utils";
+import { cn, isProjectFeatureEnabled, renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { EstimateDropdown } from "@/components/dropdowns/estimate";
 // helpers
 import { useProjectEstimates } from "@/hooks/store/estimates";
@@ -181,7 +181,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
         {/* 项目结构：模块、迭代、发布 */}
         <PropertyGroupSection title="结构">
           <div className="grid w-full grid-cols-[minmax(7.5rem,max-content)_minmax(0,1fr)] gap-x-2 gap-y-2">
-            {projectDetails?.module_view && (
+            {isProjectFeatureEnabled(projectDetails, "module_view") && (
               <>
                 <StructureFieldLabel icon={ModuleIcon} label={t("common.modules")} />
                 <StructureFieldValue>
@@ -197,7 +197,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               </>
             )}
 
-            {projectDetails?.cycle_view && (
+            {isProjectFeatureEnabled(projectDetails, "cycle_view") && (
               <>
                 <StructureFieldLabel
                   icon={CycleIcon}
@@ -217,17 +217,21 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
               </>
             )}
 
-            <StructureFieldLabel icon={Rocket} label="发布" />
-            <StructureFieldValue>
-              <IssueReleaseSelect
-                className="h-7.5 w-full grow"
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                issueId={issueId}
-                issueOperations={issueOperations}
-                disabled={disabled}
-              />
-            </StructureFieldValue>
+            {isProjectFeatureEnabled(projectDetails, "release_view") && (
+              <>
+                <StructureFieldLabel icon={Rocket} label="发布" />
+                <StructureFieldValue>
+                  <IssueReleaseSelect
+                    className="h-7.5 w-full grow"
+                    workspaceSlug={workspaceSlug}
+                    projectId={projectId}
+                    issueId={issueId}
+                    issueOperations={issueOperations}
+                    disabled={disabled}
+                  />
+                </StructureFieldValue>
+              </>
+            )}
 
             {/* 非缺陷：产品单选 + 模块 */}
             {!isDefect && (

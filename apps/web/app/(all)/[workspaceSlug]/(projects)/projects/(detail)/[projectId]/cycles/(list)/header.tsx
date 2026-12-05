@@ -12,6 +12,7 @@ import { CYCLE_TRACKER_ELEMENTS, PROJECT_SPRINTS_CREATE_PERMISSION_KEY } from "@
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { Header } from "@plane/ui";
+import { isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { CycleExportModal } from "@/components/cycles/export/cycle-export-modal";
 import { CyclesViewHeader } from "@/components/cycles/cycles-view-header";
@@ -42,7 +43,8 @@ export const CyclesListHeader = observer(function CyclesListHeader() {
     <>
       <Header>
         {/* 子菜单名已在顶部标签栏高亮，列表页不再重复面包屑 */}
-        {currentProjectDetails ? (
+        {/* 项目没启用迭代（直接输网址进来，内容区是「未启用」说明）：页头的操作一并不给 */}
+        {currentProjectDetails && isProjectFeatureEnabled(currentProjectDetails, "cycle_view") ? (
           <Header.RightItem className="ml-auto">
             <CyclesViewHeader projectId={currentProjectDetails.id} />
             <Button

@@ -11,6 +11,7 @@ import { PROJECT_INTAKE_VIEW_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { InboxIssueCreateModalRoot } from "@/components/inbox/modals/create-modal";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
@@ -31,7 +32,7 @@ export const InboxIssueCreateButton = observer(function InboxIssueCreateButton(p
 
   // 往收件箱提交工作项与后端 IntakeIssueViewSet.create 同一把 key
   const isAuthorized = allowProjectPermissionKeys([PROJECT_INTAKE_VIEW_PERMISSION_KEY]);
-  if (!currentProjectDetails?.inbox_view || !isAuthorized) return null;
+  if (!isProjectFeatureEnabled(currentProjectDetails, "intake_view") || !isAuthorized) return null;
 
   return (
     <>

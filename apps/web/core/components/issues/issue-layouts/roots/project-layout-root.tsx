@@ -77,12 +77,16 @@ export const ProjectLayoutRoot = observer(function ProjectLayoutRoot() {
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
 
-  // 页内视图页签：当前状态直接引用 store 里的对象（observer 跟踪 key 级变化），不要克隆
-  const currentViewSnapshot: TViewSnapshot | undefined = workItemFilters
+  // 页内视图页签：当前状态直接引用 store 里的对象（observer 跟踪 key 级变化），不要克隆。
+  // 取已存的设置原样：功能关闭时的分组回落只影响显示和查询，不算「改过」，也不能跟着保存进视图
+  const savedWorkItemFilters = projectId
+    ? issuesFilter?.getSavedIssueFilters(projectId, DEFAULT_PROJECT_ISSUE_SCOPE)
+    : undefined;
+  const currentViewSnapshot: TViewSnapshot | undefined = savedWorkItemFilters
     ? {
-        rich_filters: workItemFilters.richFilters ?? ({} as TWorkItemFilterExpression),
-        display_filters: workItemFilters.displayFilters,
-        display_properties: workItemFilters.displayProperties,
+        rich_filters: savedWorkItemFilters.richFilters ?? ({} as TWorkItemFilterExpression),
+        display_filters: savedWorkItemFilters.displayFilters,
+        display_properties: savedWorkItemFilters.displayProperties,
       }
     : undefined;
 

@@ -14,6 +14,7 @@ import { ChevronDownIcon } from "@plane/propel/icons";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 import { EIssuesStoreType, EIssueLayoutTypes } from "@plane/types";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { WorkItemsModal } from "@/components/analytics/work-items/modal";
 import {
   DisplayFiltersSelection,
@@ -110,8 +111,9 @@ export const ProjectIssuesMobileHeader = observer(function ProjectIssuesMobileHe
               handleDisplayFiltersUpdate={handleDisplayFilters}
               displayProperties={scopedIssueFilters?.displayProperties ?? {}}
               handleDisplayPropertiesUpdate={handleDisplayProperties}
-              cycleViewDisabled={!currentProjectDetails?.cycle_view}
-              moduleViewDisabled={!currentProjectDetails?.module_view}
+              cycleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "cycle_view")}
+              moduleViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "module_view")}
+              releaseViewDisabled={!isProjectFeatureEnabled(currentProjectDetails, "release_view")}
             />
           </FiltersDropdown>
         </div>

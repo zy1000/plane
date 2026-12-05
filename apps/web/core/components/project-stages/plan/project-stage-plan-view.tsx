@@ -3,7 +3,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectStage } from "@plane/types";
-import { cn, generateWorkItemLink } from "@plane/utils";
+import { cn, generateWorkItemLink, isProjectFeatureEnabled } from "@plane/utils";
 import { useProject } from "@/hooks/store/use-project";
 import type { TProjectStagePlanData } from "@/services/project-stage.service";
 import type { TPlanRange, TPlanScale } from "./plan-scale";
@@ -82,7 +82,11 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
 }) {
   const { t } = useTranslation();
   const { getProjectById } = useProject();
-  const projectIdentifier = getProjectById(projectId)?.identifier ?? "";
+  const project = getProjectById(projectId);
+  const projectIdentifier = project?.identifier ?? "";
+  // 项目关了「迭代」功能：不出迭代这一层，工作项直接列在阶段下
+  const showCycles = isProjectFeatureEnabled(project, "cycle_view");
+  const cycles = useMemo(() => (showCycles ? data.cycles : []), [showCycles, data.cycles]);
 
   const [level, setLevel] = useState<TPlanLevel>("issue");
   const [scale, setScale] = useState<TPlanScale>("month");
@@ -93,7 +97,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
     () =>
       buildPlanRows({
         stages,
-        cycles: data.cycles,
+        cycles,
         issues: data.issues,
         level,
         toggled,
@@ -101,7 +105,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
         keyword: search,
         projectIdentifier,
       }),
-    [stages, data, level, toggled, showAll, search, projectIdentifier]
+    [stages, cycles, data, level, toggled, showAll, search, projectIdentifier]
   );
 
   // 数据撑出来的范围；实际画的范围（range）只会比它大：滚出来的部分不缩回去
@@ -110,12 +114,12 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
       computePlanRange(
         [
           ...stages.flatMap((stage) => [stage.start_date, stage.end_date]),
-          ...data.cycles.flatMap((cycle) => [cycle.start_date, cycle.end_date]),
+          ...cycles.flatMap((cycle) => [cycle.start_date, cycle.end_date]),
           ...data.issues.flatMap((issue) => [issue.start_date, issue.target_date]),
         ],
         today
       ),
-    [stages, data, today]
+    [stages, cycles, data, today]
   );
   const [range, setRange] = useState<TPlanRange>(dataRange);
   useEffect(() => {
@@ -205,12 +209,12 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
   const counts = useMemo(
     () => ({
       stages: stages.length,
-      cycles: data.cycles.length,
+      cycles: cycles.length,
       issues: data.issues.length,
       milestones: stages.filter((stage) => stage.is_milestone).length,
       delayed: stages.filter((stage) => stage.is_delayed).length,
     }),
-    [stages, data]
+    [stages, cycles, data]
   );
 
   const cycleHref = useCallback(
@@ -257,6 +261,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
         scale={scale}
         onScaleChange={setScale}
         onToday={scrollToToday}
+        showCycles={showCycles}
       />
       <div ref={scrollRef} onScroll={ensureBuffer} className="relative min-h-0 flex-1 overflow-auto">
         <div className="relative min-h-full" style={{ width: PLAN_LEFT_WIDTH + timelineWidth }}>
@@ -363,6 +368,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
                     issueHref={issueHref}
                     onToggle={toggle}
                     onShowAll={expandAll}
+                    showCycles={showCycles}
                     onEditStage={onEditStage}
                     onChangeOwner={onChangeOwner}
                   />

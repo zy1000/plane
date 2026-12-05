@@ -3,6 +3,7 @@ import { observer } from "mobx-react";
 import { EIssueFilterType } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { EIssuesStoreType } from "@plane/types";
+import { isProjectFeatureEnabled } from "@plane/utils";
 import { FilterHeader, FilterOption } from "@/components/issues/issue-layouts/filters";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
@@ -57,9 +58,10 @@ export const DefectRailGroupByOption = observer(function DefectRailGroupByOption
           />
           {groupByOptions.map(({ key, titleTranslationKey }) => {
             if (!key) return null;
-            // 和工作项一样：项目关了迭代 / 模块就不给这两个维度
-            if (key === "cycle" && !currentProjectDetails?.cycle_view) return null;
-            if (key === "module" && !currentProjectDetails?.module_view) return null;
+            // 和工作项一样：项目关了迭代 / 模块 / 发布就不给这几个维度
+            if (key === "cycle" && !isProjectFeatureEnabled(currentProjectDetails, "cycle_view")) return null;
+            if (key === "module" && !isProjectFeatureEnabled(currentProjectDetails, "module_view")) return null;
+            if (key === "release" && !isProjectFeatureEnabled(currentProjectDetails, "release_view")) return null;
             return (
               <FilterOption
                 key={key}

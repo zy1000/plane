@@ -64,6 +64,7 @@ import {
   getTargetDateFilterConfig,
   getUpdatedAtFilterConfig,
   isLoaderReady,
+  isProjectFeatureEnabled,
 } from "@plane/utils";
 import * as LucideIcons from "lucide-react";
 // store hooks
@@ -137,15 +138,26 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
   const { issueTypes: workItemTypes } = useProjectIssueTypes(workspaceSlug, projectId);
   // 缺陷等按类别固定口径的页面会提供本页类型 ID，类型筛选只列这些；工作项页没提供则列全部
   const typedPageIssueTypeIds = useTypedPageIssueTypeIds();
+  // 停用的类型留在筛选里（查已有工作项用），名字后标出来
   const typeFilterOptions = useMemo(() => {
-    if (!workItemTypes || !typedPageIssueTypeIds) return workItemTypes;
-    return workItemTypes.filter((issueType) => typedPageIssueTypeIds.includes(issueType.id));
+    const scopedTypes =
+      !workItemTypes || !typedPageIssueTypeIds
+        ? workItemTypes
+        : workItemTypes.filter((issueType) => typedPageIssueTypeIds.includes(issueType.id));
+    return scopedTypes?.map((issueType) =>
+      issueType.is_active === false ? { ...issueType, name: `${issueType.name}（已停用）` } : issueType
+    );
   }, [workItemTypes, typedPageIssueTypeIds]);
   const { fields: projectExtraFields } = useProjectTypeExtraFields(workspaceSlug, projectId);
   // derived values
   const operatorConfigs = useFiltersOperatorConfigs({ workspaceSlug });
   const filtersToShow = useMemo(() => new Set(allowedFilters), [allowedFilters]);
-  const project = useMemo(() => getProjectById(projectId), [projectId, getProjectById]);
+  // 功能开关在渲染时直接读项目（observer 跟踪），不缓存项目对象：项目信息刷新后开关要跟着变
+  const project = getProjectById(projectId);
+  const isCycleFeatureEnabled = isProjectFeatureEnabled(project, "cycle_view");
+  const isModuleFeatureEnabled = isProjectFeatureEnabled(project, "module_view");
+  // 没有项目上下文（工作区级）时照旧给「发布」条件
+  const isReleaseFeatureEnabled = !project || isProjectFeatureEnabled(project, "release_view");
   const members: IUserLite[] | undefined = useMemo(
     () =>
       memberIds
@@ -285,38 +297,39 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
   const cycleFilterConfig = useMemo(
     () =>
       getCycleFilterConfig<TWorkItemFilterProperty>("cycle_id")({
-        isEnabled: isFilterEnabled("cycle_id") && project?.cycle_view === true && cycles !== undefined,
+        isEnabled: isFilterEnabled("cycle_id") && isCycleFeatureEnabled && cycles !== undefined,
         filterIcon: CycleIcon,
         getOptionIcon: (cycleGroup) => <CycleGroupIcon cycleGroup={cycleGroup} className="h-3.5 w-3.5 flex-shrink-0" />,
         cycles: cycles ?? [],
         ...operatorConfigs,
       }),
-    [isFilterEnabled, project?.cycle_view, cycles, operatorConfigs]
+    [isFilterEnabled, isCycleFeatureEnabled, cycles, operatorConfigs]
   );
 
   // module filter config
   const moduleFilterConfig = useMemo(
     () =>
       getModuleFilterConfig<TWorkItemFilterProperty>("module_id")({
-        isEnabled: isFilterEnabled("module_id") && project?.module_view === true && modules !== undefined,
+        isEnabled: isFilterEnabled("module_id") && isModuleFeatureEnabled && modules !== undefined,
         filterIcon: ModuleIcon,
         getOptionIcon: () => <ModuleIcon className="h-3 w-3 flex-shrink-0" />,
         modules: modules ?? [],
         ...operatorConfigs,
       }),
-    [isFilterEnabled, project?.module_view, modules, operatorConfigs]
+    [isFilterEnabled, isModuleFeatureEnabled, modules, operatorConfigs]
   );
 
   // release filter config
   const releaseFilterConfig = useMemo(
     () =>
       getReleaseFilterConfig<TWorkItemFilterProperty>("release_id")({
-        isEnabled: isFilterEnabled("release_id") && releases !== undefined,
+        // 项目关了「发布」就不给这个条件
+        isEnabled: isFilterEnabled("release_id") && isReleaseFeatureEnabled && releases !== undefined,
         filterIcon: Rocket,
         releases: releases ?? [],
         ...operatorConfigs,
       }),
-    [isFilterEnabled, releases, operatorConfigs]
+    [isFilterEnabled, isReleaseFeatureEnabled, releases, operatorConfigs]
   );
 
   // product filter config（候选 = 项目关联产品池）

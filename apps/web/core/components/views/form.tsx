@@ -22,7 +22,7 @@ import type {
 } from "@plane/types";
 import { EViewAccess, EIssuesStoreType } from "@plane/types";
 import { Input, TextArea } from "@plane/ui";
-import { getComputedDisplayFilters, getComputedDisplayProperties, getTabIndex } from "@plane/utils";
+import { getComputedDisplayFilters, getComputedDisplayProperties, getTabIndex, isProjectFeatureEnabled } from "@plane/utils";
 // components
 import { DisplayFiltersSelection, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { WorkItemFiltersRow } from "@/components/work-item-filters/filters-row";
@@ -256,8 +256,9 @@ export const ProjectViewForm = observer(function ProjectViewForm(props: Props) {
                               ...updatedDisplayProperties,
                             });
                           }}
-                          cycleViewDisabled={!projectDetails?.cycle_view}
-                          moduleViewDisabled={!projectDetails?.module_view}
+                          cycleViewDisabled={!isProjectFeatureEnabled(projectDetails, "cycle_view")}
+                          moduleViewDisabled={!isProjectFeatureEnabled(projectDetails, "module_view")}
+                          releaseViewDisabled={!isProjectFeatureEnabled(projectDetails, "release_view")}
                         />
                       </FiltersDropdown>
                     )}

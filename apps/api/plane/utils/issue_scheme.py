@@ -156,16 +156,19 @@ def project_default_issue_type(project_id):
     """建工作项没传类型时用的类型：本项目能用的类型里，依次取 默认类型 → 任务 → 模式关联排第一的 → 最早建的。
 
     跟随项目的模式可以不关联库里的默认类型（比如只管缺陷的模式），不能因此建出没有类型的工作项。
+    停用的类型不参与：停用后不能再用来新建工作项。
     """
     from plane.db.seed_data.issue_scheme import TASK
 
-    visible = IssueType.objects.filter(scheme__projects=project_id).filter(project_visible_type_q(project_id))
+    visible = IssueType.objects.filter(scheme__projects=project_id, is_active=True).filter(
+        project_visible_type_q(project_id)
+    )
     issue_type = visible.filter(is_default=True).first() or visible.filter(system_key=TASK).first()
     if issue_type is not None:
         return issue_type
     link = (
         DevModeIssueType.objects.filter(dev_mode__projects=project_id, issue_type__deleted_at__isnull=True)
-        .filter(issue_type__scheme__projects=project_id)
+        .filter(issue_type__scheme__projects=project_id, issue_type__is_active=True)
         .select_related("issue_type")
         .order_by("sort_order", "created_at")
         .first()
@@ -184,6 +187,18 @@ def is_type_visible_to_project(issue_type_id, project_id):
         .filter(project_visible_type_q(project_id))
         .exists()
     )
+
+
+def disabled_type_error(issue_type, instance=None):
+    """停用的类型不能再用来新建工作项；工作项本来就是这个类型的，带着原类型保存照常放行。
+
+    能用返回 None，否则返回给用户看的报错文案。app / 公开 API 两份工作项序列化器共用。
+    """
+    if issue_type is None or issue_type.is_active:
+        return None
+    if instance is not None and instance.type_id == issue_type.id:
+        return None
+    return f"工作项类型「{issue_type.name}」已停用，不能用来新建工作项"
 
 
 def mode_type_issue_counts(dev_mode_id, type_ids=None):

@@ -15,6 +15,7 @@ import {
 import { ArchiveIcon, UserActivityIcon, LayersIcon, ContrastIcon, DiceIcon, Intake } from "@plane/propel/icons";
 import type { ICycle, IModule, IPartialProject, IProjectView, IWorkspace } from "@plane/types";
 // components
+import { isProjectFeatureEnabled } from "@plane/utils";
 import type { TPowerKCommandConfig, TPowerKContext } from "@/components/power-k/core/types";
 import { handlePowerKNavigate } from "@/components/power-k/utils/navigation";
 // hooks
@@ -312,9 +313,9 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
         ]);
       },
       isEnabled: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.cycle_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "cycle_view"),
       isVisible: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.cycle_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "cycle_view"),
       closeOnSelect: true,
     },
     nav_project_cycles: {
@@ -332,9 +333,9 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           "cycles",
         ]),
       isEnabled: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.cycle_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "cycle_view"),
       isVisible: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.cycle_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_SPRINTS_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "cycle_view"),
       closeOnSelect: true,
     },
     open_project_module: {
@@ -357,9 +358,9 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
         ]);
       },
       isEnabled: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.module_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "module_view"),
       isVisible: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.module_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "module_view"),
       closeOnSelect: true,
     },
     nav_project_modules: {
@@ -377,9 +378,9 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           "modules",
         ]),
       isEnabled: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.module_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "module_view"),
       isVisible: (ctx) =>
-        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && !!getContextProject(ctx)?.module_view,
+        baseProjectConditions(ctx) && hasProjectPermission(ctx, PROJECT_MODULES_VIEW_PERMISSION_KEY) && isProjectFeatureEnabled(getContextProject(ctx), "module_view"),
       closeOnSelect: true,
     },
     open_project_view: {
@@ -400,8 +401,8 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           viewDetails.id,
         ]);
       },
-      isEnabled: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.issue_views_view,
-      isVisible: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.issue_views_view,
+      isEnabled: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "issue_views_view"),
+      isVisible: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "issue_views_view"),
       closeOnSelect: true,
     },
     nav_project_views: {
@@ -418,8 +419,8 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           ctx.params.projectId?.toString(),
           "views",
         ]),
-      isEnabled: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.issue_views_view,
-      isVisible: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.issue_views_view,
+      isEnabled: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "issue_views_view"),
+      isVisible: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "issue_views_view"),
       closeOnSelect: true,
     },
     nav_project_pages: {
@@ -436,8 +437,8 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           ctx.params.projectId?.toString(),
           "pages",
         ]),
-      isEnabled: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.page_view,
-      isVisible: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.page_view,
+      isEnabled: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "page_view"),
+      isVisible: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "page_view"),
       closeOnSelect: true,
     },
     nav_project_intake: {
@@ -454,8 +455,8 @@ export const usePowerKNavigationCommandsRecord = (): Record<TPowerKNavigationCom
           ctx.params.projectId?.toString(),
           "intake",
         ]),
-      isEnabled: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.inbox_view,
-      isVisible: (ctx) => baseProjectConditions(ctx) && !!getContextProject(ctx)?.inbox_view,
+      isEnabled: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "intake_view"),
+      isVisible: (ctx) => baseProjectConditions(ctx) && isProjectFeatureEnabled(getContextProject(ctx), "intake_view"),
       closeOnSelect: true,
     },
     nav_project_archives: {
