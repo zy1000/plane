@@ -43,8 +43,17 @@ export function ChangeApprovalBar({ changeRequest, isMutating, onApprove, onReje
   useLayoutEffect(() => {
     const textarea = commentRef.current;
     if (!textarea) return;
-    textarea.style.height = "0px";
-    textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
+    const resize = () => {
+      textarea.style.height = "0px";
+      textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
+    };
+    if (textarea.isConnected) {
+      resize();
+      return;
+    }
+    // 外壳若是弹窗 / Headless UI Portal，首次挂载时还没挂进文档、量到 0；生产环境没有 StrictMode 重跑，等下一帧再量
+    const frame = requestAnimationFrame(resize);
+    return () => cancelAnimationFrame(frame);
   }, [comment, isCommentExpanded]);
 
   if (changeRequest.status !== "pending") return null;

@@ -23,8 +23,17 @@ export const AutoGrowTextArea = ({
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    element.style.height = "0px";
-    element.style.height = `${element.scrollHeight}px`;
+    const resize = () => {
+      element.style.height = "0px";
+      element.style.height = `${element.scrollHeight}px`;
+    };
+    if (element.isConnected) {
+      resize();
+      return;
+    }
+    // 弹窗（ModalCore）里首次挂载时还没挂进文档、量到 0；生产环境没有 StrictMode 重跑，等下一帧再量
+    const frame = requestAnimationFrame(resize);
+    return () => cancelAnimationFrame(frame);
   }, [value]);
   return (
     <textarea
