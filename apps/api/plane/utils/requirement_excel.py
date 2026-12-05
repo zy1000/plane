@@ -61,6 +61,7 @@ from plane.utils.requirement import (
     resolve_builtin_field_layout,
 )
 from plane.utils.requirement_rule import (
+    TEXT_KEYWORD,
     check_rule_value,
     describe_rule_error,
     describe_value_error,
@@ -134,7 +135,7 @@ RULE_HEADER_COMMENT = "\n".join(
         "文本　普通文本",
         "富文本　自由填写",
         "图片　上传图片（在系统里上传，表格里不填）",
-        "留空　按普通文本填写",
+        "留空　按「文本」导入",
     )
 )
 
@@ -1423,13 +1424,20 @@ def parse_select_value(spec, raw):
     return resolved, None
 
 
+def _text_rule():
+    """取值规则格子留空时导入成的值：「文本」，与规则留空同一种行为（取值按普通文本填），
+    但必填的取值规则字段留空也能导进来。"""
+    return {"expr": TEXT_KEYWORD, "multiple": False, "allow_custom": False}
+
+
 def parse_rule_cell(raw):
-    """单元格 → 取值规则的值。末尾的 + / * 是标志（见 split_rule_flags），其余是表达式。"""
+    """单元格 → 取值规则的值。末尾的 + / * 是标志（见 split_rule_flags），其余是表达式。
+    留空按「文本」导入。"""
     if _is_blank(raw):
-        return None, None
+        return _text_rule(), None
     text, multiple, allow_custom = split_rule_flags(str(raw))
     if not text:
-        return None, None
+        return _text_rule(), None
     parsed = parse_rule(text)
     if not parsed["ok"]:
         return None, f"取值规则无法识别（{describe_rule_error(parsed['error'])}）。"
@@ -1751,7 +1759,16 @@ class RequirementImportResolver:
             RequirementFieldType.RULE,
             RequirementFieldType.RULE_VALUE,
         ):
-            if self._same_as_export(spec, raw, existing_value, existing_siblings):
+            # 例外：必填的取值规则在库里本来就空着（字段后来才改成必填），照样按留空补
+            # 「文本」，否则这一行导不进去。非必填的空规则保持原样 —— 补上就成了内容变更
+            # （升版本、撞评审中 / 已关闭闸门），而空规则与「文本」本来就是同一种行为。
+            if self._same_as_export(
+                spec, raw, existing_value, existing_siblings
+            ) and not (
+                field_type == RequirementFieldType.RULE
+                and not existing_value
+                and field_attr(spec, "is_required", False)
+            ):
                 return existing_value, None
         if field_type == RequirementFieldType.RULE:
             return parse_rule_cell(raw)
