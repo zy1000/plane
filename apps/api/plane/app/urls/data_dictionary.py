@@ -13,6 +13,11 @@ urlpatterns = [
         name="data-dictionaries",
     ),
     path(
+        "workspaces/<str:slug>/data-dictionaries/export/",
+        DataDictionaryViewSet.as_view({"get": "export_all"}),
+        name="data-dictionary-export-all",
+    ),
+    path(
         "workspaces/<str:slug>/data-dictionaries/<uuid:pk>/",
         DataDictionaryViewSet.as_view(
             {"get": "retrieve", "patch": "partial_update", "delete": "destroy"}

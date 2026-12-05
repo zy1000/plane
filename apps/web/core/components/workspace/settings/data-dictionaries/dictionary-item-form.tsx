@@ -6,7 +6,8 @@ import type { TDataDictionaryCategory } from "@plane/types";
 import { cn } from "@plane/utils";
 import { DictionaryCategorySelect } from "./dictionary-category-select";
 import { DictionaryColorPicker } from "./dictionary-color-picker";
-import { ITEM_ROW_GRID } from "./dictionary-items-grid";
+import { ITEM_ROW_CLASS, getFormFieldStyle, getItemRowStyle } from "./dictionary-items-grid";
+import type { TDictionaryItemTableLayout } from "./dictionary-items-grid";
 import { getDataDictionaryFieldErrorI18nKey } from "./helpers";
 
 /** categoryId 为 null = 未分类 */
@@ -14,6 +15,8 @@ export type TDictionaryItemFormValue = { label: string; color: string; categoryI
 
 type Props = {
   mode: "create" | "edit";
+  /** 与表头同一套列，输入区从值列铺到最后 */
+  layout: TDictionaryItemTableLayout;
   /** 编辑态显示的行号 */
   rowNumber?: number;
   initialLabel: string;
@@ -39,6 +42,7 @@ const I18N = "workspace_settings.settings.data_dictionaries";
 export function DictionaryItemForm(props: Props) {
   const {
     mode,
+    layout,
     rowNumber,
     initialLabel,
     initialColor,
@@ -104,13 +108,15 @@ export function DictionaryItemForm(props: Props) {
   };
 
   return (
-    <div className={cn(ITEM_ROW_GRID, "min-h-12 border-b border-subtle bg-accent-primary/5 py-1.5")}>
-      <span />
-      <span />
-      <span className="text-12 tabular-nums text-tertiary">
+    <div
+      style={getItemRowStyle(layout)}
+      className={cn(ITEM_ROW_CLASS, "min-h-13 border-t border-subtle bg-accent-primary/5 py-2")}
+    >
+      {layout.selectable && <span />}
+      <span className="text-13 tabular-nums text-tertiary">
         {mode === "edit" ? rowNumber : <Plus className="size-3.5 text-accent-primary" />}
       </span>
-      <div className="col-span-5 flex min-w-0 flex-col gap-1">
+      <div style={getFormFieldStyle(layout)} className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-2">
           {showColor && (
             <DictionaryColorPicker value={draftColor} onChange={setDraftColor} previewLabel={draft.trim() || undefined} />
@@ -135,29 +141,32 @@ export function DictionaryItemForm(props: Props) {
               }
             }}
             className={cn(
-              "h-8 min-w-0 flex-1 rounded-md border bg-surface-1 px-2.5 text-13 text-primary outline-none focus:border-accent-strong",
+              "h-8 max-w-96 min-w-0 flex-1 rounded-md border bg-surface-1 px-2.5 text-14 text-primary outline-none focus:border-accent-strong",
               error ? "border-danger-strong" : "border-subtle"
             )}
             aria-label={t(`${I18N}.table.col_value`)}
           />
-          <div className="w-40 shrink-0">
-            <DictionaryCategorySelect
-              size="sm"
-              label={t(`${I18N}.table.col_category`)}
-              categories={categories}
-              value={draftCategoryId}
-              onChange={setDraftCategoryId}
-              disabled={isSaving}
-            />
-          </div>
-          <Button variant="primary" size="sm" onClick={() => void submit()} loading={isSaving}>
+          {categories.length > 0 && (
+            <div className="w-40 shrink-0">
+              <DictionaryCategorySelect
+                size="sm"
+                label={t(`${I18N}.table.col_category`)}
+                categories={categories}
+                value={draftCategoryId}
+                onChange={setDraftCategoryId}
+                disabled={isSaving}
+              />
+            </div>
+          )}
+          <div className="flex-1" />
+          <Button variant="primary" size="lg" onClick={() => void submit()} loading={isSaving}>
             {mode === "edit" ? t("save") : t(`${I18N}.detail.add_value`)}
           </Button>
-          <Button variant="secondary" size="sm" onClick={onCancel} disabled={isSaving}>
+          <Button variant="secondary" size="lg" onClick={onCancel} disabled={isSaving}>
             {t("cancel")}
           </Button>
         </div>
-        {error && <p className="text-10 leading-4 text-danger-primary">{error}</p>}
+        {error && <p className="text-12 leading-4 text-danger-primary">{error}</p>}
       </div>
     </div>
   );

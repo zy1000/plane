@@ -1,72 +1,68 @@
-import { GripVertical, Pencil, Trash2 } from "lucide-react";
+import { GripVertical } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
-import type {
-  TDataDictionaryCategory,
-  TDataDictionaryItem,
-  TDataDictionaryItemUsage,
-  TDataDictionaryUsageEntity,
-} from "@plane/types";
-import { Checkbox, Loader } from "@plane/ui";
+import type { TDataDictionaryCategory, TDataDictionaryItem, TDataDictionaryItemUsage } from "@plane/types";
+import { Checkbox, CustomMenu, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
-import { DictionaryColorPicker } from "./dictionary-color-picker";
 import { DictionaryItemForm } from "./dictionary-item-form";
 import type { TDictionaryItemFormValue } from "./dictionary-item-form";
-import { ITEM_ROW_GRID, ITEM_ROW_GRID_READONLY } from "./dictionary-items-grid";
+import { ITEM_ROW_CLASS, getItemRowStyle } from "./dictionary-items-grid";
+import type { TDictionaryItemTableLayout } from "./dictionary-items-grid";
+
+/** 在某一行的上方 / 下方插入新值 */
+export type TDictionaryInsertPlacement = "above" | "below";
+export type TDictionaryInsertAnchor = { itemId: string; placement: TDictionaryInsertPlacement };
 
 type Props = {
   item: TDataDictionaryItem;
   rowNumber: number;
+  layout: TDictionaryItemTableLayout;
   /** 该字典的分类：显示所属分类名，行内编辑时选分类 */
   categories: TDataDictionaryCategory[];
   isColored: boolean;
-  canEdit: boolean;
-  /** 手动顺序且无搜索、无行在编辑时才渲染拖柄 */
-  canDrag: boolean;
   isEditing: boolean;
   isHighlighted: boolean;
   /** 批量操作（设置分类 / 删除）的勾选 */
   isSelected: boolean;
   onToggleSelect: (item: TDataDictionaryItem, checked: boolean) => void;
   usage: TDataDictionaryItemUsage | undefined;
-  usageEntity: TDataDictionaryUsageEntity;
   usageLoading: boolean;
   usageError: boolean;
   isLabelTaken: (label: string, exceptId: string) => boolean;
   onStartEdit: (item: TDataDictionaryItem) => void;
   onCancelEdit: () => void;
   onSaveEdit: (item: TDataDictionaryItem, value: TDictionaryItemFormValue) => Promise<unknown>;
-  onChangeColor: (item: TDataDictionaryItem, color: string) => Promise<unknown>;
   onDelete: (item: TDataDictionaryItem) => void;
+  /** 只在手动顺序下提供：其它排序下「上方 / 下方」没有意义 */
+  onStartInsert?: (item: TDataDictionaryItem, placement: TDictionaryInsertPlacement) => void;
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries";
-const ICON_BUTTON =
-  "grid size-7 place-items-center rounded text-tertiary transition-colors hover:bg-layer-2 hover:text-primary";
+const TEXT_BUTTON =
+  "rounded text-13 whitespace-nowrap hover:underline focus-visible:outline-2 focus-visible:outline-accent-strong";
 
+/** 一行字典值：操作列常显「编辑 / 插入 / 删除」；调整顺序时换成拖柄、去掉勾选和操作 */
 export function DictionaryItemRow(props: Props) {
   const {
     item,
     rowNumber,
+    layout,
     categories,
     isColored,
-    canEdit,
-    canDrag,
     isEditing,
     isHighlighted,
     isSelected,
     onToggleSelect,
     usage,
-    usageEntity,
     usageLoading,
     usageError,
     isLabelTaken,
     onStartEdit,
     onCancelEdit,
     onSaveEdit,
-    onChangeColor,
     onDelete,
+    onStartInsert,
   } = props;
   const { t } = useTranslation();
 
@@ -74,6 +70,7 @@ export function DictionaryItemRow(props: Props) {
     return (
       <DictionaryItemForm
         mode="edit"
+        layout={layout}
         rowNumber={rowNumber}
         initialLabel={item.label}
         initialColor={item.color}
@@ -96,109 +93,115 @@ export function DictionaryItemRow(props: Props) {
     if (usageLoading) {
       return (
         <Loader className="flex">
-          <Loader.Item height="12px" width="56px" />
+          <Loader.Item height="12px" width="32px" />
         </Loader>
       );
     }
     if (usageError) return <span className="text-placeholder">{t(`${I18N}.table.usage_unavailable`)}</span>;
     const count = usage?.count ?? 0;
-    // 没有引用不占位，留空即可
-    if (!usageEntity || count === 0) return null;
-    return (
-      <span className="text-secondary">
-        {t(`${I18N}.table.${usageEntity === "product" ? "usage_products" : "usage_projects"}`, { count })}
-      </span>
-    );
+    return <span className={count > 0 ? "text-primary" : "text-placeholder"}>{count}</span>;
   };
 
   return (
     <div
+      role="row"
+      style={getItemRowStyle(layout)}
       className={cn(
-        canEdit ? ITEM_ROW_GRID : ITEM_ROW_GRID_READONLY,
-        "group h-10 border-b border-subtle text-13 transition-colors hover:bg-layer-1-hover",
+        ITEM_ROW_CLASS,
+        "h-11 border-t border-subtle bg-surface-1 text-14 transition-colors",
+        !layout.sorting && "hover:bg-layer-1-hover",
         isSelected && "bg-accent-primary/5",
         isHighlighted && "bg-accent-primary/10"
       )}
       onDoubleClick={() => {
-        if (canEdit) onStartEdit(item);
+        if (layout.showActions) onStartEdit(item);
       }}
     >
-      {canEdit && (
-        // 连点勾选框别触发整行的双击编辑
-        <span className="flex items-center" onDoubleClick={(event) => event.stopPropagation()}>
-          <Checkbox
-            className="size-3.5"
-            iconClassName="size-3"
-            checked={isSelected}
-            aria-label={t(`${I18N}.table.select_value`, { label: item.label })}
-            onChange={(event) => onToggleSelect(item, event.target.checked)}
-          />
-        </span>
-      )}
-      <span className="flex justify-center">
-        {canDrag && (
+      {layout.sorting ? (
+        <span className="flex justify-center text-tertiary">
           <GripVertical
             data-sortable-drag-handle
-            className="size-3.5 cursor-grab text-placeholder active:cursor-grabbing"
+            className="size-4 cursor-grab active:cursor-grabbing"
             aria-label={t(`${I18N}.detail.drag_hint`)}
           />
-        )}
-      </span>
-      <span className="text-12 tabular-nums text-tertiary">{rowNumber}</span>
-      <span className="min-w-0 truncate font-medium text-primary">
+        </span>
+      ) : (
+        layout.selectable && (
+          // 连点勾选框别触发整行的双击编辑
+          <span className="flex items-center" onDoubleClick={(event) => event.stopPropagation()}>
+            <Checkbox
+              className="size-3.5"
+              iconClassName="size-3"
+              checked={isSelected}
+              aria-label={t(`${I18N}.table.select_value`, { label: item.label })}
+              onChange={(event) => onToggleSelect(item, event.target.checked)}
+            />
+          </span>
+        )
+      )}
+      <span className="text-13 tabular-nums text-tertiary">{rowNumber}</span>
+      <span className="min-w-0 truncate text-primary">
         <DictionaryValueTag
           label={item.label}
           color={resolveDictionaryItemColor(item, { is_colored: isColored })}
           size="md"
         />
       </span>
-      <span className={cn("min-w-0 truncate", categoryName ? "text-secondary" : "text-placeholder")}>
-        {categoryName ?? "—"}
-      </span>
-      <span className="text-12 tabular-nums">{renderUsage()}</span>
-      <span className="text-12 tabular-nums text-tertiary">
+      {layout.showCategory && (
+        <span className={cn("min-w-0 truncate text-13", categoryName ? "text-secondary" : "text-placeholder")}>
+          {categoryName ?? "—"}
+        </span>
+      )}
+      {layout.showUsage && <span className="text-13 tabular-nums">{renderUsage()}</span>}
+      <span className="text-13 tabular-nums text-secondary">
         {renderFormattedDate(item.created_at, "yyyy-MM-dd")}
       </span>
-      <span className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-        {canEdit && (
-          <>
-            <button
-              type="button"
-              onClick={() => onStartEdit(item)}
-              className={ICON_BUTTON}
-              aria-label={t(`${I18N}.table.edit_value`)}
-              title={t(`${I18N}.table.edit_value`)}
+      {layout.showActions && (
+        // 连点操作按钮别触发整行的双击编辑
+        <span
+          className="flex items-center justify-end gap-4"
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <button type="button" className={cn(TEXT_BUTTON, "text-accent-primary")} onClick={() => onStartEdit(item)}>
+            {t(`${I18N}.table.edit_value`)}
+          </button>
+          {onStartInsert && (
+            <CustomMenu
+              customButton={
+                <span className={cn(TEXT_BUTTON, "text-accent-primary")}>{t(`${I18N}.table.insert_value`)}</span>
+              }
+              ariaLabel={t(`${I18N}.table.insert_value`)}
+              // 默认外层是块级、按钮是行内，和旁边的文字按钮差 1px 基线
+              className="flex"
+              customButtonClassName="flex items-center"
+              placement="bottom-end"
+              closeOnSelect
             >
-              <Pencil className="size-3.5" />
-            </button>
-            {isColored && (
-              <DictionaryColorPicker
-                value={item.color}
-                previewLabel={item.label}
-                // 改色失败时 root 已 toast，这里没有表单可承接
-                onChange={(color) => void onChangeColor(item, color).catch(() => undefined)}
-              />
-            )}
-            <Tooltip disabled={!blocking} tooltipContent={t(`${I18N}.table.delete_blocked`)} position="left">
-              <span className="inline-flex">
-                <button
-                  type="button"
-                  disabled={blocking}
-                  onClick={() => onDelete(item)}
-                  className={cn(
-                    ICON_BUTTON,
-                    "hover:bg-danger-subtle hover:text-danger-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-tertiary"
-                  )}
-                  aria-label={t(`${I18N}.detail.delete_value`)}
-                  title={t(`${I18N}.detail.delete_value`)}
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </span>
-            </Tooltip>
-          </>
-        )}
-      </span>
+              <CustomMenu.MenuItem onClick={() => onStartInsert(item, "above")}>
+                {t(`${I18N}.table.insert_above`)}
+              </CustomMenu.MenuItem>
+              <CustomMenu.MenuItem onClick={() => onStartInsert(item, "below")}>
+                {t(`${I18N}.table.insert_below`)}
+              </CustomMenu.MenuItem>
+            </CustomMenu>
+          )}
+          <Tooltip disabled={!blocking} tooltipContent={t(`${I18N}.table.delete_blocked`)} position="left">
+            <span className="inline-flex">
+              <button
+                type="button"
+                disabled={blocking}
+                onClick={() => onDelete(item)}
+                className={cn(
+                  TEXT_BUTTON,
+                  "text-danger-primary disabled:cursor-not-allowed disabled:text-placeholder disabled:no-underline"
+                )}
+              >
+                {t("delete")}
+              </button>
+            </span>
+          </Tooltip>
+        </span>
+      )}
     </div>
   );
 }

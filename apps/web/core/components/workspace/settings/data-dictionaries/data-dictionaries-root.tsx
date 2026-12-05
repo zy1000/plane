@@ -39,6 +39,13 @@ type Props = {
   updateDictionary: (dictionaryId: string, payload: TUpdateDataDictionaryPayload) => Promise<TDataDictionary>;
   deleteDictionary: (dictionaryId: string) => Promise<void>;
   createItem: (dictionaryId: string, payload: TCreateDataDictionaryItemPayload) => Promise<TDataDictionaryItem>;
+  /** 插到 orderedItems（整字典完整顺序）的 index 处 */
+  insertItem: (
+    dictionaryId: string,
+    payload: TCreateDataDictionaryItemPayload,
+    orderedItems: TDataDictionaryItem[],
+    index: number
+  ) => Promise<TDataDictionaryItem>;
   updateItem: (
     dictionaryId: string,
     itemId: string,
@@ -57,10 +64,12 @@ type Props = {
   deleteCategory: (dictionaryId: string, categoryId: string) => Promise<void>;
   reorderCategories: (dictionaryId: string, categoryIds: string[]) => Promise<TDataDictionaryCategory[]>;
   exportItems: (dictionaryId: string) => Promise<Blob>;
-  reorderItem: (
+  exportAllDictionaries: () => Promise<Blob>;
+  /** 保存「调整顺序」的草稿：orderedItems 是整字典新顺序，baseItems 是调整前的值 */
+  saveItemOrder: (
     dictionaryId: string,
     orderedItems: TDataDictionaryItem[],
-    movedItem: TDataDictionaryItem
+    baseItems: TDataDictionaryItem[]
   ) => Promise<void>;
 };
 
@@ -82,6 +91,7 @@ export function DataDictionariesRoot(props: Props) {
     updateDictionary,
     deleteDictionary,
     createItem,
+    insertItem,
     updateItem,
     deleteItem,
     bulkCreateItems,
@@ -92,7 +102,8 @@ export function DataDictionariesRoot(props: Props) {
     deleteCategory,
     reorderCategories,
     exportItems,
-    reorderItem,
+    exportAllDictionaries,
+    saveItemOrder,
   } = props;
   const { t } = useTranslation();
   const searchParams = useSearchParams();
@@ -106,6 +117,7 @@ export function DataDictionariesRoot(props: Props) {
   const [pendingDeleteCategory, setPendingDeleteCategory] = useState<TDataDictionaryCategory | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingAll, setIsExportingAll] = useState(false);
 
   // 选中项被删或还没选过时回落到第一个，不用 effect 追着列表改
   const selectedDictionary = dictionaries.find((dictionary) => dictionary.id === selectedId) ?? dictionaries[0] ?? null;
@@ -161,6 +173,16 @@ export function DataDictionariesRoot(props: Props) {
     [createItem, runMutation]
   );
 
+  const handleInsertItem = useCallback(
+    (
+      dictionaryId: string,
+      payload: TCreateDataDictionaryItemPayload,
+      orderedItems: TDataDictionaryItem[],
+      index: number
+    ) => runMutation(() => insertItem(dictionaryId, payload, orderedItems, index), "item_created"),
+    [insertItem, runMutation]
+  );
+
   const handleUpdateItem = useCallback(
     (dictionaryId: string, itemId: string, payload: TUpdateDataDictionaryItemPayload) =>
       runMutation(() => updateItem(dictionaryId, itemId, payload), "item_updated"),
@@ -213,11 +235,10 @@ export function DataDictionariesRoot(props: Props) {
     [reorderCategories, runMutation]
   );
 
-  const handleReorder = useCallback(
-    (dictionaryId: string, orderedItems: TDataDictionaryItem[], movedItem: TDataDictionaryItem) =>
-      // 拖拽没有表单可以承接错误，hook 内部已回滚，这里吞掉即可
-      runMutation(() => reorderItem(dictionaryId, orderedItems, movedItem), "reordered").catch(() => undefined),
-    [reorderItem, runMutation]
+  const handleSaveOrder = useCallback(
+    (dictionaryId: string, orderedItems: TDataDictionaryItem[], baseItems: TDataDictionaryItem[]) =>
+      runMutation(() => saveItemOrder(dictionaryId, orderedItems, baseItems), "reordered"),
+    [runMutation, saveItemOrder]
   );
 
   const handleConfirmDeleteDictionary = async () => {
@@ -309,6 +330,18 @@ export function DataDictionariesRoot(props: Props) {
     }
   };
 
+  const handleExportAll = async () => {
+    setIsExportingAll(true);
+    try {
+      const blob = await exportAllDictionaries();
+      downloadBlob(blob, `${t(`${I18N}.title`)}.xlsx`);
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: t("error"), message: t(`${I18N}.toast.export_failed`) });
+    } finally {
+      setIsExportingAll(false);
+    }
+  };
+
   const renderBody = () => {
     if (isLoading && dictionaries.length === 0) {
       return (
@@ -353,6 +386,7 @@ export function DataDictionariesRoot(props: Props) {
               onUpdate={handleUpdate}
               onDelete={setPendingDeleteDictionary}
               onCreateItem={handleCreateItem}
+              onInsertItem={handleInsertItem}
               onUpdateItem={handleUpdateItem}
               onDeleteItem={setPendingDeleteItem}
               onBulkCreateItems={handleBulkCreateItems}
@@ -364,7 +398,7 @@ export function DataDictionariesRoot(props: Props) {
               onReorderCategories={handleReorderCategories}
               isExporting={isExporting}
               onExport={(dictionary) => void handleExport(dictionary)}
-              onReorder={handleReorder}
+              onSaveOrder={handleSaveOrder}
             />
           ) : (
             <div className="flex h-full min-h-60 flex-col items-center justify-center rounded-lg border border-dashed border-subtle px-6 py-12 text-center">
@@ -395,6 +429,16 @@ export function DataDictionariesRoot(props: Props) {
           onChange={setSidebarSearch}
           placeholder={t(`${I18N}.list.search_placeholder`)}
         />
+        <Button
+          variant="secondary"
+          size="xl"
+          className="px-3"
+          loading={isExportingAll}
+          disabled={dictionaries.length === 0}
+          onClick={() => void handleExportAll()}
+        >
+          {t(`${I18N}.list.export_all`)}
+        </Button>
         {canEdit && (
           <Button variant="primary" size="xl" className="px-3" onClick={() => setIsCreateOpen(true)}>
             {t(`${I18N}.list.create`)}

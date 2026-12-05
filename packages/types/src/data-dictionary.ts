@@ -83,6 +83,8 @@ export type TCreateDataDictionaryItemPayload = {
   label: string;
   color?: string;
   category_id?: string | null;
+  /** 不传 = 追加到末尾；插到中间时由前端取前后邻居的中点 */
+  sort_order?: number;
 };
 
 export type TUpdateDataDictionaryItemPayload = {

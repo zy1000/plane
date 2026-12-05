@@ -193,6 +193,17 @@ export class DataDictionaryService extends APIService {
       });
   }
 
+  /** 一次导出全部字典为 Excel：一个字典一个工作表 */
+  async exportAll(workspaceSlug: string): Promise<Blob> {
+    return this.get(`/api/workspaces/${workspaceSlug}/data-dictionaries/export/`, {
+      responseType: "blob",
+    })
+      .then((response) => response?.data as Blob)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   /** 导出字典值为 Excel */
   async exportItems(workspaceSlug: string, dictionaryId: string): Promise<Blob> {
     return this.get(`/api/workspaces/${workspaceSlug}/data-dictionaries/${dictionaryId}/export/`, {

@@ -10,9 +10,6 @@ const HIGHLIGHT_MS = 1500;
 type Options = {
   /** 该字典的分类：筛选着的分类被删掉时回到「全部分类」 */
   categories: TDataDictionaryCategory[];
-  canEdit: boolean;
-  /** 有行在编辑（或新增行打开）时不允许拖拽 */
-  isEditing: boolean;
 };
 
 /**
@@ -20,7 +17,7 @@ type Options = {
  * 越界回退靠 currentPage = min(page, pageCount) 的派生而不是 effect。
  */
 export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Options) => {
-  const { categories, canEdit, isEditing } = options;
+  const { categories } = options;
   const [search, setSearchState] = useState("");
   const [categoryFilterState, setCategoryFilterState] = useState(CATEGORY_FILTER_ALL);
   const [sort, setSortState] = useState<TDataDictionaryItemsSort>("manual");
@@ -77,14 +74,14 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
     setPage(1);
   }, []);
 
-  const dragDisabledReason: "search" | "category" | "sort" | null = query
-    ? "search"
-    : categoryFilter !== CATEGORY_FILTER_ALL
-      ? "category"
-      : sort !== "manual"
-        ? "sort"
-        : null;
-  const canDrag = canEdit && !isEditing && dragDisabledReason === null;
+  /** 进入「调整顺序」前清掉搜索、分类筛选并回到手动顺序：当页必须是整表按 sort_order 的连续切片；没有筛选时留在当前页 */
+  const resetForSorting = useCallback(() => {
+    if (!query && categoryFilter === CATEGORY_FILTER_ALL && sort === "manual") return;
+    setSearchState("");
+    setCategoryFilterState(CATEGORY_FILTER_ALL);
+    setSortState("manual");
+    setPage(1);
+  }, [query, categoryFilter, sort]);
 
   /** 新增 / 批量新增后定位到该值所在页并短暂高亮；搜索词或分类筛选挡住它时先清掉 */
   const revealItem = useCallback(
@@ -115,8 +112,8 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
   }, [highlightId]);
 
   /**
-   * 当页拖完后 splice 回整字典的顺序。前提是 canDrag：手动顺序且无搜索、无分类筛选时，当页正是整表按 sort_order 的连续切片，
-   * reorderItem 需要的是整字典的完整有序列表（否则它的归一化兜底会破坏其它页）。
+   * 调整顺序时当页拖完后 splice 回整字典的顺序。进入调整前已 resetForSorting，当页正是整表按 sort_order 的连续切片；
+   * moveDictionaryItem 需要的是整字典的完整有序列表（否则它的归一化兜底会破坏其它页）。
    */
   const toFullOrder = useCallback(
     (pageOrdered: TDataDictionaryItem[]) => {
@@ -142,8 +139,7 @@ export const useDictionaryItemsView = (items: TDataDictionaryItem[], options: Op
     total,
     pageOffset,
     pageItems,
-    canDrag,
-    dragDisabledReason,
+    resetForSorting,
     highlightId,
     revealItem,
     toFullOrder,

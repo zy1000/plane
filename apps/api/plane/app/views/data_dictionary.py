@@ -1,4 +1,5 @@
 import io
+import re
 from urllib.parse import quote
 
 from django.db import transaction
@@ -30,6 +31,7 @@ from plane.utils.data_dictionary import (
     is_item_in_use,
 )
 from plane.utils.requirement_excel import _put as put_cell
+from plane.utils.job_role import JOB_ROLE_DICTIONARY_KEY
 from plane.utils.dictionary_field import (
     dictionary_field_references,
     is_dictionary_bound,
@@ -56,6 +58,61 @@ def _not_found(message):
 
 def _conflict(message, code):
     return Response({"error": message, "code": code}, status=status.HTTP_409_CONFLICT)
+
+
+def _write_items_sheet(worksheet, dictionary):
+    """把一个字典的值写进工作表：按手动顺序，列同设置页表格（序号 / 值 / 分类 / 引用 / 添加时间）。
+    dictionary 要带 items / categories 的 prefetch（get_queryset 已带）。"""
+    usage = dictionary_item_usage(dictionary)
+    usage_title = USAGE_COLUMN_TITLES.get(usage["entity"])
+    counts = {entry["item_id"]: entry["count"] for entry in usage["items"]}
+    headers = ["序号", "字典值", "分类"] + ([usage_title] if usage_title else []) + ["添加时间"]
+    category_names = {category.id: category.name for category in dictionary.categories.all()}
+    for column, title in enumerate(headers, start=1):
+        put_cell(worksheet, 1, column, title).font = Font(bold=True)
+    # prefetch 的 items 已按模型 ordering（sort_order）排好
+    for index, item in enumerate(dictionary.items.all(), start=1):
+        row = [index, item.label, category_names.get(item.category_id, "")]
+        if usage_title:
+            row.append(counts.get(str(item.id), 0))
+        # BaseViewSet 已按用户时区 activate，localtime 与页面上显示的日期一致
+        row.append(timezone.localtime(item.created_at).strftime("%Y-%m-%d"))
+        # 逐格走 put_cell：值是用户填的，`=` 开头不能被当成公式，控制字符不能让整个导出 500
+        for column, value in enumerate(row, start=1):
+            put_cell(worksheet, index + 1, column, value)
+    for column, width in zip("ABCDE", [8, 40, 16, 14, 14] if usage_title else [8, 40, 16, 14]):
+        worksheet.column_dimensions[column].width = width
+
+
+# Excel 工作表名：不能含 [ ] : * ? / \ 和控制字符，最长 31 个字符，不区分大小写地不能重名
+_SHEET_TITLE_INVALID = re.compile(r"[\[\]:*?/\\\x00-\x1f]")
+_SHEET_TITLE_MAX = 31
+
+
+def _sheet_title(name, used_titles):
+    """字典名 → 合法且不重名的工作表名；重名（含截断后撞名）时补「(2)」「(3)」…，used_titles 存小写形式。"""
+    base = _SHEET_TITLE_INVALID.sub("_", name).strip().strip("'")[:_SHEET_TITLE_MAX] or "字典"
+    title, suffix_number = base, 2
+    while title.lower() in used_titles:
+        suffix = f"({suffix_number})"
+        title = base[: _SHEET_TITLE_MAX - len(suffix)] + suffix
+        suffix_number += 1
+    used_titles.add(title.lower())
+    return title
+
+
+def _xlsx_response(workbook, name):
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    filename = f"{name}-{timezone.localdate().strftime('%Y%m%d')}.xlsx"
+    response = FileResponse(
+        output,
+        as_attachment=True,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+    return response
 
 
 class DataDictionaryViewSet(BaseViewSet):
@@ -185,41 +242,30 @@ class DataDictionaryViewSet(BaseViewSet):
         dictionary = self._get_dictionary(pk)
         if dictionary is None:
             return _not_found("Data dictionary not found.")
-        usage = dictionary_item_usage(dictionary)
-        usage_title = USAGE_COLUMN_TITLES.get(usage["entity"])
-        counts = {entry["item_id"]: entry["count"] for entry in usage["items"]}
-
         workbook = Workbook()
         worksheet = workbook.active
         worksheet.title = "字典值"
-        headers = ["序号", "字典值", "分类"] + ([usage_title] if usage_title else []) + ["添加时间"]
-        category_names = {category.id: category.name for category in dictionary.categories.all()}
-        for column, title in enumerate(headers, start=1):
-            put_cell(worksheet, 1, column, title).font = Font(bold=True)
-        # prefetch 的 items 已按模型 ordering（sort_order）排好
-        for index, item in enumerate(dictionary.items.all(), start=1):
-            row = [index, item.label, category_names.get(item.category_id, "")]
-            if usage_title:
-                row.append(counts.get(str(item.id), 0))
-            # BaseViewSet 已按用户时区 activate，localtime 与页面上显示的日期一致
-            row.append(timezone.localtime(item.created_at).strftime("%Y-%m-%d"))
-            # 逐格走 put_cell：值是用户填的，`=` 开头不能被当成公式，控制字符不能让整个导出 500
-            for column, value in enumerate(row, start=1):
-                put_cell(worksheet, index + 1, column, value)
-        for column, width in zip("ABCDE", [8, 40, 16, 14, 14] if usage_title else [8, 40, 16, 14]):
-            worksheet.column_dimensions[column].width = width
+        _write_items_sheet(worksheet, dictionary)
+        return _xlsx_response(workbook, dictionary.name)
 
-        output = io.BytesIO()
-        workbook.save(output)
-        output.seek(0)
-        filename = f"{dictionary.name}-{timezone.localdate().strftime('%Y%m%d')}.xlsx"
-        response = FileResponse(
-            output,
-            as_attachment=True,
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    def export_all(self, request, slug):
+        """一次导出全部字典：一个字典一个工作表（列同单个导出），顺序同设置页左栏（系统字典在前）。
+        「角色」字典在 设置 › 角色 维护、数据字典页不露出，这里也不导。"""
+        if not is_workspace_member(request.user, slug):
+            return _forbidden()
+        # sorted 是稳定排序：组内保持模型 ordering（sort_order），与左栏一致
+        dictionaries = sorted(
+            self.get_queryset().exclude(key=JOB_ROLE_DICTIONARY_KEY),
+            key=lambda dictionary: not dictionary.is_system,
         )
-        response["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
-        return response
+        workbook = Workbook()
+        workbook.remove(workbook.active)
+        used_titles = set()
+        for dictionary in dictionaries:
+            _write_items_sheet(workbook.create_sheet(_sheet_title(dictionary.name, used_titles)), dictionary)
+        if not workbook.worksheets:
+            workbook.create_sheet("数据字典")
+        return _xlsx_response(workbook, "数据字典")
 
 
 class DataDictionaryItemViewSet(BaseViewSet):

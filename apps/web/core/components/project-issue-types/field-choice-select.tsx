@@ -33,6 +33,8 @@ type Props = {
   size?: "md" | "sm";
   /** 已选标签的颜色：`accent` 用于结果列 */
   tone?: "neutral" | "accent";
+  /** 只对 `field` 生效：已选项前的灰字名称，如工具栏下拉「排序 手动顺序」 */
+  prefix?: string;
 } & (
   | { multiple: true; value: string[]; onChange: (value: string[]) => void }
   | { multiple?: false; value: string; onChange: (value: string) => void }
@@ -60,6 +62,7 @@ export function FieldChoiceSelect(props: Props) {
     variant = "field",
     size = "md",
     tone = "neutral",
+    prefix,
   } = props;
   const triggerClassName = variant === "field" && size === "sm" ? TRIGGER.fieldSm : TRIGGER[variant];
   const [reference, setReference] = useState<HTMLButtonElement | null>(null);
@@ -97,6 +100,7 @@ export function FieldChoiceSelect(props: Props) {
               placeholder
             ) : (
               <>
+                {prefix && variant === "field" && <span className="shrink-0 text-secondary">{prefix}</span>}
                 <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                   {selected.length ? (
                     selected.map((key) => {

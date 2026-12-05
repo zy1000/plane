@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { GripVertical } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -6,6 +7,7 @@ import type { TDataDictionary, TDataDictionaryCategory } from "@plane/types";
 import { Sortable } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { DictionaryCategoryFormModal } from "./dictionary-category-form-modal";
+import { DictionarySortingNotice } from "./dictionary-sorting-notice";
 
 type Props = {
   dictionary: TDataDictionary;
@@ -16,12 +18,16 @@ type Props = {
   onDelete: (category: TDataDictionaryCategory) => void;
   /** 保存调整后的顺序：该字典全部分类的 id */
   onReorder: (categoryIds: string[]) => Promise<unknown>;
+  /** 页签行右侧的操作区：「调整顺序 / 新建分类」或「取消 / 保存顺序」渲染进去 */
+  actionsContainer: HTMLElement | null;
+  /** 进出调整顺序时通知外层（调整期间页签和头部操作置灰） */
+  onSortingChange: (isSorting: boolean) => void;
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries";
-/** 序号 · 分类名称 · 值数量 · 操作；调整顺序时最前面多一列拖柄 */
-const ROW_GRID = "grid grid-cols-[56px_minmax(0,1fr)_120px_120px] items-center gap-2 px-3";
-const ROW_GRID_SORTING = "grid grid-cols-[28px_56px_minmax(0,1fr)_120px_120px] items-center gap-2 px-3";
+/** 序号 · 分类名称 · 值数量 · 操作；调整顺序时最前面多一列拖柄（列宽与字典值表格对齐） */
+const ROW_GRID = "grid grid-cols-[48px_minmax(0,1fr)_120px_136px] items-center gap-3 px-4";
+const ROW_GRID_SORTING = "grid grid-cols-[20px_48px_minmax(0,1fr)_120px_136px] items-center gap-3 px-4";
 const TEXT_BUTTON = "rounded text-13 hover:underline focus-visible:outline-2 focus-visible:outline-accent-strong";
 // 模块级常量：Sortable 的 effect 依赖它，每次渲染新建会重订阅
 const keyExtractor = (category: TDataDictionaryCategory) => category.id;
@@ -31,7 +37,7 @@ const keyExtractor = (category: TDataDictionaryCategory) => category.id;
  * 调用方用 key={dictionary.id} 挂载，切换字典时界面状态归零。
  */
 export function DictionaryCategoriesPanel(props: Props) {
-  const { dictionary, canEdit, onCreate, onRename, onDelete, onReorder } = props;
+  const { dictionary, canEdit, onCreate, onRename, onDelete, onReorder, actionsContainer, onSortingChange } = props;
   const { t } = useTranslation();
   const categories = dictionary.categories;
   // category 为 null = 新建；关闭时保留 category，弹窗的关闭动画里标题不变
@@ -44,6 +50,12 @@ export function DictionaryCategoriesPanel(props: Props) {
   const [sortingDraft, setSortingDraft] = useState<TDataDictionaryCategory[] | null>(null);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
   const isSorting = sortingDraft !== null;
+
+  useEffect(() => {
+    onSortingChange(isSorting);
+  }, [isSorting, onSortingChange]);
+  // 卸载（切到字典值页签）时一定已退出调整：保存 / 取消之外不能离开，这里兜底复位外层
+  useEffect(() => () => onSortingChange(false), [onSortingChange]);
 
   const valueCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -77,21 +89,21 @@ export function DictionaryCategoriesPanel(props: Props) {
     <div
       key={category.id}
       role="row"
-      className={cn(isSorting ? ROW_GRID_SORTING : ROW_GRID, "h-10 border-b border-subtle text-13")}
+      className={cn(isSorting ? ROW_GRID_SORTING : ROW_GRID, "h-11 border-t border-subtle bg-surface-1 text-14")}
     >
       {isSorting && (
-        <span className="flex justify-center">
+        <span className="flex justify-center text-tertiary">
           <GripVertical
             data-sortable-drag-handle
-            className="size-3.5 cursor-grab text-placeholder active:cursor-grabbing"
+            className="size-4 cursor-grab active:cursor-grabbing"
             aria-label={t(`${I18N}.detail.drag_hint`)}
           />
         </span>
       )}
-      <span className="text-12 tabular-nums text-tertiary">{index + 1}</span>
-      <span className="min-w-0 truncate font-medium text-primary">{category.name}</span>
-      <span className="text-12 tabular-nums text-secondary">{valueCounts.get(category.id) ?? 0}</span>
-      <span className="flex items-center gap-4">
+      <span className="text-13 tabular-nums text-tertiary">{index + 1}</span>
+      <span className="min-w-0 truncate text-primary">{category.name}</span>
+      <span className="text-13 tabular-nums text-primary">{valueCounts.get(category.id) ?? 0}</span>
+      <span className="flex items-center justify-end gap-4">
         {canEdit && !isSorting && (
           <>
             <button type="button" className={cn(TEXT_BUTTON, "text-accent-primary")} onClick={() => openForm(category)}>
@@ -106,57 +118,63 @@ export function DictionaryCategoriesPanel(props: Props) {
     </div>
   );
 
+  const actions = canEdit && (
+    <>
+      {isSorting ? (
+        <>
+          <Button
+            variant="secondary"
+            size="xl"
+            className="px-3"
+            onClick={() => setSortingDraft(null)}
+            disabled={isSavingOrder}
+          >
+            {t("cancel")}
+          </Button>
+          <Button variant="primary" size="xl" className="px-3" onClick={() => void saveOrder()} loading={isSavingOrder}>
+            {t(`${I18N}.category.save_order`)}
+          </Button>
+        </>
+      ) : (
+        <>
+          {categories.length > 1 && (
+            <Button variant="secondary" size="xl" className="px-3" onClick={() => setSortingDraft(categories)}>
+              {t(`${I18N}.category.sort`)}
+            </Button>
+          )}
+          <Button variant="primary" size="xl" className="px-3" onClick={() => openForm(null)}>
+            {t(`${I18N}.category.create`)}
+          </Button>
+        </>
+      )}
+    </>
+  );
+
   return (
     <>
-      {canEdit && (
-        <div className="flex min-h-8 flex-wrap items-center gap-2">
-          {isSorting && <span className="text-12 text-secondary">{t(`${I18N}.category.sorting_hint`)}</span>}
-          <div className="flex-1" />
-          {isSorting ? (
-            <>
-              <Button variant="secondary" size="base" onClick={() => setSortingDraft(null)} disabled={isSavingOrder}>
-                {t("cancel")}
-              </Button>
-              <Button variant="primary" size="base" onClick={() => void saveOrder()} loading={isSavingOrder}>
-                {t(`${I18N}.category.save_order`)}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="secondary"
-                size="base"
-                onClick={() => setSortingDraft(categories)}
-                disabled={categories.length < 2}
-              >
-                {t(`${I18N}.category.sort`)}
-              </Button>
-              <Button variant="primary" size="base" onClick={() => openForm(null)}>
-                {t(`${I18N}.category.create`)}
-              </Button>
-            </>
-          )}
-        </div>
-      )}
+      {actionsContainer && actions && createPortal(actions, actionsContainer)}
+      {isSorting && <DictionarySortingNotice />}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
-        <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
+        <div className="vertical-scrollbar scrollbar-sm min-h-0 overflow-auto">
           <div role="table" aria-label={t(`${I18N}.category.tab`)} className="flex min-w-[480px] flex-col">
             <div
               role="row"
               className={cn(
                 isSorting ? ROW_GRID_SORTING : ROW_GRID,
-                "sticky top-0 z-10 h-9 border-b border-subtle bg-layer-1 text-11 font-medium text-tertiary"
+                "sticky top-0 z-10 h-10 bg-surface-2 text-13 font-medium text-secondary"
               )}
             >
               {isSorting && <span />}
               <span>{t(`${I18N}.table.col_index`)}</span>
               <span>{t(`${I18N}.category.name_label`)}</span>
               <span>{t(`${I18N}.category.col_value_count`)}</span>
-              <span>{canEdit && t(`${I18N}.category.col_actions`)}</span>
+              <span className="text-right">{canEdit && !isSorting && t(`${I18N}.category.col_actions`)}</span>
             </div>
             {categories.length === 0 ? (
-              <p className="px-3 py-10 text-center text-12 text-placeholder">{t(`${I18N}.category.empty`)}</p>
+              <p className="border-t border-subtle px-4 py-12 text-center text-13 text-placeholder">
+                {t(`${I18N}.category.empty`)}
+              </p>
             ) : sortingDraft ? (
               <Sortable
                 id={`dictionary-categories-${dictionary.id}`}

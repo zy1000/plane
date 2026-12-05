@@ -3,19 +3,15 @@ import type { TDataDictionary } from "@plane/types";
 
 const I18N = "workspace_settings.settings.data_dictionaries";
 
-/** 系统 / 自定义徽标。key 不在页面上展示，系统徽标用 title 带出来（撞名时系统字典名带「（key）」后缀，靠它辨认） */
+/** 系统 / 自定义徽标（灰底小字）。key 不在页面上展示，系统徽标用 title 带出来（撞名时系统字典名带「（key）」后缀，靠它辨认） */
 export function DictionaryTypeBadge({ dictionary }: { dictionary: Pick<TDataDictionary, "is_system" | "key"> }) {
   const { t } = useTranslation();
-  return dictionary.is_system ? (
+  return (
     <span
-      title={dictionary.key}
-      className="inline-flex shrink-0 items-center rounded-full bg-accent-primary/10 px-2 py-0.5 text-10 font-medium text-accent-primary"
+      title={dictionary.is_system ? dictionary.key : undefined}
+      className="inline-flex h-5 shrink-0 items-center rounded bg-layer-1 px-1.5 text-12 text-secondary"
     >
-      {t(`${I18N}.list.system_badge`)}
-    </span>
-  ) : (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-layer-1 px-2 py-0.5 text-10 font-medium text-tertiary">
-      {t(`${I18N}.list.custom_badge`)}
+      {t(`${I18N}.list.${dictionary.is_system ? "system_badge" : "custom_badge"}`)}
     </span>
   );
 }

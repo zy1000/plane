@@ -11,6 +11,8 @@ type Props = {
   pageSizeOptions: readonly number[];
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
+  /** 覆盖外层样式，如放在表格卡片外时去掉分隔线与内边距 */
+  className?: string;
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries.pagination";
@@ -33,7 +35,7 @@ const buttonClass =
   "grid h-7 min-w-7 place-items-center rounded px-1.5 text-12 tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40";
 
 export function DictionaryItemsPagination(props: Props) {
-  const { total, page, pageCount, pageSize, pageSizeOptions, onPageChange, onPageSizeChange } = props;
+  const { total, page, pageCount, pageSize, pageSizeOptions, onPageChange, onPageSizeChange, className } = props;
   const { t } = useTranslation();
   const [jump, setJump] = useState(String(page));
 
@@ -54,7 +56,12 @@ export function DictionaryItemsPagination(props: Props) {
   };
 
   return (
-    <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-subtle bg-surface-1 px-3 py-2 text-12 text-secondary">
+    <footer
+      className={cn(
+        "flex shrink-0 flex-wrap items-center gap-3 border-t border-subtle bg-surface-1 px-3 py-2 text-12 text-secondary",
+        className
+      )}
+    >
       <select
         value={pageSize}
         onChange={(event) => onPageSizeChange(Number(event.target.value))}

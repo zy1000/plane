@@ -29,6 +29,7 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
     updateDictionary,
     deleteDictionary,
     createItem,
+    insertItem,
     updateItem,
     deleteItem,
     bulkCreateItems,
@@ -39,7 +40,8 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
     deleteCategory,
     reorderCategories,
     exportItems,
-    reorderItem,
+    exportAllDictionaries,
+    saveItemOrder,
   } = useDataDictionaries(workspaceSlug);
 
   // 权限还没拉回来时不要闪一下「无权访问」
@@ -66,6 +68,7 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
           updateDictionary={updateDictionary}
           deleteDictionary={deleteDictionary}
           createItem={createItem}
+          insertItem={insertItem}
           updateItem={updateItem}
           deleteItem={deleteItem}
           bulkCreateItems={bulkCreateItems}
@@ -76,7 +79,8 @@ const TemplateDataDictionariesPage = observer(function TemplateDataDictionariesP
           deleteCategory={deleteCategory}
           reorderCategories={reorderCategories}
           exportItems={exportItems}
-          reorderItem={reorderItem}
+          exportAllDictionaries={exportAllDictionaries}
+          saveItemOrder={saveItemOrder}
         />
       </ContentWrapper>
     </>

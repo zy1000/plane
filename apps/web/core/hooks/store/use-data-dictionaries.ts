@@ -41,22 +41,49 @@ const getErrorMessage = (error: unknown) => {
 const sortItems = (items: TDataDictionaryItem[]) => [...items].sort((a, b) => a.sort_order - b.sort_order);
 
 /**
- * 拖拽后给被移动项算一个新的 sort_order。
- * 返回 null 表示中点算不出严格介于两邻居之间的值（邻居相等 / 浮点塌缩 / next 为 0），调用方应整体归一化。
+ * 严格介于两邻居之间的 sort_order（缺一边时往那一边留出空间）。
+ * 返回 null 表示算不出来（邻居相等 / 浮点塌缩 / next 为 0），调用方应整体归一化。
  */
-const computeMovedSortOrder = (orderedItems: TDataDictionaryItem[], movedId: string): number | null => {
-  const index = orderedItems.findIndex((item) => item.id === movedId);
-  if (index === -1) return null;
-  const prev = orderedItems[index - 1]?.sort_order;
-  const next = orderedItems[index + 1]?.sort_order;
+const sortOrderBetween = (prev: number | undefined, next: number | undefined): number | null => {
   let value: number;
   if (prev !== undefined && next !== undefined) value = (prev + next) / 2;
   else if (next !== undefined) value = next / 2;
   else if (prev !== undefined) value = prev + SORT_ORDER_STEP;
-  else return orderedItems[index].sort_order;
+  else return null;
   const aboveLow = prev === undefined || value > prev;
   const belowHigh = next === undefined || value < next;
   return aboveLow && belowHigh ? value : null;
+};
+
+/** 拖拽后给被移动项算一个新的 sort_order；null 同 sortOrderBetween */
+const computeMovedSortOrder = (orderedItems: TDataDictionaryItem[], movedId: string): number | null => {
+  const index = orderedItems.findIndex((item) => item.id === movedId);
+  if (index === -1) return null;
+  if (orderedItems.length === 1) return orderedItems[index].sort_order;
+  return sortOrderBetween(orderedItems[index - 1]?.sort_order, orderedItems[index + 1]?.sort_order);
+};
+
+/**
+ * 「调整顺序」草稿里拖完一次：`orderedItems` 是拖完后的整字典顺序，给被拖项算新的 sort_order；
+ * 中点算不出来时整字典按 (i+1)*STEP 归一化。纯函数，保存时再用 saveItemOrder 提交变化的值。
+ */
+export const moveDictionaryItem = (
+  orderedItems: TDataDictionaryItem[],
+  movedItem: TDataDictionaryItem
+): TDataDictionaryItem[] => {
+  const movedSortOrder = computeMovedSortOrder(orderedItems, movedItem.id);
+  if (movedSortOrder === null)
+    return orderedItems.map((item, index) => ({ ...item, sort_order: (index + 1) * SORT_ORDER_STEP }));
+  return orderedItems.map((item) => (item.id === movedItem.id ? { ...item, sort_order: movedSortOrder } : item));
+};
+
+/** 后端模型把这个值当成「没给 sort_order」并追加到末尾（DataDictionaryItem.save），插入时不能用它 */
+const BACKEND_DEFAULT_SORT_ORDER = 65535;
+
+/** 新值插到 orderedItems 的 index 处（0 = 最前，length = 最后）时的 sort_order；null 时调用方先追加再归一化 */
+const computeInsertSortOrder = (orderedItems: TDataDictionaryItem[], index: number): number | null => {
+  const value = sortOrderBetween(orderedItems[index - 1]?.sort_order, orderedItems[index]?.sort_order);
+  return value === BACKEND_DEFAULT_SORT_ORDER ? null : value;
 };
 
 type TUseDataDictionariesOptions = {
@@ -358,6 +385,11 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     [workspaceSlug]
   );
 
+  const exportAllDictionaries = useCallback(async () => {
+    if (!workspaceSlug) throw new Error("Workspace is required.");
+    return dataDictionaryService.exportAll(workspaceSlug);
+  }, [workspaceSlug]);
+
   /**
    * 拖拽排序：`orderedItems` 是拖完后的完整顺序，`movedItem` 是被拖的那一项（Sortable.onChange 的两个参数原样传入）。
    * 乐观更新本地顺序；中点算不出来时对整个字典按 (i+1)*STEP 归一化；失败则重新拉取回滚。
@@ -394,6 +426,58 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     [fetchDictionaries, patchDictionary, workspaceSlug]
   );
 
+  /**
+   * 保存「调整顺序」的草稿：`orderedItems` 是用 moveDictionaryItem 拖出来的整字典顺序，`baseItems` 是进入调整前的值；
+   * 只提交 sort_order 变了的值。乐观更新，失败则重新拉取回滚。
+   */
+  const saveItemOrder = useCallback(
+    async (dictionaryId: string, orderedItems: TDataDictionaryItem[], baseItems: TDataDictionaryItem[]) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      const baseSortOrders = new Map(baseItems.map((item) => [item.id, item.sort_order]));
+      const changedItems = orderedItems.filter((item) => baseSortOrders.get(item.id) !== item.sort_order);
+      if (changedItems.length === 0) return;
+      patchDictionary(dictionaryId, (dictionary) => ({ ...dictionary, items: orderedItems }));
+      setIsMutating(true);
+      try {
+        await Promise.all(
+          changedItems.map((item) =>
+            dataDictionaryService.updateItem(workspaceSlug, dictionaryId, item.id, { sort_order: item.sort_order })
+          )
+        );
+      } catch (requestError) {
+        await fetchDictionaries().catch(() => undefined);
+        throw requestError;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [fetchDictionaries, patchDictionary, workspaceSlug]
+  );
+
+  /**
+   * 在 `orderedItems`（整字典按 sort_order 的完整顺序）的 `index` 处插入新值：sort_order 取前后邻居的中点。
+   * 中点算不出来（连续插在同一处把间隔分到浮点精度以下等）时先追加到末尾，再按拖拽同样的方式归一化整字典。
+   */
+  const insertItem = useCallback(
+    async (
+      dictionaryId: string,
+      payload: TCreateDataDictionaryItemPayload,
+      orderedItems: TDataDictionaryItem[],
+      index: number
+    ) => {
+      const sortOrder = computeInsertSortOrder(orderedItems, index);
+      if (sortOrder !== null) return createItem(dictionaryId, { ...payload, sort_order: sortOrder });
+      const created = await createItem(dictionaryId, payload);
+      await reorderItem(
+        dictionaryId,
+        [...orderedItems.slice(0, index), created, ...orderedItems.slice(index)],
+        created
+      );
+      return created;
+    },
+    [createItem, reorderItem]
+  );
+
   return {
     dictionaries,
     isLoading,
@@ -405,6 +489,7 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     updateDictionary,
     deleteDictionary,
     createItem,
+    insertItem,
     updateItem,
     deleteItem,
     bulkCreateItems,
@@ -415,6 +500,8 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     deleteCategory,
     reorderCategories,
     exportItems,
+    exportAllDictionaries,
     reorderItem,
+    saveItemOrder,
   };
 };

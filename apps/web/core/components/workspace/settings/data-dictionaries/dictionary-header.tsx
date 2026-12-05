@@ -1,14 +1,16 @@
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
+import { Button } from "@plane/propel/button";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TDataDictionary, TDataDictionaryFieldUsage } from "@plane/types";
-import { CustomMenu, ToggleSwitch } from "@plane/ui";
+import { ToggleSwitch } from "@plane/ui";
 import { DictionaryFieldUsage } from "./dictionary-field-usage";
 import { DictionaryTypeBadge } from "./dictionary-type-badge";
 
 type Props = {
   dictionary: TDataDictionary;
   canEdit: boolean;
+  /** 调整顺序期间头部操作全部置灰 */
+  disabled: boolean;
   /** 引用该字典作为选项来源的工作项字段；非空时不能删除字典 */
   fieldUsage: TDataDictionaryFieldUsage[];
   /** 字典级「彩色显示」开关，切换即保存 */
@@ -18,69 +20,60 @@ type Props = {
 };
 
 const I18N = "workspace_settings.settings.data_dictionaries";
-const ICON_BUTTON =
-  "grid size-8 place-items-center rounded-md border border-subtle bg-surface-1 text-secondary transition-colors hover:bg-layer-1-hover hover:text-primary";
 
-/** 右栏头部：只有名称 + 徽标；改名改描述收进铅笔弹层，key 与描述不展示 */
+/**
+ * 右栏头部：名称 + 系统徽标｜彩色显示 · 编辑 · 删除（系统字典不出删除）；下面一行是「引用字段」。
+ * 改名改描述走「编辑」弹窗，key 与描述不展示。
+ */
 export function DictionaryHeader(props: Props) {
-  const { dictionary, canEdit, fieldUsage, onToggleColored, onEdit, onDelete } = props;
+  const { dictionary, canEdit, disabled, fieldUsage, onToggleColored, onEdit, onDelete } = props;
   const { t } = useTranslation();
-  const isFieldBound = fieldUsage.length > 0;
-  const deleteBlockedReason = dictionary.is_system
-    ? t(`${I18N}.detail.system_locked`)
-    : isFieldBound
-      ? t(`${I18N}.detail.field_bound_locked`, { count: fieldUsage.length })
-      : undefined;
+  const deleteBlockedReason =
+    fieldUsage.length > 0 ? t(`${I18N}.detail.field_bound_locked`, { count: fieldUsage.length }) : undefined;
 
   return (
-    <header className="flex items-center justify-between gap-4">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <h2 className="truncate text-18 font-semibold text-primary">{dictionary.name}</h2>
-        <DictionaryTypeBadge dictionary={dictionary} />
-        <DictionaryFieldUsage fields={fieldUsage} />
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <label className="mr-1 flex items-center gap-2 text-12 text-secondary">
-          {t(`${I18N}.detail.colored_toggle`)}
-          <ToggleSwitch
-            value={dictionary.is_colored}
-            // 失败时 root 已 toast，开关跟着 store 里的值回弹
-            onChange={(isColored) => void onToggleColored(isColored).catch(() => undefined)}
-            disabled={!canEdit}
-            size="sm"
-          />
-        </label>
-        {canEdit && (
-          <>
-            <button
-              type="button"
-              onClick={onEdit}
-              className={ICON_BUTTON}
-              aria-label={t(`${I18N}.header.edit`)}
-              title={t(`${I18N}.header.edit`)}
-            >
-              <Pencil className="size-3.5" />
-            </button>
-            <CustomMenu
-              customButton={
-                <span className={ICON_BUTTON} title={t(`${I18N}.header.more`)}>
-                  <MoreHorizontal className="size-4" />
-                </span>
-              }
-              placement="bottom-end"
-            >
-              <CustomMenu.MenuItem disabled={Boolean(deleteBlockedReason)} onClick={onDelete}>
-                <Tooltip disabled={!deleteBlockedReason} tooltipContent={deleteBlockedReason ?? ""} position="left">
-                  <span className="flex items-center gap-2 text-danger-primary">
-                    <Trash2 className="size-3.5" />
-                    {t(`${I18N}.detail.delete`)}
+    <header className="flex shrink-0 flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <h2 className="truncate text-20 leading-7 font-semibold text-primary">{dictionary.name}</h2>
+          <DictionaryTypeBadge dictionary={dictionary} />
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <label className="mr-2 flex items-center gap-2 text-13 text-secondary">
+            {t(`${I18N}.detail.colored_toggle`)}
+            <ToggleSwitch
+              value={dictionary.is_colored}
+              // 失败时 root 已 toast，开关跟着 store 里的值回弹
+              onChange={(isColored) => void onToggleColored(isColored).catch(() => undefined)}
+              disabled={!canEdit || disabled}
+              size="sm"
+            />
+          </label>
+          {canEdit && (
+            <>
+              <Button variant="secondary" size="xl" className="px-3" onClick={onEdit} disabled={disabled}>
+                {t("edit")}
+              </Button>
+              {!dictionary.is_system && (
+                <Tooltip disabled={!deleteBlockedReason} tooltipContent={deleteBlockedReason ?? ""} position="bottom">
+                  <span className="inline-flex">
+                    <Button
+                      variant="secondary"
+                      size="xl"
+                      className="px-3 text-danger-primary"
+                      onClick={onDelete}
+                      disabled={disabled || Boolean(deleteBlockedReason)}
+                    >
+                      {t("delete")}
+                    </Button>
                   </span>
                 </Tooltip>
-              </CustomMenu.MenuItem>
-            </CustomMenu>
-          </>
-        )}
+              )}
+            </>
+          )}
+        </div>
       </div>
+      <DictionaryFieldUsage fields={fieldUsage} />
     </header>
   );
 }
