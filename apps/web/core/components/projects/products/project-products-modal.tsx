@@ -1,5 +1,6 @@
 /**
  * 「关联产品」弹窗：左侧产品表格（按名称 / 开发编号搜索、按项目代号筛选），右侧已选产品栏。
+ * 产品集也在这里关联：产品集是组头行，集内产品挂在下面，勾产品集不联动集内产品。
  *
  * 这一步是整条链路的入口：需求来自产品，项目必须先关联产品，候选池才有东西。
  * 候选项是当前用户看得见的工作区产品；后端会再校验可见性与同工作区。
@@ -12,7 +13,7 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { TProduct, TProductProject } from "@plane/types";
+import type { TProduct, TProductProject, TProductSet } from "@plane/types";
 import { EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import type { TProductPickItem, TProductPickState } from "./picker-items";
 import { buildLinkOnlyItems, buildProductPickItems, getProductPickState } from "./picker-items";
@@ -24,8 +25,10 @@ type TProps = {
   isOpen: boolean;
   /** 工作区里当前用户可见的产品 */
   products: TProduct[];
+  /** 工作区里当前用户可见的产品集 */
+  productSets: TProductSet[];
   isProductsLoading: boolean;
-  /** 本项目已关联的产品 */
+  /** 本项目已关联的产品与产品集 */
   links: TProductProject[];
   /** 本项目的项目代号；没填时为空串，此时默认不筛选 */
   projectCode: string;
@@ -51,7 +54,8 @@ const EmptyBlock = ({ title, description, action }: { title: string; description
 );
 
 export const ProjectProductsModal = (props: TProps) => {
-  const { isOpen, products, isProductsLoading, links, projectCode, isSubmitting, handleClose, onSubmit } = props;
+  const { isOpen, products, productSets, isProductsLoading, links, projectCode, isSubmitting, handleClose, onSubmit } =
+    props;
   const { t } = useTranslation();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -69,8 +73,18 @@ export const ProjectProductsModal = (props: TProps) => {
   }, [isOpen, linkedIds, projectCode]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const items = useMemo(() => buildProductPickItems(products, links), [products, links]);
-  const linkOnlyItems = useMemo(() => buildLinkOnlyItems(products, links), [products, links]);
+  const items = useMemo(
+    () => buildProductPickItems(products, productSets, links),
+    [products, productSets, links]
+  );
+  const linkOnlyItems = useMemo(
+    () => buildLinkOnlyItems(products, productSets, links),
+    [products, productSets, links]
+  );
+  const setItemsById = useMemo(
+    () => new Map(items.filter((item) => item.isSet).map((item) => [item.id, item])),
+    [items]
+  );
 
   const codeCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -145,7 +159,14 @@ export const ProjectProductsModal = (props: TProps) => {
     }
     if (items.length === 0) return <EmptyBlock title={t("project_products.no_visible_products")} />;
     if (filteredItems.length > 0) {
-      return <ProjectProductsTable items={filteredItems} selectedIds={selectedSet} onToggle={toggle} />;
+      return (
+        <ProjectProductsTable
+          items={filteredItems}
+          setItemsById={setItemsById}
+          selectedIds={selectedSet}
+          onToggle={toggle}
+        />
+      );
     }
     // 代号下一个产品都没有：告诉用户别的代号下还有多少，并给一键看全部
     if (codeFilter !== null && !query) {

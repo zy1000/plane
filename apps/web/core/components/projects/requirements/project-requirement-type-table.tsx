@@ -78,6 +78,12 @@ import { useProgressiveRows } from "@/components/requirements/use-progressive-ro
 import { useRequirementAssetUploadByEntity } from "@/components/requirements/use-requirement-asset-upload";
 import { useRequirementRowAutosave } from "@/components/requirements/use-requirement-row-autosave";
 import { getSubformDropEdgeClass, moveFormRow, useSubformRowDnd } from "@/components/requirements/use-subform-row-dnd";
+import {
+  PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL,
+  PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH,
+  PROJECT_REQUIREMENT_ACTION_HEADER_CLASS,
+  ProjectRequirementActionCell,
+} from "./project-requirement-action-column";
 import { COLUMN_ICONS, COLUMN_LABEL_KEYS } from "./project-requirements-columns";
 
 /** 首屏先画多少行（按子表单展开后的 tr 数估），其余在 transition 里补齐 —— 同产品类型视图 */
@@ -100,6 +106,9 @@ type TProps = {
   selectedIds: string[];
   onToggleOne: (requirementId: string) => void;
   onToggleAll: () => void;
+  /** 行尾「操作」列的解除关联（先弹确认，由页面负责） */
+  onUnlink: (requirementId: string) => void;
+  isMutating?: boolean;
   /** 当前用户能改需求内容的产品 */
   editableProductIds: Set<string>;
   /** 存一行：打这一行所属产品的 bulk-save */
@@ -131,6 +140,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     selectedIds,
     onToggleOne,
     onToggleAll,
+    onUnlink,
+    isMutating,
     editableProductIds,
     onSaveRow,
     onOpenDetail,
@@ -201,6 +212,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
       field.children.length && showActionGutter ? sum + FORM_GUTTER_COLUMN_WIDTH + FORM_ROW_NUMBER_COLUMN_WIDTH : sum,
     0
   );
+  /** 行尾「操作」列（解除关联），与勾选同一个权限 */
+  const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
   const defaultNonTitleWidth =
     REQUIREMENT_GRID_COLUMN_WIDTH + // 编号
     (showModuleColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
@@ -213,7 +226,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     }, 0) +
     gutterWidth +
     (showIssuesColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
-    (showApprovalColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0);
+    (showApprovalColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
+    actionColumnWidth;
   const defaultTitleColumnWidth = resolveRequirementTitleColumnWidth(containerWidth, defaultNonTitleWidth);
   const columnSnapshot = useMemo(() => {
     const snapshot: Record<string, number> = {
@@ -244,7 +258,9 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
   const moduleWidth = showModuleColumn ? getWidth("module", REQUIREMENT_GRID_COLUMN_WIDTH) : 0;
   const titleColumnWidth = getWidth("title", defaultTitleColumnWidth);
   const tableWidth =
-    Object.entries(columnSnapshot).reduce((sum, [key, width]) => sum + getWidth(key, width), 0) + gutterWidth;
+    Object.entries(columnSnapshot).reduce((sum, [key, width]) => sum + getWidth(key, width), 0) +
+    gutterWidth +
+    actionColumnWidth;
   const moduleStickyLeft = displayIdWidth;
   const titleStickyLeft = displayIdWidth + moduleWidth;
 
@@ -374,6 +390,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       onChange={() => onToggleOne(key)}
                       ariaLabel={t("requirement_grid.data.select_row")}
                       hoverGroup="requirement"
+                      forceVisible
                     />
                   )}
                 </td>
@@ -680,6 +697,15 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   <RequirementApprovalCell requirement={requirement} />
                 </td>
               )}
+              {isFirstRow && canManage && (
+                <ProjectRequirementActionCell
+                  rowSpan={totalRows}
+                  cellClassName={cn(REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass)}
+                  rowClassName={rowStateClass}
+                  disabled={isMutating}
+                  onUnlink={() => onUnlink(key)}
+                />
+              )}
             </tr>
           );
         })}
@@ -716,6 +742,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
           })}
           {showIssuesColumn && <col style={{ width: getWidth("issues", REQUIREMENT_GRID_COLUMN_WIDTH) }} />}
           {showApprovalColumn && <col style={{ width: getWidth("approval", REQUIREMENT_GRID_COLUMN_WIDTH) }} />}
+          {canManage && <col style={{ width: actionColumnWidth }} />}
         </colgroup>
         <RequirementGridHeader
           rootFields={visibleRootFields}
@@ -745,7 +772,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       onChange={onToggleAll}
                       ariaLabel={t("requirement_grid.data.select_all")}
                       hoverGroup="header"
-                      forceVisible={selectedIds.length > 0}
+                      forceVisible
                     />
                   )}
                 </>
@@ -829,6 +856,15 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                     className: REQUIREMENT_GRID_HEADER_CELL_CLASS,
                     content: <RequirementGridHeaderLabel icon={COLUMN_ICONS.approval} label={t(COLUMN_LABEL_KEYS.approval ?? "")} />,
                     onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("approval", columnSnapshot, event),
+                  },
+                ]
+              : []),
+            ...(canManage
+              ? [
+                  {
+                    key: "actions",
+                    className: cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, PROJECT_REQUIREMENT_ACTION_HEADER_CLASS),
+                    content: <RequirementGridHeaderLabel label={PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL} />,
                   },
                 ]
               : []),

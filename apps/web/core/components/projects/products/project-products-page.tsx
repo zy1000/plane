@@ -6,7 +6,10 @@
  * 每行带上本项目从该产品引了多少需求、交付到哪 —— 与产品侧「关联项目」表对称。
  *
  * 关联/解除都走 useProjectProducts；解除时若该产品下还有需求关联在本项目，后端 409。
- * 「创建产品」复用工作区的产品弹窗：建成后自动关联到本项目，关联失败只提示、不回滚产品。
+ * 产品集与产品在同一个「关联产品」弹窗里勾选（后端是同一个关联接口），勾产品集不联动集内产品。
+ * 这里只能创建产品集，不能创建产品：产品由简道云同步而来，在这里建的产品没有远端绑定，
+ * 以后远端建了同开发编号的产品，同步会把本地这条改名让位、另建一条，造成重复。
+ * 产品集建成后自动关联到本项目，关联失败只提示、不回滚。
  */
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -18,17 +21,16 @@ import {
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { Button, getButtonStyling } from "@plane/propel/button";
+import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TProduct, TProductProject } from "@plane/types";
+import type { TProductProject } from "@plane/types";
 import { AlertModalCore, CustomMenu, Header, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
-import { ProductModalCore } from "@/components/products/modal";
 import { ProductSetModalCore } from "@/components/products/sets/product-set-modal";
 import { ProductKindIcon, ProductSetTreeGuide, buildProductSetTree } from "@/components/products/sets/product-set-tree";
 import {
@@ -48,36 +50,7 @@ import { useProject } from "@/hooks/store/use-project";
 import { useProductSets } from "@/hooks/store/use-product-sets";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
 import { useUserPermissions } from "@/hooks/store/user";
-import { LinkProductSetsModal } from "./link-product-sets-modal";
 import { ProjectProductsModal } from "./project-products-modal";
-
-/** 页头的「创建 ▾」「关联 ▾」：按钮样式的下拉，选项是产品 / 产品集各一项 */
-const ProductKindMenu = (props: {
-  label: string;
-  variant: "primary" | "secondary";
-  items: { isSet: boolean; label: string; onClick: () => void }[];
-}) => (
-  <CustomMenu
-    placement="bottom-end"
-    closeOnSelect
-    customButtonClassName={getButtonStyling(props.variant, "lg")}
-    customButton={
-      <>
-        {props.label}
-        <ChevronDown className="size-3.5" />
-      </>
-    }
-  >
-    {props.items.map((item) => (
-      <CustomMenu.MenuItem key={item.label} onClick={item.onClick}>
-        <span className="flex items-center gap-2">
-          <ProductKindIcon isSet={item.isSet} size="sm" />
-          {item.label}
-        </span>
-      </CustomMenu.MenuItem>
-    ))}
-  </CustomMenu>
-);
 
 export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { t } = useTranslation();
@@ -95,8 +68,8 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     project
   );
   const canManage = allowProjectPermissionKeys([PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY], slug, project);
-  // 建产品是工作区级动作（workspace.product.create，与产品列表页同一条判定）；建完要挂到本项目，所以还得有关联权限
-  const canCreateProduct =
+  // 建产品集与建产品同一条工作区权限（workspace.product.create）；建完要挂到本项目，所以还得有关联权限
+  const canCreateProductSet =
     canManage && allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], slug);
 
   const {
@@ -107,13 +80,16 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     fetchProducts: refreshLinks,
     updateProducts,
   } = useProjectProducts({ workspaceSlug: slug || undefined, projectId: project || undefined });
-  // 关联弹窗的候选项 = 当前用户可见的工作区产品。没有管理权限就不拉这份列表。
-  // 创建产品也走这个 hook：新产品会进同一份列表，关联弹窗里立刻可见
-  const { products, isLoading: isProductsLoading, createProduct } = useProducts(canManage ? slug : undefined);
+  // 关联弹窗的候选项 = 当前用户可见的工作区产品 + 产品集。没有管理权限就不拉这两份列表。
+  const { products, isLoading: isProductsLoading } = useProducts(canManage ? slug : undefined);
 
   // 项目也可以关联产品集（后端是 is_set 的产品，走同一个关联接口）
-  // 创建产品集也走这个 hook：建完它会重拉列表，关联产品集弹窗里立刻可见
-  const { productSets, createProductSet } = useProductSets(canManage ? slug : undefined);
+  // 创建产品集也走这个 hook：建完它会重拉列表，关联弹窗里立刻可见
+  const {
+    productSets,
+    isLoading: isProductSetsLoading,
+    createProductSet,
+  } = useProductSets(canManage ? slug : undefined);
   const [collapsedSetIds, setCollapsedSetIds] = useState<Set<string>>(() => new Set());
   const toggleSet = (setId: string) =>
     setCollapsedSetIds((current) => {
@@ -147,16 +123,13 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     ]),
     ...linkTree.standalone.map((link) => ({ link, kind: "product" as const, isLast: false, childCount: 0 })),
   ];
-  const [isSetModalOpen, setIsSetModalOpen] = useState(false);
-
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   /** 行级解除关联的二次确认对象。确认框里展示产品名，避免解错行 */
   const [pendingUnlink, setPendingUnlink] = useState<TProductProject | null>(null);
 
   const projectDetail = project ? getProjectById(project) : undefined;
-  /** 创建产品 / 产品集时默认选中本项目代号；项目没填代号就留空让用户自己选 */
+  /** 创建产品集时默认选中本项目代号；项目没填代号就留空让用户自己选 */
   const projectCode = projectDetail?.code?.trim() || undefined;
   const pageTitle = projectDetail?.name
     ? `${projectDetail.name} - ${t("project_products.title")}`
@@ -194,22 +167,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
   };
 
   /**
-   * 新建的产品挂到本项目。产品此时已经落库，关联失败不能回滚、也不该让弹窗报「创建失败」，
-   * 所以这里自己兜错并提示用户去「关联产品」里手动补；成功提示由产品弹窗统一给
+   * 新建的产品集挂到本项目。产品集此时已经落库，关联失败不能回滚、也不该让弹窗报「创建失败」，
+   * 所以这里自己兜错并提示用户去「关联产品集」里手动补；成功提示由产品集弹窗统一给
    */
-  const handleProductCreated = async (createdProduct: TProduct) => {
-    try {
-      await updateProducts({ products: [createdProduct.id] });
-    } catch {
-      setToast({
-        type: TOAST_TYPE.WARNING,
-        title: t("project_products.create_link_failed_title"),
-        message: t("project_products.create_link_failed"),
-      });
-    }
-  };
-
-  /** 同 handleProductCreated：产品集已经落库，关联失败只提示去「关联产品集」里手动补 */
   const handleProductSetCreated = async (productSetId: string) => {
     try {
       await updateProducts({ products: [productSetId] });
@@ -263,25 +223,15 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
             </Header.LeftItem>
             {canManage && (
               <Header.RightItem>
-                {/* 产品、产品集各一组「创建 / 关联」，收成两个下拉；建产品集与建产品同一条权限 */}
-                {canCreateProduct && (
-                  <ProductKindMenu
-                    label={t("project_products.create_menu")}
-                    variant="primary"
-                    items={[
-                      { isSet: false, label: t("workspace_products.create_product"), onClick: () => setIsCreateOpen(true) },
-                      { isSet: true, label: t("workspace_product_sets.create"), onClick: () => setIsCreateSetOpen(true) },
-                    ]}
-                  />
+                {/* 关联（产品 / 产品集同一个弹窗）是主操作；只能建产品集，产品来自简道云同步 */}
+                <Button variant="primary" size="lg" onClick={() => setIsModalOpen(true)}>
+                  {t("project_products.link")}
+                </Button>
+                {canCreateProductSet && (
+                  <Button variant="secondary" size="lg" onClick={() => setIsCreateSetOpen(true)}>
+                    {t("workspace_product_sets.create")}
+                  </Button>
                 )}
-                <ProductKindMenu
-                  label={t("project_products.link_menu")}
-                  variant={canCreateProduct ? "secondary" : "primary"}
-                  items={[
-                    { isSet: false, label: t("project_products.link"), onClick: () => setIsModalOpen(true) },
-                    { isSet: true, label: t("project_products.sets.link"), onClick: () => setIsSetModalOpen(true) },
-                  ]}
-                />
               </Header.RightItem>
             )}
           </Header>
@@ -478,9 +428,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
         <ProjectProductsModal
           isOpen={isModalOpen}
           products={products}
-          isProductsLoading={isProductsLoading}
-          // 产品集另有「关联产品集」弹窗，这里只管产品
-          links={productLinks}
+          productSets={productSets}
+          isProductsLoading={isProductsLoading || isProductSetsLoading}
+          links={links}
           projectCode={projectDetail?.code?.trim() ?? ""}
           isSubmitting={isMutating}
           handleClose={() => setIsModalOpen(false)}
@@ -488,43 +438,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
         />
       )}
 
-      {canManage && (
-        <LinkProductSetsModal
-          isOpen={isSetModalOpen}
-          productSets={productSets}
-          linkedIds={new Set(setLinks.map((link) => link.product))}
-          linkedProductIds={new Set(productLinks.map((link) => link.product))}
-          projectCode={projectDetail?.code?.trim() ?? ""}
-          isSubmitting={isMutating}
-          handleClose={() => setIsSetModalOpen(false)}
-          onSubmit={(productSetIds) => {
-            void (async () => {
-              try {
-                await updateProducts({ products: productSetIds });
-                setIsSetModalOpen(false);
-                setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_products.sets.toast_linked") });
-              } catch (error) {
-                notifyLinkError(error);
-              }
-            })();
-          }}
-        />
-      )}
-
-      {canCreateProduct && (
-        <ProductModalCore
-          workspaceSlug={slug}
-          modal={{ isOpen: isCreateOpen, mode: "create", product: null }}
-          createProduct={createProduct}
-          closeProductModal={() => setIsCreateOpen(false)}
-          onCreated={handleProductCreated}
-          headerContext={projectChip}
-          footerNote={createdNote}
-          projectCode={projectCode}
-        />
-      )}
-
-      {canCreateProduct && (
+      {canCreateProductSet && (
         <ProductSetModalCore
           workspaceSlug={slug}
           isOpen={isCreateSetOpen}

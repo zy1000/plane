@@ -4199,23 +4199,16 @@ export default {
   /** Project "Products" page (/projects/:id/products): linked products and their delivery progress */
   project_products: {
     sets: {
-      link: "Link product sets",
-      link_action: "Link",
-      no_candidates: "No product sets available to link",
-      no_candidates_in_code: "No product sets available to link under project code \"{code}\"",
       group_sets: "Product sets",
       group_products: "Products",
       result_count: "{sets} product sets and {products} products linked",
-      toast_linked: "Product sets linked",
       create_link_failed_title: "Product set created, but not linked to this project",
-      create_link_failed: "Link it manually via “Link product sets”.",
-      member_linked: "Linked",
+      create_link_failed: "Link it manually via “Link products”.",
     },
     no_visible_products: "No product in this workspace is visible to you",
     title: "Products",
     link: "Link products",
-    create_menu: "Create",
-    link_menu: "Link",
+    set_only_hint: "Set only, not its products",
     unlink: "Unlink",
     columns: {
       product: "Product",
@@ -4294,8 +4287,6 @@ export default {
     create_modal: {
       footer_note: "Linked to this project automatically after creation",
     },
-    create_link_failed_title: "Product created, but not linked to this project",
-    create_link_failed: "Link it manually via “Link products”.",
   },
   project_overview: {
     title: "Project overview",

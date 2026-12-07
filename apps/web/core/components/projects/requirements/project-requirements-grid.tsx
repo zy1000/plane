@@ -68,6 +68,12 @@ import {
   RequirementListPriority,
 } from "@/components/requirements/requirement-list-cells";
 import { ProjectRequirementDisplayProperties } from "./project-requirement-display-properties";
+import {
+  PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL,
+  PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH,
+  PROJECT_REQUIREMENT_ACTION_HEADER_CLASS,
+  ProjectRequirementActionCell,
+} from "./project-requirement-action-column";
 import { ProjectRequirementTypeTable } from "./project-requirement-type-table";
 import { useProjectRequirementTypeColumns } from "./use-project-requirement-type-columns";
 import {
@@ -311,6 +317,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
   const defaultDisplayIdWidth = isDisplayIdVisible ? defaultColumnWidth("display_id") : 0;
   const defaultModuleWidth = isModuleVisible ? defaultColumnWidth("module") : 0;
   const showSelectColumn = canManage;
+  /** 行尾「操作」列（解除关联），与勾选同一个权限 */
+  const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
   const selectHost = !showSelectColumn
     ? null
     : isDisplayIdVisible
@@ -320,7 +328,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
         : "title";
   const defaultTitleColumnWidth = resolveRequirementTitleColumnWidth(
     containerWidth,
-    defaultPropertyColumnsWidth + defaultDisplayIdWidth + defaultModuleWidth
+    defaultPropertyColumnsWidth + defaultDisplayIdWidth + defaultModuleWidth + actionColumnWidth
   );
   const columnSnapshot = useMemo(() => {
     const snapshot: Record<string, number> = { title: defaultTitleColumnWidth };
@@ -346,7 +354,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     (total, key) => total + getWidth(key, defaultColumnWidth(key)),
     0
   );
-  const tableWidth = displayIdWidth + moduleWidth + titleColumnWidth + propertyColumnsWidth;
+  const tableWidth = displayIdWidth + moduleWidth + titleColumnWidth + propertyColumnsWidth + actionColumnWidth;
   const displayIdStickyLeft = 0;
   // 模块列插在编号与标题之间，左固定簇 offset 逐列累加
   const moduleStickyLeft = displayIdWidth;
@@ -391,7 +399,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
       onChange={onChange}
       ariaLabel={t("requirement_grid.data.select_row")}
       hoverGroup={hoverGroup}
-      forceVisible={hoverGroup === "header" && selectedIds.length > 0}
+      // 常显：解除关联靠勾选，悬停才出现的话根本找不到
+      forceVisible
     />
   );
 
@@ -618,6 +627,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             selectedIds={selectedIds}
             onToggleOne={toggleOne}
             onToggleAll={toggleAll}
+            isMutating={isMutating}
+            onUnlink={(requirementId) => onUnlink([requirementId])}
             editableProductIds={onSaveRow ? editableProductIds : EMPTY_PRODUCT_IDS}
             onSaveRow={onSaveRow ?? rejectSaveRow}
             onOpenDetail={onOpenDetail}
@@ -632,6 +643,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               {propertyColumns.map((key) => (
                 <col key={key} style={{ width: getWidth(key, defaultColumnWidth(key)) }} />
               ))}
+              {canManage && <col style={{ width: actionColumnWidth }} />}
             </colgroup>
             <thead className="sticky top-0 z-[12] text-13 font-medium">
               <tr>
@@ -742,6 +754,14 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                     <RequirementGridColumnResizer onMouseDown={(event) => startResize(key, columnSnapshot, event)} />
                   </th>
                 ))}
+                {canManage && (
+                  <th
+                    className={cn(REQUIREMENT_LIST_HEADER_CELL_CLASS, PROJECT_REQUIREMENT_ACTION_HEADER_CLASS)}
+                    style={{ width: actionColumnWidth }}
+                  >
+                    <RequirementListHeaderLabel label={PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL} />
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -868,6 +888,18 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         {renderCell(key, requirement)}
                       </td>
                     ))}
+                    {canManage && (
+                      <ProjectRequirementActionCell
+                        cellClassName={REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS}
+                        rowClassName={
+                          isSelected
+                            ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
+                            : "group-hover/requirement:bg-layer-transparent-hover"
+                        }
+                        disabled={isMutating}
+                        onUnlink={() => onUnlink([requirement.id])}
+                      />
+                    )}
                   </tr>
                 );
               })}

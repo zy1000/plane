@@ -1,5 +1,5 @@
 /**
- * 关联产品弹窗右侧的「已选产品」栏：本次新增 / 已关联 / 将解除 三组。
+ * 关联产品弹窗右侧的「已选产品」栏：本次新增 / 已关联 / 将解除 三组（产品集和产品混排，图标区分）。
  * 表格默认按本项目代号筛选，代号不同的已关联产品在表格里看不到，在这里仍然看得见、能移除或撤销。
  */
 import type { ReactNode } from "react";
@@ -8,6 +8,7 @@ import { useTranslation } from "@plane/i18n";
 import { CloseIcon } from "@plane/propel/icons";
 import { Tooltip } from "@plane/propel/tooltip";
 import { cn } from "@plane/utils";
+import { ProductKindIcon } from "@/components/products/sets/product-set-tree";
 import type { TProductPickItem, TProductPickState } from "./picker-items";
 import { ProductPickTile } from "./project-products-table";
 
@@ -54,7 +55,11 @@ const RailItem = ({ item, state, onToggle }: TRailEntry & { onToggle: (productId
   return (
     <div className="flex min-h-13 items-center gap-2.5">
       <span className={cn(isRemoved && "opacity-50 grayscale")}>
-        <ProductPickTile logoProps={item.logoProps} size="sm" />
+        {item.isSet ? (
+          <ProductKindIcon isSet logoProps={item.logoProps} className="size-7 rounded-md" iconClassName="size-4" />
+        ) : (
+          <ProductPickTile logoProps={item.logoProps} size="sm" />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span

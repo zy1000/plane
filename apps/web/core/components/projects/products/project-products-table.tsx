@@ -1,6 +1,7 @@
 /**
  * 关联产品弹窗左侧的产品表格：勾选 / 产品 / 项目代号 / 开发编号 / 状态。
  * 整行可点；状态列直接写出这次会发生什么（新增 / 将解除），已有需求引用的已关联产品锁住不能取消。
+ * 产品集是组头行，集内产品挂在下面；组头也能勾，勾的只是产品集本身，不联动集内产品。
  */
 import { Lock, Package } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
@@ -71,9 +72,11 @@ type TRowProps = {
   onToggle: (productId: string) => void;
   /** 挂在产品集下面的子行：左侧缩进并画连线 */
   child?: { isLast: boolean };
+  /** 产品集行下面挂着集内产品：不画分隔线，并注明勾选不含集内产品 */
+  hasChildren?: boolean;
 };
 
-const ProjectProductsTableRow = ({ item, isSelected, onToggle, child }: TRowProps) => {
+const ProjectProductsTableRow = ({ item, isSelected, onToggle, child, hasChildren = false }: TRowProps) => {
   const { t } = useTranslation();
   const state = getProductPickState(item, isSelected);
   const isLocked = state === "locked";
@@ -92,7 +95,7 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child }: TRowProp
       className={cn(
         ROW_GRID,
         "relative h-14 w-full border-b text-left transition-colors",
-        child && !child.isLast ? "border-transparent" : "border-subtle",
+        (child && !child.isLast) || hasChildren ? "border-transparent" : "border-subtle",
         isLocked && "cursor-default bg-accent-primary/5",
         (state === "linked" || state === "new") && "bg-accent-primary/5 hover:bg-accent-primary/10",
         state === "remove" && "bg-danger-subtle",
@@ -105,10 +108,22 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child }: TRowProp
       </span>
       <span className={cn("flex min-w-0 items-center gap-2.5", child && "pl-7")}>
         {child && <ProductSetTreeGuide left={59} isLast={child.isLast} />}
-        <ProductPickTile logoProps={item.logoProps} />
+        {item.isSet ? (
+          <ProductKindIcon
+            isSet
+            logoProps={item.logoProps}
+            className="size-7.5 rounded-lg"
+            iconClassName="size-4"
+          />
+        ) : (
+          <ProductPickTile logoProps={item.logoProps} />
+        )}
         <span className="truncate text-14 font-medium text-primary" title={title}>
           {title}
         </span>
+        {hasChildren && (
+          <span className="shrink-0 text-12 text-tertiary">{t("project_products.set_only_hint")}</span>
+        )}
       </span>
       <span className="truncate text-13 text-secondary" title={item.code || undefined}>
         {item.code || "—"}
@@ -135,39 +150,56 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child }: TRowProp
 
 type TPickBlock =
   | { kind: "product"; item: TProductPickItem }
-  | { kind: "set"; set: NonNullable<TProductPickItem["productSet"]>; items: TProductPickItem[] };
+  | {
+      kind: "set";
+      set: NonNullable<TProductPickItem["productSet"]>;
+      /** 产品集本身的候选项；当前用户看不见这个产品集时没有，组头只做展示、不能勾 */
+      setItem: TProductPickItem | undefined;
+      items: TProductPickItem[];
+    };
 
 /**
- * 同一产品集的产品收成一块，挂在产品集组头下面（产品集本身另有「关联产品集」弹窗，这里不能勾）。
- * 块出现在组内第一个产品原本的位置，所以「已关联的排前面」的顺序大体不变
+ * 同一产品集的产品收成一块，挂在产品集组头下面。块出现在产品集或组内第一个产品原本的位置，
+ * 所以「已关联的排前面」的顺序大体不变。组头用 setItemsById 取：产品集自己被搜索 / 代号筛掉、
+ * 但集内产品还在时，组头照样能勾
  */
-const buildPickBlocks = (items: TProductPickItem[]): TPickBlock[] => {
+const buildPickBlocks = (
+  items: TProductPickItem[],
+  setItemsById: ReadonlyMap<string, TProductPickItem>
+): TPickBlock[] => {
   const blocks: TPickBlock[] = [];
   const setBlocks = new Map<string, Extract<TPickBlock, { kind: "set" }>>();
+  const getSetBlock = (set: NonNullable<TProductPickItem["productSet"]>) => {
+    let block = setBlocks.get(set.id);
+    if (!block) {
+      block = { kind: "set", set, setItem: setItemsById.get(set.id), items: [] };
+      setBlocks.set(set.id, block);
+      blocks.push(block);
+    }
+    return block;
+  };
   for (const item of items) {
-    if (!item.productSet) {
+    if (item.isSet) {
+      const block = getSetBlock({ id: item.id, name: item.name, identifier: item.identifier });
+      block.setItem ??= item;
+    } else if (item.productSet) {
+      getSetBlock(item.productSet).items.push(item);
+    } else {
       blocks.push({ kind: "product", item });
-      continue;
     }
-    const existing = setBlocks.get(item.productSet.id);
-    if (existing) {
-      existing.items.push(item);
-      continue;
-    }
-    const block = { kind: "set" as const, set: item.productSet, items: [item] };
-    setBlocks.set(item.productSet.id, block);
-    blocks.push(block);
   }
   return blocks;
 };
 
 type TProps = {
   items: TProductPickItem[];
+  /** 全部可见产品集的候选项（不受搜索 / 筛选影响），给组头用 */
+  setItemsById: ReadonlyMap<string, TProductPickItem>;
   selectedIds: Set<string>;
   onToggle: (productId: string) => void;
 };
 
-export const ProjectProductsTable = ({ items, selectedIds, onToggle }: TProps) => {
+export const ProjectProductsTable = ({ items, setItemsById, selectedIds, onToggle }: TProps) => {
   const { t } = useTranslation();
 
   return (
@@ -184,7 +216,7 @@ export const ProjectProductsTable = ({ items, selectedIds, onToggle }: TProps) =
         <span>{t("project_products.columns.identifier")}</span>
         <span>{t("project_products.columns.status")}</span>
       </div>
-      {buildPickBlocks(items).map((block) =>
+      {buildPickBlocks(items, setItemsById).map((block) =>
         block.kind === "product" ? (
           <ProjectProductsTableRow
             key={block.item.id}
@@ -194,16 +226,25 @@ export const ProjectProductsTable = ({ items, selectedIds, onToggle }: TProps) =
           />
         ) : (
           <div key={`set-${block.set.id}`}>
-            <div className={cn(ROW_GRID, "h-11 bg-layer-1/60 text-13")}>
-              <span />
-              <span className="flex min-w-0 items-center gap-2.5">
-                <ProductKindIcon isSet className="size-7.5 rounded-lg" iconClassName="size-4" />
-                <span className="truncate font-medium text-primary">{block.set.name}</span>
-                {block.set.identifier && (
-                  <span className="shrink-0 font-mono text-12 text-tertiary">{block.set.identifier}</span>
-                )}
-              </span>
-            </div>
+            {block.setItem ? (
+              <ProjectProductsTableRow
+                item={block.setItem}
+                isSelected={selectedIds.has(block.setItem.id)}
+                onToggle={onToggle}
+                hasChildren={block.items.length > 0}
+              />
+            ) : (
+              <div className={cn(ROW_GRID, "h-11 bg-layer-1/60 text-13")}>
+                <span />
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <ProductKindIcon isSet className="size-7.5 rounded-lg" iconClassName="size-4" />
+                  <span className="truncate font-medium text-primary">{block.set.name}</span>
+                  {block.set.identifier && (
+                    <span className="shrink-0 font-mono text-12 text-tertiary">{block.set.identifier}</span>
+                  )}
+                </span>
+              </div>
+            )}
             {block.items.map((item, index) => (
               <ProjectProductsTableRow
                 key={item.id}

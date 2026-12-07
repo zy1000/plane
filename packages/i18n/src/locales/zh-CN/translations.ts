@@ -4397,23 +4397,16 @@ export default {
   /** 项目「产品」页（/projects/:id/products）：本项目关联的产品及其需求交付进度 */
   project_products: {
     sets: {
-      link: "关联产品集",
-      link_action: "关联",
-      no_candidates: "没有可关联的产品集",
-      no_candidates_in_code: "项目代号「{code}」下没有可关联的产品集",
       group_sets: "产品集",
       group_products: "产品",
       result_count: "已关联 {sets} 个产品集、{products} 个产品",
-      toast_linked: "产品集已关联",
       create_link_failed_title: "产品集已创建，但未关联到本项目",
-      create_link_failed: "请通过「关联产品集」手动关联。",
-      member_linked: "已关联",
+      create_link_failed: "请通过「关联产品」手动关联。",
     },
     no_visible_products: "当前工作区没有你可见的产品",
     title: "产品",
     link: "关联产品",
-    create_menu: "创建",
-    link_menu: "关联",
+    set_only_hint: "仅关联产品集",
     unlink: "解除关联",
     columns: {
       product: "产品",
@@ -4489,8 +4482,6 @@ export default {
     create_modal: {
       footer_note: "创建后会自动关联到本项目",
     },
-    create_link_failed_title: "产品已创建，但未关联到本项目",
-    create_link_failed: "请通过「关联产品」手动关联。",
   },
   project_overview: {
     title: "项目概览",
