@@ -36,8 +36,11 @@
       用例编号不变。
     - 类型按名称对应目标项目可用的类型（对不上依次按系统类型标识、类型分类、项目默认类型）；
       状态按名称对应该类型的状态（对不上按状态组）；自定义字段按「名称 + 字段类型」对应，
-      对不上的值不导；标签按名称对应，目标项目没有就新建；阶段按名称对应，对不上置空；
+      对不上的值不导（字段在本环境改了名用 --field-map 指定，选项改了写法用 --value-map）；
+      标签按名称对应，目标项目没有就新建；阶段按名称对应，对不上置空；
       产品按开发编号 → 名称对应、产品模块按模块路径对应，对不上置空。
+      缺陷没有产品时补成清单第三列的产品（第三列空着就留空）。
+    - 某些类型的工作项不要：--skip-type 史诗（小网的类型名，可写多次），迭代成员、用例关联里引用它们的一并去掉。
     - 人员按邮箱对应；对不上的：创建人记为操作人，迭代负责人记为操作人，
       其余负责人 / 成员 / 执行人 / 评审人置空。
       两边邮箱只是域名不同时加 --email-domain security.kaifa.cn=kaifa.cn（可写多次）。
@@ -626,7 +629,9 @@ def unique_name(name, taken, suffix, max_length=255):
 
 
 class Importer:
-    def __init__(self, manifest, data, workspace, operator, plan, email_domains):
+    def __init__(
+        self, manifest, data, workspace, operator, plan, email_domains, field_names=None, value_map=None, skip_types=()
+    ):
         self.manifest = manifest
         self.data = data
         self.workspace = workspace
@@ -642,6 +647,11 @@ class Importer:
         self.user_map = {}
         self.unmatched_users = []
         self.email_domains = email_domains or {}
+        # 源字段名 -> 本环境字段名（--field-map）；(源字段名, 源选项) -> 本环境选项（--value-map）
+        self.field_names = field_names or {}
+        self.value_map = value_map or {}
+        # 这些类型（源环境类型名，--skip-type）的工作项不导
+        self.skip_types = set(skip_types or ())
         self.users_by_domain = []
         self.dropped_columns = {}
         self.lines = []
@@ -775,6 +785,7 @@ class Importer:
 
     def run(self):
         self.map_users()
+        self.drop_skipped_types()
         self.select_scope()
         if not (self.part_issue or self.part_test):
             self.say()
@@ -828,6 +839,31 @@ class Importer:
         # 项目、工作区 id 也会出现在内容里（如描述里的链接），一并改写
         self.idmap[self.manifest["workspace"]["id"]] = self.workspace_id
         self.idmap.update(self.target_of)
+
+    def drop_skipped_types(self):
+        """--skip-type：迁移清单里的项目中这些类型的工作项整条不导；迭代成员、用例关联等引用到它们的地方随之去掉。"""
+        if not self.skip_types:
+            return
+        types = self.source_rows("issue_types")
+        kept, skipped, skipped_ids = [], Counter(), set()
+        for row in self.data["issues"]:
+            name = (types.get(row.get("type_id")) or {}).get("name")
+            if name in self.skip_types and row["project_id"] in self.plan:
+                skipped[name] += 1
+                skipped_ids.add(row["id"])
+                continue
+            kept.append(row)
+        self.data = dict(self.data, issues=kept)
+        for name, count in skipped.items():
+            self.note(f"类型「{name}」的工作项按要求不导", count)
+        for table, label in (
+            ("cycle_issues", "迭代里的这些工作项"),
+            ("release_issues", "发布里的这些工作项"),
+            ("test_case_issues", "用例与这些工作项的关联"),
+        ):
+            count = sum(1 for row in self.data[table] if row["issue_id"] in skipped_ids)
+            if count:
+                self.note(f"{label}随之不导（类型 {'、'.join(sorted(skipped))}）", count)
 
     def select_scope(self):
         from plane.db.models import (
@@ -1170,10 +1206,11 @@ class Importer:
         match = None
         if source:
             signature = field_signature(source["field_type"], source.get("options"))
+            wanted = self.field_names.get(source["name"], source["name"])
             candidates = [
                 field
                 for field in fields
-                if field.name == source["name"]
+                if field.name == wanted
                 and field_signature(field.field_type, field.options) == signature
             ]
             match = next((f for f in candidates if f.is_active), None) or next(iter(candidates), None)
@@ -1351,6 +1388,7 @@ class Importer:
         type_counts = Counter()
         state_counts = Counter()
         defects_without_product = 0
+        filled_defects = Counter()
         for row in ordered:
             source_project = row["project_id"]
             project_id = self.target(source_project)
@@ -1376,6 +1414,11 @@ class Importer:
             module_id = self.target_product_module(product_id, row.get("product_module_id"))
             if row.get("product_module_id") and product_id and not module_id:
                 self.note("产品模块在本环境对应产品下找不到同一路径，已置空")
+            listed_product = self.plan[source_project][1]
+            if not product_id and category == "缺陷" and listed_product is not None:
+                # 新环境的缺陷要关联产品：没有产品的补成清单里给这个项目填的产品
+                product_id = str(listed_product.id)
+                filled_defects[listed_product.identifier] += 1
             if product_id:
                 self.with_product.append(self.idmap[row["id"]])
                 self.cached(("project_products", project_id), set).add(product_id)
@@ -1427,8 +1470,10 @@ class Importer:
             self.note(text, count)
         for text, count in state_counts.items():
             self.note(text, count)
+        for identifier, count in filled_defects.items():
+            self.note(f"缺陷没有产品，已补成清单里填的产品 {identifier}", count)
         if defects_without_product:
-            self.note("缺陷没有关联产品（新环境要求缺陷至少一个产品，编辑时需补）", defects_without_product)
+            self.note("缺陷没有产品、清单里也没填产品，产品留空（之后改产品栏时要求至少选一个）", defects_without_product)
 
         self.insert(Issue, issues)
         self.insert(IssueSequence, sequences)
@@ -1526,7 +1571,12 @@ class Importer:
                 continue
             if (row["issue_id"], field.id) in seen:
                 continue
+            source = self.source_rows("type_extra_fields").get(row["extra_field_id"]) or {}
+            if field.name != source.get("name"):
+                self.note(f"自定义字段「{source.get('name')}」的值导到本环境的「{field.name}」")
             value = row.get("value")
+            if field.field_type == "select":
+                value = self.select_value(source.get("name"), field, value)
             if field.field_type == "user":
                 # 人员字段存的是用户 id：本环境对不上的人去掉，免得留一个谁也不是的 id
                 users = value if isinstance(value, list) else ([value] if value else [])
@@ -1550,6 +1600,29 @@ class Importer:
                 )
             )
         self.insert(TypeExtraFieldValue, objects)
+
+    def select_value(self, source_name, field, value):
+        """选择字段的值：按 --value-map 换成本环境的写法；仍不在本环境选项里的记进报告（原样导入）。"""
+        items = value if isinstance(value, list) else ([] if value in (None, "") else [value])
+        mapped = []
+        for item in items:
+            new = self.value_map.get((source_name, item), item)
+            if new != item:
+                self.note(f"自定义字段「{source_name}」的值「{item}」→「{new}」")
+            mapped.append(new)
+        options = field.options if isinstance(field.options, dict) else {}
+        choices = options.get("choices")
+        if isinstance(choices, list):
+            allowed = {
+                (choice.get("key") if "key" in choice else choice.get("value")) if isinstance(choice, dict) else choice
+                for choice in choices
+            }
+            for item in mapped:
+                if item not in allowed:
+                    self.note(f"自定义字段「{field.name}」的值「{item}」不在本环境的选项里（原样导入）")
+        if isinstance(value, list):
+            return mapped
+        return mapped[0] if mapped else value
 
     # ---- 发布 / 迭代 ----
 
@@ -1926,13 +1999,22 @@ class Importer:
                 self.new_project_links.append((project, len(linked)))
 
     def finish(self):
-        from plane.db.models import TestCaseRepository
+        from plane.db.models import Issue, TestCaseRepository
         from plane.utils.issue_product import sync_links_from_primary
         from plane.utils.product_category import seed_repository_root_modules
         from plane.utils.qa import sync_plan_states
 
         # 工作项的产品：关联行与 Issue.product 镜像对齐（同单值写入路径，不写活动）
         sync_links_from_primary(self.with_product)
+        # 对齐时会把工作项的 updated_at 刷成当前时间，改回源环境的值
+        updated_at = {self.idmap[row["id"]]: row["updated_at"] for row in self.issues}
+        field = Issue._meta.get_field("updated_at")
+        with keep_timestamps(Issue):
+            Issue.all_objects.bulk_update(
+                [Issue(id=pk, updated_at=field.to_python(updated_at[pk])) for pk in self.with_product],
+                ["updated_at"],
+                batch_size=BATCH_SIZE,
+            )
         # 产品设了产品模板时，新用例库补上受控的一级模块（同名的根模块会被收编）
         for repository in TestCaseRepository.objects.filter(
             id__in=[self.idmap[pk] for pk in self.new_repository_ids]
@@ -2027,7 +2109,17 @@ def cmd_import(args):
     print("模式：" + ("落库" if args.commit else "预检（不写入，加 --commit 才落库）"))
     print()
 
-    importer = Importer(manifest, data, workspace, operator, plan, args.email_domain)
+    importer = Importer(
+        manifest,
+        data,
+        workspace,
+        operator,
+        plan,
+        args.email_domain,
+        args.field_map,
+        args.value_map,
+        args.skip_type,
+    )
     has_work = False
     try:
         with impersonate(operator), transaction.atomic():
@@ -2086,6 +2178,27 @@ def main():
         metavar="源域名=本环境域名",
         help="两边邮箱只差域名时用，如 security.kaifa.cn=kaifa.cn；可写多次",
     )
+    load.add_argument(
+        "--field-map",
+        action="append",
+        default=[],
+        metavar="源字段名=本环境字段名",
+        help="自定义字段在本环境换了名字时用，如 缺陷原因=缺陷来源（字段类型仍要一致）；可写多次",
+    )
+    load.add_argument(
+        "--value-map",
+        action="append",
+        default=[],
+        metavar="源字段名:源选项=本环境选项",
+        help="选择字段的选项在本环境换了写法时用，如 功能模块:其它=其他；可写多次",
+    )
+    load.add_argument(
+        "--skip-type",
+        action="append",
+        default=[],
+        metavar="源类型名",
+        help="这些类型（小网的类型名，如 史诗）的工作项不导；可写多次",
+    )
     load.add_argument("--number-map", help="输出工作项新旧编号对照（csv）")
     load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")
 
@@ -2102,6 +2215,22 @@ def main():
                 parser.error(f"--email-domain 要写成 源域名=本环境域名，收到的是：{item}")
             domains[source] = target
         args.email_domain = domains
+        fields = {}
+        for item in args.field_map:
+            source, _, target = (part.strip() for part in item.partition("="))
+            if not source or not target:
+                parser.error(f"--field-map 要写成 源字段名=本环境字段名，收到的是：{item}")
+            fields[source] = target
+        args.field_map = fields
+        values = {}
+        for item in args.value_map:
+            name, _, rest = item.replace("：", ":", 1).partition(":")
+            source, _, target = rest.partition("=")
+            name, source, target = name.strip(), source.strip(), target.strip()
+            if not name or not source or not target:
+                parser.error(f"--value-map 要写成 源字段名:源选项=本环境选项，收到的是：{item}")
+            values[(name, source)] = target
+        args.value_map = values
     bootstrap()
     {"export": cmd_export, "import": cmd_import}[args.command](args)
 
