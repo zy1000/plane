@@ -23,7 +23,7 @@ type Props = {
   placeholder?: string;
   searchPlaceholder?: string;
   disabled?: boolean;
-  /** 固定显示、不能去掉的标签（如每个项目成员都有的「项目成员」权限组） */
+  /** 固定显示、不能去掉的标签（如经角色获得的权限组），虚线框，hint 跟在名称后面说明来源 */
   fixedChips?: TChipOption[];
   /** 选中标签的配色：neutral 灰底（角色），accent 主色浅底（权限组） */
   tone?: "neutral" | "accent";
@@ -81,8 +81,16 @@ export function OptionMultiSelect(props: Props) {
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {fixedChips.map((chip) => (
-            <span key={chip.id} className="rounded-md border border-subtle bg-surface-1 px-2 py-0.5 text-13 text-secondary">
+            <span
+              key={chip.id}
+              title={chip.hint}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 text-13",
+                tone === "accent" ? "border-accent-subtle-1 text-accent-primary" : "border-subtle text-secondary"
+              )}
+            >
               {chip.label}
+              {chip.hint && <span className="text-12 text-tertiary">{chip.hint}</span>}
             </span>
           ))}
           {selected.map((option) => (

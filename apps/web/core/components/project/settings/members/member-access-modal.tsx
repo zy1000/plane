@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TJobRoleOption, TProjectPermissionGroup } from "@plane/types";
@@ -12,19 +12,20 @@ import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { ModalFieldLabel } from "@/components/common/form-modal";
 import { OptionMultiSelect } from "@/components/permission-groups";
 import { errorMessage } from "../permission-groups/shared";
-import { buildGroupOptions, buildJobRoleOptions } from "./helpers";
+import { buildGroupOptions, buildJobRoleOptions, getJobRoleGroups, jobRoleSourceText } from "./helpers";
 import type { TProjectMemberRow } from "./use-project-members-table";
 
 type Props = {
   row: TProjectMemberRow | null;
   groups: TProjectPermissionGroup[];
   jobRoles: TJobRoleOption[];
+  jobRoleMap: Map<string, { label: string }>;
   onClose: () => void;
   onSubmit: (row: TProjectMemberRow, data: { custom_role_ids: string[]; job_role_ids: string[] }) => Promise<void>;
 };
 
 /** 成员表「编辑」：整份替换这个人在本项目的角色与权限组 */
-export function ProjectMemberAccessModal({ row, groups, jobRoles, onClose, onSubmit }: Props) {
+export function ProjectMemberAccessModal({ row, groups, jobRoles, jobRoleMap, onClose, onSubmit }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [jobRoleIds, setJobRoleIds] = useState<string[]>([]);
   const [groupIds, setGroupIds] = useState<string[]>([]);
@@ -35,6 +36,20 @@ export function ProjectMemberAccessModal({ row, groups, jobRoles, onClose, onSub
     setJobRoleIds(row.jobRoleIds);
     setGroupIds(row.groupIds);
   }, [row]);
+
+  // 按弹窗里当前选的角色实时算：改了角色马上看得到权限组跟着变；已直接勾选 / 经团队拿到的不重复显示
+  const jobRoleChips = useMemo(
+    () =>
+      getJobRoleGroups(groups, jobRoleIds, [
+        ...groupIds,
+        ...(row?.inheritedSources.map((source) => source.role.id) ?? []),
+      ]).map(({ group, jobRoleIds: sourceIds }) => ({
+        id: group.id,
+        label: group.name,
+        hint: jobRoleSourceText(sourceIds, jobRoleMap),
+      })),
+    [groupIds, groups, jobRoleIds, jobRoleMap, row]
+  );
 
   const handleSubmit = async () => {
     if (!row) return;
@@ -70,11 +85,12 @@ export function ProjectMemberAccessModal({ row, groups, jobRoles, onClose, onSub
             />
           </div>
           <div>
-            <ModalFieldLabel note="决定能做什么">权限组</ModalFieldLabel>
+            <ModalFieldLabel note="决定能做什么；虚线标签是经角色获得的，随角色增减">权限组</ModalFieldLabel>
             <OptionMultiSelect
               options={buildGroupOptions(groups)}
               value={groupIds}
               onChange={setGroupIds}
+              fixedChips={jobRoleChips}
               tone="accent"
               placeholder="选择权限组"
               searchPlaceholder="搜索权限组"

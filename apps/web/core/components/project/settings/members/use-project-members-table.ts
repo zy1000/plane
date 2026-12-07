@@ -5,8 +5,10 @@
  */
 
 import { useMemo, useState } from "react";
-import type { IProjectRoleSource, IUserLite } from "@plane/types";
+import type { IProjectRoleSource, IUserLite, TProjectPermissionGroup } from "@plane/types";
 import { useMember } from "@/hooks/store/use-member";
+import type { TJobRoleGroup } from "./helpers";
+import { getJobRoleGroups } from "./helpers";
 
 export type TProjectMemberRow = {
   /** 项目成员行 id */
@@ -19,13 +21,16 @@ export type TProjectMemberRow = {
   groupIds: string[];
   /** 通过团队继承来的权限组 */
   inheritedSources: IProjectRoleSource[];
+  /** 经本项目角色获得的权限组（不含已直接分配 / 经团队拿到的） */
+  jobRoleGroups: TJobRoleGroup[];
 };
 
 /**
  * 项目成员表的行与筛选（搜索姓名 / 邮箱 / 工号，按角色、权限组过滤）。
- * 数据来自成员 store（fetchProjectMembers 已带 job_role_ids / custom_role_ids / role_sources）。
+ * 数据来自成员 store（fetchProjectMembers 已带 job_role_ids / custom_role_ids / role_sources）；
+ * 经角色获得的权限组由 ``groups``（项目权限组列表，带各组绑定的角色）按成员角色算出。
  */
-export const useProjectMembersTable = (projectId: string) => {
+export const useProjectMembersTable = (projectId: string, groups: TProjectPermissionGroup[]) => {
   const [query, setQuery] = useState("");
   const [jobRoleFilter, setJobRoleFilter] = useState<string[]>([]);
   const [groupFilter, setGroupFilter] = useState<string[]>([]);
@@ -45,14 +50,21 @@ export const useProjectMembersTable = (projectId: string) => {
         const details = getProjectMemberDetails(userId, projectId);
         const user = details?.member ?? getUserDetails(userId);
         if (!details?.id || !user) return null;
+        const jobRoleIds = details.job_role_ids ?? [];
+        const groupIds = details.custom_role_ids ?? [];
+        const inheritedSources = (details.role_sources ?? []).filter((source) => source.type === "group_role");
         return {
           membershipId: details.id,
           user,
           department: getUserDetails(userId)?.department ?? null,
           joinedAt: details.created_at ?? null,
-          jobRoleIds: details.job_role_ids ?? [],
-          groupIds: details.custom_role_ids ?? [],
-          inheritedSources: (details.role_sources ?? []).filter((source) => source.type === "group_role"),
+          jobRoleIds,
+          groupIds,
+          inheritedSources,
+          jobRoleGroups: getJobRoleGroups(groups, jobRoleIds, [
+            ...groupIds,
+            ...inheritedSources.map((source) => source.role.id),
+          ]),
         };
       })
       .filter((row): row is TProjectMemberRow => row !== null);
@@ -69,7 +81,11 @@ export const useProjectMembersTable = (projectId: string) => {
       }
       if (jobRoleFilter.length && !jobRoleFilter.some((id) => row.jobRoleIds.includes(id))) return false;
       if (groupFilter.length) {
-        const held = new Set([...row.groupIds, ...row.inheritedSources.map((source) => source.role.id)]);
+        const held = new Set([
+          ...row.groupIds,
+          ...row.inheritedSources.map((source) => source.role.id),
+          ...row.jobRoleGroups.map((item) => item.group.id),
+        ]);
         if (!groupFilter.some((id) => held.has(id))) return false;
       }
       return true;

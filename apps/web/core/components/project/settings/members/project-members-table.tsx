@@ -9,6 +9,7 @@ import type { TDataDictionaryItem, TProjectPermissionGroup } from "@plane/types"
 import { Avatar, Checkbox, CustomMenu } from "@plane/ui";
 import { cn, getFileURL, renderFormattedPayloadDate } from "@plane/utils";
 import { JobRoleTags } from "@/components/workspace/settings/permission-groups";
+import { jobRoleSourceText } from "./helpers";
 import type { TProjectMemberRow } from "./use-project-members-table";
 
 type Props = {
@@ -140,6 +141,15 @@ export const ProjectMembersTable = observer(function ProjectMembersTable(props: 
                             className={cn(CHIP, "border-dashed border-accent-subtle-1 text-accent-primary")}
                           >
                             {source.role.name}
+                          </span>
+                        ))}
+                        {row.jobRoleGroups.map(({ group, jobRoleIds }) => (
+                          <span
+                            key={`job-role-${group.id}`}
+                            title={`${jobRoleSourceText(jobRoleIds, jobRoleMap)}获得`}
+                            className={cn(CHIP, "border-dashed border-accent-subtle-1 text-accent-primary")}
+                          >
+                            {group.name}
                           </span>
                         ))}
                       </div>

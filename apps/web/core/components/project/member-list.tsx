@@ -57,7 +57,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
   } = useMember();
   const { roles: groups, fetchRoles } = useProjectRoles(workspaceSlug, projectId);
   const { jobRoles, jobRoleMap, isColored } = useJobRoles(workspaceSlug);
-  const table = useProjectMembersTable(projectId);
+  const table = useProjectMembersTable(projectId, groups);
 
   useEffect(() => {
     void fetchRoles();
@@ -189,6 +189,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
         row={editingRow}
         groups={groups}
         jobRoles={jobRoles}
+        jobRoleMap={jobRoleMap}
         onClose={() => setEditingRow(null)}
         onSubmit={async (row, data) => {
           await updateMemberAccess(workspaceSlug, projectId, row.user.id, data);

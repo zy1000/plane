@@ -16,7 +16,13 @@ import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { OptionMultiSelect } from "@/components/permission-groups";
 import type { TChipOption } from "@/components/permission-groups";
 import { errorMessage } from "@/components/project/settings/permission-groups/shared";
-import { buildGroupOptions, buildJobRoleOptions } from "@/components/project/settings/members/helpers";
+import {
+  buildGroupOptions,
+  buildJobRoleOptions,
+  getJobRoleGroups,
+  jobRoleSourceText,
+} from "@/components/project/settings/members/helpers";
+import type { TJobRoleGroup } from "@/components/project/settings/members/helpers";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectGroups } from "@/hooks/store/use-project-groups";
@@ -80,19 +86,23 @@ const SelectedMemberChips = observer(function SelectedMemberChips({
   );
 });
 
-/** 「角色」里的一行：一个人在本项目的角色，默认带出他的工作区角色，可逐人调整 */
+const ROLE_GRID = "grid grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 px-3";
+
+/** 「角色」里的一行：一个人在本项目的角色（默认带出他的工作区角色，可逐人调整），以及这些角色带来的权限组 */
 const MemberJobRoleRow = observer(function MemberJobRoleRow(props: {
   memberId: string;
   options: TChipOption[];
   value: string[];
   onChange: (value: string[]) => void;
+  jobRoleGroups: TJobRoleGroup[];
+  jobRoleMap: Map<string, { label: string }>;
   portalContainerRef: React.RefObject<HTMLElement>;
 }) {
-  const { memberId, options, value, onChange, portalContainerRef } = props;
+  const { memberId, options, value, onChange, jobRoleGroups, jobRoleMap, portalContainerRef } = props;
   const { getUserDetails } = useMember();
   const user = getUserDetails(memberId);
   return (
-    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-3 px-3 py-1.5">
+    <div className={cn(ROLE_GRID, "py-1.5")}>
       <span className="flex min-w-0 items-center gap-2 text-13 text-primary">
         <Avatar name={user?.display_name} src={getFileURL(user?.avatar_url ?? "")} size="sm" />
         <span className="truncate">{user?.display_name ?? "未知成员"}</span>
@@ -106,6 +116,21 @@ const MemberJobRoleRow = observer(function MemberJobRoleRow(props: {
         portalContainerRef={portalContainerRef}
         className="min-h-9 border-transparent bg-transparent hover:border-subtle"
       />
+      <span className="flex min-w-0 flex-wrap gap-1">
+        {jobRoleGroups.length === 0 ? (
+          <span className="text-13 text-placeholder">—</span>
+        ) : (
+          jobRoleGroups.map(({ group, jobRoleIds }) => (
+            <span
+              key={group.id}
+              title={`${jobRoleSourceText(jobRoleIds, jobRoleMap)}获得`}
+              className="inline-flex max-w-full items-center truncate rounded-md border border-dashed border-accent-subtle-1 px-2 py-0.5 text-12 text-accent-primary"
+            >
+              {group.name}
+            </span>
+          ))
+        )}
+      </span>
     </div>
   );
 });
@@ -114,6 +139,7 @@ const MemberJobRoleRow = observer(function MemberJobRoleRow(props: {
  * 添加项目成员（效果图「添加成员」弹窗）：一次选多个人，权限组统一给，角色逐人设置。
  * 「项目成员」权限组每人都有，固定显示；每个人的角色默认带出他在工作区的角色，显示出来可以改，
  * 留空就是不设——提交时总是带上 job_role_ids（空数组 = 不设），不走后端「没传就带工作区角色」的兜底。
+ * 每人一行旁边列出他的角色带来的权限组（只读，随角色实时变）；这些组不进 role_ids，靠角色生效。
  */
 export const SendProjectInvitationModal = observer(function SendProjectInvitationModal({
   isOpen,
@@ -136,7 +162,7 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
     workspace: { workspaceMemberIds, getWorkspaceMemberDetails },
   } = useMember();
   const { roles: groups, fetchRoles } = useProjectRoles(workspaceSlug, projectId);
-  const { jobRoles } = useJobRoles(workspaceSlug);
+  const { jobRoles, jobRoleMap } = useJobRoles(workspaceSlug);
   const {
     groups: teams,
     isLoading: isTeamsLoading,
@@ -211,7 +237,7 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
       isOpen={isOpen}
       handleClose={handleClose}
       position={EModalPosition.TOP}
-      width={view === "team-picker" ? EModalWidth.XXXXL : EModalWidth.XXL}
+      width={view === "team-picker" ? EModalWidth.XXXXL : EModalWidth.XXXL}
     >
       {view === "team-picker" ? (
         <TeamMemberPicker
@@ -267,28 +293,40 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
               <ModalFieldError message={memberError} />
             </div>
             <div>
-              <ModalFieldLabel note="默认带出工作区角色，可按本项目调整">角色</ModalFieldLabel>
+              <ModalFieldLabel note="默认带出工作区角色，可按本项目调整；角色绑定的权限组随之生效">角色</ModalFieldLabel>
               {memberIds.length === 0 ? (
                 <div className="flex min-h-10 items-center rounded-lg border border-dashed border-subtle px-3 text-13 text-placeholder">
                   选择成员后设置各自在本项目的角色
                 </div>
               ) : (
-                <div className="max-h-64 divide-y divide-subtle overflow-y-auto rounded-lg border border-subtle">
-                  {memberIds.map((memberId) => (
-                    <MemberJobRoleRow
-                      key={memberId}
-                      memberId={memberId}
-                      options={jobRoleOptions}
-                      value={getJobRoleIds(memberId)}
-                      onChange={(value) => setJobRoleOverrides((current) => ({ ...current, [memberId]: value }))}
-                      portalContainerRef={containerRef}
-                    />
-                  ))}
+                <div className="overflow-hidden rounded-lg border border-subtle">
+                  <div className={cn(ROLE_GRID, "bg-layer-1 py-2 text-12 text-tertiary")}>
+                    <span>成员</span>
+                    <span className="px-2">角色</span>
+                    <span>经角色获得的权限组</span>
+                  </div>
+                  <div className="max-h-64 divide-y divide-subtle overflow-y-auto border-t border-subtle">
+                    {memberIds.map((memberId) => {
+                      const jobRoleIds = getJobRoleIds(memberId);
+                      return (
+                        <MemberJobRoleRow
+                          key={memberId}
+                          memberId={memberId}
+                          options={jobRoleOptions}
+                          value={jobRoleIds}
+                          onChange={(value) => setJobRoleOverrides((current) => ({ ...current, [memberId]: value }))}
+                          jobRoleGroups={getJobRoleGroups(groups, jobRoleIds)}
+                          jobRoleMap={jobRoleMap}
+                          portalContainerRef={containerRef}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
             <div>
-              <ModalFieldLabel>权限组</ModalFieldLabel>
+              <ModalFieldLabel note="统一分配给以上成员；经角色获得的无需重复选择">权限组</ModalFieldLabel>
               <OptionMultiSelect
                 options={buildGroupOptions(groups)}
                 value={groupIds}

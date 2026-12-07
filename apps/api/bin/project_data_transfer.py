@@ -1,0 +1,2110 @@
+#!/usr/bin/env python
+"""项目数据跨环境搬运：工作项、迭代、发布、测试用例、测试计划、用例评审、测试报告（独立脚本，单文件拷到哪跑到哪）。
+
+完整操作步骤（含 docker 部署下的拷贝命令、迁移清单写法、报告怎么看）见 docs/project-data-transfer.md。
+
+在 apps/api 目录（容器里是 /code）下执行，数据库连接沿用所在环境的配置：
+
+    # 1. 源环境：导出成一个 zip（只读，不改源环境任何数据）
+    python project_data_transfer.py export --workspace <工作区slug> --output /tmp/projects.zip \
+        [--project 源项目ID ...]
+
+    # 2. 自己写迁移清单（xlsx 或 csv），一行一个要迁的项目，三列：
+    #    小网项目（ID 或名称） | 新环境项目（ID 或名称） | 用例产品开发编号（可空）
+    #    第一行可以是表头；清单里没写的项目不导
+
+    # 3. 目标环境：按清单预检（默认，事务整体回滚），确认报告后加 --commit 落库
+    python project_data_transfer.py import --input projects.zip --list 清单.xlsx --workspace <工作区slug> \
+        --operator-email <导入操作人邮箱> [--email-domain 源域名=本环境域名] \
+        [--number-map numbers.csv] [--commit]
+
+搬什么（每个源项目分两部分，各自判断导不导）：
+    工作项部分：工作项（负责人、标签、链接、关联关系、订阅人、自定义字段值）、
+              迭代（含迭代里的工作项）、发布（含成员、链接、发布里的工作项）
+    测试部分：  用例库（模块、标签、用例、用例版本）、测试计划（目录、复核人、计划用例、
+              执行记录、复核记录、关联的缺陷）、用例评审（目录、评审人、评审用例、评审记录）、
+              测试报告（目录、报告包含的计划）
+不搬：附件与文件（文件本身和附件记录都不搬：工作项附件、迭代 / 发布文件、用例附件、
+     执行记录附件、描述等富文本里贴的图片）、评论、活动日志、工时、工作项历史版本、
+     个人视图偏好、逾期记录。富文本里原来贴的图片在新环境显示不出来。
+
+导入规则：
+    - 项目：只导迁移清单里写了的项目，导到清单第二列的项目。
+    - 测试部分归产品：清单第三列「用例产品开发编号」；空着的项目只导工作项部分。
+      用例库、用例评审挂到该产品下，测试计划的被测产品也是它；该产品没关联目标项目时顺带关联。
+    - 工作项编号：全部接在目标项目已有编号之后、按原编号顺序重新编号（--number-map 输出新旧对照）。
+      用例编号不变。
+    - 类型按名称对应目标项目可用的类型（对不上依次按系统类型标识、类型分类、项目默认类型）；
+      状态按名称对应该类型的状态（对不上按状态组）；自定义字段按「名称 + 字段类型」对应，
+      对不上的值不导；标签按名称对应，目标项目没有就新建；阶段按名称对应，对不上置空；
+      产品按开发编号 → 名称对应、产品模块按模块路径对应，对不上置空。
+    - 人员按邮箱对应；对不上的：创建人记为操作人，迭代负责人记为操作人，
+      其余负责人 / 成员 / 执行人 / 评审人置空。
+      两边邮箱只是域名不同时加 --email-domain security.kaifa.cn=kaifa.cn（可写多次）。
+    - 同名发布加「（导入）」后缀；同产品同目录下同名用例评审加「（源项目名）」后缀。
+    - 行 id 沿用源环境的。某个项目的一部分里只要有一行 id 在本环境已存在，就认为这部分
+      导入过，整部分跳过（重复执行不会导出两份）。
+
+导出走原生 SQL（只认表名），不依赖源环境代码里有没有某个模型，
+所以源环境版本比本脚本所在的仓库旧也能用。
+"""
+
+import argparse
+import contextlib
+import csv
+import datetime
+import json
+import os
+import re
+import sys
+import uuid
+import zipfile
+from collections import Counter, defaultdict
+
+FORMAT_VERSION = 1
+BUNDLE_KIND = "project_data"
+BATCH_SIZE = 500
+LIVE = "deleted_at IS NULL"
+UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+COUNT_KEYS = (
+    ("issues", "工作项"),
+    ("cycles", "迭代"),
+    ("releases", "发布"),
+    ("repositories", "用例库"),
+    ("cases", "用例"),
+    ("plans", "测试计划"),
+    ("reviews", "用例评审"),
+    ("reports", "测试报告"),
+)
+
+
+def bootstrap():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (os.getcwd(), here, os.path.dirname(here)):
+        if os.path.isfile(os.path.join(base, "manage.py")) and os.path.isdir(
+            os.path.join(base, "plane")
+        ):
+            break
+    else:
+        sys.exit("找不到 manage.py：请在 apps/api 目录（容器里是 /code）下执行本脚本。")
+    os.chdir(base)
+    sys.path.insert(0, base)
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "plane.settings.production")
+
+    import django
+
+    django.setup()
+
+
+def describe_database():
+    from django.db import connection
+
+    conf = connection.settings_dict
+    return f"{conf.get('HOST') or 'localhost'}:{conf.get('PORT') or 5432}/{conf.get('NAME')}"
+
+
+def find_uuids(value, found):
+    """把 value（行、JSON、HTML）里出现过的 UUID 都收进 found。"""
+    if isinstance(value, str):
+        found.update(match.lower() for match in UUID_RE.findall(value))
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            find_uuids(key, found)
+            find_uuids(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            find_uuids(item, found)
+
+
+def ids_of(rows, key="id"):
+    return sorted({row[key] for row in rows if row.get(key)})
+
+
+def group_by(rows, key):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row.get(key)].append(row)
+    return groups
+
+
+def project_counts(data):
+    """每个源项目各类数据的条数（导出时算好放进 manifest，map 只读 manifest）。"""
+    counts = defaultdict(Counter)
+    for key, table in (
+        ("issues", "issues"),
+        ("cycles", "cycles"),
+        ("releases", "releases"),
+        ("repositories", "test_repository"),
+        ("plans", "test_plan"),
+        ("reviews", "test_case_review"),
+        ("reports", "test_report"),
+    ):
+        for row in data[table]:
+            counts[row["project_id"]][key] += 1
+    repository_project = {row["id"]: row["project_id"] for row in data["test_repository"]}
+    for row in data["test_case"]:
+        counts[repository_project.get(row["repository_id"])]["cases"] += 1
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# 导出
+# ---------------------------------------------------------------------------
+
+
+class Reader:
+    def __init__(self, cursor, tables):
+        self.cursor = cursor
+        self.tables = tables
+        self.missing_tables = []
+        self._columns = {}
+
+    def columns(self, table):
+        if table not in self._columns:
+            self.cursor.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_schema = current_schema() AND table_name = %s",
+                [table],
+            )
+            self._columns[table] = {row[0] for row in self.cursor.fetchall()}
+        return self._columns[table]
+
+    def rows(self, table, where, params=(), columns="*"):
+        if table not in self.tables:
+            if table not in self.missing_tables:
+                self.missing_tables.append(table)
+            return []
+        # row_to_json 让数据库自己把 uuid / 时间 / jsonb 序列化好，不依赖驱动版本
+        self.cursor.execute(
+            f"SELECT row_to_json(t)::text FROM (SELECT {columns} FROM {table} WHERE {where}) t",
+            params,
+        )
+        return [json.loads(row[0]) for row in self.cursor.fetchall()]
+
+    def with_ancestors(self, table, ids, columns="*"):
+        """按 id 取行，并顺着 parent_id 把祖先一起取上（标签分组、产品模块路径要用）。"""
+        found, pending = {}, set(ids)
+        while pending:
+            batch = self.rows(table, "id = ANY(%s::uuid[])", [sorted(pending)], columns)
+            for row in batch:
+                found[row["id"]] = row
+            pending = {row.get("parent_id") for row in batch if row.get("parent_id")} - set(found)
+        return list(found.values())
+
+
+def pick_workspace(reader, slug):
+    workspaces = reader.rows("workspaces", LIVE, columns="id, slug, name")
+    if slug:
+        matched = [ws for ws in workspaces if ws["slug"] == slug]
+    else:
+        matched = workspaces if len(workspaces) == 1 else []
+    if len(matched) != 1:
+        slugs = "、".join(ws["slug"] for ws in workspaces)
+        sys.exit(f"请用 --workspace 指定工作区，可选：{slugs}")
+    return matched[0]
+
+
+def collect_export_data(reader, workspace, identifiers):
+    ws_id = workspace["id"]
+    data = {}
+
+    project_columns = ["id", "identifier", "name"] + [
+        column
+        for column in ("external_source", "external_id", "archived_at")
+        if column in reader.columns("projects")
+    ]
+    where, params = f"workspace_id = %s::uuid AND {LIVE}", [ws_id]
+    if "is_template" in reader.columns("projects"):
+        where += " AND is_template = false"
+    if identifiers:
+        where += " AND identifier = ANY(%s)"
+        params.append(sorted(identifiers))
+    projects = data["projects"] = reader.rows(
+        "projects", where, params, columns=", ".join(project_columns)
+    )
+    if identifiers:
+        absent = set(identifiers) - {row["identifier"] for row in projects}
+        if absent:
+            sys.exit(f"源环境没有这些项目ID：{'、'.join(sorted(absent))}")
+    project_ids = ids_of(projects)
+    in_projects = f"project_id = ANY(%s::uuid[]) AND {LIVE}"
+
+    # ---- 工作项部分 ----
+    issues = data["issues"] = reader.rows("issues", in_projects, [project_ids])
+    for row in issues:
+        # 协同编辑的二进制文档：工作项描述不用它，且导入时资产 id 可能要改写，直接不带
+        row.pop("description_binary", None)
+    issue_ids = ids_of(issues)
+    in_issues = f"issue_id = ANY(%s::uuid[]) AND {LIVE}"
+    for table in (
+        "issue_assignees",
+        "issue_labels",
+        "issue_links",
+        "issue_subscribers",
+        "type_extra_field_values",
+    ):
+        data[table] = reader.rows(table, in_issues, [issue_ids])
+    data["issue_relations"] = reader.rows(
+        "issue_relations",
+        f"issue_id = ANY(%s::uuid[]) AND related_issue_id = ANY(%s::uuid[]) AND {LIVE}",
+        [issue_ids, issue_ids],
+    )
+    data["labels"] = reader.with_ancestors(
+        "labels",
+        ids_of(data["issue_labels"], "label_id"),
+        columns="id, parent_id, project_id, name, description, color, sort_order, deleted_at",
+    )
+    data["states"] = reader.rows(
+        "states",
+        "id = ANY(%s::uuid[])",
+        [ids_of(issues, "state_id")],
+        columns="id, name, \"group\"",
+    )
+    issue_types = data["issue_types"] = reader.rows(
+        "issue_types", "id = ANY(%s::uuid[])", [ids_of(issues, "type_id")]
+    )
+    data["issue_type_category"] = reader.rows(
+        "issue_type_category",
+        "id = ANY(%s)",  # 这张表是整数主键
+        [ids_of(issue_types, "category_id")],
+        columns="id, name",
+    )
+    data["type_extra_fields"] = reader.rows(
+        "type_extra_fields",
+        "id = ANY(%s::uuid[])",
+        [ids_of(data["type_extra_field_values"], "extra_field_id")],
+        columns="id, issue_type_id, name, field_type, options",
+    )
+    data["project_stages"] = reader.rows(
+        "project_stages", in_projects, [project_ids], columns="id, project_id, parent_id, name"
+    )
+    data["products"] = reader.rows(
+        "products",
+        "id = ANY(%s::uuid[])",
+        [ids_of(issues, "product_id")],
+        columns="id, identifier, name",
+    )
+    data["requirement_modules"] = reader.with_ancestors(
+        "requirement_modules",
+        ids_of(issues, "product_module_id"),
+        columns="id, parent_id, product_id, name",
+    )
+
+    cycles = data["cycles"] = reader.rows("cycles", in_projects, [project_ids])
+    cycle_ids = ids_of(cycles)
+    data["cycle_issues"] = reader.rows(
+        "cycle_issues", f"cycle_id = ANY(%s::uuid[]) AND {LIVE}", [cycle_ids]
+    )
+    releases = data["releases"] = reader.rows("releases", in_projects, [project_ids])
+    release_ids = ids_of(releases)
+    in_releases = f"release_id = ANY(%s::uuid[]) AND {LIVE}"
+    for table in ("release_issues", "release_members", "release_links"):
+        data[table] = reader.rows(table, in_releases, [release_ids])
+
+    # ---- 测试部分 ----
+    repositories = data["test_repository"] = reader.rows(
+        "test_repository", f"{in_projects} AND is_template = false", [project_ids]
+    )
+    in_repositories = f"repository_id = ANY(%s::uuid[]) AND {LIVE}"
+    repository_ids = ids_of(repositories)
+    data["test_modules"] = reader.rows("test_modules", in_repositories, [repository_ids])
+    data["test_labels"] = reader.rows("test_labels", in_repositories, [repository_ids])
+    cases = data["test_case"] = reader.rows("test_case", in_repositories, [repository_ids])
+    case_ids = ids_of(cases)
+    data["test_case_labels"] = reader.rows(
+        "test_case_labels", "testcase_id = ANY(%s::uuid[])", [case_ids]
+    )
+    data["test_case_issues"] = reader.rows(
+        "test_case_issues", "testcase_id = ANY(%s::uuid[])", [case_ids]
+    )
+    data["test_case_versions"] = reader.rows(
+        "test_case_versions", f"case_id = ANY(%s::uuid[]) AND {LIVE}", [case_ids]
+    )
+
+    data["test_plan_modules"] = reader.rows("test_plan_modules", in_projects, [project_ids])
+    plans = data["test_plan"] = reader.rows("test_plan", in_projects, [project_ids])
+    plan_ids = ids_of(plans)
+    for table in ("test_plan_reviewers", "plan_releases_relations"):
+        data[table] = reader.rows(table, "testplan_id = ANY(%s::uuid[])", [plan_ids])
+    plan_cases = data["test_plan_cases"] = reader.rows(
+        "test_plan_cases", f"plan_id = ANY(%s::uuid[]) AND {LIVE}", [plan_ids]
+    )
+    plan_case_ids = ids_of(plan_cases)
+    data["test_plan_cases_issue"] = reader.rows(
+        "test_plan_cases_issue", "plancase_id = ANY(%s::uuid[])", [plan_case_ids]
+    )
+    data["test_plan_case_records"] = reader.rows(
+        "test_plan_case_records", f"plan_case_id = ANY(%s::uuid[]) AND {LIVE}", [plan_case_ids]
+    )
+    data["test_plan_case_review_records"] = reader.rows(
+        "test_plan_case_review_records",
+        f"plan_case_id = ANY(%s::uuid[]) AND {LIVE}",
+        [plan_case_ids],
+    )
+
+    data["test_review_module"] = reader.rows("test_review_module", in_projects, [project_ids])
+    reviews = data["test_case_review"] = reader.rows(
+        "test_case_review", in_projects, [project_ids]
+    )
+    review_ids = ids_of(reviews)
+    data["test_case_review_assignees"] = reader.rows(
+        "test_case_review_assignees", "casereview_id = ANY(%s::uuid[])", [review_ids]
+    )
+    throughs = data["test_review_through"] = reader.rows(
+        "test_review_through", f"review_id = ANY(%s::uuid[]) AND {LIVE}", [review_ids]
+    )
+    through_ids = ids_of(throughs)
+    data["test_review_through_assignees"] = reader.rows(
+        "test_review_through_assignees", "casereviewthrough_id = ANY(%s::uuid[])", [through_ids]
+    )
+    data["db_casereviewrecord"] = reader.rows(
+        "db_casereviewrecord", f"crt_id = ANY(%s::uuid[]) AND {LIVE}", [through_ids]
+    )
+
+    data["test_report_modules"] = reader.rows("test_report_modules", in_projects, [project_ids])
+    reports = data["test_report"] = reader.rows("test_report", in_projects, [project_ids])
+    data["test_report_plans"] = reader.rows(
+        "test_report_plans", "testreport_id = ANY(%s::uuid[])", [ids_of(reports)]
+    )
+
+    # 附件与文件（file_assets 及对象存储里的文件）按要求不搬
+
+    # 人员：数据里出现过的 UUID 全拿去和 users 对一遍；只取对应关系要用的几列，不带密码等敏感列
+    referenced = set()
+    find_uuids(data, referenced)
+    data["users"] = reader.rows(
+        "users",
+        "id = ANY(%s::uuid[])",
+        [sorted(referenced)],
+        columns="id, email, display_name, first_name, last_name",
+    )
+    return data
+
+
+def cmd_export(args):
+    from django.db import connection, transaction
+
+    print(f"源数据库：{describe_database()}")
+    connection.ensure_connection()
+    tables = set(connection.introspection.table_names())
+
+    with transaction.atomic():
+        cursor = connection.cursor()
+        # 一致性快照 + 只读：导出过程不可能写到源环境
+        cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        reader = Reader(cursor, tables)
+        workspace = pick_workspace(reader, args.workspace)
+        data = collect_export_data(reader, workspace, args.project)
+        cursor.execute(
+            "SELECT name FROM django_migrations WHERE app = 'db' ORDER BY id DESC LIMIT 1"
+        )
+        latest_migration = (cursor.fetchone() or [""])[0]
+
+    counts = project_counts(data)
+    projects = []
+    for row in sorted(data["projects"], key=lambda item: item["name"]):
+        project_count = {key: counts[row["id"]][key] for key, _ in COUNT_KEYS}
+        if any(project_count.values()):
+            projects.append(dict(row, counts=project_count))
+
+    partial = args.output + ".part"
+    with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as bundle:
+        for name, rows in data.items():
+            bundle.writestr(f"data/{name}.json", json.dumps(rows, ensure_ascii=False))
+        manifest = {
+            "format": FORMAT_VERSION,
+            "kind": BUNDLE_KIND,
+            "exported_at": datetime.datetime.now().astimezone().isoformat(),
+            "workspace": workspace,
+            "latest_migration": latest_migration,
+            "projects": projects,
+            "counts": {name: len(rows) for name, rows in data.items()},
+        }
+        bundle.writestr(
+            "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2)
+        )
+    os.replace(partial, args.output)
+
+    print(f"工作区：{workspace['name']}（{workspace['slug']}），迁移版本：{latest_migration}")
+    for table in reader.missing_tables:
+        print(f"  ! 源环境没有表 {table}，已跳过")
+    print(f"有数据的项目 {len(projects)} 个（共 {len(data['projects'])} 个）：")
+    for key, label in COUNT_KEYS:
+        print(f"  {label}：{sum(row['counts'][key] for row in projects)}")
+    print(f"涉及人员 {len(data['users'])} 个；附件与文件不导出")
+    print(f"已导出：{args.output}（{os.path.getsize(args.output) / 1024 / 1024:.1f} MB）")
+
+
+# ---------------------------------------------------------------------------
+# 迁移清单
+# ---------------------------------------------------------------------------
+
+
+def read_manifest(bundle):
+    manifest = json.loads(bundle.read("manifest.json"))
+    if manifest.get("kind") != BUNDLE_KIND:
+        sys.exit("这个 zip 不是 project_data_transfer.py export 导出的项目数据包")
+    if manifest.get("format") != FORMAT_VERSION:
+        sys.exit(f"导出包格式版本 {manifest.get('format')} 与本脚本（{FORMAT_VERSION}）不一致")
+    return manifest
+
+
+def find_workspace(slug):
+    from plane.db.models import Workspace
+
+    workspace = Workspace.objects.filter(slug=slug).first()
+    if workspace is None:
+        slugs = "、".join(Workspace.objects.values_list("slug", flat=True))
+        sys.exit(f"本环境没有工作区 {slug}，可选：{slugs}")
+    return workspace
+
+
+def cell_text(value):
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def read_list(path):
+    """迁移清单 -> [(行号, 小网项目, 新环境项目, 用例产品开发编号)]。xlsx 读第一个工作表；csv 认 UTF-8 和 GBK。"""
+    if path.lower().endswith(".csv"):
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        for encoding in ("utf-8-sig", "gb18030"):
+            try:
+                text = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        lines = list(csv.reader(text.splitlines()))
+    else:
+        from openpyxl import load_workbook
+
+        book = load_workbook(path, read_only=True, data_only=True)
+        lines = [list(values) for values in book.worksheets[0].iter_rows(values_only=True)]
+        book.close()
+    rows = []
+    for number, values in enumerate(lines, start=1):
+        cells = [cell_text(value) for value in list(values)[:3]]
+        cells += [""] * (3 - len(cells))
+        if any(cells):
+            rows.append((number, *cells))
+    return rows
+
+
+def resolve_list(rows, projects, workspace):
+    """清单 -> {源项目 id: (本环境项目, 产品 | None)}。项目填 ID 或名称都行；有错直接退出，免得落库后才发现。"""
+    from django.db.models import Q
+
+    from plane.db.models import Product, Project
+
+    by_identifier = {row["identifier"].lower(): row for row in projects}
+    by_name = {row["name"].strip().lower(): row for row in projects}
+    errors, plan, seen = [], {}, {}
+    for number, source_text, target_text, product_text in rows:
+        key = source_text.lower()
+        source = by_identifier.get(key) or by_name.get(key)
+        if source is None:
+            # 第一行对不上导出包里的项目，当作表头
+            if number != 1:
+                errors.append(f"第 {number} 行：小网项目「{source_text}」在导出包里找不到")
+            continue
+        label = f"第 {number} 行（{source['identifier']} {source['name']}）"
+        if source["id"] in seen:
+            errors.append(f"{label}：和第 {seen[source['id']]} 行是同一个小网项目")
+            continue
+        seen[source["id"]] = number
+        if not target_text:
+            errors.append(f"{label}：没填新环境项目")
+            continue
+        targets = list(
+            Project.objects.filter(workspace=workspace)
+            .filter(Q(identifier__iexact=target_text) | Q(name=target_text))
+            .order_by("identifier")
+        )
+        exact = [row for row in targets if row.identifier.lower() == target_text.lower()]
+        targets = exact or targets
+        if len(targets) != 1:
+            errors.append(
+                f"{label}：新环境项目「{target_text}」"
+                + ("找不到" if not targets else "对应多个项目，请填项目ID")
+            )
+            continue
+        product = None
+        if product_text:
+            products = list(Product.objects.filter(workspace=workspace, identifier=product_text))
+            if len(products) != 1:
+                errors.append(
+                    f"{label}：产品开发编号「{product_text}」"
+                    + ("找不到" if not products else "对应多个产品")
+                )
+                continue
+            product = products[0]
+        plan[source["id"]] = (targets[0], product)
+    if errors:
+        print("迁移清单有误，请改正后重新执行（未写入任何数据）：", file=sys.stderr)
+        for line in errors:
+            print(f"  - {line}", file=sys.stderr)
+        sys.exit(1)
+    if not plan:
+        sys.exit("迁移清单是空的")
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# 导入
+# ---------------------------------------------------------------------------
+
+
+class ImportAbort(Exception):
+    pass
+
+
+class DryRunRollback(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def keep_timestamps(model):
+    """让 created_at / updated_at 按给定值落库（否则 auto_now 会改成导入时刻）。"""
+    saved = []
+    for field in model._meta.concrete_fields:
+        if getattr(field, "auto_now", False) or getattr(field, "auto_now_add", False):
+            saved.append((field, field.auto_now, field.auto_now_add))
+            field.auto_now = field.auto_now_add = False
+    try:
+        yield
+    finally:
+        for field, auto_now, auto_now_add in saved:
+            field.auto_now, field.auto_now_add = auto_now, auto_now_add
+
+
+def keep_reachable(rows, parent_key="parent_id"):
+    """去掉父节点不在本批里的行（源环境里父节点已删、子节点还留着的脏数据）。"""
+    by_id = {row["id"]: row for row in rows}
+
+    def reachable(row, seen=()):
+        parent_id = row.get(parent_key)
+        if not parent_id:
+            return True
+        parent = by_id.get(parent_id)
+        if parent is None or parent_id in seen:
+            return False
+        return reachable(parent, seen + (row["id"],))
+
+    return [row for row in rows if reachable(row)]
+
+
+def is_multi(options):
+    """与 utils/extra_field_value._is_multi_selection 同一口径。"""
+    if not isinstance(options, dict):
+        return False
+    mode = options.get("selection_mode") or options.get("selectionMode")
+    return mode in {"multiple", "multi"} or options.get("multiple") is True
+
+
+def field_signature(field_type, options):
+    """两个字段能不能互相对上：类型相同；选择 / 人员字段还要单选多选一致（值的形状不同）。"""
+    if field_type in ("select", "user"):
+        return (field_type, is_multi(options))
+    return (field_type, None)
+
+
+def unique_name(name, taken, suffix, max_length=255):
+    """name 撞了 taken 就加后缀（再撞加序号），返回的名字同时记进 taken。"""
+    candidate, index = name, 1
+    while candidate in taken:
+        tail = suffix if index == 1 else f"{suffix}{index}"
+        candidate = f"{name[: max_length - len(tail)]}{tail}"
+        index += 1
+    taken.add(candidate)
+    return candidate
+
+
+class Importer:
+    def __init__(self, manifest, data, workspace, operator, plan, email_domains):
+        self.manifest = manifest
+        self.data = data
+        self.workspace = workspace
+        self.workspace_id = str(workspace.id)
+        self.operator = operator
+        self.operator_id = str(operator.id)
+        # 源项目 id -> (本环境项目, 产品 | None)
+        self.plan = plan
+        self.target_of = {source_id: str(project.id) for source_id, (project, _) in plan.items()}
+        self.projects = {row["id"]: row for row in data["projects"]}
+        # 源 id -> 本环境 id：本次新建的行、对上号的人员 / 项目 / 产品
+        self.idmap = {}
+        self.user_map = {}
+        self.unmatched_users = []
+        self.email_domains = email_domains or {}
+        self.users_by_domain = []
+        self.dropped_columns = {}
+        self.lines = []
+        self.notes = Counter()
+        self.reassigned_ids = 0
+        self.number_rows = []
+        self.new_project_links = []
+        self.issue_type = {}
+        self.with_product = []
+        self._cache = {}
+
+    def say(self, text=""):
+        self.lines.append(text)
+
+    def note(self, text, count=1):
+        self.notes[text] += count
+
+    # ---- 通用 ----
+
+    def remap(self, value):
+        """把 value 里所有出现的源 id 换成本环境 id（UUID 全局唯一，按字面替换是安全的）。"""
+        if isinstance(value, str):
+            return UUID_RE.sub(
+                lambda match: self.idmap.get(match.group(0).lower(), match.group(0)),
+                value,
+            )
+        if isinstance(value, dict):
+            return {self.remap(key): self.remap(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [self.remap(item) for item in value]
+        return value
+
+    def user(self, source_id, fallback=None):
+        if not source_id:
+            return None
+        return self.user_map.get(source_id, fallback)
+
+    def audit(self, row):
+        return {
+            "created_by_id": self.user(row.get("created_by_id"), self.operator_id),
+            "updated_by_id": self.user(row.get("updated_by_id"), self.operator_id),
+        }
+
+    def new_id(self, source_id, pool):
+        """source_id 在 pool（本次可用的行）里就返回它在本环境的 id，否则 None。"""
+        if source_id and source_id in pool:
+            return self.idmap.get(source_id, source_id)
+        return None
+
+    def existing(self, model, ids):
+        ids = list(ids)
+        found = set()
+        for start in range(0, len(ids), BATCH_SIZE):
+            found.update(
+                str(pk)
+                for pk in model._base_manager.filter(id__in=ids[start : start + BATCH_SIZE])
+                .values_list("id", flat=True)
+            )
+        return found
+
+    def allocate(self, model, rows):
+        taken = self.existing(model, (row["id"] for row in rows))
+        for row in rows:
+            self.idmap[row["id"]] = str(uuid.uuid4()) if row["id"] in taken else row["id"]
+        self.reassigned_ids += len(taken)
+
+    def build(self, model, row, **overrides):
+        """源环境的一行 -> 本环境的模型实例。只取两边都有的列，本环境多出的列用模型默认值。"""
+        values = self.remap(row)
+        values.update(overrides)
+        kwargs = {}
+        attnames = set()
+        for field in model._meta.concrete_fields:
+            attnames.add(field.attname)
+            if field.attname in values:
+                value = values[field.attname]
+                kwargs[field.attname] = None if value is None else field.to_python(value)
+        unknown = set(row) - attnames
+        if unknown:
+            self.dropped_columns.setdefault(model._meta.db_table, set()).update(unknown)
+        return model(**kwargs)
+
+    def insert(self, model, objects):
+        if not objects:
+            return
+        from django.utils import timezone
+
+        now = timezone.now()
+        for obj in objects:
+            # 脚本自己新建的行（编号、标签）没有源时间，按导入时刻记
+            for name in ("created_at", "updated_at"):
+                if hasattr(obj, name) and getattr(obj, name) is None:
+                    setattr(obj, name, now)
+        with keep_timestamps(model):
+            model._base_manager.bulk_create(objects, batch_size=BATCH_SIZE)
+
+    def link_rows(self, through, rows, columns, pools):
+        """自动生成的多对多表：rows 里两端都在 pools 里的才建，按两端去重。"""
+        left, right = columns
+        seen, objects = set(), []
+        for row in rows:
+            a = self.new_id(row[left], pools[0])
+            b = self.new_id(row[right], pools[1])
+            if a and b and (a, b) not in seen:
+                seen.add((a, b))
+                objects.append(through(**{left: a, right: b}))
+        through.objects.bulk_create(objects, batch_size=BATCH_SIZE)
+        return len(objects)
+
+    def user_links(self, through, rows, owner_column, user_column, owners):
+        """「某行 - 人员」多对多：人员按邮箱对不上的不建。"""
+        seen, objects = set(), []
+        for row in rows:
+            owner = self.new_id(row[owner_column], owners)
+            member = self.user(row[user_column])
+            if owner and not member:
+                self.note("评审人 / 复核人按邮箱对不上，未导入")
+            if owner and member and (owner, member) not in seen:
+                seen.add((owner, member))
+                objects.append(through(**{owner_column: owner, user_column: member}))
+        through.objects.bulk_create(objects, batch_size=BATCH_SIZE)
+
+    def target(self, source_project_id):
+        return self.target_of.get(source_project_id)
+
+    def project_label(self, source_project_id):
+        row = self.projects.get(source_project_id) or {}
+        return f"{row.get('identifier', '?')}（{row.get('name', '')}）"
+
+    # ---- 步骤 ----
+
+    def run(self):
+        self.map_users()
+        self.select_scope()
+        if not (self.part_issue or self.part_test):
+            self.say()
+            self.say("没有需要导入的数据。")
+            return False
+        self.allocate_ids()
+        self.insert_issues()
+        self.insert_releases()
+        self.insert_cycles()
+        self.insert_cases()
+        self.insert_plans()
+        self.insert_reviews()
+        self.insert_reports()
+        self.link_products()
+        self.finish()
+        return True
+
+    def map_users(self):
+        from django.db.models.functions import Lower
+
+        from plane.db.models import User
+
+        users = self.data.get("users", [])
+        # 每个人按顺序试：原邮箱 → 换成本环境域名后的邮箱
+        candidates = {}
+        for row in users:
+            email = (row.get("email") or "").strip().lower()
+            local, _, domain = email.rpartition("@")
+            alias = self.email_domains.get(domain)
+            candidates[row["id"]] = [
+                item for item in (email, f"{local}@{alias}" if local and alias else "") if item
+            ]
+        wanted = {email for emails in candidates.values() for email in emails}
+        targets = {
+            email: (str(pk), display_name)
+            for email, pk, display_name in User.objects.annotate(email_lower=Lower("email"))
+            .filter(email_lower__in=wanted)
+            .values_list("email_lower", "id", "display_name")
+        }
+        for row in users:
+            emails = candidates[row["id"]]
+            hit = next((email for email in emails if email in targets), None)
+            if hit is None:
+                self.unmatched_users.append(row)
+                continue
+            target_id, target_name = targets[hit]
+            self.user_map[row["id"]] = self.idmap[row["id"]] = target_id
+            if hit != emails[0]:
+                self.users_by_domain.append((row, hit, target_name))
+
+        # 项目、工作区 id 也会出现在内容里（如描述里的链接），一并改写
+        self.idmap[self.manifest["workspace"]["id"]] = self.workspace_id
+        self.idmap.update(self.target_of)
+
+    def select_scope(self):
+        from plane.db.models import (
+            CaseReview,
+            Cycle,
+            Issue,
+            Release,
+            TestCase,
+            TestCaseRepository,
+            TestPlan,
+            TestReport,
+        )
+
+        data = self.data
+        issues_of = group_by(data["issues"], "project_id")
+        cycles_of = group_by(data["cycles"], "project_id")
+        releases_of = group_by(data["releases"], "project_id")
+        repositories_of = group_by(data["test_repository"], "project_id")
+        plans_of = group_by(data["test_plan"], "project_id")
+        reviews_of = group_by(data["test_case_review"], "project_id")
+        reports_of = group_by(data["test_report"], "project_id")
+        cases_of = group_by(data["test_case"], "repository_id")
+
+        # 已经在本环境的行（之前导过）：整部分跳过，但它们仍可被本次新导的行引用
+        present = {
+            "issues": self.existing(Issue, ids_of(data["issues"])),
+            "cycles": self.existing(Cycle, ids_of(data["cycles"])),
+            "releases": self.existing(Release, ids_of(data["releases"])),
+            "repositories": self.existing(TestCaseRepository, ids_of(data["test_repository"])),
+            "cases": self.existing(TestCase, ids_of(data["test_case"])),
+            "plans": self.existing(TestPlan, ids_of(data["test_plan"])),
+            "reviews": self.existing(CaseReview, ids_of(data["test_case_review"])),
+            "reports": self.existing(TestReport, ids_of(data["test_report"])),
+        }
+
+        self.part_issue, self.part_test = set(), set()
+        self.say("项目：")
+        for row in sorted(data["projects"], key=lambda item: item["name"]):
+            pid = row["id"]
+            # 不在迁移清单里的项目不导
+            target, product = self.plan.get(pid, (None, None))
+            if target is None:
+                continue
+            label = f"  {self.project_label(pid)} → {target.identifier}（{target.name}）"
+            counts = Counter()
+            for key, groups in (
+                ("issues", issues_of),
+                ("cycles", cycles_of),
+                ("releases", releases_of),
+                ("repositories", repositories_of),
+                ("plans", plans_of),
+                ("reviews", reviews_of),
+                ("reports", reports_of),
+            ):
+                counts[key] = len(groups.get(pid, []))
+            counts["cases"] = sum(
+                len(cases_of.get(repo["id"], [])) for repo in repositories_of.get(pid, [])
+            )
+            if not any(counts.values()):
+                self.say(f"{label}：没有可导的数据")
+                continue
+            parts = []
+
+            issue_rows = issues_of.get(pid, []) + cycles_of.get(pid, []) + releases_of.get(pid, [])
+            issue_present = any(
+                r["id"] in present[key]
+                for key, groups in (("issues", issues_of), ("cycles", cycles_of), ("releases", releases_of))
+                for r in groups.get(pid, [])
+            )
+            summary = "，".join(
+                f"{name} {counts[key]}"
+                for key, name in (("issues", "工作项"), ("cycles", "迭代"), ("releases", "发布"))
+                if counts[key]
+            )
+            if issue_rows and issue_present:
+                parts.append(f"{summary}：本环境已有（之前导过），跳过")
+            elif issue_rows:
+                self.part_issue.add(pid)
+                parts.append(summary)
+
+            test_rows = (
+                repositories_of.get(pid, [])
+                + plans_of.get(pid, [])
+                + reviews_of.get(pid, [])
+                + reports_of.get(pid, [])
+            )
+            test_present = any(
+                r["id"] in present[key]
+                for key, groups in (
+                    ("repositories", repositories_of),
+                    ("plans", plans_of),
+                    ("reviews", reviews_of),
+                    ("reports", reports_of),
+                )
+                for r in groups.get(pid, [])
+            )
+            summary = "，".join(
+                f"{name} {counts[key]}"
+                for key, name in (
+                    ("repositories", "用例库"),
+                    ("cases", "用例"),
+                    ("plans", "测试计划"),
+                    ("reviews", "用例评审"),
+                    ("reports", "测试报告"),
+                )
+                if counts[key]
+            )
+            if test_rows and product is None:
+                parts.append(f"测试数据（{summary}）不导：没填用例目标产品")
+            elif test_rows and test_present:
+                parts.append(f"测试数据（{summary}）：本环境已有（之前导过），跳过")
+            elif test_rows:
+                self.part_test.add(pid)
+                parts.append(f"{summary} → 产品 {product.identifier}（{product.name}）")
+            self.say(f"{label}：{'；'.join(parts)}")
+
+        def pick(table, pool, key="project_id"):
+            return [row for row in data[table] if row.get(key) in pool]
+
+        # ---- 工作项部分 ----
+        self.issues = pick("issues", self.part_issue)
+        self.cycles = pick("cycles", self.part_issue)
+        self.releases = pick("releases", self.part_issue)
+        self.new_issue_ids = set(ids_of(self.issues))
+        self.new_cycle_ids = set(ids_of(self.cycles))
+        self.new_release_ids = set(ids_of(self.releases))
+        # 本次新导的 + 之前已导入的，都可以被引用（之前导入时 id 沿用了源环境的）
+        self.issue_pool = self.new_issue_ids | present["issues"]
+        self.cycle_pool = self.new_cycle_ids | present["cycles"]
+        self.release_pool = self.new_release_ids | present["releases"]
+        self.issue_project = {row["id"]: row["project_id"] for row in data["issues"]}
+
+        # ---- 测试部分 ----
+        self.repositories = pick("test_repository", self.part_test)
+        self.new_repository_ids = set(ids_of(self.repositories))
+        self.repository_project = {row["id"]: row["project_id"] for row in self.repositories}
+        self.case_modules = keep_reachable(
+            pick("test_modules", self.new_repository_ids, "repository_id")
+        )
+        self.case_labels = pick("test_labels", self.new_repository_ids, "repository_id")
+        self.cases = pick("test_case", self.new_repository_ids, "repository_id")
+        self.new_case_ids = set(ids_of(self.cases))
+        self.case_pool = self.new_case_ids | present["cases"]
+        self.versions = pick("test_case_versions", self.new_case_ids, "case_id")
+
+        self.plan_modules = keep_reachable(pick("test_plan_modules", self.part_test))
+        self.plans = pick("test_plan", self.part_test)
+        self.new_plan_ids = set(ids_of(self.plans))
+        self.plan_pool = self.new_plan_ids | present["plans"]
+        self.plan_cases = []
+        for row in pick("test_plan_cases", self.new_plan_ids, "plan_id"):
+            if row["case_id"] in self.case_pool:
+                self.plan_cases.append(row)
+            else:
+                self.note("计划用例引用的用例没有导入（用例已删除，或所属项目没导测试数据），未导入")
+        self.new_plan_case_ids = set(ids_of(self.plan_cases))
+        self.records = pick("test_plan_case_records", self.new_plan_case_ids, "plan_case_id")
+        self.new_record_ids = set(ids_of(self.records))
+        self.plan_review_records = pick(
+            "test_plan_case_review_records", self.new_plan_case_ids, "plan_case_id"
+        )
+
+        self.review_modules = keep_reachable(pick("test_review_module", self.part_test))
+        self.reviews = pick("test_case_review", self.part_test)
+        self.new_review_ids = set(ids_of(self.reviews))
+        self.throughs = []
+        for row in pick("test_review_through", self.new_review_ids, "review_id"):
+            if row["case_id"] in self.case_pool:
+                self.throughs.append(row)
+            else:
+                self.note("评审用例引用的用例没有导入（用例已删除，或所属项目没导测试数据），未导入")
+        self.new_through_ids = set(ids_of(self.throughs))
+        self.review_records = pick("db_casereviewrecord", self.new_through_ids, "crt_id")
+
+        self.report_modules = keep_reachable(pick("test_report_modules", self.part_test))
+        self.reports = pick("test_report", self.part_test)
+        self.new_report_ids = set(ids_of(self.reports))
+
+    def allocate_ids(self):
+        from plane.db.models import (
+            CaseLabel,
+            CaseModule,
+            CaseReview,
+            CaseReviewModule,
+            CaseReviewRecord,
+            CaseReviewThrough,
+            Cycle,
+            Issue,
+            PlanCase,
+            PlanCaseRecord,
+            PlanCaseReviewRecord,
+            PlanModule,
+            Release,
+            ReportModule,
+            TestCase,
+            TestCaseRepository,
+            TestCaseVersion,
+            TestPlan,
+            TestReport,
+        )
+
+        for model, rows in (
+            (Issue, self.issues),
+            (Cycle, self.cycles),
+            (Release, self.releases),
+            (TestCaseRepository, self.repositories),
+            (CaseModule, self.case_modules),
+            (CaseLabel, self.case_labels),
+            (TestCase, self.cases),
+            (TestCaseVersion, self.versions),
+            (PlanModule, self.plan_modules),
+            (TestPlan, self.plans),
+            (PlanCase, self.plan_cases),
+            (PlanCaseRecord, self.records),
+            (PlanCaseReviewRecord, self.plan_review_records),
+            (CaseReviewModule, self.review_modules),
+            (CaseReview, self.reviews),
+            (CaseReviewThrough, self.throughs),
+            (CaseReviewRecord, self.review_records),
+            (ReportModule, self.report_modules),
+            (TestReport, self.reports),
+        ):
+            self.allocate(model, rows)
+
+    # ---- 工作项的参照数据：类型 / 状态 / 字段 / 标签 / 阶段 / 产品 ----
+
+    def cached(self, key, compute):
+        if key not in self._cache:
+            self._cache[key] = compute()
+        return self._cache[key]
+
+    def source_rows(self, table):
+        return self.cached(("source", table), lambda: {row["id"]: row for row in self.data[table]})
+
+    def visible_types(self, project_id):
+        from plane.db.models import IssueType
+        from plane.utils.issue_scheme import project_visible_type_q
+
+        def compute():
+            return list(
+                IssueType.objects.filter(scheme__projects=project_id)
+                .filter(project_visible_type_q(project_id))
+                .order_by("level", "created_at")
+                .values("id", "name", "system_key", "is_active", "is_default", "category__name")
+            )
+
+        return self.cached(("types", project_id), compute)
+
+    def target_type(self, project_id, source_type_id):
+        """源类型 -> 目标项目可用的类型：同名 → 同系统标识 → 同分类 → 项目默认类型。"""
+        key = ("type", project_id, source_type_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.utils.issue_scheme import project_default_issue_type
+
+        visible = self.visible_types(project_id)
+        source = self.source_rows("issue_types").get(source_type_id)
+        chosen, how = None, ""
+        if source:
+            active = [row for row in visible if row["is_active"]]
+            category = (
+                self.source_rows("issue_type_category").get(source.get("category_id")) or {}
+            ).get("name")
+            for rule, test in (
+                ("同名", lambda row: row["name"] == source["name"]),
+                ("系统类型", lambda row: source.get("system_key") and row["system_key"] == source.get("system_key")),
+                ("同分类", lambda row: category and row["category__name"] == category),
+            ):
+                chosen = next((row for row in active if test(row)), None) or (
+                    next((row for row in visible if test(row)), None) if rule == "同名" else None
+                )
+                if chosen:
+                    how = rule
+                    break
+        if chosen is None:
+            default = project_default_issue_type(project_id)
+            if default is None:
+                raise ImportAbort(f"目标项目（id {project_id}）没有可用的工作项类型")
+            chosen = next((row for row in visible if row["id"] == default.id), None) or {
+                "id": default.id,
+                "name": default.name,
+                "category__name": None,
+            }
+            how = "项目默认类型"
+        result = (str(chosen["id"]), chosen["name"], chosen.get("category__name"), how)
+        self._cache[key] = result
+        return result
+
+    def target_state(self, project_id, type_id, type_name, source_state_id):
+        """源状态 -> 目标类型的状态：同名 → 同状态组（组内默认优先）→ 类型默认状态。"""
+        key = ("state", type_id, source_state_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import State
+
+        def load():
+            rows = list(
+                State.objects.filter(issue_type_id=type_id, is_triage=False)
+                .order_by("sequence")
+                .values("id", "name", "group", "default")
+            )
+            return rows or list(
+                State.objects.filter(
+                    scheme__projects=project_id, issue_type__isnull=True, is_triage=False
+                )
+                .order_by("sequence")
+                .values("id", "name", "group", "default")
+            )
+
+        states = self.cached(("states", type_id), load)
+        if not states:
+            raise ImportAbort(f"工作项类型「{type_name}」没有状态")
+        source = self.source_rows("states").get(source_state_id) or {}
+        chosen = next((row for row in states if row["name"] == source.get("name")), None)
+        if chosen is None:
+            in_group = [row for row in states if row["group"] == source.get("group")]
+            chosen = next((row for row in in_group if row["default"]), None) or (
+                in_group[0] if in_group else None
+            )
+        if chosen is None:
+            chosen = next((row for row in states if row["default"]), states[0])
+        if chosen["name"] != source.get("name"):
+            self._cache[("state_note", type_id, source_state_id)] = (
+                f"状态「{source.get('name') or '（无）'}」→「{type_name} / {chosen['name']}」"
+            )
+        self._cache[key] = str(chosen["id"])
+        return self._cache[key]
+
+    def target_field(self, type_id, source_field_id):
+        key = ("field", type_id, source_field_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import TypeExtraField
+
+        fields = self.cached(
+            ("fields", type_id),
+            lambda: list(TypeExtraField.objects.filter(issue_type_id=type_id)),
+        )
+        source = self.source_rows("type_extra_fields").get(source_field_id)
+        match = None
+        if source:
+            signature = field_signature(source["field_type"], source.get("options"))
+            candidates = [
+                field
+                for field in fields
+                if field.name == source["name"]
+                and field_signature(field.field_type, field.options) == signature
+            ]
+            match = next((f for f in candidates if f.is_active), None) or next(iter(candidates), None)
+        self._cache[key] = match
+        return match
+
+    def target_label(self, project_id, source_label_id):
+        """源标签 -> 目标项目同名标签（项目里没有再找工作区级的），都没有就在目标项目新建。"""
+        key = ("label", project_id, source_label_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import Label
+
+        source = self.source_rows("labels").get(source_label_id)
+        if not source or source.get("deleted_at"):
+            self._cache[key] = None
+            return None
+        names = self.cached(
+            ("labels", project_id),
+            lambda: {
+                name: str(pk)
+                for name, pk in Label.objects.filter(project_id=project_id).values_list("name", "id")
+            },
+        )
+        shared = self.cached(
+            ("labels", None),
+            lambda: {
+                name: str(pk)
+                for name, pk in Label.objects.filter(
+                    workspace_id=self.workspace_id, project__isnull=True
+                ).values_list("name", "id")
+            },
+        )
+        label_id = names.get(source["name"]) or shared.get(source["name"])
+        if label_id is None:
+            parent_id = (
+                self.target_label(project_id, source["parent_id"]) if source.get("parent_id") else None
+            )
+            label_id = str(uuid.uuid4())
+            self.cached(("new_labels",), list).append(
+                Label(
+                    id=label_id,
+                    workspace_id=self.workspace_id,
+                    project_id=project_id,
+                    parent_id=parent_id,
+                    name=source["name"],
+                    description=source.get("description") or "",
+                    color=source.get("color") or "",
+                    sort_order=source.get("sort_order") or 65535,
+                    created_by_id=self.operator_id,
+                    updated_by_id=self.operator_id,
+                )
+            )
+            names[source["name"]] = label_id
+        self._cache[key] = label_id
+        return label_id
+
+    def target_stage(self, source_project_id, source_stage_id):
+        """源阶段 -> 目标项目的阶段：父阶段名 + 阶段名对上 → 阶段名唯一对上 → 置空。"""
+        if not source_stage_id:
+            return None
+        project_id = self.target(source_project_id)
+        key = ("stage", project_id, source_stage_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import ProjectStage
+
+        def load():
+            rows = list(ProjectStage.objects.filter(project_id=project_id).values("id", "name", "parent_id"))
+            names = {row["id"]: row["name"] for row in rows}
+            return [(str(row["id"]), row["name"], names.get(row["parent_id"])) for row in rows]
+
+        stages = self.cached(("stages", project_id), load)
+        source_stages = self.source_rows("project_stages")
+        source = source_stages.get(source_stage_id) or {}
+        parent_name = (source_stages.get(source.get("parent_id")) or {}).get("name")
+        exact = [pk for pk, name, parent in stages if name == source.get("name") and parent == parent_name]
+        by_name = [pk for pk, name, _ in stages if name == source.get("name")]
+        result = exact[0] if len(exact) == 1 else (by_name[0] if len(by_name) == 1 else None)
+        if result is None:
+            self.note(
+                f"阶段「{source.get('name') or source_stage_id}」在目标项目 "
+                f"{self.plan[source_project_id][0].identifier} 对不上，已置空"
+            )
+        self._cache[key] = result
+        return result
+
+    def target_product(self, source_product_id):
+        """源产品 -> 本环境产品：开发编号 → 名称。"""
+        if not source_product_id:
+            return None
+        key = ("product", source_product_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import Product
+
+        source = self.source_rows("products").get(source_product_id) or {}
+        scoped = Product.objects.filter(workspace_id=self.workspace_id)
+        product = None
+        if source.get("identifier"):
+            product = scoped.filter(identifier=source["identifier"]).first()
+        if product is None and source.get("name"):
+            product = scoped.filter(name=source["name"]).first()
+        result = str(product.id) if product else None
+        if result:
+            self.idmap.setdefault(source_product_id, result)
+        self._cache[key] = result
+        return result
+
+    def target_product_module(self, product_id, source_module_id):
+        """源产品模块 -> 本环境同一产品下同一路径的模块。"""
+        if not (product_id and source_module_id):
+            return None
+        key = ("product_module", product_id, source_module_id)
+        if key in self._cache:
+            return self._cache[key]
+        from plane.db.models import RequirementModule
+
+        def path_of(rows, module_id):
+            path, seen = [], set()
+            while module_id and module_id in rows and module_id not in seen:
+                seen.add(module_id)
+                path.append(rows[module_id]["name"])
+                module_id = rows[module_id]["parent_id"]
+            return tuple(reversed(path))
+
+        def load():
+            rows = {
+                str(row["id"]): dict(row, parent_id=str(row["parent_id"]) if row["parent_id"] else None)
+                for row in RequirementModule.objects.filter(product_id=product_id).values(
+                    "id", "name", "parent_id"
+                )
+            }
+            return {path_of(rows, pk): pk for pk in rows}
+
+        paths = self.cached(("product_modules", product_id), load)
+        result = paths.get(path_of(self.source_rows("requirement_modules"), source_module_id))
+        self._cache[key] = result
+        return result
+
+    # ---- 工作项 ----
+
+    def next_sequence(self, project_id):
+        from django.db.models import Max
+
+        from plane.db.models import Issue, IssueSequence
+
+        largest = max(
+            IssueSequence.all_objects.filter(project_id=project_id).aggregate(v=Max("sequence"))["v"] or 0,
+            Issue.all_objects.filter(project_id=project_id).aggregate(v=Max("sequence_id"))["v"] or 0,
+        )
+        return largest + 1
+
+    def insert_issues(self):
+        from plane.db.models import (
+            Issue,
+            IssueAssignee,
+            IssueLabel,
+            IssueLink,
+            IssueRelation,
+            IssueSequence,
+            IssueSubscriber,
+            Label,
+        )
+
+        if not self.issues:
+            return
+        project_order = {pid: index for index, pid in enumerate(sorted(self.projects, key=lambda p: self.projects[p]["name"]))}
+        ordered = sorted(
+            self.issues,
+            key=lambda row: (project_order.get(row["project_id"], 0), row.get("sequence_id") or 0, row["created_at"]),
+        )
+        next_numbers = {}
+        issues, sequences = [], []
+        type_counts = Counter()
+        state_counts = Counter()
+        defects_without_product = 0
+        for row in ordered:
+            source_project = row["project_id"]
+            project_id = self.target(source_project)
+            if project_id not in next_numbers:
+                next_numbers[project_id] = self.next_sequence(project_id)
+            number = next_numbers[project_id]
+            next_numbers[project_id] += 1
+
+            type_id, type_name, category, how = self.target_type(project_id, row.get("type_id"))
+            self.issue_type[row["id"]] = type_id
+            if how != "同名":
+                source_type = self.source_rows("issue_types").get(row.get("type_id")) or {}
+                type_counts[f"类型「{source_type.get('name') or '（无类型）'}」→「{type_name}」（{how}）"] += 1
+            state_id = self.target_state(project_id, type_id, type_name, row.get("state_id"))
+            state_note = self._cache.get(("state_note", type_id, row.get("state_id")))
+            if state_note:
+                state_counts[state_note] += 1
+
+            product_id = self.target_product(row.get("product_id"))
+            if row.get("product_id") and not product_id:
+                product = self.source_rows("products").get(row["product_id"]) or {}
+                self.note(f"产品「{product.get('identifier') or ''} {product.get('name') or ''}」在本环境找不到，工作项的产品已置空")
+            module_id = self.target_product_module(product_id, row.get("product_module_id"))
+            if row.get("product_module_id") and product_id and not module_id:
+                self.note("产品模块在本环境对应产品下找不到同一路径，已置空")
+            if product_id:
+                self.with_product.append(self.idmap[row["id"]])
+                self.cached(("project_products", project_id), set).add(product_id)
+            elif category == "缺陷":
+                defects_without_product += 1
+            if row.get("estimate_point_id"):
+                self.note("工作项的估算点数不导（两边估算体系不同），已置空")
+            if row.get("parent_id") and row["parent_id"] not in self.issue_pool:
+                self.note("父工作项没有导入（已删除，或在没导入的项目里），父子关系已解除")
+
+            issues.append(
+                self.build(
+                    Issue,
+                    row,
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    parent_id=self.new_id(row.get("parent_id"), self.issue_pool),
+                    state_id=state_id,
+                    type_id=type_id,
+                    estimate_point_id=None,
+                    template_id=None,
+                    product_id=product_id,
+                    product_module_id=module_id,
+                    stage_id=self.target_stage(source_project, row.get("stage_id")),
+                    test_plan_id=None,
+                    description_binary=None,
+                    sequence_id=number,
+                    **self.audit(row),
+                )
+            )
+            sequences.append(
+                IssueSequence(
+                    id=uuid.uuid4(),
+                    issue_id=self.idmap[row["id"]],
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    sequence=number,
+                    deleted=False,
+                    created_by_id=self.operator_id,
+                    updated_by_id=self.operator_id,
+                )
+            )
+            target = self.plan[source_project][0]
+            source = self.projects[source_project]
+            self.number_rows.append(
+                (source["identifier"], row.get("sequence_id"), target.identifier, number, row.get("name") or "")
+            )
+        for text, count in type_counts.items():
+            self.note(text, count)
+        for text, count in state_counts.items():
+            self.note(text, count)
+        if defects_without_product:
+            self.note("缺陷没有关联产品（新环境要求缺陷至少一个产品，编辑时需补）", defects_without_product)
+
+        self.insert(Issue, issues)
+        self.insert(IssueSequence, sequences)
+
+        def issue_scope(issue_id):
+            return {
+                "project_id": self.target(self.issue_project[issue_id]),
+                "workspace_id": self.workspace_id,
+            }
+
+        def children(table):
+            return [row for row in self.data[table] if row["issue_id"] in self.new_issue_ids]
+
+        # 负责人 / 订阅人：按邮箱对不上的不导
+        for model, table, column, label in (
+            (IssueAssignee, "issue_assignees", "assignee_id", "负责人"),
+            (IssueSubscriber, "issue_subscribers", "subscriber_id", "订阅人"),
+        ):
+            seen, objects = set(), []
+            for row in children(table):
+                member = self.user(row.get(column))
+                if not member:
+                    self.note(f"工作项{label}按邮箱对不上，未导入")
+                    continue
+                if (row["issue_id"], member) in seen:
+                    continue
+                seen.add((row["issue_id"], member))
+                objects.append(
+                    self.build(
+                        model,
+                        row,
+                        id=uuid.uuid4(),
+                        issue_id=self.idmap[row["issue_id"]],
+                        **{column: member},
+                        **issue_scope(row["issue_id"]),
+                        **self.audit(row),
+                    )
+                )
+            self.insert(model, objects)
+
+        seen, objects = set(), []
+        for row in children("issue_labels"):
+            scope = issue_scope(row["issue_id"])
+            label_id = self.target_label(scope["project_id"], row["label_id"])
+            if label_id and (row["issue_id"], label_id) not in seen:
+                seen.add((row["issue_id"], label_id))
+                objects.append(
+                    self.build(
+                        IssueLabel,
+                        row,
+                        id=uuid.uuid4(),
+                        issue_id=self.idmap[row["issue_id"]],
+                        label_id=label_id,
+                        **scope,
+                        **self.audit(row),
+                    )
+                )
+        new_labels = self.cached(("new_labels",), list)
+        self.insert(Label, new_labels)
+        self.insert(IssueLabel, objects)
+        if new_labels:
+            self.note("目标项目没有的标签已新建", len(new_labels))
+
+        self.insert(
+            IssueLink,
+            [
+                self.build(IssueLink, row, id=uuid.uuid4(), **issue_scope(row["issue_id"]), **self.audit(row))
+                for row in children("issue_links")
+            ],
+        )
+        relations = []
+        for row in self.data["issue_relations"]:
+            if row["issue_id"] not in self.new_issue_ids and row["related_issue_id"] not in self.new_issue_ids:
+                continue
+            if row["related_issue_id"] in self.issue_pool and row["issue_id"] in self.issue_pool:
+                # 项目取本次新导的那一端（另一端可能是之前导入的）
+                owner = row["issue_id"] if row["issue_id"] in self.new_issue_ids else row["related_issue_id"]
+                relations.append(
+                    self.build(IssueRelation, row, id=uuid.uuid4(), **issue_scope(owner), **self.audit(row))
+                )
+        self.insert(IssueRelation, relations)
+
+        self.insert_field_values(children("type_extra_field_values"), issue_scope)
+
+    def insert_field_values(self, rows, issue_scope):
+        from plane.db.models import TypeExtraFieldValue
+
+        seen, objects = set(), []
+        for row in rows:
+            type_id = self.issue_type[row["issue_id"]]
+            field = self.target_field(type_id, row["extra_field_id"])
+            if field is None:
+                source = self.source_rows("type_extra_fields").get(row["extra_field_id"]) or {}
+                self.note(f"自定义字段「{source.get('name') or row['extra_field_id']}」在目标类型里对不上，值未导入")
+                continue
+            if (row["issue_id"], field.id) in seen:
+                continue
+            value = row.get("value")
+            if field.field_type == "user":
+                # 人员字段存的是用户 id：本环境对不上的人去掉，免得留一个谁也不是的 id
+                users = value if isinstance(value, list) else ([value] if value else [])
+                mapped = [self.user_map[item] for item in users if item in self.user_map]
+                if len(mapped) != len(users):
+                    self.note("人员字段里按邮箱对不上的人，已去掉", len(users) - len(mapped))
+                value = mapped if isinstance(value, list) else (mapped[0] if mapped else None)
+                if not value:
+                    continue
+            seen.add((row["issue_id"], field.id))
+            objects.append(
+                self.build(
+                    TypeExtraFieldValue,
+                    row,
+                    id=uuid.uuid4(),
+                    issue_id=self.idmap[row["issue_id"]],
+                    extra_field_id=field.id,
+                    value=self.remap(value),
+                    **issue_scope(row["issue_id"]),
+                    **self.audit(row),
+                )
+            )
+        self.insert(TypeExtraFieldValue, objects)
+
+    # ---- 发布 / 迭代 ----
+
+    def insert_releases(self):
+        from plane.db.models import Release, ReleaseIssue, ReleaseLink, ReleaseMember
+
+        if not self.releases:
+            return
+        taken = {}
+        objects = []
+        for row in sorted(self.releases, key=lambda item: item["created_at"]):
+            project_id = self.target(row["project_id"])
+            if project_id not in taken:
+                taken[project_id] = set(
+                    Release.objects.filter(project_id=project_id).values_list("name", flat=True)
+                )
+            name = unique_name(row["name"], taken[project_id], "（导入）")
+            if name != row["name"]:
+                self.note(f"发布「{row['name']}」与目标项目已有发布重名，改名为「{name}」")
+            objects.append(
+                self.build(
+                    Release,
+                    row,
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    name=name,
+                    lead_id=self.user(row.get("lead_id")),
+                    **self.audit(row),
+                )
+            )
+        self.insert(Release, objects)
+        release_project = {row["id"]: self.target(row["project_id"]) for row in self.releases}
+
+        def scope(row):
+            return {"project_id": release_project[row["release_id"]], "workspace_id": self.workspace_id}
+
+        def children(table):
+            return [row for row in self.data[table] if row["release_id"] in self.new_release_ids]
+
+        seen, members = set(), []
+        for row in children("release_members"):
+            member = self.user(row.get("member_id"))
+            if not member:
+                self.note("发布成员按邮箱对不上，未导入")
+            elif (row["release_id"], member) not in seen:
+                seen.add((row["release_id"], member))
+                members.append(
+                    self.build(ReleaseMember, row, id=uuid.uuid4(), member_id=member, **scope(row), **self.audit(row))
+                )
+        self.insert(ReleaseMember, members)
+        self.insert(
+            ReleaseLink,
+            [self.build(ReleaseLink, row, id=uuid.uuid4(), **scope(row), **self.audit(row)) for row in children("release_links")],
+        )
+        seen, links = set(), []
+        for row in children("release_issues"):
+            if row["issue_id"] in self.issue_pool and (row["release_id"], row["issue_id"]) not in seen:
+                seen.add((row["release_id"], row["issue_id"]))
+                links.append(self.build(ReleaseIssue, row, id=uuid.uuid4(), **scope(row), **self.audit(row)))
+        self.insert(ReleaseIssue, links)
+
+    def insert_cycles(self):
+        from plane.db.models import Cycle, CycleIssue
+
+        if not self.cycles:
+            return
+        objects = []
+        for row in self.cycles:
+            if row.get("owned_by_id") and not self.user(row["owned_by_id"]):
+                self.note("迭代负责人按邮箱对不上，记为操作人")
+            objects.append(
+                self.build(
+                    Cycle,
+                    row,
+                    project_id=self.target(row["project_id"]),
+                    workspace_id=self.workspace_id,
+                    owned_by_id=self.user(row.get("owned_by_id"), self.operator_id) or self.operator_id,
+                    module_id=None,
+                    release_id=self.new_id(row.get("release_id"), self.release_pool),
+                    stage_id=self.target_stage(row["project_id"], row.get("stage_id")),
+                    **self.audit(row),
+                )
+            )
+        self.insert(Cycle, objects)
+        cycle_project = {row["id"]: self.target(row["project_id"]) for row in self.cycles}
+        seen, links = set(), []
+        for row in self.data["cycle_issues"]:
+            if row["cycle_id"] not in self.new_cycle_ids or row["issue_id"] not in self.issue_pool:
+                continue
+            if (row["cycle_id"], row["issue_id"]) in seen:
+                continue
+            seen.add((row["cycle_id"], row["issue_id"]))
+            links.append(
+                self.build(
+                    CycleIssue,
+                    row,
+                    id=uuid.uuid4(),
+                    project_id=cycle_project[row["cycle_id"]],
+                    workspace_id=self.workspace_id,
+                    **self.audit(row),
+                )
+            )
+        self.insert(CycleIssue, links)
+
+    # ---- 测试 ----
+
+    def product_of(self, source_project_id):
+        return str(self.plan[source_project_id][1].id)
+
+    def insert_cases(self):
+        from plane.db.models import CaseLabel, CaseModule, TestCase, TestCaseRepository, TestCaseVersion
+
+        if not self.repositories:
+            return
+        self.insert(
+            TestCaseRepository,
+            [
+                self.build(
+                    TestCaseRepository,
+                    row,
+                    workspace_id=self.workspace_id,
+                    # 用例归产品：project 列只为存量迁移保留，写产品时清空（同 move_cases_to_product）
+                    project_id=None,
+                    product_id=self.product_of(row["project_id"]),
+                    is_template=False,
+                    module_id=None,
+                    product_category_id=None,
+                    **self.audit(row),
+                )
+                for row in self.repositories
+            ],
+        )
+        module_ids = set(ids_of(self.case_modules))
+        self.insert(
+            CaseModule,
+            [self.build(CaseModule, row, category_module_id=None, **self.audit(row)) for row in self.case_modules],
+        )
+        label_ids = set(ids_of(self.case_labels))
+        self.insert(CaseLabel, [self.build(CaseLabel, row, **self.audit(row)) for row in self.case_labels])
+
+        objects = []
+        for row in self.cases:
+            if row.get("assignee_id") and not self.user(row["assignee_id"]):
+                self.note("用例维护人按邮箱对不上，已置空")
+            objects.append(
+                self.build(
+                    TestCase,
+                    row,
+                    module_id=self.new_id(row.get("module_id"), module_ids),
+                    assignee_id=self.user(row.get("assignee_id")),
+                    origin_case_id=None,
+                    sub_sequence_id=None,
+                    **self.audit(row),
+                )
+            )
+        self.insert(TestCase, objects)
+        self.link_rows(
+            TestCase.labels.through,
+            self.data["test_case_labels"],
+            ("testcase_id", "caselabel_id"),
+            (self.new_case_ids, label_ids),
+        )
+        self.link_rows(
+            TestCase.issues.through,
+            self.data["test_case_issues"],
+            ("testcase_id", "issue_id"),
+            (self.new_case_ids, self.issue_pool),
+        )
+
+        versions = []
+        for row in self.versions:
+            versions.append(
+                self.build(
+                    TestCaseVersion,
+                    row,
+                    assignee_id=self.user(row.get("assignee_id")),
+                    module_id=self.new_id(row.get("module_id"), module_ids),
+                    label_ids=[self.idmap[item] for item in row.get("label_ids") or [] if item in label_ids],
+                    issue_ids=[
+                        self.new_id(item, self.issue_pool)
+                        for item in row.get("issue_ids") or []
+                        if item in self.issue_pool
+                    ],
+                    **self.audit(row),
+                )
+            )
+        self.insert(TestCaseVersion, versions)
+
+    def insert_plans(self):
+        from plane.db.models import PlanCase, PlanCaseRecord, PlanCaseReviewRecord, PlanModule, TestPlan
+
+        if not self.plans:
+            return
+        module_ids = set(ids_of(self.plan_modules))
+        self.insert(
+            PlanModule,
+            [
+                self.build(PlanModule, row, project_id=self.target(row["project_id"]), **self.audit(row))
+                for row in self.plan_modules
+            ],
+        )
+        objects = []
+        for row in self.plans:
+            if row.get("cycle_id") and row["cycle_id"] not in self.cycle_pool:
+                self.note("测试计划关联的迭代没导入，已置空")
+            objects.append(
+                self.build(
+                    TestPlan,
+                    row,
+                    project_id=self.target(row["project_id"]),
+                    product_id=self.product_of(row["project_id"]),
+                    module_id=self.new_id(row.get("module_id"), module_ids),
+                    cycle_id=self.new_id(row.get("cycle_id"), self.cycle_pool),
+                    **self.audit(row),
+                )
+            )
+        self.insert(TestPlan, objects)
+        self.user_links(TestPlan.reviewers.through, self.data["test_plan_reviewers"], "testplan_id", "user_id", self.new_plan_ids)
+        self.link_rows(
+            TestPlan.releases.through,
+            self.data["plan_releases_relations"],
+            ("testplan_id", "release_id"),
+            (self.new_plan_ids, self.release_pool),
+        )
+
+        self.insert(
+            PlanCase,
+            [
+                self.build(PlanCase, row, assignee_id=self.user(row.get("assignee_id")), **self.audit(row))
+                for row in self.plan_cases
+            ],
+        )
+        self.link_rows(
+            PlanCase.issue.through,
+            self.data["test_plan_cases_issue"],
+            ("plancase_id", "issue_id"),
+            (self.new_plan_case_ids, self.issue_pool),
+        )
+        self.insert(
+            PlanCaseRecord,
+            [
+                self.build(PlanCaseRecord, row, assignee_id=self.user(row.get("assignee_id")), **self.audit(row))
+                for row in self.records
+            ],
+        )
+        self.insert(
+            PlanCaseReviewRecord,
+            [
+                self.build(
+                    PlanCaseReviewRecord,
+                    row,
+                    reviewer_id=self.user(row.get("reviewer_id")),
+                    plan_case_record_id=self.new_id(row.get("plan_case_record_id"), self.new_record_ids),
+                    **self.audit(row),
+                )
+                for row in self.plan_review_records
+            ],
+        )
+
+    def insert_reviews(self):
+        from plane.db.models import CaseReview, CaseReviewModule, CaseReviewRecord, CaseReviewThrough
+
+        if not self.reviews:
+            return
+        module_ids = set(ids_of(self.review_modules))
+        self.insert(
+            CaseReviewModule,
+            [
+                self.build(
+                    CaseReviewModule,
+                    row,
+                    project_id=None,
+                    product_id=self.product_of(row["project_id"]),
+                    **self.audit(row),
+                )
+                for row in self.review_modules
+            ],
+        )
+        products = {self.product_of(row["project_id"]) for row in self.reviews}
+        taken = defaultdict(set)
+        for product_id, module_id, name in CaseReview.objects.filter(product_id__in=products).values_list(
+            "product_id", "module_id", "name"
+        ):
+            taken[(str(product_id), str(module_id) if module_id else None)].add(name)
+        max_length = CaseReview._meta.get_field("name").max_length
+        objects = []
+        for row in sorted(self.reviews, key=lambda item: item["created_at"]):
+            product_id = self.product_of(row["project_id"])
+            module_id = self.new_id(row.get("module_id"), module_ids)
+            suffix = f"（{self.projects[row['project_id']]['name']}）"
+            name = unique_name(row["name"], taken[(product_id, module_id)], suffix, max_length)
+            if name != row["name"]:
+                self.note(f"用例评审「{row['name']}」在产品同目录下重名，改名为「{name}」")
+            objects.append(
+                self.build(
+                    CaseReview,
+                    row,
+                    project_id=None,
+                    product_id=product_id,
+                    module_id=module_id,
+                    name=name,
+                    **self.audit(row),
+                )
+            )
+        self.insert(CaseReview, objects)
+        self.user_links(
+            CaseReview.assignees.through, self.data["test_case_review_assignees"], "casereview_id", "user_id", self.new_review_ids
+        )
+        self.insert(CaseReviewThrough, [self.build(CaseReviewThrough, row, **self.audit(row)) for row in self.throughs])
+        self.user_links(
+            CaseReviewThrough.assignees.through,
+            self.data["test_review_through_assignees"],
+            "casereviewthrough_id",
+            "user_id",
+            self.new_through_ids,
+        )
+        self.insert(
+            CaseReviewRecord,
+            [
+                self.build(CaseReviewRecord, row, assignee_id=self.user(row.get("assignee_id")), **self.audit(row))
+                for row in self.review_records
+            ],
+        )
+
+    def insert_reports(self):
+        from plane.db.models import ReportModule, TestReport
+
+        if not self.reports:
+            return
+        module_ids = set(ids_of(self.report_modules))
+        self.insert(
+            ReportModule,
+            [
+                self.build(ReportModule, row, project_id=self.target(row["project_id"]), **self.audit(row))
+                for row in self.report_modules
+            ],
+        )
+        self.insert(
+            TestReport,
+            [
+                self.build(
+                    TestReport,
+                    row,
+                    project_id=self.target(row["project_id"]),
+                    module_id=self.new_id(row.get("module_id"), module_ids),
+                    **self.audit(row),
+                )
+                for row in self.reports
+            ],
+        )
+        self.link_rows(
+            TestReport.plans.through,
+            self.data["test_report_plans"],
+            ("testreport_id", "testplan_id"),
+            (self.new_report_ids, self.plan_pool),
+        )
+
+    # ---- 收尾 ----
+
+    def link_products(self):
+        """测试数据的产品、工作项的产品要在目标项目的关联产品池里，没关联的顺带关联。"""
+        from plane.db.models import Project
+        from plane.utils.requirement_project import link_products_to_project
+
+        wanted = defaultdict(set)
+        for source_id in self.part_test:
+            wanted[self.target(source_id)].add(self.product_of(source_id))
+        for project_id in {self.target(source_id) for source_id in self.part_issue}:
+            wanted[project_id] |= self.cached(("project_products", project_id), set)
+        for project_id, product_ids in wanted.items():
+            project = Project.objects.get(id=project_id)
+            linked = link_products_to_project(project=project, product_ids=sorted(product_ids), actor=self.operator)
+            if linked:
+                self.new_project_links.append((project, len(linked)))
+
+    def finish(self):
+        from plane.db.models import TestCaseRepository
+        from plane.utils.issue_product import sync_links_from_primary
+        from plane.utils.product_category import seed_repository_root_modules
+        from plane.utils.qa import sync_plan_states
+
+        # 工作项的产品：关联行与 Issue.product 镜像对齐（同单值写入路径，不写活动）
+        sync_links_from_primary(self.with_product)
+        # 产品设了产品模板时，新用例库补上受控的一级模块（同名的根模块会被收编）
+        for repository in TestCaseRepository.objects.filter(
+            id__in=[self.idmap[pk] for pk in self.new_repository_ids]
+        ):
+            seed_repository_root_modules(repository, actor=self.operator)
+        # 计划状态是派生值，按导入后的计划用例重算一遍
+        sync_plan_states([self.idmap[pk] for pk in self.new_plan_ids])
+
+    def write_number_map(self, path):
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["源项目ID", "源编号", "目标项目ID", "新编号", "标题"])
+            for source_project, source_number, target_project, number, name in self.number_rows:
+                writer.writerow(
+                    [source_project, f"{source_project}-{source_number}", target_project, f"{target_project}-{number}", name]
+                )
+
+    def summarize(self):
+        say = self.say
+        say()
+        if self.issues:
+            say("工作项编号（接在目标项目已有编号之后）：")
+            ranges = defaultdict(list)
+            for _, _, target_project, number, _ in self.number_rows:
+                ranges[target_project].append(number)
+            for target_project, numbers in sorted(ranges.items()):
+                say(f"  {target_project}：{len(numbers)} 个，{target_project}-{min(numbers)} ~ {target_project}-{max(numbers)}")
+        say(
+            f"工作项 {len(self.issues)}，迭代 {len(self.cycles)}，发布 {len(self.releases)}；"
+            f"用例库 {len(self.repositories)}，用例 {len(self.cases)}（版本 {len(self.versions)}），"
+            f"测试计划 {len(self.plans)}（计划用例 {len(self.plan_cases)}，执行记录 {len(self.records)}），"
+            f"用例评审 {len(self.reviews)}（评审用例 {len(self.throughs)}），测试报告 {len(self.reports)}"
+        )
+        say("附件与文件不导入（富文本里原来贴的图片在新环境显示不出来）")
+        for project, count in self.new_project_links:
+            say(f"项目 {project.identifier}（{project.name}）新关联产品 {count} 个")
+        if self.reassigned_ids:
+            say(f"id 在本环境已被占用、换了新 id 的行：{self.reassigned_ids}（引用处已一并改写）")
+        if self.notes:
+            say("对应与取舍：")
+            for text, count in sorted(self.notes.items(), key=lambda item: (-item[1], item[0])):
+                say(f"  - {text}：{count} 处")
+        users = self.data.get("users", [])
+        if users:
+            say(f"人员 {len(users)} 个：对上 {len(self.user_map)} 个")
+        if self.users_by_domain:
+            say(f"其中换邮箱域名后对上的 {len(self.users_by_domain)} 个（请核对是不是同一个人）：")
+            for row, email, target_name in self.users_by_domain:
+                source_name = row.get("display_name") or ""
+                note = "" if (target_name or "") == source_name else f"  ← 本环境姓名：{target_name or '（空）'}"
+                say(f"  - {source_name} {row.get('email')} → {email}{note}")
+        if self.unmatched_users:
+            say(
+                f"按邮箱对不上的人员 {len(self.unmatched_users)} 个"
+                f"（创建人等记为 {self.operator.email}，负责人 / 执行人 / 评审人置空）："
+            )
+            for row in self.unmatched_users[:30]:
+                say(f"  - {row.get('display_name') or ''} {row.get('email') or row['id']}")
+            if len(self.unmatched_users) > 30:
+                say(f"  … 另有 {len(self.unmatched_users) - 30} 个")
+        for table, columns in sorted(self.dropped_columns.items()):
+            say(f"  ! {table} 这些列本环境没有，已忽略：{'、'.join(sorted(columns))}")
+
+
+def cmd_import(args):
+    from crum import impersonate
+    from django.db import connection, transaction
+
+    from plane.db.models import User
+
+    workspace = find_workspace(args.workspace)
+    operator = User.objects.filter(email__iexact=args.operator_email).first()
+    if operator is None:
+        sys.exit(f"本环境没有邮箱为 {args.operator_email} 的用户")
+
+    with zipfile.ZipFile(args.input) as bundle:
+        manifest = read_manifest(bundle)
+        data = {
+            name: json.loads(bundle.read(f"data/{name}.json"))
+            for name in manifest["counts"]
+            # 旧版导出包可能带着附件记录，本脚本不再导附件，直接忽略
+            if name != "file_assets"
+        }
+    plan = resolve_list(read_list(args.list), data["projects"], workspace)
+    source = manifest["workspace"]
+    print(
+        f"导出包：{source['name']}（{source['slug']}），导出于 {manifest['exported_at']}，"
+        f"源迁移版本 {manifest.get('latest_migration')}"
+    )
+    print(f"目标数据库：{describe_database()}")
+    print(f"目标工作区：{workspace.name}（{workspace.slug}），操作人：{operator.email}")
+    print("模式：" + ("落库" if args.commit else "预检（不写入，加 --commit 才落库）"))
+    print()
+
+    importer = Importer(manifest, data, workspace, operator, plan, args.email_domain)
+    has_work = False
+    try:
+        with impersonate(operator), transaction.atomic():
+            has_work = importer.run()
+            # 外键是延迟到提交才查的；这里先查一遍，预检也能发现悬空引用
+            connection.cursor().execute("SET CONSTRAINTS ALL IMMEDIATE")
+            if has_work:
+                importer.summarize()
+            if not args.commit:
+                raise DryRunRollback
+    except DryRunRollback:
+        pass
+    except Exception as exc:
+        print("\n".join(importer.lines))
+        if isinstance(exc, ImportAbort):
+            sys.exit(f"导入中止，数据库未写入任何数据：{exc}")
+        print("导入出错，数据库已整体回滚：", file=sys.stderr)
+        raise
+
+    print("\n".join(importer.lines))
+    print()
+    if not has_work:
+        return
+    if args.number_map and importer.number_rows:
+        importer.write_number_map(args.number_map)
+        print(f"工作项新旧编号对照：{args.number_map}")
+    print("已导入。" if args.commit else "预检通过，未写入任何数据。确认无误后加 --commit 重新执行。")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="项目的工作项 / 迭代 / 发布 / 测试用例 / 测试计划 / 用例评审 / 测试报告跨环境导出导入"
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    export = commands.add_parser("export", help="在源环境导出成一个 zip")
+    export.add_argument("--workspace", help="工作区 slug（只有一个工作区时可省略）")
+    export.add_argument("--output", required=True, help="导出文件路径，如 /tmp/projects.zip")
+    export.add_argument(
+        "--project", action="append", default=[], metavar="源项目ID", help="只导这些项目（可写多次）；不写导全部"
+    )
+
+    load = commands.add_parser("import", help="在目标环境按迁移清单导入（默认只预检）")
+    load.add_argument("--input", required=True, help="export 生成的 zip")
+    load.add_argument(
+        "--list",
+        required=True,
+        help="迁移清单（xlsx 或 csv），三列：小网项目、新环境项目（都可填 ID 或名称）、用例产品开发编号（可空）",
+    )
+    load.add_argument("--workspace", required=True, help="导入到哪个工作区（slug）")
+    load.add_argument("--operator-email", required=True, help="操作人邮箱：按邮箱对不上的创建人等记为此人")
+    load.add_argument(
+        "--email-domain",
+        action="append",
+        default=[],
+        metavar="源域名=本环境域名",
+        help="两边邮箱只差域名时用，如 security.kaifa.cn=kaifa.cn；可写多次",
+    )
+    load.add_argument("--number-map", help="输出工作项新旧编号对照（csv）")
+    load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")
+
+    args = parser.parse_args()
+    # bootstrap 会切到 apps/api 目录，相对路径先按当前目录定下来
+    for name in ("output", "input", "list", "number_map"):
+        if getattr(args, name, None):
+            setattr(args, name, os.path.abspath(getattr(args, name)))
+    if args.command == "import":
+        domains = {}
+        for item in args.email_domain:
+            source, _, target = (part.strip().lstrip("@").lower() for part in item.partition("="))
+            if not source or not target:
+                parser.error(f"--email-domain 要写成 源域名=本环境域名，收到的是：{item}")
+            domains[source] = target
+        args.email_domain = domains
+    bootstrap()
+    {"export": cmd_export, "import": cmd_import}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()
