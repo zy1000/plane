@@ -7,7 +7,7 @@
 
     # 1. 源环境：导出成一个 zip（只读，不改源环境任何数据）
     python project_data_transfer.py export --workspace <工作区slug> --output /tmp/projects.zip \
-        [--project 源项目ID ...]
+        [--project 源项目ID ...] [--with-files]
 
     # 2. 自己写迁移清单（xlsx 或 csv），一行一个要迁的项目，三列：
     #    小网项目（ID 或名称） | 新环境项目（ID 或名称） | 用例产品开发编号（可空）
@@ -24,9 +24,11 @@
     测试部分：  用例库（模块、标签、用例、用例版本）、测试计划（目录、复核人、计划用例、
               执行记录、复核记录、关联的缺陷）、用例评审（目录、评审人、评审用例、评审记录）、
               测试报告（目录、报告包含的计划）
-不搬：附件与文件（文件本身和附件记录都不搬：工作项附件、迭代 / 发布文件、用例附件、
-     执行记录附件、描述等富文本里贴的图片）、评论、活动日志、工时、工作项历史版本、
-     个人视图偏好、逾期记录。富文本里原来贴的图片在新环境显示不出来。
+    附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片，连文件一起。
+              挂到本环境里已有的对应工作项上（本次新导的或之前导过的都行），资产 id 沿用，
+              所以描述里的图片引用不用改写；之前导工作项时没带附件，补导一次即可。
+不搬：迭代 / 发布文件、用例附件、执行记录附件、用例等其他富文本里的图片、评论、活动日志、工时、
+     工作项历史版本、个人视图偏好、逾期记录。
 
 导入规则：
     - 项目：只导迁移清单里写了的项目，导到清单第二列的项目。
@@ -59,6 +61,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import sys
 import uuid
 import zipfile
@@ -68,6 +71,8 @@ FORMAT_VERSION = 1
 BUNDLE_KIND = "project_data"
 BATCH_SIZE = 500
 LIVE = "deleted_at IS NULL"
+# 富文本里按资产 id 引用的图片：<image-component src="资产id" ...>
+IMAGE_SRC_RE = re.compile(r'<image-component\b[^>]*?\ssrc="([0-9a-fA-F-]{36})"', re.IGNORECASE)
 UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
@@ -209,7 +214,7 @@ def pick_workspace(reader, slug):
     return matched[0]
 
 
-def collect_export_data(reader, workspace, identifiers):
+def collect_export_data(reader, workspace, identifiers, with_files=False):
     ws_id = workspace["id"]
     data = {}
 
@@ -372,7 +377,18 @@ def collect_export_data(reader, workspace, identifiers):
         "test_report_plans", "testreport_id = ANY(%s::uuid[])", [ids_of(reports)]
     )
 
-    # 附件与文件（file_assets 及对象存储里的文件）按要求不搬
+    # ---- 附件部分（--with-files）：工作项附件 + 工作项描述里贴的图片 ----
+    if with_files:
+        in_descriptions = set()
+        for row in issues:
+            find_uuids(row.get("description_html"), in_descriptions)
+        data["file_assets"] = reader.rows(
+            "file_assets",
+            f"{LIVE} AND is_uploaded AND ("
+            "(issue_id = ANY(%s::uuid[]) AND entity_type IN ('ISSUE_ATTACHMENT', 'ISSUE_DESCRIPTION'))"
+            " OR id = ANY(%s::uuid[]))",
+            [ids_of(issues), sorted(in_descriptions)],
+        )
 
     # 人员：数据里出现过的 UUID 全拿去和 users 对一遍；只取对应关系要用的几列，不带密码等敏感列
     referenced = set()
@@ -384,6 +400,17 @@ def collect_export_data(reader, workspace, identifiers):
         columns="id, email, display_name, first_name, last_name",
     )
     return data
+
+
+def storage_keys(asset_ids):
+    """资产 id -> 对象存储 key。key 由源环境自己的代码算，路径规则以它为准。"""
+    from plane.db.models import FileAsset
+
+    keys = {}
+    for start in range(0, len(asset_ids), BATCH_SIZE):
+        for asset in FileAsset.all_objects.filter(id__in=asset_ids[start : start + BATCH_SIZE]):
+            keys[str(asset.id)] = asset.storage_key or ""
+    return keys
 
 
 def cmd_export(args):
@@ -399,7 +426,8 @@ def cmd_export(args):
         cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         reader = Reader(cursor, tables)
         workspace = pick_workspace(reader, args.workspace)
-        data = collect_export_data(reader, workspace, args.project)
+        data = collect_export_data(reader, workspace, args.project, args.with_files)
+        keys = storage_keys([row["id"] for row in data.get("file_assets", [])])
         cursor.execute(
             "SELECT name FROM django_migrations WHERE app = 'db' ORDER BY id DESC LIMIT 1"
         )
@@ -413,7 +441,28 @@ def cmd_export(args):
             projects.append(dict(row, counts=project_count))
 
     partial = args.output + ".part"
+    stored, missing, total_bytes = [], {}, 0
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as bundle:
+        if data.get("file_assets"):
+            from plane.settings.storage import S3Storage
+
+            storage = S3Storage()
+            bucket = storage.aws_storage_bucket_name
+            for asset in data["file_assets"]:
+                key = keys.get(asset["id"])
+                try:
+                    if not key:
+                        raise LookupError("没有存储路径")
+                    body = storage.s3_client.get_object(Bucket=bucket, Key=key)["Body"]
+                    entry = zipfile.ZipInfo(f"files/{asset['id']}")
+                    entry.compress_type = zipfile.ZIP_DEFLATED
+                    with bundle.open(entry, "w", force_zip64=True) as target:
+                        shutil.copyfileobj(body, target, 1024 * 1024)
+                    stored.append(asset["id"])
+                    total_bytes += entry.file_size
+                except Exception as exc:  # 单个文件取不到不该让整次导出白跑
+                    name = (asset.get("attributes") or {}).get("name") or ""
+                    missing[asset["id"]] = f"{name} [{key}] {exc}"
         for name, rows in data.items():
             bundle.writestr(f"data/{name}.json", json.dumps(rows, ensure_ascii=False))
         manifest = {
@@ -424,6 +473,9 @@ def cmd_export(args):
             "latest_migration": latest_migration,
             "projects": projects,
             "counts": {name: len(rows) for name, rows in data.items()},
+            # 导出包里有文件的资产 id；取不到文件的另记原因
+            "files": stored,
+            "missing_files": missing,
         }
         bundle.writestr(
             "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2)
@@ -436,7 +488,21 @@ def cmd_export(args):
     print(f"有数据的项目 {len(projects)} 个（共 {len(data['projects'])} 个）：")
     for key, label in COUNT_KEYS:
         print(f"  {label}：{sum(row['counts'][key] for row in projects)}")
-    print(f"涉及人员 {len(data['users'])} 个；附件与文件不导出")
+    print(f"涉及人员 {len(data['users'])} 个")
+    if args.with_files:
+        kinds = Counter(row.get("entity_type") for row in data["file_assets"])
+        print(
+            f"附件 / 图片 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
+            f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，其他 "
+            f"{len(data['file_assets']) - kinds.get('ISSUE_ATTACHMENT', 0) - kinds.get('ISSUE_DESCRIPTION', 0)}），"
+            f"文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
+        )
+        if missing:
+            print(f"  ! {len(missing)} 个取不到文件（导入时这些附件 / 图片会跳过并报告），前 10 个：")
+            for asset_id, reason in list(missing.items())[:10]:
+                print(f"    {asset_id} {reason}")
+    else:
+        print("附件与文件没导出（要的话加 --with-files）")
     print(f"已导出：{args.output}（{os.path.getsize(args.output) / 1024 / 1024:.1f} MB）")
 
 
@@ -630,7 +696,17 @@ def unique_name(name, taken, suffix, max_length=255):
 
 class Importer:
     def __init__(
-        self, manifest, data, workspace, operator, plan, email_domains, field_names=None, value_map=None, skip_types=()
+        self,
+        manifest,
+        data,
+        workspace,
+        operator,
+        plan,
+        email_domains,
+        field_names=None,
+        value_map=None,
+        skip_types=(),
+        bundle_path=None,
     ):
         self.manifest = manifest
         self.data = data
@@ -652,6 +728,14 @@ class Importer:
         self.value_map = value_map or {}
         # 这些类型（源环境类型名，--skip-type）的工作项不导
         self.skip_types = set(skip_types or ())
+        self.skipped_issue_ids = set()
+        # 附件部分：导出包路径（上传时按需读文件）、要导的资产、待上传的文件
+        self.bundle_path = bundle_path
+        self.assets = []
+        self.asset_projects = {}
+        self.assets_done_before = 0
+        self.pending_uploads = []
+        self.uploaded_files = 0
         self.users_by_domain = []
         self.dropped_columns = {}
         self.lines = []
@@ -787,7 +871,8 @@ class Importer:
         self.map_users()
         self.drop_skipped_types()
         self.select_scope()
-        if not (self.part_issue or self.part_test):
+        self.select_assets()
+        if not (self.part_issue or self.part_test or self.assets):
             self.say()
             self.say("没有需要导入的数据。")
             return False
@@ -799,6 +884,7 @@ class Importer:
         self.insert_plans()
         self.insert_reviews()
         self.insert_reports()
+        self.insert_assets()
         self.link_products()
         self.finish()
         return True
@@ -854,6 +940,7 @@ class Importer:
                 continue
             kept.append(row)
         self.data = dict(self.data, issues=kept)
+        self.skipped_issue_ids = skipped_ids
         for name, count in skipped.items():
             self.note(f"类型「{name}」的工作项按要求不导", count)
         for table, label in (
@@ -1041,6 +1128,62 @@ class Importer:
         self.report_modules = keep_reachable(pick("test_report_modules", self.part_test))
         self.reports = pick("test_report", self.part_test)
         self.new_report_ids = set(ids_of(self.reports))
+
+    def select_assets(self):
+        """附件部分（导出包带了 file_assets 才有）：工作项附件、工作项描述里的图片。
+
+        挂到本环境里已有的对应工作项上：本次新导的，或之前导过、就在清单写的目标项目里的
+        （之前导入时工作项 id 沿用了源环境的）。资产 id 也沿用，描述里按 id 引用的图片不用改写；
+        资产 id 在本环境已存在的算导过，跳过。
+        """
+        from plane.db.models import FileAsset, Issue
+
+        rows = self.data.get("file_assets") or []
+        if not rows:
+            return
+        planned = [row for row in self.data["issues"] if row["project_id"] in self.plan]
+        planned_ids = {row["id"] for row in planned}
+        referencing = {}
+        for row in planned:
+            found = set()
+            find_uuids(row.get("description_html"), found)
+            for asset_id in found:
+                referencing.setdefault(asset_id, row["id"])
+
+        # 源工作项 -> 本环境项目
+        owners = {row["id"]: self.target(row["project_id"]) for row in planned if row["id"] in self.new_issue_ids}
+        earlier = [row for row in planned if row["id"] not in owners]
+        in_target = {}
+        ids = [row["id"] for row in earlier]
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, project_id in Issue.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
+                "id", "project_id"
+            ):
+                in_target[str(pk)] = str(project_id)
+        for row in earlier:
+            if in_target.get(row["id"]) == self.target(row["project_id"]):
+                owners[row["id"]] = self.target(row["project_id"])
+        self.asset_projects = owners
+
+        done = self.existing(FileAsset, ids_of(rows))
+        files = set(self.manifest.get("files") or [])
+        for row in rows:
+            issue_id = row.get("issue_id")
+            owner = issue_id if issue_id in planned_ids else referencing.get(row["id"])
+            if owner is None:
+                if issue_id in self.skipped_issue_ids:
+                    self.note("附件 / 图片所属的工作项按 --skip-type 不导，附件也不导")
+                continue
+            if owner not in owners:
+                self.note("附件 / 图片所属的工作项在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                continue
+            if row["id"] in done:
+                self.assets_done_before += 1
+                continue
+            if row["id"] not in files:
+                self.note("附件 / 图片在导出包里没有文件（源环境取不到），未导入")
+                continue
+            self.assets.append((row, owner))
 
     def allocate_ids(self):
         from plane.db.models import (
@@ -1982,6 +2125,97 @@ class Importer:
 
     # ---- 收尾 ----
 
+    def insert_assets(self):
+        from plane.db.models import FileAsset
+
+        to_datetime = FileAsset._meta.get_field("created_at").to_python
+        issue_types = {"ISSUE_ATTACHMENT", "ISSUE_DESCRIPTION"}
+        for row, owner in self.assets:
+            issue_id = self.idmap.get(owner, owner)
+            attributes = row.get("attributes") or {}
+            asset = FileAsset(
+                # 沿用源 id：描述里的图片按资产 id 引用
+                id=row["id"],
+                workspace_id=self.workspace_id,
+                project_id=self.asset_projects[owner],
+                issue_id=issue_id,
+                # 别处复制过来的图片（如评论里的）也按工作项描述图片挂
+                entity_type=row.get("entity_type") if row.get("entity_type") in issue_types else "ISSUE_DESCRIPTION",
+                entity_identifier=issue_id,
+                attributes=attributes,
+                size=row.get("size") or 0,
+                is_uploaded=True,
+                storage_metadata=row.get("storage_metadata") or {},
+                # 小网过来的文件按小网算（与存量文件同一口径）
+                network_zone="lan",
+                updated_by_id=self.user(row.get("updated_by_id"), self.operator_id),
+                created_at=to_datetime(row["created_at"]),
+                updated_at=to_datetime(row["updated_at"]),
+            )
+            # 走模型自己的 save()：存储路径、文件名去重按本环境的规则生成
+            with keep_timestamps(FileAsset):
+                asset.save(created_by_id=self.user(row.get("created_by_id"), self.operator_id))
+            key = asset.storage_key
+            if not key:
+                raise ImportAbort(f"附件 {attributes.get('name')}（{row['id']}）没能生成存储路径")
+            self.pending_uploads.append((row["id"], key, attributes.get("type") or "application/octet-stream"))
+
+        if self.data.get("file_assets") is not None:
+            self.check_description_images()
+
+    def check_description_images(self):
+        """核对：清单里这些工作项（本环境已有的）描述里按 id 引用的图片，本环境是不是都有文件了。"""
+        from plane.db.models import FileAsset
+
+        wanted = {}
+        for row in self.data["issues"]:
+            project_id = self.asset_projects.get(row["id"])
+            if project_id:
+                for asset_id in IMAGE_SRC_RE.findall(row.get("description_html") or ""):
+                    wanted[asset_id.lower()] = project_id
+        found = {}
+        ids = sorted(wanted)
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, project_id in FileAsset.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
+                "id", "project_id"
+            ):
+                found[str(pk)] = str(project_id)
+        missing = sum(1 for asset_id, project_id in wanted.items() if found.get(asset_id) != project_id)
+        self.description_images = (len(wanted), missing)
+        if missing:
+            self.note("工作项描述里的图片在本环境没有文件（源环境就缺，或导出时没取到）", missing)
+
+    def check_files(self):
+        """预检：要上传的文件都在导出包里、对象存储连得上。"""
+        if not self.pending_uploads:
+            return
+        from plane.settings.storage import S3Storage
+
+        with zipfile.ZipFile(self.bundle_path) as bundle:
+            names = set(bundle.namelist())
+        absent = [source_id for source_id, _, _ in self.pending_uploads if f"files/{source_id}" not in names]
+        if absent:
+            raise ImportAbort(f"导出包里缺 {len(absent)} 个文件，例如 {absent[0]}")
+        storage = S3Storage()
+        storage.s3_client.head_bucket(Bucket=storage.aws_storage_bucket_name)
+
+    def upload_files(self):
+        if not self.pending_uploads:
+            return
+        from plane.settings.storage import S3Storage
+
+        storage = S3Storage()
+        with zipfile.ZipFile(self.bundle_path) as bundle:
+            for source_id, key, content_type in self.pending_uploads:
+                with bundle.open(f"files/{source_id}") as source:
+                    storage.s3_client.upload_fileobj(
+                        source,
+                        storage.aws_storage_bucket_name,
+                        key,
+                        ExtraArgs={"ContentType": content_type},
+                    )
+                self.uploaded_files += 1
+
     def link_products(self):
         """测试数据的产品、工作项的产品要在目标项目的关联产品池里，没关联的顺带关联。"""
         from plane.db.models import Project
@@ -2048,7 +2282,17 @@ class Importer:
             f"测试计划 {len(self.plans)}（计划用例 {len(self.plan_cases)}，执行记录 {len(self.records)}），"
             f"用例评审 {len(self.reviews)}（评审用例 {len(self.throughs)}），测试报告 {len(self.reports)}"
         )
-        say("附件与文件不导入（富文本里原来贴的图片在新环境显示不出来）")
+        if self.data.get("file_assets") is None:
+            say("附件与图片不在导出包里（导出时没加 --with-files），不导入；描述里原来贴的图片显示不出来")
+        else:
+            attachments = sum(1 for row, _ in self.assets if row.get("entity_type") == "ISSUE_ATTACHMENT")
+            say(
+                f"附件 / 图片 {len(self.assets)} 个（工作项附件 {attachments}，描述图片 {len(self.assets) - attachments}）"
+                + (f"，文件已上传 {self.uploaded_files} 个" if self.uploaded_files else "（预检不上传，文件都在导出包里）")
+                + (f"；之前导过、跳过 {self.assets_done_before} 个" if self.assets_done_before else "")
+            )
+            total, missing = getattr(self, "description_images", (0, 0))
+            say(f"描述里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
         for project, count in self.new_project_links:
             say(f"项目 {project.identifier}（{project.name}）新关联产品 {count} 个")
         if self.reassigned_ids:
@@ -2095,8 +2339,6 @@ def cmd_import(args):
         data = {
             name: json.loads(bundle.read(f"data/{name}.json"))
             for name in manifest["counts"]
-            # 旧版导出包可能带着附件记录，本脚本不再导附件，直接忽略
-            if name != "file_assets"
         }
     plan = resolve_list(read_list(args.list), data["projects"], workspace)
     source = manifest["workspace"]
@@ -2119,6 +2361,7 @@ def cmd_import(args):
         args.field_map,
         args.value_map,
         args.skip_type,
+        args.input,
     )
     has_work = False
     try:
@@ -2126,6 +2369,11 @@ def cmd_import(args):
             has_work = importer.run()
             # 外键是延迟到提交才查的；这里先查一遍，预检也能发现悬空引用
             connection.cursor().execute("SET CONSTRAINTS ALL IMMEDIATE")
+            # 文件放在事务里最后传：传不上去，数据库这边整体回滚
+            if has_work and args.commit:
+                importer.upload_files()
+            elif has_work:
+                importer.check_files()
             if has_work:
                 importer.summarize()
             if not args.commit:
@@ -2160,6 +2408,11 @@ def main():
     export.add_argument("--output", required=True, help="导出文件路径，如 /tmp/projects.zip")
     export.add_argument(
         "--project", action="append", default=[], metavar="源项目ID", help="只导这些项目（可写多次）；不写导全部"
+    )
+    export.add_argument(
+        "--with-files",
+        action="store_true",
+        help="连同工作项附件、工作项描述里的图片（含文件）一起导出；文件多时包会很大，建议配合 --project",
     )
 
     load = commands.add_parser("import", help="在目标环境按迁移清单导入（默认只预检）")
