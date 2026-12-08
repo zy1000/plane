@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import type { TLogoProps } from "../common";
 import type { TIssue } from "../issues/issue";
 import type { IUserLite } from "../users";
 import type { IIssueFilterOptions } from "../view-props";
@@ -97,6 +98,14 @@ export type TProgressSnapshot = {
   estimate_distribution?: TCycleEstimateDistribution;
 };
 
+/** calculateCycleProgress 需要的最小字段：ICycle 与产品侧迭代行（TProductCycle）都满足 */
+export type TCycleProgressSource = Partial<TProgressSnapshot> & {
+  progress_snapshot?: TProgressSnapshot | null;
+  total_requirements?: number;
+  completed_requirements?: number;
+  cancelled_requirements?: number;
+};
+
 export interface IProjectDetails {
   id: string;
 }
@@ -137,6 +146,8 @@ export interface ICycle extends TProgressSnapshot {
   release_id?: string | null;
   /** 所属项目阶段（ProjectStage），与工作项上的阶段互不派生 */
   stage_id?: string | null;
+  /** 关联产品（1 个或多个；存量迭代可能为空），候选是项目已关联的非产品集产品 */
+  product_ids?: string[];
   view_props: {
     filters: IIssueFilterOptions;
   };
@@ -176,6 +187,37 @@ export type TPublicCycle = {
   id: string;
   name: string;
   status: string;
+};
+
+/** 产品侧迭代列表行：关联了本产品的迭代（GET /workspaces/:slug/products/:productId/cycles/） */
+export type TProductCycle = {
+  id: string;
+  name: string;
+  /** 后端原值（中文），前端用 normalizeCycleStatus 转成 TCycleGroups */
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  test_handoff_date: string | null;
+  project_id: string;
+  project_detail: { id: string; name: string; identifier: string; logo_props?: TLogoProps } | null;
+  owned_by_id: string | null;
+  owned_by_detail: { id: string; display_name: string; avatar_url: string | null } | null;
+  /** 转移未完成工作项时冻结的计数；有快照时进度按快照算，口径同项目侧列表 */
+  progress_snapshot?: TProgressSnapshot | null;
+  total_issues: number;
+  completed_issues: number;
+  cancelled_issues: number;
+  /** 关联需求计数：已发布算完成、已关闭算取消，与工作项计数合并算完成率 */
+  total_requirements?: number;
+  completed_requirements?: number;
+  cancelled_requirements?: number;
+  created_at: string;
+};
+
+export type TProductCyclesResponse = {
+  /** 当前用户可见的关联项目数——为 0 时展示「未关联项目」空态而非「无迭代」 */
+  linked_project_count: number;
+  cycles: TProductCycle[];
 };
 
 export type TProgressChartData = {

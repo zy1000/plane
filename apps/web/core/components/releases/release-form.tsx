@@ -6,6 +6,7 @@
 
 import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
+import { useParams } from "react-router";
 import { ETabIndices } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -15,6 +16,8 @@ import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { ProductDropdown } from "@/components/dropdowns/product/dropdown";
+import { ProjectProductPoolHint } from "@/components/dropdowns/product/pool-hint";
 import { ReleaseStatusSelect } from "@/components/releases/release-status-select";
 
 type Props = {
@@ -32,6 +35,7 @@ const defaultValues: Partial<IRelease> = {
   description: "",
   status: "not-started",
   lead_id: null,
+  product_id: null,
   member_ids: [],
   test_handoff_date: null,
 };
@@ -58,6 +62,7 @@ export function ReleaseForm(props: Props) {
       description: data?.description || "",
       status: data?.status || "not-started",
       lead_id: data?.lead_id ?? null,
+      product_id: data?.product_id ?? null,
       member_ids: data?.member_ids || [],
       start_date: data?.start_date ?? null,
       target_date: data?.target_date ?? null,
@@ -67,6 +72,9 @@ export function ReleaseForm(props: Props) {
 
   const { getIndex } = getTabIndex(ETabIndices.PROJECT_MODULE, isMobile);
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  // 所属产品：新建必填；存量发布原本没有产品的，编辑时不强制补
+  const isProductRequired = !isUpdate || !!data?.product_id;
 
   const handleCreateUpdate = async (formData: Partial<IRelease>) => {
     if (isSubmitDisabled) return;
@@ -210,6 +218,28 @@ export function ReleaseForm(props: Props) {
             />
             <Controller
               control={control}
+              name="product_id"
+              rules={{
+                validate: (value) => (!isProductRequired || !!value ? true : t("product_field.required")),
+              }}
+              render={({ field: { value, onChange } }) => (
+                <div className="h-7">
+                  <ProductDropdown
+                    excludeSets
+                    hideNoneOption
+                    projectId={projectId}
+                    value={value ?? null}
+                    onChange={onChange}
+                    placeholder={isProductRequired ? `${t("product_field.label")} *` : t("product_field.label")}
+                    buttonVariant="border-with-text"
+                    buttonClassName={errors?.product_id ? "border-danger-strong" : ""}
+                    showTooltip
+                  />
+                </div>
+              )}
+            />
+            <Controller
+              control={control}
               name="lead_id"
               render={({ field: { value, onChange } }) => (
                 <div className="h-7">
@@ -244,11 +274,19 @@ export function ReleaseForm(props: Props) {
               )}
             />
           </div>
-          {(errors?.start_date || errors?.target_date || errors?.test_handoff_date) && (
+          {(errors?.start_date || errors?.target_date || errors?.test_handoff_date || errors?.product_id) && (
             <span className="text-11 text-danger-primary">
-              {errors?.start_date?.message ?? errors?.target_date?.message ?? errors?.test_handoff_date?.message}
+              {errors?.start_date?.message ??
+                errors?.target_date?.message ??
+                errors?.test_handoff_date?.message ??
+                errors?.product_id?.message}
             </span>
           )}
+          <ProjectProductPoolHint
+            workspaceSlug={workspaceSlug?.toString() ?? ""}
+            projectId={projectId}
+            onNavigate={handleClose}
+          />
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">

@@ -8,9 +8,14 @@
 
 from enum import Enum
 
-from plane.app.permissions.base import _get_user_product_permission_keys, workspace_context
+from plane.app.permissions.base import (
+    _get_user_product_permission_keys,
+    _get_user_project_permission_keys,
+    workspace_context,
+)
 from plane.app.permissions.keys import PermissionKey
-from plane.utils.visibility import can_access_product, visible_products_q
+from plane.db.models import Project
+from plane.utils.visibility import can_access_product, visible_products_q, visible_projects_q
 
 
 def can_create_product(user, workspace) -> bool:
@@ -38,6 +43,26 @@ def has_product_permission(user, product, *permission_keys) -> bool:
     """持有任一指定 key 即 True（project.* 取自关联项目，workspace.* 取自工作区）。"""
     wanted = {key.value if isinstance(key, Enum) else str(key) for key in permission_keys}
     return bool(_get_user_product_permission_keys(user, product) & wanted)
+
+
+def readable_project_ids(user, slug, project_ids, *permission_keys):
+    """`project_ids` 里当前用户能进、未归档、且持有任一指定项目 key 的项目 id。
+
+    产品页列项目级资源（迭代 / 发布）用：在项目页看不到的人，产品页不能反而给他开一扇窗。
+    逐项目算权限 key —— 候选是挂了本产品的项目，个位数量级，先例见
+    views/stage_review/product.py::_readable_project_ids。
+    """
+    wanted = {key.value if isinstance(key, Enum) else str(key) for key in permission_keys}
+    projects = (
+        Project.objects.filter(pk__in=project_ids, workspace__slug=slug, archived_at__isnull=True)
+        .filter(visible_projects_q(user, slug, None))
+        .select_related("project_lead", "created_by")
+    )
+    return [
+        project.id
+        for project in projects
+        if wanted & _get_user_project_permission_keys(user, slug, str(project.id), project=project)
+    ]
 
 
 def can_manage_product(user, product) -> bool:

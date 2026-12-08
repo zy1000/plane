@@ -398,6 +398,7 @@ class ReleaseViewSet(BaseViewSet):
                     "test_handoff_date",
                     "status",
                     "lead_id",
+                    "product_id",
                     "member_ids",
                     "view_props",
                     "sort_order",
@@ -485,6 +486,7 @@ class ReleaseViewSet(BaseViewSet):
                 "target_date",
                 "status",
                 "lead_id",
+                "product_id",
                 "member_ids",
                 "view_props",
                 "sort_order",
@@ -826,6 +828,7 @@ class ReleaseViewSet(BaseViewSet):
                 "test_handoff_date",
                 "status",
                 "lead_id",
+                "product_id",
                 "member_ids",
                 "view_props",
                 "sort_order",
@@ -925,6 +928,7 @@ class ReleaseViewSet(BaseViewSet):
             return Response(release, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)
     def update(self, request, *args, **kwargs):
         """PUT 全量更新走 ModelViewSet 默认实现，不经上面的 partial_update ——
         这是个历史缺口（overdue 同步、活动流、状态邮件都不触发，目前被

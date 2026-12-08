@@ -8,6 +8,7 @@ import pytz
 
 # Django imports
 from django.contrib.postgres.aggregates import ArrayAgg
+from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.fields import ArrayField
 from django.db.models import (
     Case,
@@ -53,6 +54,7 @@ from plane.db.models import (
     CycleIssue,
     CycleOverduePhase,
     CycleOverdueRecord,
+    CycleProduct,
     RequirementCycle,
     UserFavorite,
     CycleUserProperties,
@@ -235,6 +237,14 @@ class CycleViewSet(BaseViewSet):
                 )
             )
             .annotate(**container_requirement_counts(RequirementCycle, "cycle"))
+            # 关联产品：子查询取数组，不走连表（连表会放大上面的计数）
+            .annotate(
+                product_ids=ArraySubquery(
+                    CycleProduct.objects.filter(cycle_id=OuterRef("pk"), product__deleted_at__isnull=True)
+                    .order_by("sort_order", "created_at")
+                    .values("product_id")
+                )
+            )
             .order_by("-is_favorite", "name")
             .distinct()
         )
@@ -274,6 +284,7 @@ class CycleViewSet(BaseViewSet):
         "has_dev_overdue_history",
         "has_test_overdue_history",
         "active_overdue_phase",
+        "product_ids",
         "plan_ids",
         "version",
         "created_by",
@@ -434,6 +445,7 @@ class CycleViewSet(BaseViewSet):
                         "has_dev_overdue_history",
                         "has_test_overdue_history",
                         "active_overdue_phase",
+                        "product_ids",
                         "created_by",
                     )
                     .first()
@@ -491,7 +503,11 @@ class CycleViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        current_instance = json.dumps(CycleSerializer(cycle).data, cls=DjangoJSONEncoder)
+        current_instance = json.dumps(
+            # product_ids 是 get_queryset 的注解，活动记录比对新旧产品用
+            {**CycleSerializer(cycle).data, "product_ids": [str(pid) for pid in cycle.product_ids or []]},
+            cls=DjangoJSONEncoder,
+        )
         previous_status = cycle.status
         previous_owner_id = cycle.owned_by_id
         previous_start_date = cycle.start_date
@@ -566,6 +582,7 @@ class CycleViewSet(BaseViewSet):
                 "has_dev_overdue_history",
                 "has_test_overdue_history",
                 "active_overdue_phase",
+                "product_ids",
                 "created_by",
             ).first()
 
@@ -693,6 +710,7 @@ class CycleViewSet(BaseViewSet):
             "has_dev_overdue_history",
             "has_test_overdue_history",
             "active_overdue_phase",
+            "product_ids",
             "created_by",
         )
         .first()

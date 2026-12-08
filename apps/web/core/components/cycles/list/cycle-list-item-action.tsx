@@ -29,6 +29,7 @@ import { getDate, getFileURL, generateQueryParams, renderFormattedPayloadDate } 
 import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { ProductNamesLabel } from "@/components/dropdowns/product/names-label";
 import { ProjectStageDropdown } from "@/components/dropdowns/project-stage/dropdown";
 import { TestingDatesConfirmModal } from "@/components/common/testing-dates-confirm-modal";
 // hooks
@@ -109,6 +110,7 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
   const showDateRange = showStartDateProperty || showEndDateProperty;
   const showTestHandoffDateProperty = displayProperties.test_handoff_date !== false;
   const showStageProperty = displayProperties.stage !== false;
+  const showProductsProperty = displayProperties.products !== false;
   const showOwnerProperty = displayProperties.created_by !== false;
   const showMembersProperty = displayProperties.members !== false;
   const showStatusInGroupedView =
@@ -428,6 +430,7 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
         <>
           <div className="flex gap-2">
             {showStageProperty && stageDropdown}
+            {showProductsProperty && <ProductNamesLabel productIds={cycleDetails.product_ids ?? []} />}
             {showDateRange && (
               <DateRangeDropdown
                 buttonVariant={"transparent-with-text"}
@@ -499,9 +502,10 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
           </div>
         </>
       ) : (
-        (showStageProperty || showDateRange || showTestHandoffDateProperty) && (
+        (showStageProperty || showProductsProperty || showDateRange || showTestHandoffDateProperty) && (
           <>
             {showStageProperty && stageDropdown}
+            {showProductsProperty && <ProductNamesLabel productIds={cycleDetails.product_ids ?? []} />}
             {showDateRange && (
               <DateRangeDropdown
                 buttonVariant={"transparent-with-text"}

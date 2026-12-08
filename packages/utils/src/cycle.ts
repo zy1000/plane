@@ -7,7 +7,13 @@
 import { startOfToday, format } from "date-fns";
 import { isEmpty, orderBy, sortBy, uniqBy } from "lodash-es";
 // plane imports
-import type { ICycle, TCycleFilters, TCycleOrderByOptions, TProgressSnapshot } from "@plane/types";
+import type {
+  ICycle,
+  TCycleFilters,
+  TCycleOrderByOptions,
+  TCycleProgressSource,
+  TProgressSnapshot,
+} from "@plane/types";
 // local imports
 import { findTotalDaysInRange, generateDateArray, getDate } from "./datetime";
 import { satisfiesDateFilter } from "./filter";
@@ -244,13 +250,13 @@ export const formatActiveCycle = (args: {
  * @returns Progress percentage (0-100)
  */
 export const calculateCycleProgress = (
-  cycle: ICycle | undefined,
+  cycle: TCycleProgressSource | undefined,
   estimateType: "issues" | "points" = "issues",
   includeInProgress: boolean = false
 ): number => {
   if (!cycle) return 0;
 
-  const progressSnapshot: TProgressSnapshot | undefined = cycle.progress_snapshot;
+  const progressSnapshot: TProgressSnapshot | null | undefined = cycle.progress_snapshot;
   const cycleDetails = progressSnapshot && !isEmpty(progressSnapshot) ? progressSnapshot : cycle;
 
   let completed: number;

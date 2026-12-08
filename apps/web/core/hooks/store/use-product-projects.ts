@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import useSWR from "swr";
 import type { TProductProject } from "@plane/types";
+import { useProjectProduct } from "@/hooks/store/use-project-product";
 import { RequirementService } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -40,6 +41,8 @@ export const useProductProjects = ({
   productId: string | undefined;
 }) => {
   const [isMutating, setIsMutating] = useState(false);
+  // 各项目「产品」下拉读的 MobX 产品池，与这里的 SWR 是两份缓存
+  const { getProjectProductIds, fetchProducts: refreshProductPool } = useProjectProduct();
 
   // 收成一个 const：TS 不会把函数参数的窄化带进下面的 fetcher 闭包
   const scope = workspaceSlug && productId ? { workspaceSlug, productId } : null;
@@ -63,10 +66,15 @@ export const useProductProjects = ({
         await requirementService.updateProductProjects(workspaceSlug, productId, payload);
         await mutate();
       } finally {
+        // 这些项目的产品池（工作项 / 迭代 / 发布的「产品」下拉用）跟着变了：本次会话里
+        // 已经拉过的才重拉，没拉过的进项目时自然会拉
+        for (const projectId of [...(payload.projects ?? []), ...(payload.removed_projects ?? [])]) {
+          if (getProjectProductIds(projectId)) void refreshProductPool(workspaceSlug, projectId).catch(() => undefined);
+        }
         setIsMutating(false);
       }
     },
-    [mutate, productId, workspaceSlug]
+    [getProjectProductIds, mutate, productId, refreshProductPool, workspaceSlug]
   );
 
   return {

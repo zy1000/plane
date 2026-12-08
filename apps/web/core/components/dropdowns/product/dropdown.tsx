@@ -15,22 +15,27 @@ type TProductDropdownProps = TDropdownProps &
     onClose?: () => void;
     renderByDefault?: boolean;
     valueName?: string | null;
+    /** 候选里不列产品集（迭代 / 发布只能挂产品） */
+    excludeSets?: boolean;
+    /** 单选时不出「无产品」项（必填场景） */
+    hideNoneOption?: boolean;
   };
 
 /** 候选 = 项目关联产品池；打开时懒拉，照 ReleaseDropdown。 */
 export const ProductDropdown = observer(function ProductDropdown(props: TProductDropdownProps) {
-  const { projectId } = props;
+  const { projectId, excludeSets = false, ...rest } = props;
   const { workspaceSlug } = useParams();
   const { getProductById, getProjectProductIds, fetchProducts } = useProjectProduct();
-  const productIds = projectId ? getProjectProductIds(projectId) : [];
+  const pooledIds = projectId ? getProjectProductIds(projectId) : [];
+  const productIds = excludeSets ? pooledIds?.filter((productId) => !getProductById(productId)?.is_set) : pooledIds;
 
   const onDropdownOpen = () => {
-    if (!productIds && projectId && workspaceSlug) fetchProducts(workspaceSlug.toString(), projectId);
+    if (!pooledIds && projectId && workspaceSlug) fetchProducts(workspaceSlug.toString(), projectId);
   };
 
   return (
     <ProductDropdownBase
-      {...props}
+      {...rest}
       getProductById={getProductById}
       productIds={productIds ?? []}
       onDropdownOpen={onDropdownOpen}

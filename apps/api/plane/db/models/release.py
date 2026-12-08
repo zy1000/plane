@@ -86,6 +86,16 @@ class Release(ProjectBaseModel):
         through_fields=("release", "member"),
     )
     files = models.ManyToManyField("db.File", blank=True, related_name="releases")
+    # 所属产品：一张发布单只属于一个产品。库里可空（存量发布没有），新建必填、填了不能清空，
+    # 规则在 utils/cycle_release_product.py
+    product = models.ForeignKey(
+        "db.Product",
+        on_delete=models.SET_NULL,
+        related_name="releases",
+        null=True,
+        blank=True,
+        verbose_name="所属产品",
+    )
     view_props = models.JSONField(default=dict)
     sort_order = models.FloatField(default=65535)
     external_source = models.CharField(max_length=255, null=True, blank=True)

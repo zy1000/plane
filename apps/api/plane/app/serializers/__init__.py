@@ -67,6 +67,7 @@ from .cycle import (
     CycleIssueSerializer,
     CycleOverdueRecordSerializer,
     CycleWriteSerializer,
+    ProductCycleSerializer,
     CycleUserPropertiesSerializer,
 )
 from .asset import FileAssetSerializer

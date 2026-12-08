@@ -2,12 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+# Python imports
+import pytz
+
+# Django imports
+from django.db import transaction
+
 # Third party imports
 from rest_framework import serializers
 
 # Module imports
 from .base import BaseSerializer
 from .issue import IssueStateSerializer
+from .project import ProjectLiteSerializer
 from .user import UserLiteSerializer
 from plane.db.models import (
     Cycle,
@@ -20,6 +27,12 @@ from plane.db.models import (
     User,
 )
 from plane.utils.cycle.rules import check_cycle_state
+from plane.utils.cycle_release_product import (
+    current_cycle_product_ids,
+    cycle_product_error,
+    normalize_product_ids,
+    set_cycle_products,
+)
 from plane.utils.issue_stage import validate_stage_in_project
 from plane.utils.timezone_converter import convert_to_utc
 
@@ -33,10 +46,26 @@ class CycleWriteSerializer(BaseSerializer):
     stage_id = serializers.PrimaryKeyRelatedField(
         source="stage", queryset=ProjectStage.objects.all(), required=False, allow_null=True
     )
+    # 关联产品：新建至少一个；更新时不传 = 不动。真值是 CycleProduct 关联行，
+    # 读出走视图的 product_ids 注解
+    product_ids = serializers.ListField(child=serializers.UUIDField(), write_only=True, required=False)
 
     def validate(self, data):
         status = data.get("status")
         user = self.context.get("user")
+
+        # 关联产品：规则在 utils/cycle_release_product.py
+        if self.instance is None or "product_ids" in data:
+            product_ids = normalize_product_ids(data.get("product_ids"))
+            error = cycle_product_error(
+                project_id=(self.instance and self.instance.project_id) or self.context.get("project_id"),
+                product_ids=product_ids,
+                current_ids=current_cycle_product_ids(self.instance.id) if self.instance else [],
+                creating=self.instance is None,
+            )
+            if error:
+                raise serializers.ValidationError(error)
+            data["product_ids"] = product_ids
 
         # 项目阶段：只要求属于同一项目，规则在 utils/issue_stage.py
         if "stage" in data:
@@ -133,6 +162,21 @@ class CycleWriteSerializer(BaseSerializer):
                 )
         return data
 
+    def create(self, validated_data):
+        product_ids = validated_data.pop("product_ids", [])
+        with transaction.atomic():
+            cycle = super().create(validated_data)
+            set_cycle_products(cycle, product_ids)
+        return cycle
+
+    def update(self, instance, validated_data):
+        product_ids = validated_data.pop("product_ids", None)
+        with transaction.atomic():
+            cycle = super().update(instance, validated_data)
+            if product_ids is not None:
+                set_cycle_products(cycle, product_ids)
+        return cycle
+
     class Meta:
         model = Cycle
         fields = "__all__"
@@ -187,6 +231,59 @@ class CycleSerializer(BaseSerializer):
             "status",
         ]
         read_only_fields = fields
+
+class ProductCycleSerializer(BaseSerializer):
+    """产品页「迭代」页签的行。只读、轻量，与 ProductReleaseSerializer 对称。
+
+    不要换成 CycleSerializer：它的计数字段依赖项目侧 CycleViewSet.get_queryset 的注解；
+    这个端点全量返回，description、view_props 这类大字段也不该带过来。
+    计数由 ProductCycleViewSet 注解，口径同项目侧列表；progress_snapshot 是转移未完成
+    工作项时冻结的计数，前端有快照就按快照算进度（同项目侧），不带会算高。
+    """
+
+    project_detail = ProjectLiteSerializer(source="project", read_only=True)
+    owned_by_detail = UserLiteSerializer(source="owned_by", read_only=True)
+    total_issues = serializers.IntegerField(read_only=True)
+    completed_issues = serializers.IntegerField(read_only=True)
+    cancelled_issues = serializers.IntegerField(read_only=True)
+    total_requirements = serializers.IntegerField(read_only=True)
+    completed_requirements = serializers.IntegerField(read_only=True)
+    cancelled_requirements = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Cycle
+        fields = [
+            "id",
+            "name",
+            "status",
+            "start_date",
+            "end_date",
+            "test_handoff_date",
+            "project_id",
+            "project_detail",
+            "owned_by_id",
+            "owned_by_detail",
+            "progress_snapshot",
+            "total_issues",
+            "completed_issues",
+            "cancelled_issues",
+            "total_requirements",
+            "completed_requirements",
+            "cancelled_requirements",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # 迭代日期是按项目时区的零点存成 UTC 的：和项目侧列表一样先转回项目时区，
+        # 前端只取日期部分，不转会差一天
+        project_tz = pytz.timezone(instance.project.timezone)
+        for field in ("start_date", "end_date", "test_handoff_date"):
+            value = getattr(instance, field)
+            data[field] = value.astimezone(project_tz).isoformat() if value else None
+        return data
+
 
 class CycleSimpleFieldSerializer(BaseSerializer):
     class Meta:

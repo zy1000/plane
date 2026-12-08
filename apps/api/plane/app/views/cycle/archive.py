@@ -4,6 +4,7 @@
 
 # Django imports
 from django.contrib.postgres.aggregates import ArrayAgg
+from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import (
@@ -30,7 +31,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from plane.app.permissions import allow_fine_permission, PermissionKey
-from plane.db.models import Cycle, UserFavorite, Issue, Label, User, Project, RequirementCycle
+from plane.db.models import Cycle, CycleProduct, UserFavorite, Issue, Label, User, Project, RequirementCycle
 from plane.utils.requirement_project import container_requirement_counts
 from plane.utils.analytics_plot import burndown_plot
 from plane.utils.visibility import visible_projects_q
@@ -206,38 +207,9 @@ class CycleArchiveUnarchiveEndpoint(BaseAPIView):
                     ),
                 )
             )
-            .annotate(
-                status=Case(
-                    When(
-                        Q(start_date__lte=timezone.now()) & Q(end_date__gte=timezone.now()),
-                        then=Value("CURRENT"),
-                    ),
-                    When(start_date__gt=timezone.now(), then=Value("UPCOMING")),
-                    When(end_date__lt=timezone.now(), then=Value("COMPLETED")),
-                    When(
-                        Q(start_date__isnull=True) & Q(end_date__isnull=True),
-                        then=Value("DRAFT"),
-                    ),
-                    default=Value("DRAFT"),
-                    output_field=CharField(),
-                )
-            )
-            .annotate(
-                status=Case(
-                    When(
-                        Q(start_date__lte=timezone.now()) & Q(end_date__gte=timezone.now()),
-                        then=Value("CURRENT"),
-                    ),
-                    When(start_date__gt=timezone.now(), then=Value("UPCOMING")),
-                    When(end_date__lt=timezone.now(), then=Value("COMPLETED")),
-                    When(
-                        Q(start_date__isnull=True) & Q(end_date__isnull=True),
-                        then=Value("DRAFT"),
-                    ),
-                    default=Value("DRAFT"),
-                    output_field=CharField(),
-                )
-            )
+            # status 直接取模型字段（未开始 / 进行中 / … 的流程状态），与项目侧列表一致。
+            # 原来这里按日期注解出一个同名的 status（CURRENT / UPCOMING / …），与模型字段
+            # 重名，Django 直接报错，整个归档列表接口 500
             .annotate(
                 assignee_ids=Coalesce(
                     ArrayAgg(
@@ -282,6 +254,14 @@ class CycleArchiveUnarchiveEndpoint(BaseAPIView):
                 total_estimate_points=Coalesce(Subquery(total_estimate_point), Value(0, output_field=FloatField()))
             )
             .annotate(**container_requirement_counts(RequirementCycle, "cycle"))
+            # 关联产品：归档列表复用项目侧的迭代行，不带出就会显示成「无产品」
+            .annotate(
+                product_ids=ArraySubquery(
+                    CycleProduct.objects.filter(cycle_id=OuterRef("pk"), product__deleted_at__isnull=True)
+                    .order_by("sort_order", "created_at")
+                    .values("product_id")
+                )
+            )
             .order_by("-is_favorite", "name")
             .distinct()
         )
@@ -306,6 +286,7 @@ class CycleArchiveUnarchiveEndpoint(BaseAPIView):
                     "external_source",
                     "external_id",
                     "progress_snapshot",
+                    "product_ids",
                     # meta fields
                     "total_issues",
                     "is_favorite",
@@ -358,6 +339,7 @@ class CycleArchiveUnarchiveEndpoint(BaseAPIView):
                     "sub_issues",
                     "logo_props",
                     "stage_id",
+                    "product_ids",
                     # meta fields
                     "completed_estimate_points",
                     "total_estimate_points",

@@ -19,6 +19,7 @@ import type {
   TProgressSnapshot,
   TCycleEstimateDistribution,
   TFileSignedURLResponse,
+  TProductCyclesResponse,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
 import { FileUploadService } from "@/services/file-upload.service";
@@ -26,6 +27,15 @@ import { FileUploadService } from "@/services/file-upload.service";
 export class CycleService extends APIService {
   constructor() {
     super(API_BASE_URL);
+  }
+
+  /** 产品侧：关联了本产品的迭代列表（只读） */
+  async getProductCycles(workspaceSlug: string, productId: string): Promise<TProductCyclesResponse> {
+    return this.get(`/api/workspaces/${workspaceSlug}/products/${productId}/cycles/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
   }
 
   async workspaceActiveCyclesAnalytics(

@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { ClipboardCheck, FolderKanban, PackageOpen, Rocket, Rss } from "lucide-react";
-import { RequirementIcon, TestManagementIcon, WorkItemsIcon } from "@plane/propel/icons";
+import { CycleIcon, RequirementIcon, TestManagementIcon, WorkItemsIcon } from "@plane/propel/icons";
 
 export type TProductTabKey =
   | "overview"
@@ -8,6 +8,7 @@ export type TProductTabKey =
   | "work-items"
   | "projects"
   | "stage-reviews"
+  | "cycles"
   | "releases"
   | "testhub"
   | "set-products";
@@ -50,6 +51,13 @@ export const PRODUCT_NAVIGATION_ITEMS: TProductNavigationItem[] = [
     key: "stage-reviews",
     icon: ClipboardCheck,
     i18nKey: "workspace_products.navigation.stage_reviews",
+    managerOnly: false,
+  },
+  {
+    // 关联了本产品的迭代（跨项目只读，2026-12 新增）
+    key: "cycles",
+    icon: CycleIcon,
+    i18nKey: "workspace_products.navigation.cycles",
     managerOnly: false,
   },
   {

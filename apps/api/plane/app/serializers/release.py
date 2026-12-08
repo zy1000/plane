@@ -10,6 +10,7 @@ from django.core.validators import URLValidator
 from django.core.exceptions import ValidationError
 
 from plane.db.models import (
+    Product,
     User,
     Release,
     ReleaseActivity,
@@ -23,11 +24,16 @@ from plane.db.models import (
 from plane.db.models.release import ReleaseStatus
 from .user import UserLiteSerializer
 from ...utils.release.rules import check_release_state
+from ...utils.cycle_release_product import release_product_error
 
 
 class ReleaseWriteSerializer(BaseSerializer):
     lead_id = serializers.PrimaryKeyRelatedField(
         source="lead", queryset=User.objects.all(), required=False, allow_null=True
+    )
+    # 所属产品：新建必填、填了不能清空；更新时不传 = 不动
+    product_id = serializers.PrimaryKeyRelatedField(
+        source="product", queryset=Product.objects.all(), required=False, allow_null=True
     )
     member_ids = serializers.ListField(
         child=serializers.PrimaryKeyRelatedField(queryset=User.objects.all()),
@@ -54,6 +60,8 @@ class ReleaseWriteSerializer(BaseSerializer):
             "updated_at",
             "archived_at",
             "deleted_at",
+            # 所属产品只认 product_id 一个写字段，免得两个字段同时传、各说各的
+            "product",
         ]
 
     def to_representation(self, instance):
@@ -69,6 +77,17 @@ class ReleaseWriteSerializer(BaseSerializer):
             if field in data:
                 return data.get(field)
             return getattr(self.instance, field) if self.instance else None
+
+        # 所属产品：规则在 utils/cycle_release_product.py
+        if self.instance is None or "product" in data:
+            product_error = release_product_error(
+                project_id=self.instance.project_id if self.instance else self.context["project"].id,
+                product=data.get("product"),
+                current_product_id=self.instance.product_id if self.instance else None,
+                creating=self.instance is None,
+            )
+            if product_error:
+                raise serializers.ValidationError({"error": product_error})
 
         start_date = _effective("start_date")
         target_date = _effective("target_date")
@@ -328,6 +347,7 @@ class ReleaseSerializer(DynamicBaseSerializer):
             "test_handoff_date",
             "status",
             "lead_id",
+            "product_id",
             "member_ids",
             "view_props",
             "sort_order",

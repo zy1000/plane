@@ -30,6 +30,7 @@ from plane.db.models import (
     ReleaseStatus,
     User,
 )
+from plane.utils.cycle_release_product import canonical_product_id, product_names
 from plane.utils.exception_logger import log_exception
 from plane.utils.html_processor import strip_tags
 from plane.utils.uuid import is_valid_uuid
@@ -43,6 +44,8 @@ _RELEASE_FIELD_LABELS = {
     "status": "状态",
     "lead_id": "负责人",
     "lead": "负责人",
+    "product_id": "产品",
+    "product": "产品",
     "start_date": "开始时间",
     "target_date": "结束时间",
     "test_handoff_date": "转测日期",
@@ -281,6 +284,47 @@ def _track_lead(
     )
 
 
+def _product_name(product_id: Optional[str]) -> str:
+    if not product_id or not is_valid_uuid(str(product_id)):
+        return ""
+    return "".join(product_names([product_id]))
+
+
+def _track_product(
+    *,
+    requested,
+    current,
+    release_id,
+    project_id,
+    workspace_id,
+    actor_id,
+    activities,
+    epoch,
+):
+    # 写接口只认 product_id（product 是只读字段），活动也只看它；id 先规范化再比对
+    if "product_id" not in requested:
+        return
+    new_product = canonical_product_id(requested.get("product_id"))
+    old_product = canonical_product_id(current.get("product_id"))
+    if (new_product or "") == (old_product or ""):
+        return
+    _append(
+        activities,
+        release_id=release_id,
+        project_id=project_id,
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        verb="updated",
+        field="product",
+        old_value=_product_name(old_product),
+        new_value=_product_name(new_product),
+        old_identifier=old_product if is_valid_uuid(str(old_product or "")) else None,
+        new_identifier=new_product if is_valid_uuid(str(new_product or "")) else None,
+        comment="更新了产品",
+        epoch=epoch,
+    )
+
+
 def _track_date(
     field: str,
     *,
@@ -372,6 +416,7 @@ def update_release_activity(
     _track_note(requested=requested, current=current, **common)
     _track_status(requested=requested, current=current, **common)
     _track_lead(requested=requested, current=current, **common)
+    _track_product(requested=requested, current=current, **common)
     _track_date("start_date", requested=requested, current=current, **common)
     _track_date("target_date", requested=requested, current=current, **common)
     _track_date("test_handoff_date", requested=requested, current=current, **common)

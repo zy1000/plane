@@ -64,6 +64,13 @@ class ProjectProductViewSet(BaseViewSet):
         PermissionKey.PROJECT_PRODUCT_MANAGE,
         PermissionKey.PROJECT_TEST_PLAN_VIEW,
         PermissionKey.PROJECT_TEST_PLAN_EDIT,
+        # 迭代 / 发布的「产品」候选也读这个池；产品是必填项，能建能改的人都得拉得到
+        PermissionKey.PROJECT_CYCLE_VIEW,
+        PermissionKey.PROJECT_CYCLE_CREATE,
+        PermissionKey.PROJECT_CYCLE_EDIT,
+        PermissionKey.PROJECT_RELEASE_VIEW,
+        PermissionKey.PROJECT_RELEASE_CREATE,
+        PermissionKey.PROJECT_RELEASE_EDIT,
     )
     def list(self, request, slug, project_id):
         rows = list(self.get_queryset())

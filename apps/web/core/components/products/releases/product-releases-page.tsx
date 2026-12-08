@@ -4,7 +4,7 @@ import { Circle, Rocket, Search } from "lucide-react";
 import { useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import { Breadcrumbs, CustomSelect, Header, Loader, ToggleSwitch } from "@plane/ui";
+import { Breadcrumbs, CustomSelect, Header, Loader } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
@@ -32,8 +32,6 @@ export const ProductReleasesPage = observer(function ProductReleasesPage() {
     setStatusFilter,
     projectFilter,
     setProjectFilter,
-    onlyThisProduct,
-    setOnlyThisProduct,
     searchQuery,
     setSearchQuery,
     projectOptions,
@@ -84,15 +82,6 @@ export const ProductReleasesPage = observer(function ProductReleasesPage() {
           </CustomSelect.Option>
         ))}
       </CustomSelect>
-      <div className="flex items-center gap-2 text-12 text-secondary">
-        <span>{t("workspace_products.releases.only_this_product")}</span>
-        <ToggleSwitch
-          value={onlyThisProduct}
-          onChange={setOnlyThisProduct}
-          label={t("workspace_products.releases.only_this_product")}
-          size="sm"
-        />
-      </div>
       <label className="relative block w-40 sm:w-52">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-placeholder" />
         <input
@@ -150,7 +139,7 @@ export const ProductReleasesPage = observer(function ProductReleasesPage() {
               </Button>
             </div>
           </div>
-        ) : data.linked_project_count === 0 ? (
+        ) : data.linked_project_count === 0 && !data.releases.length ? (
           <div className="grid h-full min-h-80 place-items-center bg-surface-1 px-6 py-16 text-center">
             <div className="max-w-md">
               <p className="text-13 font-medium text-primary">

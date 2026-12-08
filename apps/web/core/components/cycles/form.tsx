@@ -19,6 +19,8 @@ import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 import { CycleRichTextEditor } from "@/components/cycles/cycle-rich-text-editor";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
+import { ProductDropdown } from "@/components/dropdowns/product/dropdown";
+import { ProjectProductPoolHint } from "@/components/dropdowns/product/pool-hint";
 import { ProjectStageDropdown } from "@/components/dropdowns/project-stage/dropdown";
 
 type Props = {
@@ -40,6 +42,7 @@ const defaultValues: Partial<ICycle> = {
   end_date: null,
   test_handoff_date: null,
   stage_id: null,
+  product_ids: [],
 };
 
 /* 编辑器正文字号取自 --font-size-regular（由 .editor-container.large-font 以更高优先级设为 1rem），
@@ -79,6 +82,7 @@ export function CycleForm(props: Props) {
       end_date: data?.end_date || null,
       test_handoff_date: data?.test_handoff_date || null,
       stage_id: data?.stage_id ?? null,
+      product_ids: data?.product_ids ?? [],
     },
   });
 
@@ -93,6 +97,8 @@ export function CycleForm(props: Props) {
 
   const selectedProjectId = String(watch("project_id") ?? projectId ?? "");
   const cycleFormEditorId = data?.id ?? "new";
+  // 关联产品：新建必填；存量迭代原本没有产品的，编辑时不强制补
+  const isProductRequired = !data?.id || (data?.product_ids?.length ?? 0) > 0;
 
   return (
     <form onSubmit={handleSubmit((formData) => handleFormSubmit(formData))}>
@@ -262,7 +268,34 @@ export function CycleForm(props: Props) {
                 </div>
               )}
             />
+            <div className="space-y-1">
+              <Controller
+                control={control}
+                name="product_ids"
+                rules={{
+                  validate: (value) =>
+                    !isProductRequired || (value?.length ?? 0) > 0 ? true : t("product_field.required"),
+                }}
+                render={({ field: { value, onChange } }) => (
+                  <div className="h-7">
+                    <ProductDropdown
+                      multiple
+                      excludeSets
+                      projectId={selectedProjectId}
+                      value={value ?? []}
+                      onChange={onChange}
+                      placeholder={isProductRequired ? `${t("product_field.label")} *` : t("product_field.label")}
+                      buttonVariant="border-with-text"
+                      buttonClassName={errors?.product_ids ? "border-danger-strong" : ""}
+                      showTooltip
+                    />
+                  </div>
+                )}
+              />
+              <span className="text-11 text-danger-primary">{errors?.product_ids?.message}</span>
+            </div>
           </div>
+          <ProjectProductPoolHint workspaceSlug={workspaceSlug} projectId={selectedProjectId} onNavigate={handleClose} />
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 border-t-[0.5px] border-subtle px-5 py-4">

@@ -15,7 +15,8 @@ export type TReleaseDisplayPropertyKey =
   | "end_date"
   | "test_handoff_date"
   | "created_by"
-  | "members";
+  | "members"
+  | "product";
 
 export type TReleaseDisplayProperties = Partial<Record<TReleaseDisplayPropertyKey, boolean>>;
 

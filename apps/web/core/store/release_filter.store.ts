@@ -43,6 +43,7 @@ const DEFAULT_RELEASE_DISPLAY_PROPERTIES = {
   start_date: true,
   end_date: true,
   test_handoff_date: true,
+  product: true,
   created_by: true,
   members: true,
 };

@@ -14,6 +14,7 @@ from plane.app.views.product import (
 )
 from plane.app.views.project.product import ProductProjectViewSet, ProjectProductViewSet
 from plane.app.views.project.product_team import ProductTeamAPIView, ProjectProductTeamAPIView
+from plane.app.views.cycle.product import ProductCycleViewSet
 from plane.app.views.release.product import ProductReleaseViewSet
 
 urlpatterns = [
@@ -58,7 +59,12 @@ urlpatterns = [
         ProductProjectViewSet.as_view({"get": "list", "post": "create"}),
         name="product-projects",
     ),
-    # --- 产品 ↔ 发布（关联项目下的发布单聚合，只读） ----------------------
+    # --- 产品 ↔ 迭代 / 发布（关联了本产品的迭代、发布单，只读） ------------
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/cycles/",
+        ProductCycleViewSet.as_view({"get": "list"}),
+        name="product-cycles",
+    ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/releases/",
         ProductReleaseViewSet.as_view({"get": "list"}),

@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""产品侧的发布聚合视图。
+"""产品侧的发布列表视图。
 
-发布单是项目级资源，产品与项目之间又只有 ProductProject 这一座桥，所以「产品的
-发布」没有自己的表——这里按桥表圈出关联项目，聚合它们的发布单，并给每行标注
-本产品有多少需求被圈进去。只读：建单、改单仍走项目侧。
+发布单是项目级资源，通过 Release.product 挂到唯一一个产品上。这里列出关联了
+本产品的发布单，并给每行标注本产品有多少需求被圈进去。只读：建单、改单仍走项目侧。
+存量发布单没填产品的不会出现在任何产品下。
 """
 
 from django.db.models import (
@@ -22,6 +22,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
+from plane.app.permissions import PermissionKey
 from plane.app.serializers import ProductReleaseSerializer
 from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.mixins import get_scoped_product
@@ -33,6 +34,7 @@ from plane.db.models import (
     ReleaseOverdueRecord,
     RequirementRelease,
 )
+from plane.utils.product import readable_project_ids
 from plane.utils.requirement_project import container_requirement_counts
 from plane.utils.visibility import visible_projects_q
 
@@ -126,9 +128,10 @@ def _annotate_release_progress_and_overdue(queryset):
 
 
 class ProductReleaseViewSet(BaseViewSet):
-    """产品侧：关联项目下的发布单聚合列表。填上产品导航里的 releases 占位 tab。
+    """产品侧：关联了本产品的发布单列表。填上产品导航里的 releases 占位 tab。
 
-    走产品自己的可见性判定（can_view_product），不是项目权限 —— 打开的是产品页。
+    产品可见性走 get_scoped_product（看不见的产品一律 404）；发布单再按所在项目收窄 ——
+    没有该项目「查看发布」权限的人，在项目页看不到的发布单，产品页也不给他看。
     """
 
     model = Release
@@ -141,8 +144,7 @@ class ProductReleaseViewSet(BaseViewSet):
                 {"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        # 产品可见 ≠ 它关联的项目也可见：只列当前用户能看到的项目（成员 / 负责 / 白名单）。
-        # 先解出项目 id 集合再查发布单，第二段的行天然唯一，注解才能安全共存。
+        # 可见关联项目：只用来算 linked_project_count（区分两档空态），不再圈定发布单范围
         project_ids = list(
             ProductProject.objects.filter(
                 workspace__slug=slug,
@@ -170,13 +172,22 @@ class ProductReleaseViewSet(BaseViewSet):
             .annotate(cnt=Count("pk"))
             .values("cnt")
         )
+        bound_releases = Release.objects.filter(
+            workspace__slug=slug,
+            # 发布单属于哪个产品只看 Release.product
+            product_id=product.id,
+            # 归档发布走项目侧的独立端点，口径对齐项目侧列表
+            archived_at__isnull=True,
+        )
+        # 产品可见 ≠ 发布所在项目也可见：只列能进、未归档、且有「查看发布」权限的项目
+        readable_ids = readable_project_ids(
+            request.user,
+            slug,
+            bound_releases.order_by().values_list("project_id", flat=True).distinct(),
+            PermissionKey.PROJECT_RELEASE_VIEW,
+        )
         releases = (
-            Release.objects.filter(
-                workspace__slug=slug,
-                project_id__in=project_ids,
-                # 归档发布走项目侧的独立端点，口径对齐项目侧列表
-                archived_at__isnull=True,
-            )
+            bound_releases.filter(project_id__in=readable_ids)
             # cover_image_url / avatar_url 属性会各自触碰资产外键，不带上就是
             # 随行数增长的 N+1
             .select_related(

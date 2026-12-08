@@ -31,7 +31,8 @@ export type TCycleDisplayPropertyKey =
   | "test_handoff_date"
   | "created_by"
   | "members"
-  | "stage";
+  | "stage"
+  | "products";
 
 export type TCycleDisplayProperties = Partial<Record<TCycleDisplayPropertyKey, boolean>>;
 

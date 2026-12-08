@@ -17,11 +17,11 @@ const getErrorMessage = (error: unknown) => {
 const EMPTY_RESPONSE: TProductReleasesResponse = { linked_project_count: 0, releases: [] };
 
 /**
- * 本产品关联项目下的发布单聚合。
+ * 关联了本产品的发布单（Release.product）。
  *
  * 发布单是项目级资源，这一侧刻意只读：建单、改单都在项目侧完成，产品页只提供
  * 跨项目的观察视角。响应里带 linked_project_count 用于区分「产品还没关联项目」
- * 和「关联项目暂无发布单」两档空态。
+ * 和「还没有发布单关联本产品」两档空态。
  */
 export const useProductReleases = ({
   workspaceSlug,

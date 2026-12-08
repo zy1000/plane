@@ -29,6 +29,7 @@ import type { IRelease } from "@plane/types";
 import { renderFormattedPayloadDate } from "@plane/utils";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { ProductDropdown } from "@/components/dropdowns/product/dropdown";
 import { RichTextEditor } from "@/components/editor/rich-text";
 import { buildReleaseActivityFeedItems, ReleaseActivityFeed } from "@/components/releases/release-activity";
 import { useReleaseActivity } from "@/hooks/store/use-release-activity";
@@ -272,6 +273,29 @@ export const ReleaseOverviewTab: React.FC<Props> = observer(
                     placeholder="选择负责人"
                     icon={SquareUser}
                     placement="bottom-end"
+                  />
+                }
+              />
+              <KeyFact
+                label="产品"
+                value={
+                  <ProductDropdown
+                    excludeSets
+                    hideNoneOption
+                    projectId={projectId}
+                    value={releaseDetails.product_id ?? null}
+                    onChange={(val) => {
+                      // 所属产品填了就不能清空，下拉里也没有「无产品」项
+                      if (!val || val === releaseDetails.product_id) return;
+                      void onReleaseDetailsChange({ product_id: val });
+                    }}
+                    buttonVariant="transparent-with-text"
+                    buttonContainerClassName={KEY_FIELD_CLASS}
+                    buttonClassName={KEY_FIELD_BUTTON_CLASS}
+                    placeholder="选择产品"
+                    disabled={isStatusDisabled}
+                    placement="bottom-end"
+                    showTooltip
                   />
                 }
               />

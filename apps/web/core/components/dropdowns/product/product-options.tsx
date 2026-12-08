@@ -28,10 +28,13 @@ interface Props {
   referenceElement: HTMLButtonElement | null;
   /** 多选（缺陷）：没有「无产品」项，选中项打勾不关闭 */
   multiple?: boolean;
+  /** 单选必填：同样不出「无产品」项 */
+  hideNoneOption?: boolean;
 }
 
 export const ProductOptions = observer(function ProductOptions(props: Props) {
-  const { getProductById, isOpen, productIds, onDropdownOpen, placement, referenceElement, multiple } = props;
+  const { getProductById, isOpen, productIds, onDropdownOpen, placement, referenceElement, multiple, hideNoneOption } =
+    props;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState("");
   const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
@@ -86,7 +89,7 @@ export const ProductOptions = observer(function ProductOptions(props: Props) {
   });
 
   const noProductLabel = t("product_field.no_product");
-  if (!multiple)
+  if (!multiple && !hideNoneOption)
     options?.unshift({
     value: null,
     query: noProductLabel,

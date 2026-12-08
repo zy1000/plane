@@ -28,7 +28,7 @@ export class ReleaseService extends APIService {
       });
   }
 
-  /** 产品侧：关联项目下的发布单聚合列表（只读） */
+  /** 产品侧：关联了本产品的发布单列表（只读） */
   async getProductReleases(workspaceSlug: string, productId: string): Promise<TProductReleasesResponse> {
     return this.get(`/api/workspaces/${workspaceSlug}/products/${productId}/releases/`)
       .then((response) => response?.data)

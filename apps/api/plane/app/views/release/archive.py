@@ -268,6 +268,7 @@ class ReleaseArchiveUnarchiveEndpoint(BaseAPIView):
                 "target_date",
                 "status",
                 "lead_id",
+                "product_id",
                 "member_ids",
                 "view_props",
                 "sort_order",

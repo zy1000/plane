@@ -101,6 +101,8 @@ export interface IRelease {
   workspace_id: string;
   project_id: string;
   lead_id: string | null;
+  /** 所属产品（唯一；存量发布可能为空），候选是项目已关联的非产品集产品 */
+  product_id?: string | null;
   member_ids: string[];
   link_release?: ILinkDetails[];
   sub_issues?: number;
@@ -157,7 +159,7 @@ export type TPublicRelease = {
   name: string;
 };
 
-/** 产品侧发布聚合列表行（GET /workspaces/:slug/products/:productId/releases/） */
+/** 产品侧发布列表行：关联了本产品的发布单（GET /workspaces/:slug/products/:productId/releases/） */
 export type TProductRelease = {
   id: string;
   name: string;

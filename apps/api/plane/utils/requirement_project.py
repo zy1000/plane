@@ -770,6 +770,22 @@ def unlink_product_from_project(*, slug, project_id, product_id):
                 "requirement_count": linked_count,
             },
         )
+    # 迭代 / 发布的产品必须在项目产品池里：还有迭代 / 发布挂着这个产品时不让解，
+    # 让人先在迭代 / 发布上换掉产品（规则见 utils/cycle_release_product.py）
+    from plane.utils.cycle_release_product import project_product_usage
+
+    cycle_count, release_count = project_product_usage(project_id, product_id)
+    if cycle_count or release_count:
+        raise RequirementLinkError(
+            f"该产品仍被本项目的 {cycle_count} 个迭代、{release_count} 个发布关联，请先调整后再解除。",
+            code="PRODUCT_HAS_LINKED_CYCLES_OR_RELEASES",
+            detail={
+                "product_id": str(product_id),
+                "project_id": str(project_id),
+                "cycle_count": cycle_count,
+                "release_count": release_count,
+            },
+        )
     # 剩下的都是已删需求的残留关联行（删除路径曾不同步清理的存量），顺手清掉
     soft_delete_requirement_references(links.values_list("requirement_id", flat=True))
     ProductProject.objects.filter(

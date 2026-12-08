@@ -16,6 +16,7 @@ from .cycle import (
     CycleOverdueRecord,
     CycleOverduePhase,
     CycleOverdueTrigger,
+    CycleProduct,
 )
 from .deploy_board import DeployBoard
 from .draft import (

@@ -37,6 +37,8 @@ export type TProductDropdownBaseProps = TDropdownProps &
     renderByDefault?: boolean;
     /** 行上随行带出的名字（多选时是第一个的名字）：候选还没拉时也能回显 */
     valueName?: string | null;
+    /** 单选时不出「无产品」项（必填场景） */
+    hideNoneOption?: boolean;
   };
 
 /** 工作项「产品」下拉（缺陷多选、其余单选），结构照 dropdowns/release/base.tsx。 */
@@ -52,6 +54,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
     dropdownArrowClassName = "",
     getProductById,
     hideIcon = false,
+    hideNoneOption = false,
     multiple,
     productIds,
     onChange,
@@ -189,6 +192,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
           productIds={productIds}
           onDropdownOpen={onDropdownOpen}
           multiple={multiple}
+          hideNoneOption={hideNoneOption}
         />
       )}
     </ComboDropDown>

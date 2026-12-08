@@ -16,6 +16,7 @@ from plane.db.models import (
     ProjectStage,
     User,
 )
+from plane.utils.cycle_release_product import normalize_product_ids, product_names
 from plane.utils.exception_logger import log_exception
 from plane.utils.html_processor import strip_tags
 from plane.utils.uuid import is_valid_uuid
@@ -222,6 +223,39 @@ def _stage_name(stage_id: Optional[str]) -> str:
     return ProjectStage.objects.filter(pk=stage_id).values_list("name", flat=True).first() or ""
 
 
+def _track_products(
+    *,
+    requested,
+    current,
+    cycle_id,
+    project_id,
+    workspace_id,
+    actor_id,
+    activities,
+    epoch,
+):
+    """关联产品是多选：整组比对，新旧值都记成「、」连接的产品名。"""
+    if "product_ids" not in requested:
+        return
+    new_ids = normalize_product_ids(requested.get("product_ids"))
+    old_ids = normalize_product_ids(current.get("product_ids"))
+    if set(new_ids) == set(old_ids):
+        return
+    _append(
+        activities,
+        cycle_id=cycle_id,
+        project_id=project_id,
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        verb="updated",
+        field="products",
+        old_value="、".join(product_names(old_ids)),
+        new_value="、".join(product_names(new_ids)),
+        comment="更新了产品",
+        epoch=epoch,
+    )
+
+
 def _track_stage(
     *,
     requested,
@@ -345,6 +379,7 @@ def update_cycle_activity(
     _track_simple_text("suggested_test_scope", requested=requested, current=current, strip_html=True, **common)
     _track_owner(requested=requested, current=current, **common)
     _track_stage(requested=requested, current=current, **common)
+    _track_products(requested=requested, current=current, **common)
 
 
 def delete_cycle_activity(

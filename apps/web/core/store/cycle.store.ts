@@ -30,7 +30,8 @@ import { ProjectService } from "@/services/project";
 // store
 import type { CoreRootStore } from "./root.store";
 
-const normalizeCycleStatus = (status: string | null | undefined): TCycleGroups | undefined => {
+/** 后端状态原值（中文 / 旧英文）→ 前端 TCycleGroups；产品页的迭代列表也用 */
+export const normalizeCycleStatus = (status: string | null | undefined): TCycleGroups | undefined => {
   if (!status) return undefined;
 
   const raw = String(status).trim();

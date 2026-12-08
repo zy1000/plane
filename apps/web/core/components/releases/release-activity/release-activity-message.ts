@@ -17,6 +17,8 @@ export const RELEASE_FIELD_LABELS: Record<string, string> = {
   status: "状态",
   lead: "负责人",
   lead_id: "负责人",
+  product: "产品",
+  product_id: "产品",
   start_date: "开始时间",
   target_date: "结束时间",
   test_handoff_date: "转测日期",

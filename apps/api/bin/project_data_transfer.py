@@ -305,7 +305,18 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
     data["cycle_issues"] = reader.rows(
         "cycle_issues", f"cycle_id = ANY(%s::uuid[]) AND {LIVE}", [cycle_ids]
     )
+    data["cycle_products"] = reader.rows(
+        "cycle_products", f"cycle_id = ANY(%s::uuid[]) AND {LIVE}", [cycle_ids]
+    )
     releases = data["releases"] = reader.rows("releases", in_projects, [project_ids])
+    # 迭代 / 发布关联的产品也带上，导入时按开发编号 / 名称对到目标环境
+    container_product_ids = set(ids_of(releases, "product_id")) | set(ids_of(data["cycle_products"], "product_id"))
+    data["products"] += reader.rows(
+        "products",
+        "id = ANY(%s::uuid[])",
+        [sorted(container_product_ids - set(ids_of(data["products"])))],
+        columns="id, identifier, name",
+    )
     release_ids = ids_of(releases)
     in_releases = f"release_id = ANY(%s::uuid[]) AND {LIVE}"
     for table in ("release_issues", "release_members", "release_links"):
@@ -1463,6 +1474,19 @@ class Importer:
         self._cache[key] = result
         return result
 
+    def target_bindable_product(self, source_product_id):
+        """迭代 / 发布只能挂产品、不能挂产品集：对到的是产品集就当作对不上。"""
+        product_id = self.target_product(source_product_id)
+        if not product_id:
+            return None
+        from plane.db.models import Product
+
+        is_set = self.cached(
+            ("product_is_set", product_id),
+            lambda: Product.objects.filter(id=product_id, is_set=True).exists(),
+        )
+        return None if is_set else product_id
+
     def target_product_module(self, product_id, source_module_id):
         """源产品模块 -> 本环境同一产品下同一路径的模块。"""
         if not (product_id and source_module_id):
@@ -1785,6 +1809,12 @@ class Importer:
             name = unique_name(row["name"], taken[project_id], "（导入）")
             if name != row["name"]:
                 self.note(f"发布「{row['name']}」与目标项目已有发布重名，改名为「{name}」")
+            # 两边环境的产品 id 不同：按开发编号 / 名称对到本环境，对不上就置空（存量发布允许没有产品）
+            product_id = self.target_bindable_product(row.get("product_id"))
+            if row.get("product_id") and not product_id:
+                self.note("发布的产品在本环境找不到（或对到的是产品集），发布的产品已置空")
+            if product_id:
+                self.cached(("project_products", project_id), set).add(product_id)
             objects.append(
                 self.build(
                     Release,
@@ -1792,6 +1822,7 @@ class Importer:
                     project_id=project_id,
                     workspace_id=self.workspace_id,
                     name=name,
+                    product_id=product_id,
                     lead_id=self.user(row.get("lead_id")),
                     **self.audit(row),
                 )
@@ -1828,7 +1859,7 @@ class Importer:
         self.insert(ReleaseIssue, links)
 
     def insert_cycles(self):
-        from plane.db.models import Cycle, CycleIssue
+        from plane.db.models import Cycle, CycleIssue, CycleProduct
 
         if not self.cycles:
             return
@@ -1869,6 +1900,32 @@ class Importer:
                 )
             )
         self.insert(CycleIssue, links)
+        # 迭代关联的产品：产品对到本环境，对不上的那条不导（旧导出文件没有这张表）
+        seen, products = set(), []
+        for row in self.data.get("cycle_products", []):
+            if row["cycle_id"] not in self.new_cycle_ids:
+                continue
+            product_id = self.target_bindable_product(row.get("product_id"))
+            if not product_id:
+                self.note("迭代关联的产品在本环境找不到（或对到的是产品集），这条关联未导入")
+                continue
+            if (row["cycle_id"], product_id) in seen:
+                continue
+            seen.add((row["cycle_id"], product_id))
+            project_id = cycle_project[row["cycle_id"]]
+            self.cached(("project_products", project_id), set).add(product_id)
+            products.append(
+                self.build(
+                    CycleProduct,
+                    row,
+                    id=uuid.uuid4(),
+                    product_id=product_id,
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    **self.audit(row),
+                )
+            )
+        self.insert(CycleProduct, products)
 
     # ---- 测试 ----
 

@@ -18,6 +18,7 @@ import { useCycle } from "@/hooks/store/use-cycle";
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectStage } from "@/hooks/store/use-project-stage";
 import { useUser } from "@/hooks/store/user";
+import { CycleProductsField } from "./cycle-products-field";
 import { useCycleBasicInfo } from "./use-cycle-basic-info";
 
 type Props = {
@@ -290,6 +291,17 @@ export const CycleBasicInfoCard = ({ workspaceSlug, projectId, cycleId, cycleDet
           ) : (
             <span className="flex-1 text-secondary">{t("stage_field.no_stage")}</span>
           )}
+        </div>
+        {/* 产品可能有多个、逐行列出：标签顶对齐 */}
+        <div className="flex items-start gap-2">
+          <span className="w-20 shrink-0 font-semibold text-primary">{t("product_field.label")}：</span>
+          <CycleProductsField
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            cycleId={cycleId}
+            productIds={cycleDetails?.product_ids ?? []}
+            disabled={!canUpdateStage}
+          />
         </div>
         <div className="flex items-center gap-2">
           <span className="w-20 shrink-0 font-semibold text-primary">持续时间：</span>

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import useSWR from "swr";
 import type { TProductProject } from "@plane/types";
+import { useProjectProduct } from "@/hooks/store/use-project-product";
 import { RequirementService } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -39,6 +40,8 @@ export const useProjectProducts = ({
   projectId: string | undefined;
 }) => {
   const [isMutating, setIsMutating] = useState(false);
+  // 工作项 / 迭代 / 发布的「产品」下拉读的是 MobX 产品池，与这里的 SWR 是两份缓存
+  const { fetchProducts: refreshProductPool } = useProjectProduct();
 
   // 收成一个 const：TS 不会把函数参数的窄化带进下面的 fetcher 闭包
   const scope = workspaceSlug && projectId ? { workspaceSlug, projectId } : null;
@@ -79,10 +82,12 @@ export const useProjectProducts = ({
         // 落库。无论成败都刷一次，列表与弹窗的分组才是真实状态；刷新自身出错由 SWR
         // 记进 error，不盖住原错误
         await mutate().catch(() => undefined);
+        // 产品池进项目时预热后不再刷新：这里不跟着刷，刚关联的产品在下拉里选不到
+        void refreshProductPool(workspaceSlug, projectId).catch(() => undefined);
         setIsMutating(false);
       }
     },
-    [mutate, projectId, workspaceSlug]
+    [mutate, projectId, refreshProductPool, workspaceSlug]
   );
 
   return {

@@ -25,6 +25,7 @@ import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { ProductNamesLabel } from "@/components/dropdowns/product/names-label";
 import { ReleaseQuickActions } from "@/components/releases/release-quick-actions";
 import { ReleaseStatusDropdown } from "@/components/releases/release-status-dropdown";
 import { formatReleaseUpdateError } from "@/components/releases/use-release-error-message";
@@ -52,6 +53,7 @@ export const ReleaseListItemAction = observer(function ReleaseListItemAction(pro
   const showEndDateProperty = displayProperties.end_date !== false;
   const showDateRange = showStartDateProperty || showEndDateProperty;
   const showTestHandoffDateProperty = displayProperties.test_handoff_date !== false;
+  const showProductProperty = displayProperties.product !== false;
   const showMembersProperty = displayProperties.members !== false;
   const { setValue: toggleFavoriteMenu, storedValue } = useLocalStorage<boolean>(IS_FAVORITE_MENU_OPEN, false);
 
@@ -196,6 +198,10 @@ export const ReleaseListItemAction = observer(function ReleaseListItemAction(pro
           labelClassName="text-11"
           showTooltip
         />
+      )}
+
+      {showProductProperty && (
+        <ProductNamesLabel productIds={releaseDetails.product_id ? [releaseDetails.product_id] : []} />
       )}
 
       {showStatusProperty && (

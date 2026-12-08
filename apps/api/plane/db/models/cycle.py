@@ -133,6 +133,35 @@ class Cycle(ProjectBaseModel):
         return f"{self.name} <{self.project.name}>"
 
 
+class CycleProduct(ProjectBaseModel):
+    """迭代 ↔ 产品关联行：一个迭代关联 1 个或多个产品。
+
+    新建迭代至少带一个；存量迭代可以没有，但一旦有了就不能清空。候选只取项目已关联
+    的非产品集产品。规则与写入只在 utils/cycle_release_product.py，不要在别处直接写本表。
+    关联行硬删（解除关联即删除），唯一约束仍按软删条件写，与其他关联表一致。
+    """
+
+    cycle = models.ForeignKey("db.Cycle", on_delete=models.CASCADE, related_name="cycle_products")
+    product = models.ForeignKey("db.Product", on_delete=models.CASCADE, related_name="product_cycle_links")
+    sort_order = models.FloatField(default=65535)
+
+    class Meta:
+        verbose_name = "Cycle Product"
+        verbose_name_plural = "Cycle Products"
+        db_table = "cycle_products"
+        ordering = ("sort_order", "created_at")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cycle", "product"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="cycle_product_unique_when_deleted_at_null",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.cycle_id} @ product {self.product_id}"
+
+
 class CycleOverduePhase(models.TextChoices):
     DEV = "dev", "研发延期"
     TEST = "test", "测试延期"

@@ -5,16 +5,15 @@ import { normalizeReleaseStatusValue } from "@/components/releases/release-statu
 export type TProductReleaseStatusFilter = "all" | TReleaseStatus;
 
 /**
- * 产品发布聚合列表的客户端筛选。
+ * 产品发布列表的客户端筛选。
  *
- * 列表是全量返回（无后端分页），四个维度全部在客户端过滤。状态 tab 的计数基于
+ * 列表是全量返回（无后端分页），三个维度全部在客户端过滤。状态 tab 的计数基于
  * 「除状态外其他筛选已生效」的集合——这样点某个 tab 只切换列表内容，不会让 tab
  * 自己的数字坍缩成 0。
  */
 export const useProductReleaseFilters = (releases: TProductRelease[]) => {
   const [statusFilter, setStatusFilter] = useState<TProductReleaseStatusFilter>("all");
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
-  const [onlyThisProduct, setOnlyThisProduct] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   // 只筛「有发布单的项目」：从数据本身派生，免掉一次项目列表请求
@@ -35,11 +34,10 @@ export const useProductReleaseFilters = (releases: TProductRelease[]) => {
     const query = searchQuery.trim().toLowerCase();
     return releases.filter((release) => {
       if (projectFilter && release.project_id !== projectFilter) return false;
-      if (onlyThisProduct && release.product_requirement_count === 0) return false;
       if (query && !release.name.toLowerCase().includes(query)) return false;
       return true;
     });
-  }, [releases, projectFilter, onlyThisProduct, searchQuery]);
+  }, [releases, projectFilter, searchQuery]);
 
   const statusCounts = useMemo(() => {
     const counts: Partial<Record<TProductReleaseStatusFilter, number>> = { all: baseFiltered.length };
@@ -60,8 +58,6 @@ export const useProductReleaseFilters = (releases: TProductRelease[]) => {
     setStatusFilter,
     projectFilter,
     setProjectFilter,
-    onlyThisProduct,
-    setOnlyThisProduct,
     searchQuery,
     setSearchQuery,
     projectOptions,
