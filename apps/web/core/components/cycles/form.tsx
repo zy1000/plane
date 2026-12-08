@@ -16,6 +16,7 @@ import type { ICycle } from "@plane/types";
 import { Input } from "@plane/ui";
 import { getDate, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 // components
+import { RequiredPlaceholder } from "@/components/common/required-placeholder";
 import { CycleRichTextEditor } from "@/components/cycles/cycle-rich-text-editor";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
@@ -121,18 +122,21 @@ export function CycleForm(props: Props) {
                 },
               }}
               render={({ field: { value, onChange } }) => (
-                <Input
-                  name="name"
-                  type="text"
-                  placeholder={t("title")}
-                  className="w-full text-14"
-                  value={value}
-                  inputSize="md"
-                  onChange={onChange}
-                  hasError={Boolean(errors?.name)}
-                  tabIndex={getIndex("description")}
-                  autoFocus
-                />
+                <div className="relative">
+                  <Input
+                    name="name"
+                    type="text"
+                    aria-label={t("title")}
+                    className="w-full text-14"
+                    value={value}
+                    inputSize="md"
+                    onChange={onChange}
+                    hasError={Boolean(errors?.name)}
+                    tabIndex={getIndex("description")}
+                    autoFocus
+                  />
+                  {!value && <RequiredPlaceholder text={t("title")} className="text-14" />}
+                </div>
               )}
             />
             <span className="text-11 text-danger-primary">{errors?.name?.message}</span>
@@ -209,6 +213,7 @@ export function CycleForm(props: Props) {
                         hideIcon={{
                           to: true,
                         }}
+                        required
                         tabIndex={getIndex("date_range")}
                       />
                     )}
@@ -241,6 +246,7 @@ export function CycleForm(props: Props) {
                       value={getDate(value)}
                       onChange={(val) => onChange(val ? renderFormattedPayloadDate(val) : null)}
                       placeholder={t("test_handoff_date")}
+                      required
                       minDate={getDate(watch("start_date")) ?? undefined}
                       maxDate={getDate(watch("end_date")) ?? undefined}
                       hideIcon
@@ -284,7 +290,8 @@ export function CycleForm(props: Props) {
                       projectId={selectedProjectId}
                       value={value ?? []}
                       onChange={onChange}
-                      placeholder={isProductRequired ? `${t("product_field.label")} *` : t("product_field.label")}
+                      placeholder={t("product_field.label")}
+                      required={isProductRequired}
                       buttonVariant="border-with-text"
                       buttonClassName={errors?.product_ids ? "border-danger-strong" : ""}
                       showTooltip

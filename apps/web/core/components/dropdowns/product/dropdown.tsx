@@ -19,6 +19,8 @@ type TProductDropdownProps = TDropdownProps &
     excludeSets?: boolean;
     /** 单选时不出「无产品」项（必填场景） */
     hideNoneOption?: boolean;
+    /** 必填：占位后面显示红星 */
+    required?: boolean;
   };
 
 /** 候选 = 项目关联产品池；打开时懒拉，照 ReleaseDropdown。 */

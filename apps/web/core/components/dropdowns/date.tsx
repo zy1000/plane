@@ -44,6 +44,8 @@ type Props = TDropdownProps & {
   labelClassName?: string;
   dropdownArrow?: boolean;
   dropdownArrowClassName?: string;
+  /** 必填：没选日期时占位后面显示红星 */
+  required?: boolean;
 };
 
 export const DateDropdown = observer(function DateDropdown(props: Props) {
@@ -66,6 +68,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
     onClose,
     placeholder = "Date",
     placement,
+    required = false,
     showTooltip = false,
     tabIndex,
     value,
@@ -151,7 +154,14 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
         {!hideIcon && icon}
         {BUTTON_VARIANTS_WITH_TEXT.includes(buttonVariant) && (
           <span className={cn("min-w-0 flex-1 truncate text-left text-body-xs-medium", labelClassName)}>
-            {value ? renderFormattedDate(value, formatToken) : placeholder}
+            {value ? (
+              renderFormattedDate(value, formatToken)
+            ) : (
+              <>
+                {placeholder}
+                {required && <span className="ml-0.5 text-danger-primary">*</span>}
+              </>
+            )}
           </span>
         )}
         {(isClearable && !disabled && isDateSelected) || dropdownArrow ? (

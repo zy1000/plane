@@ -39,6 +39,8 @@ export type TProductDropdownBaseProps = TDropdownProps &
     valueName?: string | null;
     /** 单选时不出「无产品」项（必填场景） */
     hideNoneOption?: boolean;
+    /** 必填：占位后面显示红星 */
+    required?: boolean;
   };
 
 /** 工作项「产品」下拉（缺陷多选、其余单选），结构照 dropdowns/release/base.tsx。 */
@@ -63,6 +65,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
     placeholder = "",
     placement,
     renderByDefault = true,
+    required = false,
     showTooltip = false,
     tabIndex,
     value,
@@ -163,6 +166,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
               label={selectedName}
               isSet={Boolean(selectedIds[0] && getProductById(selectedIds[0])?.is_set)}
               extraCount={extraCount}
+              required={required}
             />
           </DropdownButton>
         </button>

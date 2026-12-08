@@ -95,6 +95,7 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
       to: t("project_cycles.add_date"),
     },
     placement,
+    required = false,
     showTooltip = false,
     tabIndex,
     value,
@@ -207,7 +208,10 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
                   {placeholder.from && placeholder.to && (
                     <ArrowRight className="h-3 w-3 flex-shrink-0 text-placeholder" />
                   )}
-                  <span className="text-placeholder">{placeholder.to}</span>
+                  <span className="text-placeholder">
+                    {placeholder.to}
+                    {required && <span className="ml-0.5 text-danger-primary">*</span>}
+                  </span>
                 </>
               )
             )}
@@ -242,7 +246,17 @@ export const DateRangeDropdown = observer(function DateRangeDropdown(props: Prop
               )}
             >
               {!hideIcon.to && <DueDatePropertyIcon className="h-3 w-3 flex-shrink-0" />}
-              {dateRange.to ? renderFormattedDate(dateRange.to) : renderPlaceholder ? placeholder.to : ""}
+              {dateRange.to ? (
+                renderFormattedDate(dateRange.to)
+              ) : renderPlaceholder ? (
+                // 文字和红星包成一个元素：外层是带 gap 的 flex，分开放星号会被推远
+                <span>
+                  {placeholder.to}
+                  {required && <span className="ml-0.5 text-danger-primary">*</span>}
+                </span>
+              ) : (
+                ""
+              )}
             </span>
             {isClearable && !disabled && hasDisplayedDates && (
               <CloseIcon

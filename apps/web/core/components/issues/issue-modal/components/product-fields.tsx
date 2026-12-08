@@ -95,7 +95,8 @@ export const IssueProductFields = observer(function IssueProductFields(props: Pr
                     onChange(productIds.map((id) => ({ product_id: id, product_module_id: modules.get(id) ?? null })));
                     handleFormChange();
                   }}
-                  placeholder={`${t("product_field.label")} *`}
+                  placeholder={t("product_field.label")}
+                  required
                   buttonVariant="border-with-text"
                   buttonClassName={cn(error && "border-danger-strong text-danger-primary")}
                   showTooltip
