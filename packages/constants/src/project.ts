@@ -102,7 +102,7 @@ export const PROJECT_DISPLAY_PROPERTIES: {
 ];
 
 export const DEFAULT_PROJECT_DISPLAY_PROPERTIES: TProjectDisplayProperties = {
-  code: false,
+  code: true,
   project_type: true,
   business_category: false,
   status: true,
