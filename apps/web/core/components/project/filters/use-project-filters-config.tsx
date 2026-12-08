@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
-import { Building2, Calendar, CircleDot, Package, Route, Tag, UserCheck, Users } from "lucide-react";
+import { Building2, Calendar, CircleDot, Hash, Package, Route, Tag, UserCheck, Users } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { DueDatePropertyIcon, MembersPropertyIcon, StartDatePropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TFilterConfig, TProject, TProjectFilterProperty, TSupportedOperators } from "@plane/types";
@@ -93,7 +93,7 @@ const avatar = (user: Pick<IUserLite, "display_name" | "avatar_url">) => (
  *
  * - 字典字段（状态 / 类型 / BU）列全部字典值，字典开了彩色就带色点；末尾「未设置」给存量空值用
  * - 负责人 / 研发产品经理只列真的带过项目的人，成员列全工作区成员；三者首项都是「我」
- * - 研发模式从已加载的项目里收集，不另打接口
+ * - 项目代号、研发模式从已加载的项目里收集，不另打接口（只列有项目在用的值）
  */
 export const useProjectFiltersConfig = ({
   workspaceSlug,
@@ -190,7 +190,18 @@ export const useProjectFiltersConfig = ({
       }
     }
 
+    const codeOptions: TOption[] = [...new Set(projects.map((project) => project.code).filter((code): code is string => !!code))]
+      .sort((a, b) => a.localeCompare(b))
+      .map((code) => ({ id: code, value: code, label: code }));
+
     return [
+      createFilterConfig<TProjectFilterProperty>({
+        id: "code",
+        label: t(`${I18N}.fields.code`),
+        icon: Hash,
+        isEnabled: true,
+        supportedOperatorConfigsMap: multiSelect(codeOptions, params, isLabel),
+      }),
       createFilterConfig<TProjectFilterProperty>({
         id: "status",
         label: t(`${I18N}.fields.status`),

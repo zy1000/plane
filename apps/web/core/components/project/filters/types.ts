@@ -2,6 +2,7 @@ import type { CompleteOrEmpty, TProjectFilterProperty, TSupportedOperators } fro
 import { LOGICAL_OPERATOR } from "@plane/types";
 
 export const PROJECT_FILTER_PROPERTY_KEYS = [
+  "code",
   "status",
   "project_type",
   "business_unit",

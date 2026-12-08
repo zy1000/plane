@@ -55,6 +55,7 @@ export type TProjectDisplayFilters = {
 
 /** 项目列表富筛选可用的属性；值的匹配规则见 apps/web `project/filters/` */
 export type TProjectFilterProperty =
+  | "code"
   | "status"
   | "project_type"
   | "business_unit"

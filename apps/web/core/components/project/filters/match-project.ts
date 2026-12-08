@@ -72,6 +72,8 @@ const matchCondition = (project: TProject, condition: TProjectFilterCondition, c
   };
 
   switch (condition.property) {
+    case "code":
+      return matchOption(project.code, condition.operator, selected);
     case "status":
       return matchOption(project.status, condition.operator, selected);
     case "project_type":
