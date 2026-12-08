@@ -5516,7 +5516,10 @@ export default {
       cases: "Test cases",
       open_defects: "Open defects",
       owner: "Owner",
-      updated_at: "Updated",
+      created_by: "Created by",
+      created_at: "Created",
+      updated_by: "Last modified by",
+      updated_at: "Modified",
       actions: "Actions",
       product_set: "Product set",
     },
@@ -5660,6 +5663,8 @@ export default {
       identifier: "Project ID",
       code: "Project code",
       code_hint: "Picked from the data dictionary; unique per workspace",
+      rd_project_no: "R&D project number",
+      rd_project_no_placeholder: "e.g. Coral-06-电-23093",
       dev_mode: "Dev mode",
       dev_mode_view: "View mode settings",
       business_unit: "Business unit",
@@ -6239,7 +6244,7 @@ export default {
           jiandaoyun_rd_project: {
             name: "R&D projects",
             description:
-              "Syncs projects from the Jiandaoyun R&D project form: the name comes from the R&D project number and the project ID from the R&D project ID; code, BU, status, type, lead, product manager, planned dates and description are overwritten from Jiandaoyun. Projects deleted in Jiandaoyun are kept locally. Manual syncs run in the background; synced workspaces are refreshed daily.",
+              "Syncs projects from the Jiandaoyun R&D project form: the name comes from the R&D project name, and the R&D project number and project ID from their Jiandaoyun counterparts; code, BU, status, type, lead, product manager, planned dates and description are overwritten from Jiandaoyun. Projects deleted in Jiandaoyun are kept locally. Manual syncs run in the background; synced workspaces are refreshed daily.",
           },
           jiandaoyun_product: {
             name: "Products",

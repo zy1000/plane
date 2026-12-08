@@ -194,7 +194,8 @@ export class ProjectStore implements IProjectStore {
         p.workspace === workspaceDetails.id &&
         (p.name.toLowerCase().includes(query) ||
           p.identifier.toLowerCase().includes(query) ||
-          (p.code ?? "").toLowerCase().includes(query)) &&
+          (p.code ?? "").toLowerCase().includes(query) ||
+          (p.rd_project_no ?? "").toLowerCase().includes(query)) &&
         shouldFilterProject(p, scopeFilters) &&
         projectMatchesConditions(p, conditions, currentUserId)
     );

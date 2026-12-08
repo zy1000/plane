@@ -261,9 +261,10 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         except IntegrityError as e:
+            # 名称已不唯一（0030），这里撞上的只会是 identifier
             if "already exists" in str(e):
                 return Response(
-                    {"name": "The project name is already taken"},
+                    {"identifier": "The project identifier is already taken"},
                     status=status.HTTP_409_CONFLICT,
                 )
         except Workspace.DoesNotExist:
@@ -440,9 +441,10 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                 return Response(serializer.data, status=status.HTTP_200_OK)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         except IntegrityError as e:
+            # 名称已不唯一（0030），这里撞上的只会是 identifier
             if "already exists" in str(e):
                 return Response(
-                    {"name": "The project name is already taken"},
+                    {"identifier": "The project identifier is already taken"},
                     status=status.HTTP_409_CONFLICT,
                 )
         except (Project.DoesNotExist, Workspace.DoesNotExist):

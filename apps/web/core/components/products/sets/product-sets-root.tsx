@@ -13,7 +13,7 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProductSet, TProductSetListMember } from "@plane/types";
 import { AlertModalCore, Avatar, ContentWrapper, ERowVariant, Loader } from "@plane/ui";
-import { cn, getFileURL, renderFormattedDate } from "@plane/utils";
+import { cn, getFileURL, renderFormattedDateTime } from "@plane/utils";
 import { PageHead } from "@/components/core/page-title";
 import { useProductSetMemberActions } from "@/hooks/store/use-product-set-members";
 import type { TProductSetRequestError } from "@/hooks/store/use-product-sets";
@@ -30,11 +30,31 @@ const TH = "px-4 py-3 text-left font-medium text-secondary";
 /** 子行竖线的横坐标：产品集图标的中心（td 左内边距 16 + 箭头 22 + 间距 8 + 图标 24 的一半） */
 const GUIDE_LEFT = 58;
 
-const OwnerCell = ({ owner }: { owner: TProductSet["owner_detail"] | null | undefined }) => (
+const UserCell = ({ user }: { user: TProductSet["owner_detail"] | null | undefined }) => (
   <div className="flex min-w-0 items-center gap-2">
-    <Avatar size="sm" name={owner?.display_name} src={getFileURL(owner?.avatar_url ?? "")} showTooltip={false} />
-    <span className="truncate text-13 text-primary">{owner?.display_name ?? "-"}</span>
+    <Avatar size="sm" name={user?.display_name} src={getFileURL(user?.avatar_url ?? "")} showTooltip={false} />
+    <span className="truncate text-13 text-primary">{user?.display_name ?? "-"}</span>
   </div>
+);
+
+type TAuditRow = Pick<TProductSetListMember, "created_at" | "created_by_detail" | "updated_at" | "updated_by_detail">;
+
+/** 创建人 / 创建时间 / 最后修改人 / 修改时间四格。新建后没改过时 updated_by 为空，最后修改人就是创建人 */
+const AuditCells = ({ row, cellClassName }: { row: TAuditRow; cellClassName: string }) => (
+  <>
+    <td className={cellClassName}>
+      <UserCell user={row.created_by_detail} />
+    </td>
+    <td className={`${cellClassName} text-13 whitespace-nowrap text-secondary tabular-nums`}>
+      {renderFormattedDateTime(row.created_at) || "-"}
+    </td>
+    <td className={cellClassName}>
+      <UserCell user={row.updated_by_detail ?? row.created_by_detail} />
+    </td>
+    <td className={`${cellClassName} text-13 whitespace-nowrap text-secondary tabular-nums`}>
+      {renderFormattedDateTime(row.updated_at) || "-"}
+    </td>
+  </>
 );
 
 /** 产品管理页的「产品集」页签：列表 + 创建 / 编辑 / 删除。搜索词与产品页签共用页头的搜索框。 */
@@ -197,7 +217,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
           <ContentWrapper variant={ERowVariant.HUGGING} className="overflow-hidden">
             <div className="m-0 flex h-full w-full flex-col overflow-hidden rounded border border-subtle bg-surface-1">
               <div className="vertical-scrollbar scrollbar-lg min-h-0 flex-1 overflow-auto">
-                <table className="w-full min-w-[1376px] table-fixed text-sm">
+                <table className="w-full min-w-[1824px] table-fixed text-sm">
                   <thead className="border-b border-subtle bg-layer-1">
                     <tr>
                       <th className={TH}>{t(`${I18N}.fields.name`)}</th>
@@ -208,7 +228,10 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                       <th className={`${TH} w-20 !text-right`}>{t(`${I18N}.fields.cases`)}</th>
                       <th className={`${TH} w-28 !text-right`}>{t(`${I18N}.fields.open_defects`)}</th>
                       <th className={`${TH} w-36`}>{t(`${I18N}.fields.owner`)}</th>
-                      <th className={`${TH} w-32`}>{t(`${I18N}.fields.updated_at`)}</th>
+                      <th className={`${TH} w-32`}>{t(`${I18N}.fields.created_by`)}</th>
+                      <th className={`${TH} w-40`}>{t(`${I18N}.fields.created_at`)}</th>
+                      <th className={`${TH} w-32`}>{t(`${I18N}.fields.updated_by`)}</th>
+                      <th className={`${TH} w-40`}>{t(`${I18N}.fields.updated_at`)}</th>
                       <th className={`${TH} w-44`}>{t(`${I18N}.fields.actions`)}</th>
                     </tr>
                   </thead>
@@ -267,11 +290,9 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                               {productSet.open_defect_count}
                             </td>
                             <td className="px-4 py-3">
-                              <OwnerCell owner={productSet.owner_detail} />
+                              <UserCell user={productSet.owner_detail} />
                             </td>
-                            <td className="px-4 py-3 text-13 whitespace-nowrap text-secondary">
-                              {productSet.updated_at ? renderFormattedDate(productSet.updated_at) : "-"}
-                            </td>
+                            <AuditCells row={productSet} cellClassName="px-4 py-3" />
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-4">
                                 {editable && (
@@ -299,7 +320,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                           </tr>
                           {isExpanded && members.length === 0 && (
                             <tr className="border-b border-subtle bg-layer-1/40">
-                              <td colSpan={10} className="relative py-2.5 pr-4 pl-[75px] text-13 text-tertiary">
+                              <td colSpan={13} className="relative py-2.5 pr-4 pl-[75px] text-13 text-tertiary">
                                 <ProductSetTreeGuide left={GUIDE_LEFT} isLast />
                                 {t(`${I18N}.members.empty_title`)}
                               </td>
@@ -342,11 +363,9 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                                     {member.open_defect_count}
                                   </td>
                                   <td className="px-4 py-2.5">
-                                    <OwnerCell owner={member.owner_detail} />
+                                    <UserCell user={member.owner_detail} />
                                   </td>
-                                  <td className="px-4 py-2.5 text-13 whitespace-nowrap text-secondary">
-                                    {member.updated_at ? renderFormattedDate(member.updated_at) : "-"}
-                                  </td>
+                                  <AuditCells row={member} cellClassName="px-4 py-2.5" />
                                   <td className="px-4 py-2.5">
                                     {editable ? (
                                       <button

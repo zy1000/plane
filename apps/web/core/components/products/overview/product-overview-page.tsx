@@ -106,7 +106,7 @@ export const ProductOverviewPage = observer(function ProductOverviewPage() {
                 <ProductSetOverviewInfoCard
                   workspaceSlug={slug}
                   product={product}
-                  members={productSet?.products ?? []}
+                  productSet={productSet}
                   membersPath={pathOf("set-products")}
                 />
               ) : (

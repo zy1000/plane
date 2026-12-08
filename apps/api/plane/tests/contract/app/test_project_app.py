@@ -179,7 +179,7 @@ class TestProjectAPIPost(TestProjectBase):
 
     @pytest.mark.django_db
     def test_create_project_duplicate_name(self, session_client, workspace, create_user):
-        """Test creating project with duplicate name"""
+        """项目名称不唯一（0030 起）：同名不同 identifier 可以创建"""
         # Create first project
         Project.objects.create(name="Duplicate Name", identifier="DN1", workspace=workspace)
 
@@ -188,8 +188,8 @@ class TestProjectAPIPost(TestProjectBase):
 
         response = session_client.post(url, project_data, format="json")
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.json()["name"] == ["PROJECT_NAME_ALREADY_EXIST"]
+        assert response.status_code == status.HTTP_201_CREATED
+        assert Project.objects.filter(workspace=workspace, name="Duplicate Name").count() == 2
 
     @pytest.mark.django_db
     def test_create_project_duplicate_identifier(self, session_client, workspace, create_user):
@@ -602,22 +602,6 @@ class TestProjectAPIPatchDelete(TestProjectBase):
         response = session_client.patch(url, update_data, format="json")
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
-
-    @pytest.mark.django_db
-    def test_partial_update_duplicate_name_conflict(self, session_client, workspace, create_user):
-        """Test updating project with duplicate name returns conflict"""
-        # Create two projects
-        Project.objects.create(name="Project One", identifier="P1", workspace=workspace)
-        project2 = Project.objects.create(name="Project Two", identifier="P2", workspace=workspace)
-
-        ProjectMember.objects.create(project=project2, member=create_user, role=20, is_active=True)
-
-        url = self.get_project_url(workspace.slug, pk=project2.id)
-        update_data = {"name": "Project One"}  # Duplicate name
-
-        response = session_client.patch(url, update_data, format="json")
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     @pytest.mark.django_db
     def test_partial_update_duplicate_identifier_conflict(self, session_client, workspace, create_user):

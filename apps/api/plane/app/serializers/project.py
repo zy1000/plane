@@ -236,22 +236,6 @@ class ProjectSerializer(ProjectExtendedDetailMixin, BaseSerializer):
             raise serializers.ValidationError("PROJECT_DEV_MODE_INVALID")
         return dev_mode
 
-    def validate_name(self, name):
-        project_id = self.instance.id if self.instance else None
-        workspace_id = self.context["workspace_id"]
-
-        project = Project.objects.filter(name=name, workspace_id=workspace_id)
-
-        if project_id:
-            project = project.exclude(id=project_id)
-
-        if project.exists():
-            raise serializers.ValidationError(
-                detail="PROJECT_NAME_ALREADY_EXIST",
-            )
-
-        return name
-
     def validate_identifier(self, identifier):
         project_id = self.instance.id if self.instance else None
         workspace_id = self.context["workspace_id"]

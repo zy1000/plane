@@ -27,7 +27,7 @@ type Props = {
 };
 
 /**
- * 创建弹窗左栏的正文：研发模式（排最前，它决定项目能用哪些组件）、项目代号、描述（占满剩余高度）。
+ * 创建弹窗左栏的正文：研发模式（排最前，它决定项目能用哪些组件）、项目代号、研发项目编号、描述（占满剩余高度）。
  * 名称 / 项目 ID / logo / 可见性在身份区（header.tsx），其余属性在右栏（properties.tsx）。
  */
 export function ProjectCreateBasics(props: Props) {
@@ -76,6 +76,42 @@ export function ProjectCreateBasics(props: Props) {
             ) : (
               <ModalFieldError message={error?.message} />
             )}
+          </div>
+        )}
+      />
+
+      <Controller
+        control={control}
+        name="rd_project_no"
+        rules={{
+          maxLength: {
+            value: 255,
+            message: t("workspace_projects.validation.max_length", {
+              field: t("workspace_projects.fields.rd_project_no"),
+              max: 255,
+            }),
+          },
+        }}
+        render={({ field: { value, onChange, ref }, fieldState: { error } }) => (
+          <div className="mt-5">
+            <ModalFieldLabel htmlFor="rd_project_no">{t("workspace_projects.fields.rd_project_no")}</ModalFieldLabel>
+            <input
+              id="rd_project_no"
+              name="rd_project_no"
+              type="text"
+              autoComplete="off"
+              ref={ref}
+              value={value ?? ""}
+              onChange={onChange}
+              placeholder={t("workspace_projects.fields.rd_project_no_placeholder")}
+              tabIndex={getIndex("rd_project_no")}
+              className={cn(
+                MODAL_FIELD_CLASS,
+                "border-subtle-1 bg-layer-2 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong",
+                error && "border-danger-strong"
+              )}
+            />
+            <ModalFieldError message={error?.message} />
           </div>
         )}
       />

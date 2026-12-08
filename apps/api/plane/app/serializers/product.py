@@ -494,6 +494,8 @@ class ProductSetSerializer(_ProductTemplateSaveMixin, BaseSerializer):
     description_html = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     owner = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), required=False)
     owner_detail = UserLiteSerializer(source="owner", read_only=True)
+    created_by_detail = UserLiteSerializer(source="created_by", read_only=True)
+    updated_by_detail = UserLiteSerializer(source="updated_by", read_only=True)
     my_permission_keys = serializers.SerializerMethodField()
 
     # 名称、编号与产品共用一个命名空间（同一张表、同一组唯一约束），校验口径也共用：
@@ -541,6 +543,8 @@ class ProductSetSerializer(_ProductTemplateSaveMixin, BaseSerializer):
             "updated_at",
             "created_by",
             "updated_by",
+            "created_by_detail",
+            "updated_by_detail",
             "my_permission_keys",
         ]
         read_only_fields = [
@@ -552,5 +556,7 @@ class ProductSetSerializer(_ProductTemplateSaveMixin, BaseSerializer):
             "updated_at",
             "created_by",
             "updated_by",
+            "created_by_detail",
+            "updated_by_detail",
             "my_permission_keys",
         ]

@@ -82,7 +82,7 @@ const formatPersonSummary = (summary: TExternalIntegrationPersonSyncSummary, t: 
 const isProjectSummary = (summary: TExternalIntegrationSyncSummary): summary is TExternalIntegrationProjectSyncSummary =>
   "unchanged" in summary;
 
-/** 研发项目：「远端 701 条 · 新增 3 · 更新 20 · 未变 678 · 本地改名 2 · 负责人未匹配 65」，为 0 的尾项不显示 */
+/** 研发项目：「远端 701 条 · 新增 3 · 更新 20 · 未变 678 · 负责人未匹配 65」，为 0 的尾项不显示 */
 const formatProjectSummary = (summary: TExternalIntegrationProjectSyncSummary, t: TTranslate) => {
   const parts = [
     t(`${INTEGRATIONS_I18N}.summary.remote_total`, { count: summary.remote_total }),
@@ -91,7 +91,6 @@ const formatProjectSummary = (summary: TExternalIntegrationProjectSyncSummary, t
     t(`${INTEGRATIONS_I18N}.summary.unchanged`, { count: summary.unchanged }),
   ];
   const tails = [
-    ["local_renamed", summary.local_renamed],
     ["skipped", summary.skipped],
     ["remote_missing", summary.remote_missing],
     ["lead_unmatched", summary.lead_unmatched],

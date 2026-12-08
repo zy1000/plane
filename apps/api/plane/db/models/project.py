@@ -153,6 +153,8 @@ class Project(BaseModel):
         help_text="Total estimated working hours for this project (default: 100h)",
     )
     pms_project_name = models.CharField(max_length=255, null=True, blank=True)
+    # 简道云「研发项目」的研发项目编号（rd_proj_no，形如 代号-YYNNN），同步来的项目每次覆盖；本地自建的可空
+    rd_project_no = models.CharField(max_length=255, null=True, blank=True, verbose_name="研发项目编号")
 
     # ---- 0348 扩展字段，口径与 Product 0347 逐条对应 ----
     # 项目代号：非空 check（见 Meta.constraints）；save() 在空时回落 name。
@@ -236,20 +238,15 @@ class Project(BaseModel):
         return f"{self.name} <{self.workspace.name}>"
 
     class Meta:
+        # 名称不唯一（0030 起）：名称 = 简道云研发项目名称，远端本身就有重名
         unique_together = [
             ["identifier", "workspace", "deleted_at"],
-            ["name", "workspace", "deleted_at"],
         ]
         constraints = [
             models.UniqueConstraint(
                 fields=["identifier", "workspace"],
                 condition=Q(deleted_at__isnull=True),
                 name="project_unique_identifier_workspace_when_deleted_at_null",
-            ),
-            models.UniqueConstraint(
-                fields=["name", "workspace"],
-                condition=Q(deleted_at__isnull=True),
-                name="project_unique_name_workspace_when_deleted_at_null",
             ),
             # 空代号没有意义，且会让第一个漏填的项目静默拿到 ''，直到第二个才撞唯一约束
             models.CheckConstraint(check=~Q(code=""), name="project_code_not_blank"),

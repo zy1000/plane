@@ -577,7 +577,7 @@ def read_list(path):
 
 
 def resolve_list(rows, projects, workspace):
-    """清单 -> {源项目 id: (本环境项目, 产品 | None)}。项目填 ID 或名称都行；有错直接退出，免得落库后才发现。"""
+    """清单 -> {源项目 id: (本环境项目, 产品 | None)}。项目填 ID 或名称都行（新环境项目还可填研发项目编号）；有错直接退出，免得落库后才发现。"""
     from django.db.models import Q
 
     from plane.db.models import Product, Project
@@ -603,7 +603,7 @@ def resolve_list(rows, projects, workspace):
             continue
         targets = list(
             Project.objects.filter(workspace=workspace)
-            .filter(Q(identifier__iexact=target_text) | Q(name=target_text))
+            .filter(Q(identifier__iexact=target_text) | Q(name=target_text) | Q(rd_project_no=target_text))
             .order_by("identifier")
         )
         exact = [row for row in targets if row.identifier.lower() == target_text.lower()]

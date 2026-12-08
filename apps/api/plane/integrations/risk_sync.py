@@ -288,7 +288,7 @@ def to_remote_values(risk, fields=None, *, users_by_employee_id=None):
         project = risk.project
         values[FIELD_PROJECT] = project.external_id
         values[FIELD_PROJECT_CODE] = project.code or ""
-        values[FIELD_PROJECT_NO] = project.name
+        values[FIELD_PROJECT_NO] = project.rd_project_no or ""
         lead_employee_id = employee_ids.get(project.project_lead_id)
         if lead_employee_id:
             values[FIELD_PROJECT_LEAD] = lead_employee_id

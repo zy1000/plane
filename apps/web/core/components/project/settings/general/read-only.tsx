@@ -80,6 +80,9 @@ export const ProjectSettingsReadOnly = observer(function ProjectSettingsReadOnly
               <Hash className="size-4 shrink-0 text-placeholder" aria-hidden="true" />
               <Text value={project.code} />
             </ReadOnlyField>
+            <ReadOnlyField label={label("rd_project_no")}>
+              <Text value={project.rd_project_no} />
+            </ReadOnlyField>
             <ReadOnlyField label={label("dev_mode")}>
               <DevModeValue devMode={project.dev_mode_detail} />
             </ReadOnlyField>

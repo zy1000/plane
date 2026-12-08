@@ -35,11 +35,16 @@ class ProductSetViewSet(ProductViewSet):
 
     def get_queryset(self):
         users = User.objects.select_related("avatar_asset")
-        # product_template：序列化器要出 product_template_detail，一次取回，不逐行查
+        # product_template：序列化器要出 product_template_detail，一次取回，不逐行查；创建人 / 最后修改人同理
         return (
             self._visible_queryset()
             .filter(is_set=True)
-            .prefetch_related(Prefetch("owner", queryset=users), "product_template")
+            .prefetch_related(
+                Prefetch("owner", queryset=users),
+                Prefetch("created_by", queryset=users),
+                Prefetch("updated_by", queryset=users),
+                "product_template",
+            )
         )
 
     @allow_workspace_member

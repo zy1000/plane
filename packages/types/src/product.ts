@@ -101,6 +101,9 @@ export type TProductSet = Pick<
   | "product_template_id"
   | "product_template_detail"
 > & {
+  created_by_detail: IUserLite | null;
+  /** 新建后没改过时为 null */
+  updated_by_detail: IUserLite | null;
   /** 集内产品（按当前用户的产品可见范围），列表里挂在产品集下面当子行 */
   products: TProductSetListMember[];
   requirement_count: number;
@@ -111,8 +114,10 @@ export type TProductSet = Pick<
 /** 产品集列表里的一个集内产品：GET /product-sets/ 的 products[] */
 export type TProductSetListMember = Pick<
   TProduct,
-  "id" | "name" | "identifier" | "code" | "owner_detail" | "updated_at" | "product_template_detail"
+  "id" | "name" | "identifier" | "code" | "owner_detail" | "created_at" | "updated_at" | "product_template_detail"
 > & {
+  created_by_detail: IUserLite | null;
+  updated_by_detail: IUserLite | null;
   requirement_count: number;
   case_count: number;
   open_defect_count: number;

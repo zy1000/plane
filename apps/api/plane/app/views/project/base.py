@@ -464,6 +464,7 @@ class ProjectViewSet(BaseViewSet):
             "inbox_view",
             "project_lead",
             "code",
+            "rd_project_no",
             "business_unit",
             "status",
             "project_type",

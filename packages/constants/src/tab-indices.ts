@@ -60,6 +60,7 @@ export const PROJECT_CREATE_TAB_INDICES = [
   "identifier",
   "dev_mode",
   "code",
+  "rd_project_no",
   "description",
   "project_type",
   "business_category",

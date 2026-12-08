@@ -50,7 +50,7 @@ def _count_by_product(queryset, field="product_id"):
 def product_set_stats(product_sets, user):
     """列表页每个产品集的汇总：集内产品、需求数、用例数、未关闭缺陷数。返回 {产品集 id（字符串）: 数据}。
 
-    集内产品各自也带这三个数字和负责人 / 更新时间：列表把产品挂在产品集下面当子行显示。
+    集内产品各自也带这三个数字和负责人 / 创建人 / 最后修改人 / 时间：列表把产品挂在产品集下面当子行显示。
     """
     from plane.app.serializers.user import UserLiteSerializer  # 避免 serializers ↔ utils 循环导入
 
@@ -67,7 +67,9 @@ def product_set_stats(product_sets, user):
         filter_visible_products(
             Product.objects.filter(workspace_id=workspace.id, product_set_id__in=set_ids), user, workspace
         )
-        .select_related("owner__avatar_asset", "product_template")
+        .select_related(
+            "owner__avatar_asset", "created_by__avatar_asset", "updated_by__avatar_asset", "product_template"
+        )
         .order_by("product_set_joined_at", "created_at")
     )
     # 产品集与集内产品一起统计，一类数字一次分组查询
@@ -97,7 +99,10 @@ def product_set_stats(product_sets, user):
                 "identifier": member.identifier,
                 "code": member.code,
                 "owner_detail": UserLiteSerializer(member.owner).data if member.owner_id else None,
+                "created_at": member.created_at,
+                "created_by_detail": UserLiteSerializer(member.created_by).data if member.created_by_id else None,
                 "updated_at": member.updated_at,
+                "updated_by_detail": UserLiteSerializer(member.updated_by).data if member.updated_by_id else None,
                 # 与 ProductSerializer.product_template_detail 同格式
                 "product_template_detail": (
                     {"id": str(member.product_template_id), "name": member.product_template.name}
@@ -174,7 +179,14 @@ def add_products_to_set(product_set, product_ids, user):
     Product.objects.filter(id__in=[product.id for product in added]).update(
         product_set_id=product_set.id, product_set_joined_at=now, updated_at=now, updated_by=user
     )
+    if added:
+        _touch_product_set(product_set, user, now)
     return added
+
+
+def _touch_product_set(product_set, user, now):
+    """集内产品增减也算改了产品集：记最后修改人 / 修改时间。用 update 不走 save()，不碰创建人。"""
+    Product.objects.filter(id=product_set.id).update(updated_at=now, updated_by=user)
 
 
 def remove_product_from_set(product_set, product_id, user):
@@ -183,10 +195,12 @@ def remove_product_from_set(product_set, product_id, user):
     它对产品集需求的引用（使用范围行）一并拿掉；已转为自有的需求是它自己的，不动。
     调用方要包在事务里。
     """
+    now = timezone.now()
     updated = Product.objects.filter(
         id=product_id, workspace_id=product_set.workspace_id, product_set_id=product_set.id
-    ).update(product_set=None, product_set_joined_at=None, updated_at=timezone.now(), updated_by=user)
+    ).update(product_set=None, product_set_joined_at=None, updated_at=now, updated_by=user)
     if updated:
+        _touch_product_set(product_set, user, now)
         RequirementProductScope.objects.filter(
             product_id=product_id, requirement__product_id=product_set.id
         ).delete(soft=False)

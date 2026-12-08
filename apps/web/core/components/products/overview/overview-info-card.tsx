@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import type { IUserLite, TDataDictionaryItemLite, TProduct, TProductSet } from "@plane/types";
 import { Avatar } from "@plane/ui";
-import { getFileURL, renderFormattedDate, sanitizeHTML } from "@plane/utils";
+import { getFileURL, renderFormattedDate, renderFormattedDateTime, sanitizeHTML } from "@plane/utils";
 import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { ProductOverviewCard, ProductOverviewCardLink } from "./overview-card";
 
@@ -130,16 +130,23 @@ export function ProductOverviewInfoCard({ product }: { product: TProduct }) {
   );
 }
 
-/** 产品集的右栏：编号 / 负责人 / 集内产品。产品集没有阶段、型号、研发等级这些产品属性 */
+/** 产品集的右栏：编号 / 负责人 / 创建与修改记录 / 集内产品。产品集没有阶段、型号、研发等级这些产品属性 */
 export function ProductSetOverviewInfoCard(props: {
   workspaceSlug: string;
   product: TProduct;
-  members: TProductSet["products"];
+  /** 产品集列表接口那一条：带创建人 / 最后修改人明细；列表还没取回时为 undefined */
+  productSet: TProductSet | undefined;
   membersPath: string;
 }) {
-  const { workspaceSlug, product, members, membersPath } = props;
+  const { workspaceSlug, product, productSet, membersPath } = props;
   const { t } = useTranslation();
   const notSet = t("workspace_products.fields.not_set");
+  const members = productSet?.products ?? [];
+  const createdBy = productSet?.created_by_detail ?? null;
+  // 新建后没改过时 updated_by 为空，最后修改人就是创建人
+  const updatedBy = productSet?.updated_by_detail ?? createdBy;
+  const createdAt = renderFormattedDateTime(productSet?.created_at ?? product.created_at);
+  const updatedAt = renderFormattedDateTime(productSet?.updated_at ?? product.updated_at);
 
   return (
     <ProductOverviewCard title={t("workspace_product_sets.overview.info_title")}>
@@ -150,6 +157,18 @@ export function ProductSetOverviewInfoCard(props: {
         <dd className="flex min-w-0 items-center font-medium text-primary">
           <Person user={product.owner_detail ?? null} fallback={notSet} />
         </dd>
+        <dt className="text-tertiary">{t("workspace_product_sets.fields.created_by")}</dt>
+        <dd className="flex min-w-0 items-center font-medium text-primary">
+          <Person user={createdBy} fallback="-" />
+        </dd>
+        <dt className="text-tertiary">{t("workspace_product_sets.fields.created_at")}</dt>
+        <dd className="font-medium text-primary tabular-nums">{createdAt || <Placeholder>-</Placeholder>}</dd>
+        <dt className="text-tertiary">{t("workspace_product_sets.fields.updated_by")}</dt>
+        <dd className="flex min-w-0 items-center font-medium text-primary">
+          <Person user={updatedBy} fallback="-" />
+        </dd>
+        <dt className="text-tertiary">{t("workspace_product_sets.fields.updated_at")}</dt>
+        <dd className="font-medium text-primary tabular-nums">{updatedAt || <Placeholder>-</Placeholder>}</dd>
       </dl>
       <div className="flex flex-col gap-2.5 border-t border-subtle px-4 py-4">
         <div className="flex items-center gap-2">
@@ -178,13 +197,6 @@ export function ProductSetOverviewInfoCard(props: {
           </ul>
         )}
       </div>
-      {product.created_at && (
-        <div className="border-t border-subtle px-4 py-3.5 text-12 text-tertiary">
-          {t("workspace_products.overview.info.created_at", {
-            date: renderFormattedDate(product.created_at, DATE_FORMAT) ?? "",
-          })}
-        </div>
-      )}
     </ProductOverviewCard>
   );
 }

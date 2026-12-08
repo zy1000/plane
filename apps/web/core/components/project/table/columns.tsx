@@ -20,6 +20,7 @@ export const ACTIONS_COLUMN_WIDTH = 180;
 
 export const PROJECT_COLUMN_WIDTH: Record<TProjectDisplayPropertyKey, number> = {
   code: 168,
+  rd_project_no: 200,
   project_type: 116,
   business_category: 116,
   status: 112,
@@ -149,6 +150,8 @@ export const renderProjectCell = (
   switch (column) {
     case "code":
       return <TextCell value={project.code} />;
+    case "rd_project_no":
+      return <TextCell value={project.rd_project_no} />;
     case "project_type":
       return <DictionaryCell project={project} field="project_type" ctx={ctx} />;
     case "business_category":

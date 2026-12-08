@@ -20,6 +20,7 @@ export type TProjectOrderByOptions =
 /** 项目列表表格里可以开关的列；项目名称与操作列固定，不在此列 */
 export type TProjectDisplayPropertyKey =
   | "code"
+  | "rd_project_no"
   | "project_type"
   | "business_category"
   | "status"

@@ -93,6 +93,40 @@ export function ProjectDetailsForm(props: IProjectDetailsForm) {
           <ProjectSettingsGroup title={t("project_settings.general.groups.basics")}>
             <div className={grid}>
               <ProjectCodeField {...base} dictionaries={dictionaries} />
+              <FormFieldShell
+                label={label("rd_project_no")}
+                required={false}
+                editable
+                error={errors.rd_project_no?.message}
+                styles={styles}
+              >
+                <Controller
+                  control={control}
+                  name="rd_project_no"
+                  rules={{
+                    maxLength: {
+                      value: 255,
+                      message: t("workspace_projects.validation.max_length", {
+                        field: label("rd_project_no"),
+                        max: 255,
+                      }),
+                    },
+                  }}
+                  render={({ field: { value, onChange, ref } }) => (
+                    <Input
+                      id="rd_project_no"
+                      name="rd_project_no"
+                      type="text"
+                      ref={ref}
+                      value={value ?? ""}
+                      onChange={onChange}
+                      hasError={Boolean(errors.rd_project_no)}
+                      className={styles.input}
+                      placeholder={t("workspace_projects.fields.rd_project_no_placeholder")}
+                    />
+                  )}
+                />
+              </FormFieldShell>
               <ProjectDevModeReadOnlyField
                 variant={VARIANT}
                 devMode={project.dev_mode_detail}

@@ -124,6 +124,7 @@ export const CreateProjectForm = observer(function CreateProjectForm(props: TCre
     // Upper case identifier
     formData.identifier = formData.identifier?.toUpperCase();
     formData.code = formData.code?.trim();
+    formData.rd_project_no = formData.rd_project_no?.trim() || null;
     // 默认值是「全部特性开启」，模式关掉的那些要先落 false，否则后端上限校验会 400
     clampProjectFeaturesToDevMode(formData, devModes.find((devMode) => devMode.id === formData.dev_mode)?.features);
 

@@ -85,6 +85,7 @@ export function useProjectSettingsForm(params: Params) {
       logo_props: formData.logo_props,
       timezone: formData.timezone,
       pms_project_name: formData.pms_project_name?.trim() || null,
+      rd_project_no: formData.rd_project_no?.trim() || null,
       // 0348 扩展字段：必填项都挂了 rules，走到这里不会是 null；business_unit 选填允许 null
       code: formData.code?.trim() ?? "",
       business_unit: formData.business_unit ?? null,

@@ -47,16 +47,13 @@ export type TExternalIntegrationProjectSyncSummary = {
   created: number;
   updated: number;
   unchanged: number;
-  /** 本地未绑定的项目和远端撞名，被加了「（本地）」后缀 */
-  local_renamed: number;
   skipped: number;
-  /** 本地已同步、远端已删除（本地不删） */
+  /** 本地已同步、远端已删除（本地不删）；明细里列研发项目编号 */
   remote_missing: number;
   lead_unmatched: number;
   product_manager_unmatched: number;
   dictionary_added: { business_unit: string[]; project_code: string[] };
   details: {
-    local_renamed: { from: string; to: string }[];
     skipped: { name: string; identifier: string; reason: string }[];
     remote_missing: string[];
     unmatched_people: { employee_id: string; name: string; lead: number; product_manager: number }[];

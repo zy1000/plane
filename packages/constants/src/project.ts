@@ -86,6 +86,7 @@ export const PROJECT_DISPLAY_PROPERTIES: {
   orderByKey?: Extract<TProjectOrderByOptions, "name" | "created_at" | "start_date" | "end_date" | "members_length">;
 }[] = [
   { key: "code", i18n_label: "workspace_projects.fields.code" },
+  { key: "rd_project_no", i18n_label: "workspace_projects.fields.rd_project_no" },
   { key: "project_type", i18n_label: "workspace_projects.fields.project_type" },
   { key: "business_category", i18n_label: "workspace_projects.fields.business_category" },
   { key: "status", i18n_label: "workspace_projects.fields.status_short" },
@@ -103,6 +104,7 @@ export const PROJECT_DISPLAY_PROPERTIES: {
 
 export const DEFAULT_PROJECT_DISPLAY_PROPERTIES: TProjectDisplayProperties = {
   code: true,
+  rd_project_no: true,
   project_type: true,
   business_category: false,
   status: true,

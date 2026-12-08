@@ -5705,7 +5705,10 @@ export default {
       cases: "用例",
       open_defects: "未关闭缺陷",
       owner: "负责人",
-      updated_at: "更新时间",
+      created_by: "创建人",
+      created_at: "创建时间",
+      updated_by: "最后修改人",
+      updated_at: "修改时间",
       actions: "操作",
       product_set: "所属产品集",
     },
@@ -5849,6 +5852,8 @@ export default {
       identifier: "项目 ID",
       code: "项目代号",
       code_hint: "从数据字典中选择，工作区内唯一",
+      rd_project_no: "研发项目编号",
+      rd_project_no_placeholder: "如 Coral-06-电-23093",
       dev_mode: "研发模式",
       dev_mode_view: "查看模式配置",
       business_unit: "所属BU",
@@ -6411,7 +6416,7 @@ export default {
           jiandaoyun_rd_project: {
             name: "研发项目",
             description:
-              "从简道云「研发项目」表单同步项目：名称取研发项目编号，项目ID 取研发项目ID，代号、BU、状态、类型、负责人、产品经理、计划日期、描述以简道云为准覆盖；简道云删除的项目本地保留。手动同步在后台执行，同步过的工作区每天定时跟进一次。",
+              "从简道云「研发项目」表单同步项目：名称取研发项目名称，研发项目编号、项目ID 分别取研发项目编号、研发项目ID，代号、BU、状态、类型、负责人、产品经理、计划日期、描述以简道云为准覆盖；简道云删除的项目本地保留。手动同步在后台执行，同步过的工作区每天定时跟进一次。",
           },
           jiandaoyun_product: {
             name: "产品",
