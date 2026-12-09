@@ -6,6 +6,8 @@ import type { IUserLite } from "./users";
 export type TProduct = {
   id: string;
   name: string;
+  /** 产品简称。只读，由简道云同步写入，本地建的产品为 null */
+  short_name: string | null;
   /** 需求编号的前缀（ECOM-1 里的 ECOM）。工作区内唯一，服务端强制大写。 */
   identifier: string;
   /** 产品代号（如 Cedar28B-032501-水）。工作区内唯一。 */

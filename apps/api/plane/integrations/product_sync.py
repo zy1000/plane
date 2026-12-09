@@ -3,7 +3,8 @@
 一条远端记录 = 一个本地产品，按远端 ``_id``（存 ``Product.external_id``）认。规则（2026-11-12 拍板）：
 
 - 只同步产品本身，**不同步产品与项目的关联**（远端产品表自带的研发项目、产品-项目关联表都不读）
-- 开发编号（identifier）= ``kf_no``，名称 = PMS项目名称 ``pms_proj_name``，项目代号（code）= ``proj_no``
+- 开发编号（identifier）= ``kf_no``，名称 = 产品名称 ``pms_proj_name``，简称 = 产品简称 ``prd_name``，项目代号（code）= ``proj_no``
+  （简道云后来把这两个字段的标题从「PMS项目名称」「产品名称」改成了「产品名称」「产品简称」，字段名没变）
 - 本地未绑定的产品占着同一个开发编号 / 名称：给**本地**产品改（开发编号末尾加 ``L``、名称加「（本地）」），远端的另建
 - 每次同步用远端值覆盖本地（含空值）；远端删了的本地不删，只报告
 - 产品类别、产品状态、项目代号缺的值补进字典；三个研发等级按 label 匹配，匹配不上留空并报告
@@ -49,7 +50,8 @@ from .project_sync import (
 EXTERNAL_SOURCE = "jiandaoyun_product"
 
 FIELD_IDENTIFIER = "kf_no"  # 开发编号 → identifier
-FIELD_NAME = "pms_proj_name"  # PMS项目名称 → 名称（远端「产品名称」大多没填）
+FIELD_NAME = "pms_proj_name"  # 产品名称（原标题「PMS项目名称」）→ 名称
+FIELD_SHORT_NAME = "prd_name"  # 产品简称（原标题「产品名称」，大多没填）→ short_name
 FIELD_CODE = "proj_no"  # 项目代号
 FIELD_CATEGORY = "prd_ty"  # 产品类别
 FIELD_STATUS = "prd_rd_stat"  # 产品研发状态
@@ -68,6 +70,7 @@ FIELD_TEMPLATE = "_widget_1791873265511"  # 产品大类 → 产品模板（按�
 REMOTE_FIELDS = (
     FIELD_IDENTIFIER,
     FIELD_NAME,
+    FIELD_SHORT_NAME,
     FIELD_CODE,
     FIELD_CATEGORY,
     FIELD_STATUS,
@@ -104,6 +107,7 @@ DICTIONARY_FIELDS = ("category", "status", "hardware_level", "structure_level", 
 # 覆盖比较的字段；FK 比 *_id
 SYNCED_FIELDS = (
     "name",
+    "short_name",
     "identifier",
     "code",
     *DICTIONARY_FIELDS,
@@ -148,6 +152,7 @@ def normalize_rows(rows):
             {
                 "external_id": external_id,
                 "name": name,
+                "short_name": _text(row.get(FIELD_SHORT_NAME)) or None,
                 "identifier": identifier,
                 # 与 Product.save() 同口径：代号空时回落名称
                 "code": _text(row.get(FIELD_CODE)) or name,
@@ -479,7 +484,7 @@ SPEC = IntegrationSpec(
     provider="jiandaoyun",
     direction=DIRECTION_PULL,
     description=(
-        "从简道云「产品」表单同步产品：名称取 PMS项目名称，开发编号、项目代号等以简道云为准；"
+        "从简道云「产品」表单同步产品：名称取产品名称、简称取产品简称，开发编号、项目代号等以简道云为准；"
         "产品大类对应产品模板（按名称，缺的模板自动新建），首次关联时按模板建一级模块，已有模板的产品不改；"
         "每次以简道云为准覆盖，简道云删除的产品本地保留；不同步产品与项目的关联。"
         "每天定时同步一次（仅限已同步过的工作区），也可手动触发。"

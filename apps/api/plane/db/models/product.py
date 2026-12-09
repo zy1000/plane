@@ -7,6 +7,10 @@ from .project import ProjectBaseModel
 
 class Product(BaseModel):
     name = models.CharField(max_length=255)
+    # 简道云同步来的「产品简称」，界面只读展示，见 plane/integrations/product_sync.py
+    short_name = models.CharField(
+        max_length=255, null=True, blank=True, verbose_name="产品简称"
+    )
     identifier = models.CharField(
         max_length=12, db_index=True, verbose_name="产品标识（需求编号前缀）"
     )

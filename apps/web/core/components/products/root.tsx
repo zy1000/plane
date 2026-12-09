@@ -37,7 +37,7 @@ import { useProductListFiltering } from "./filters/use-product-list-filter";
 import { hasProductPermission } from "./permissions";
 
 /** 名称列之后各列宽度：代号 / 编号 / 产品模板 / 阶段 / 状态 / 负责人 / 更新时间 / 操作（4 个图标按钮），与项目列表同档 */
-const PRODUCT_COLUMN_WIDTHS = [168, 112, 120, 112, 112, 140, 112, 160];
+const PRODUCT_COLUMN_WIDTHS = [140, 168, 112, 120, 112, 112, 140, 112, 160];
 const PRODUCT_TABLE_MIN_WIDTH = NAME_COLUMN_MIN_WIDTH + PRODUCT_COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0);
 
 const ProductDictionaryCell = ({ item }: { item: TProduct["stage_detail"] }) =>
@@ -178,6 +178,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
                       <th className={cn(TABLE_HEADER_CELL_CLASS, TABLE_STICKY_CELL_CLASS, "bg-layer-1")}>
                         {t("workspace_products.fields.name")}
                       </th>
+                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.short_name")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.code")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.identifier")}</th>
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.product_template.label")}</th>
@@ -207,6 +208,9 @@ export const ProductsRoot = observer(function ProductsRoot() {
                               <ProductKindIcon isSet={false} logoProps={product.logo_props} />
                               <p className="min-w-0 truncate text-sm font-medium text-primary">{product.name}</p>
                             </Link>
+                          </td>
+                          <td className="px-4 py-3">
+                            <TextCell value={product.short_name} />
                           </td>
                           <td className="px-4 py-3">
                             <TextCell value={product.code} />

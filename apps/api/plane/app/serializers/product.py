@@ -308,6 +308,7 @@ class ProductSerializer(_ProductTemplateSaveMixin, BaseSerializer):
         fields = [
             "id",
             "name",
+            "short_name",
             # 需求编号的前缀（ECOM-1）。可以 PATCH 改 —— 编号是读时拼的，
             # 改完所有已有需求的展示编号自动跟随，没有第二份真相要同步。
             "identifier",
@@ -353,6 +354,8 @@ class ProductSerializer(_ProductTemplateSaveMixin, BaseSerializer):
         ]
         read_only_fields = [
             "id",
+            # 只由简道云同步写入，界面不编辑
+            "short_name",
             "workspace",
             "is_set",
             "product_set",
@@ -396,6 +399,7 @@ PRODUCT_LIST_SHARED_FIELDS = frozenset(
 _PRODUCT_LIST_ROW_GETTERS = {
     "id": attrgetter("id"),
     "name": attrgetter("name"),
+    "short_name": attrgetter("short_name"),
     "identifier": attrgetter("identifier"),
     "code": attrgetter("code"),
     "description_html": attrgetter("description_html"),

@@ -43,6 +43,11 @@ export function ProductOverviewInfoCard({ product }: { product: TProduct }) {
 
   const rows: { key: string; label: string; value: ReactNode }[] = [
     {
+      key: "short_name",
+      label: t("workspace_products.fields.short_name"),
+      value: product.short_name || <Placeholder>{notSet}</Placeholder>,
+    },
+    {
       key: "stage",
       label: t("workspace_products.fields.stage"),
       value: <DictionaryValue item={product.stage_detail} fallback={notSet} />,

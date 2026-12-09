@@ -4471,6 +4471,7 @@ export default {
       reviewers: "Reviewers",
       model_number: "Model number",
       external_model: "External model",
+      short_name: "Short name",
       created_at: "Created",
       not_set: "Not set",
       select_placeholder: "Select",
@@ -6249,7 +6250,7 @@ export default {
           jiandaoyun_product: {
             name: "Products",
             description:
-              "Syncs products from the Jiandaoyun product form: the development number and the name (PMS project name) come from Jiandaoyun; project code, category, status, R&D levels, model numbers, start date, O/V phase close dates, product owner, project lead and description are overwritten from Jiandaoyun. Products deleted in Jiandaoyun are kept locally; product–project links are not synced. Manual syncs run in the background; synced workspaces are refreshed daily.",
+              "Syncs products from the Jiandaoyun product form: the development number, the name (product name) and the short name (product short name) come from Jiandaoyun; project code, category, status, R&D levels, model numbers, start date, O/V phase close dates, product owner, project lead and description are overwritten from Jiandaoyun. Products deleted in Jiandaoyun are kept locally; product–project links are not synced. Manual syncs run in the background; synced workspaces are refreshed daily.",
           },
           jiandaoyun_risk: {
             name: "Risks",
