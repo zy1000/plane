@@ -10,6 +10,7 @@
  * 这里只能创建产品集，不能创建产品：产品由简道云同步而来，在这里建的产品没有远端绑定，
  * 以后远端建了同开发编号的产品，同步会把本地这条改名让位、另建一条，造成重复。
  * 产品集建成后自动关联到本项目，关联失败只提示、不回滚。
+ * 产品集行可直接「添加产品」：加入产品集的同时关联到本项目，见 project-set-add-products-modal.tsx。
  */
 import { useState } from "react";
 import { observer } from "mobx-react";
@@ -17,6 +18,7 @@ import { ChevronDown, ChevronRight, FolderKanban, Link2, Package } from "lucide-
 import { Link, useParams } from "react-router";
 import {
   PERMISSION_KEYS,
+  PRODUCT_SETTINGS_EDIT_PERMISSION_KEY,
   PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY,
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
@@ -31,6 +33,7 @@ import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
+import { hasProductPermission } from "@/components/products/permissions";
 import { ProductSetModalCore } from "@/components/products/sets/product-set-modal";
 import { ProductKindIcon, ProductSetTreeGuide, buildProductSetTree } from "@/components/products/sets/product-set-tree";
 import {
@@ -51,6 +54,7 @@ import { useProductSets } from "@/hooks/store/use-product-sets";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
 import { useUserPermissions } from "@/hooks/store/user";
 import { ProjectProductsModal } from "./project-products-modal";
+import { ProjectSetAddProductsModal } from "./project-set-add-products-modal";
 
 export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { t } = useTranslation();
@@ -81,15 +85,30 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     updateProducts,
   } = useProjectProducts({ workspaceSlug: slug || undefined, projectId: project || undefined });
   // 关联弹窗的候选项 = 当前用户可见的工作区产品 + 产品集。没有管理权限就不拉这两份列表。
-  const { products, isLoading: isProductsLoading } = useProducts(canManage ? slug : undefined);
+  const {
+    products,
+    isLoading: isProductsLoading,
+    fetchProducts: refreshProducts,
+  } = useProducts(canManage ? slug : undefined);
 
   // 项目也可以关联产品集（后端是 is_set 的产品，走同一个关联接口）
   // 创建产品集也走这个 hook：建完它会重拉列表，关联弹窗里立刻可见
   const {
     productSets,
     isLoading: isProductSetsLoading,
+    fetchProductSets: refreshProductSets,
     createProductSet,
   } = useProductSets(canManage ? slug : undefined);
+  /**
+   * 产品集行的「添加产品」：要能管本项目的关联，还要能改这个产品集（加入产品集接口认产品级的编辑权限）。
+   * 权限读产品集列表上的 my_permission_keys，列表里没有的产品集（还没拉回来 / 看不见）不给按钮
+   */
+  const canAddToSet = (productSetId: string) =>
+    canManage &&
+    hasProductPermission(
+      productSets.find((productSet) => productSet.id === productSetId),
+      PRODUCT_SETTINGS_EDIT_PERMISSION_KEY
+    );
   const [collapsedSetIds, setCollapsedSetIds] = useState<Set<string>>(() => new Set());
   const toggleSet = (setId: string) =>
     setCollapsedSetIds((current) => {
@@ -109,24 +128,45 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     isSet: (link) => link.product_is_set,
     getSetId: (link) => link.product_set_id,
   });
+  /**
+   * 能改产品集的人，展开的产品集末尾多一行「添加产品」（kind "add"，link 仍是产品集那条），
+   * 接在子行连线上：新加的产品就出现在这个位置。产品集下还没有子行时，它是唯一的子行
+   */
   const linkRows = [
-    ...linkTree.groups.flatMap(({ set, children }) => [
-      { link: set, kind: "set" as const, isLast: false, childCount: children.length },
-      ...(collapsedSetIds.has(set.product)
-        ? []
-        : children.map((child, index) => ({
-            link: child,
-            kind: "child" as const,
-            isLast: index === children.length - 1,
-            childCount: 0,
-          }))),
-    ]),
-    ...linkTree.standalone.map((link) => ({ link, kind: "product" as const, isLast: false, childCount: 0 })),
+    ...linkTree.groups.flatMap(({ set, children }) => {
+      const hasAddRow = canAddToSet(set.product);
+      return [
+        { link: set, kind: "set" as const, isLast: false, childCount: children.length, hasAddRow },
+        ...(collapsedSetIds.has(set.product)
+          ? []
+          : [
+              ...children.map((child, index) => ({
+                link: child,
+                kind: "child" as const,
+                isLast: !hasAddRow && index === children.length - 1,
+                childCount: 0,
+                hasAddRow: false,
+              })),
+              ...(hasAddRow
+                ? [{ link: set, kind: "add" as const, isLast: true, childCount: 0, hasAddRow: false }]
+                : []),
+            ]),
+      ];
+    }),
+    ...linkTree.standalone.map((link) => ({
+      link,
+      kind: "product" as const,
+      isLast: false,
+      childCount: 0,
+      hasAddRow: false,
+    })),
   ];
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
   /** 行级解除关联的二次确认对象。确认框里展示产品名，避免解错行 */
   const [pendingUnlink, setPendingUnlink] = useState<TProductProject | null>(null);
+  /** 正在往哪个产品集里加产品（产品集那一行的关联记录） */
+  const [addToSetLink, setAddToSetLink] = useState<TProductProject | null>(null);
 
   const projectDetail = project ? getProjectById(project) : undefined;
   /** 创建产品集时默认选中本项目代号；项目没填代号就留空让用户自己选 */
@@ -304,11 +344,31 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                 </tr>
               </thead>
               <tbody>
-                {linkRows.map(({ link, kind, isLast, childCount }) => {
+                {linkRows.map(({ link, kind, isLast, childCount, hasAddRow }) => {
+                  if (kind === "add") {
+                    // 产品集末尾的「添加产品」：接在连线上、与子行图标对齐；它是组的最后一行，画分隔线收尾
+                    return (
+                      <tr key={`${link.id}:add`} className="bg-layer-1/40">
+                        {/* 子行图标块从 80px 起、图形居中在 24px 块里，文字对齐图形左缘 */}
+                        <td className={cn(REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, "relative h-10 pr-page-x pl-[85px]")}>
+                          <ProductSetTreeGuide left={64} isLast />
+                          <button
+                            type="button"
+                            onClick={() => setAddToSetLink(link)}
+                            className="text-13 font-medium whitespace-nowrap text-accent-primary hover:underline"
+                          >
+                            {t("project_products.sets.add_products")}
+                          </button>
+                        </td>
+                        <td colSpan={6} className={cn(REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, "h-10")} />
+                      </tr>
+                    );
+                  }
                   const isSetRow = kind === "set";
                   const isCollapsed = isSetRow && collapsedSetIds.has(link.product);
+                  const hasChildRows = childCount > 0 || hasAddRow;
                   // 展开的产品集与它的子行之间、子行之间不画分隔线，整组读作一块
-                  const hideDivider = (isSetRow && childCount > 0 && !isCollapsed) || (kind === "child" && !isLast);
+                  const hideDivider = (isSetRow && hasChildRows && !isCollapsed) || (kind === "child" && !isLast);
                   const cellClass = cn(REQUIREMENT_LIST_BODY_CELL_CLASS, hideDivider && "border-b-0");
                   return (
                     <tr
@@ -329,7 +389,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                             <button
                               type="button"
                               onClick={() => toggleSet(link.product)}
-                              disabled={childCount === 0}
+                              disabled={!hasChildRows}
                               aria-expanded={!isCollapsed}
                               aria-label={t(
                                 isCollapsed ? "project_requirements.tree.expand" : "project_requirements.tree.collapse"
@@ -352,6 +412,12 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                           <span className="shrink-0 font-mono text-[12.5px] font-medium text-tertiary">
                             {link.product_identifier}
                           </span>
+                          {/* 收起时也看得出集里挂了几个本项目的产品 */}
+                          {isSetRow && (
+                            <span className="shrink-0 text-[12.5px] whitespace-nowrap text-tertiary">
+                              · {t("project_products.sets.member_count", { count: childCount })}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className={cellClass}>
@@ -384,7 +450,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                         </Tooltip>
                       </td>
                       <td className={cellClass}>
-                        <span className="tabular-nums text-secondary">
+                        <span className="tabular-nums whitespace-nowrap text-secondary">
                           {renderFormattedDate(link.created_at, "yyyy-MM-dd") ?? "-"}
                         </span>
                       </td>
@@ -435,6 +501,21 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
           isSubmitting={isMutating}
           handleClose={() => setIsModalOpen(false)}
           onSubmit={handleModalSubmit}
+        />
+      )}
+
+      {canManage && (
+        <ProjectSetAddProductsModal
+          workspaceSlug={slug}
+          productSetLink={addToSetLink}
+          products={products}
+          isLinking={isMutating}
+          linkProducts={(productIds) => updateProducts({ products: productIds })}
+          onClose={() => setAddToSetLink(null)}
+          onMembersChanged={() => {
+            void refreshProducts().catch(() => undefined);
+            void refreshProductSets().catch(() => undefined);
+          }}
         />
       )}
 

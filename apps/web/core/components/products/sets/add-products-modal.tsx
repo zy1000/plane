@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Pagination } from "antd";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
@@ -27,6 +28,10 @@ type TProps = {
   isSubmitting: boolean;
   handleClose: () => void;
   onSubmit: (productIds: string[]) => void;
+  /** 标题旁的标记：从别处（如项目产品页）打开时说明加到哪个产品集 */
+  headerContext?: ReactNode;
+  /** 页脚「已选」后面的一句：加入之外还会顺带做什么 */
+  footerNote?: ReactNode;
 };
 
 /**
@@ -48,6 +53,8 @@ export function AddProductsModal({
   isSubmitting,
   handleClose,
   onSubmit,
+  headerContext,
+  footerNote,
 }: TProps) {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
@@ -123,6 +130,17 @@ export function AddProductsModal({
     setSelectedIds((current) =>
       current.includes(productId) ? current.filter((id) => id !== productId) : [...current, productId]
     );
+  /** 表头勾选框只管当前页：别的页、被搜索 / 代号筛掉的已选项不动 */
+  const pageSelectedCount = pageRows.filter((product) => selectedIds.includes(product.id)).length;
+  const isPageAllSelected = pageRows.length > 0 && pageSelectedCount === pageRows.length;
+  const togglePage = () => {
+    const pageIds = pageRows.map((product) => product.id);
+    setSelectedIds((current) =>
+      isPageAllSelected
+        ? current.filter((id) => !pageIds.includes(id))
+        : [...current, ...pageIds.filter((id) => !current.includes(id))]
+    );
+  };
 
   return (
     <ModalCore
@@ -132,8 +150,10 @@ export function AddProductsModal({
       width={EModalWidth.XXL}
     >
       <div className="flex max-h-[min(80vh,40rem)] min-h-0 flex-col">
-        <div className="flex h-14 shrink-0 items-center justify-between px-6">
-          <h2 className="text-16 font-semibold text-primary">{t(`${I18N}.add_title`)}</h2>
+        <div className="flex h-16 shrink-0 items-center gap-3 pr-4 pl-6">
+          <h2 className="shrink-0 text-16 font-semibold text-primary">{t(`${I18N}.add_title`)}</h2>
+          {headerContext}
+          <span className="flex-1" />
           <button
             type="button"
             onClick={handleClose}
@@ -164,8 +184,17 @@ export function AddProductsModal({
             onChange={setCodeFilter}
           />
         </div>
-        <div className={cn(ROW_GRID, "h-9 shrink-0 border-y border-subtle bg-layer-1 text-12 font-medium text-secondary")}>
-          <span />
+        <div className={cn(ROW_GRID, "h-10 shrink-0 border-y border-subtle bg-layer-1 text-13 font-medium text-secondary")}>
+          {pageRows.length > 0 ? (
+            <Checkbox
+              checked={isPageAllSelected}
+              indeterminate={pageSelectedCount > 0 && !isPageAllSelected}
+              onChange={togglePage}
+              aria-label={t(`${I18N}.select_page`)}
+            />
+          ) : (
+            <span />
+          )}
           <span>{t(`${I18N}.product`)}</span>
           <span>{t(`${I18N}.identifier`)}</span>
           <span className="hidden sm:block">{t("workspace_product_sets.fields.code")}</span>
@@ -188,11 +217,20 @@ export function AddProductsModal({
             <>
               {candidates.length > 0 && (
                 <>
-                  <SectionLabel label={t(`${I18N}.group_available`)} count={candidates.length} />
+                  {/* 只有下面还挂着「已属于其他产品集」时才需要分段标题，否则表头已经说清楚了 */}
+                  {takenGroups.length > 0 && (
+                    <SectionLabel label={t(`${I18N}.group_available`)} count={candidates.length} />
+                  )}
                   {pageRows.map((product) => (
                     <label
                       key={product.id}
-                      className={cn(ROW_GRID, "h-11 cursor-pointer text-13 text-primary hover:bg-layer-1-hover")}
+                      className={cn(
+                        ROW_GRID,
+                        "h-12 cursor-pointer border-b border-subtle text-14 text-primary",
+                        selectedIds.includes(product.id)
+                          ? "bg-accent-primary/5 hover:bg-accent-primary/10"
+                          : "hover:bg-layer-1-hover"
+                      )}
                     >
                       <Checkbox checked={selectedIds.includes(product.id)} onChange={() => toggle(product.id)} />
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -200,7 +238,7 @@ export function AddProductsModal({
                         <span className="truncate font-medium">{product.name}</span>
                       </span>
                       <span className="truncate font-mono text-12 text-secondary">{product.identifier}</span>
-                      <span className="hidden truncate text-12 text-secondary sm:block">{product.code}</span>
+                      <span className="hidden truncate text-13 text-secondary sm:block">{product.code}</span>
                     </label>
                   ))}
                 </>
@@ -252,17 +290,23 @@ export function AddProductsModal({
             </>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2 border-t border-subtle px-6 py-4">
-          <span className="text-13 text-secondary">{t(`${I18N}.selected`, { count: selectedIds.length })}</span>
-          <Pagination
-            simple
-            current={currentPage}
-            pageSize={PAGE_SIZE}
-            total={candidates.length}
-            showSizeChanger={false}
-            onChange={setCurrentPage}
-            size="small"
-          />
+        <div className="flex shrink-0 items-center gap-2.5 border-t border-subtle px-6 py-4">
+          <span className="shrink-0 text-13 font-medium text-primary">
+            {t(`${I18N}.selected`, { count: selectedIds.length })}
+          </span>
+          {footerNote}
+          {/* 一页放得下就不出分页器 */}
+          {candidates.length > PAGE_SIZE && (
+            <Pagination
+              simple
+              current={currentPage}
+              pageSize={PAGE_SIZE}
+              total={candidates.length}
+              showSizeChanger={false}
+              onChange={setCurrentPage}
+              size="small"
+            />
+          )}
           <span className="flex-1" />
           <Button variant="secondary" size="lg" type="button" onClick={handleClose} disabled={isSubmitting}>
             {t("cancel")}
@@ -275,7 +319,7 @@ export function AddProductsModal({
             disabled={selectedIds.length === 0}
             onClick={() => onSubmit(selectedIds)}
           >
-            {t(`${I18N}.add`)}
+            {selectedIds.length > 0 ? t(`${I18N}.add_count`, { count: selectedIds.length }) : t(`${I18N}.add`)}
           </Button>
         </div>
       </div>
