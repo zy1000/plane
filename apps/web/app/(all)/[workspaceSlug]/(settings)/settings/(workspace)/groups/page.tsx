@@ -88,8 +88,9 @@ const WorkspaceGroupsPage = observer(function WorkspaceGroupsPage({ params }: Ro
     if (selectedGroupId && !groups.some((group) => group.id === selectedGroupId)) setSelectedGroupId(null);
   }, [groups, selectedGroupId]);
 
+  // 在 useMemo 外取：成员接口回来后 computedFn 返回新数组，memo 才会重算（直接刷新本页时成员还没加载）
+  const memberIds = workspaceMemberStore.getWorkspaceMemberIds(workspaceSlug);
   const memberOptions = useMemo(() => {
-    const memberIds = workspaceMemberStore.getWorkspaceMemberIds(workspaceSlug);
     return memberIds
       .map((userId) => {
         const userLite = memberMap[userId];
@@ -109,7 +110,7 @@ const WorkspaceGroupsPage = observer(function WorkspaceGroupsPage({ params }: Ro
         };
       })
       .filter(Boolean) as { id: string; memberId: string; displayName: string; avatarUrl?: string; email?: string }[];
-  }, [workspaceMemberStore, memberMap, workspaceSlug]);
+  }, [memberIds, workspaceMemberStore, memberMap, workspaceSlug]);
 
   const filteredGroups = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();

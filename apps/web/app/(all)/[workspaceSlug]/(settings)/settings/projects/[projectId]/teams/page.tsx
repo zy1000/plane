@@ -37,11 +37,20 @@ function TeamsSettingsPage({ params }: Route.ComponentProps) {
 
   const canView = allowProjectPermissionKeys(PROJECT_SETTINGS.teams.permissionKeys ?? [], workspaceSlug, projectId);
   const canEdit = allowProjectPermissionKeys(PROJECT_SETTINGS.teams.editPermissionKeys ?? [], workspaceSlug, projectId);
-  // 团队只能授予本项目已有的权限组行；模板在本项目还没人用时没有项目行
-  const grantOptions = useMemo(
-    () => roles.filter((role) => role.project_role_id).map((role) => ({ id: role.id, name: role.name })),
-    [roles]
-  );
+  // 标准权限组在本项目还没人用时没有项目行（id 是模板 id），授予团队时后端会建出引用行，授权记录的 role 是行 id。
+  // 已被某个团队授予过的模板，选项 id 用授权记录里的行 id，选中态才对得上。
+  const grantOptions = useMemo(() => {
+    const rowIdByTemplate = new Map<string, string>();
+    groups.forEach((group) =>
+      group.grants.forEach((grant) => {
+        if (grant.role_detail.source_template) rowIdByTemplate.set(grant.role_detail.source_template, grant.role);
+      })
+    );
+    return roles.map((role) => ({
+      id: role.project_role_id ?? (role.template_id ? rowIdByTemplate.get(role.template_id) : undefined) ?? role.id,
+      name: role.name,
+    }));
+  }, [roles, groups]);
 
   useSWR(canView ? `PROJECT_GROUPS_${workspaceSlug}_${projectId}` : null, canView ? fetchGroups : null);
   useSWR(

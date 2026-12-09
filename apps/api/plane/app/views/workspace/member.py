@@ -103,6 +103,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             WorkspaceGroupRole.objects.filter(
                 group__group_members__member_id__in=member_ids,
                 group__workspace_id=workspace_id,
+                group__deleted_at__isnull=True,
                 group__group_members__deleted_at__isnull=True,
                 deleted_at__isnull=True,
                 role__workspace_id=workspace_id,

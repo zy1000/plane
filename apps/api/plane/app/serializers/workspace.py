@@ -103,6 +103,7 @@ def get_workspace_member_group_role_ids(obj):
         WorkspaceGroupRole.objects.filter(
             group__group_members__member=obj,
             group__workspace=obj.workspace,
+            group__deleted_at__isnull=True,
             group__group_members__deleted_at__isnull=True,
             deleted_at__isnull=True,
             role__workspace=obj.workspace,
@@ -582,8 +583,22 @@ class WorkspaceGroupMemberSerializer(BaseSerializer):
         return value
 
 
+class WorkspaceGroupRoleDetailSerializer(WorkspaceRoleSerializer):
+    """团队「权限组」页签里的权限组：多带一个权限数（口径同权限组列表）。"""
+
+    permission_keys_count = serializers.SerializerMethodField(read_only=True)
+
+    class Meta(WorkspaceRoleSerializer.Meta):
+        fields = WorkspaceRoleSerializer.Meta.fields + ["permission_keys_count"]
+
+    def get_permission_keys_count(self, obj):
+        from plane.utils.permission_groups import effective_payload
+
+        return len(effective_payload(obj)["permission_keys"])
+
+
 class WorkspaceGroupRoleSerializer(BaseSerializer):
-    role_detail = WorkspaceRoleSerializer(source="role", read_only=True)
+    role_detail = WorkspaceGroupRoleDetailSerializer(source="role", read_only=True)
 
     class Meta:
         model = WorkspaceGroupRole
