@@ -16,6 +16,13 @@ from .container import (
 )
 from .issue import IssueRequirementViewSet, RequirementIssueViewSet
 from .library import RequirementLibraryViewSet
+from .library_module import (
+    RequirementLibraryModuleAPIView,
+    RequirementLibraryModuleBulkAPIView,
+    RequirementLibraryModuleDetailAPIView,
+    RequirementLibraryModuleMoveAPIView,
+    RequirementLibraryReorderAPIView,
+)
 from .project import (
     ProjectRequirementViewSet,
     RequirementProjectsViewSet,
@@ -59,6 +66,11 @@ __all__ = [
     "RequirementLibraryConfigurationAPIView",
     "RequirementLibraryItemViewSet",
     "RequirementLibraryViewSet",
+    "RequirementLibraryModuleAPIView",
+    "RequirementLibraryModuleBulkAPIView",
+    "RequirementLibraryModuleDetailAPIView",
+    "RequirementLibraryModuleMoveAPIView",
+    "RequirementLibraryReorderAPIView",
     "RequirementModuleAPIView",
     "RequirementModuleDetailAPIView",
     "RequirementModuleMoveAPIView",

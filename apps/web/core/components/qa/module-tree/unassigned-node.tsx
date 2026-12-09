@@ -13,19 +13,18 @@ export const UnassignedModuleIcon = ({ className = "size-3.5" }: { className?: s
 );
 
 /**
- * 在模块列表末尾追加「未归类」虚拟节点（module 为空的条目）。
- * 计数为 0 时不出现；一个模块都没有时也不出现（条目全是未归类，与「全部」重复，保留「还没有模块」空态）。
+ * 在模块列表最前面（紧跟树头「全部」）放「未归类」虚拟节点（module 为空的条目）。
+ * 只要有未归类的数据就出现，一个模块都没有时也出现；计数为 0 时不出现。
  * keepWhenEmpty（通常传「当前正选中它」）时保留，免得选中项凭空消失。
  */
-export const appendUnassignedNode = (
+export const prependUnassignedNode = (
   nodes: TModuleTreeNode[],
   count: number | undefined,
   options: { key?: string; keepWhenEmpty?: boolean } = {}
 ): TModuleTreeNode[] => {
   const key = options.key ?? UNASSIGNED_MODULE_KEY;
-  if (!options.keepWhenEmpty && (!count || nodes.length === 0)) return nodes;
+  if (!options.keepWhenEmpty && !count) return nodes;
   return [
-    ...nodes,
     {
       key,
       label: UNASSIGNED_MODULE_LABEL,
@@ -34,5 +33,6 @@ export const appendUnassignedNode = (
       muted: true,
       virtual: true,
     },
+    ...nodes,
   ];
 };

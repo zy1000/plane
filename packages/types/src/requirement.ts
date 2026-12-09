@@ -390,6 +390,8 @@ export type TRequirementLibrary = {
   /** 产品分类：选了之后库的第一层模块跟着分类的一级模块走；仅创建时可写 */
   product_category_id: string | null;
   product_category_detail: { id: string; name: string } | null;
+  /** 所属分组模块（模板中心标准需求库左栏的树），null = 未归类 */
+  module_id: string | null;
   is_active: boolean;
   sort_order: number;
   created_at: string;
@@ -405,11 +407,13 @@ export type TCreateRequirementLibraryPayload = {
   description?: string;
   /** 产品模板：可为 null（不选）、可改；只用于导入配对（产品只能导入同模板的库） */
   product_category_id?: string | null;
+  /** 所属分组模块，null / 不传 = 未归类 */
+  module_id?: string | null;
 };
 
 /** requirement_type_id 创建后不可变——换类型会让库内已填数据全部失效 */
 export type TUpdateRequirementLibraryPayload = Partial<
-  Pick<TRequirementLibrary, "name" | "identifier" | "description" | "is_active" | "product_category_id">
+  Pick<TRequirementLibrary, "name" | "identifier" | "description" | "is_active" | "product_category_id" | "module_id">
 >;
 
 /** 条目网格的表头：字段来自库所选的需求类型，只读 */

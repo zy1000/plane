@@ -272,6 +272,52 @@ class RequirementTypeSchemaRevision(BaseModel):
         return f"{self.requirement_type_id} r{self.revision}"
 
 
+class RequirementLibraryModule(BaseModel):
+    """标准库模块：工作区下给需求标准库分组的一棵树（模板中心「标准需求库」页左栏）。
+
+    只用来归类标准库，与库内的需求模块（RequirementModule.library）无关。
+    删模块连带删整棵子树（parent CASCADE）；挂在上面的标准库走 RequirementLibrary.module
+    的 SET_NULL 回到「未归类」，库和库内条目都不受影响。
+    """
+
+    workspace = models.ForeignKey(
+        "db.WorkSpace",
+        on_delete=models.CASCADE,
+        related_name="requirement_library_modules",
+        verbose_name="所属工作区",
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        related_name="children",
+        null=True,
+        blank=True,
+        verbose_name="父模块",
+    )
+    name = models.CharField(max_length=30, verbose_name="模块名称")
+    sort_order = models.FloatField(default=DEFAULT_SORT_ORDER, verbose_name="排序")
+
+    class Meta:
+        db_table = "requirement_library_modules"
+        ordering = ("sort_order", "created_at", "id")
+        constraints = [
+            # 同级不重名：根级与子级分开判（parent 为 NULL 时不参与唯一索引比较）
+            models.UniqueConstraint(
+                fields=["workspace", "name"],
+                condition=Q(parent__isnull=True, deleted_at__isnull=True),
+                name="req_library_module_unique_root_name",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace", "name", "parent"],
+                condition=Q(parent__isnull=False, deleted_at__isnull=True),
+                name="req_library_module_unique_child_name",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class RequirementLibrary(BaseModel):
     """需求标准库：选定一个需求类型，库内的条目共用该类型的字段定义。
 
@@ -310,7 +356,17 @@ class RequirementLibrary(BaseModel):
     )
     description = models.TextField(blank=True, default="", verbose_name="标准库描述")
     is_active = models.BooleanField(default=True, verbose_name="是否启用")
+    # 工作区内全部标准库一套顺序（模板中心「调整顺序」整组重编号），按模块过滤时沿用
     sort_order = models.FloatField(default=DEFAULT_SORT_ORDER, verbose_name="排序")
+    # 所属分组模块（可空 = 未归类）；删模块时回到未归类
+    module = models.ForeignKey(
+        RequirementLibraryModule,
+        on_delete=models.SET_NULL,
+        related_name="libraries",
+        null=True,
+        blank=True,
+        verbose_name="所属模块",
+    )
 
     class Meta:
         db_table = "requirement_libraries"

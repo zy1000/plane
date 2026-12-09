@@ -8,10 +8,12 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { CustomSearchSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { IdentifierInput, isValidIdentifier } from "@/components/common/identifier-input";
+import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { getRequirementTypePath } from "@/components/template-management/requirement-types/navigation";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { useRequirementTypes } from "@/hooks/store/use-requirement-types";
 import { useRequirementLibrariesContext } from "./context";
+import { LibraryModuleSelect } from "./library-module-select";
 import { ProductCategorySelect } from "./product-category-select";
 
 type TFieldErrors = {
@@ -26,7 +28,8 @@ type TFieldErrors = {
  *
  * 创建与编辑走同一张表单：name / identifier / description 两边都可改；
  * requirement_type 只在创建时可选，编辑时只读展示（后端 validate 也会拒绝改动）；
- * product_category（产品模板）只用于导入配对，新建、编辑都可改。
+ * product_category（产品模板）只用于导入配对，新建、编辑都可改；
+ * module（所属模块）新建时默认列表页左栏选中的模块，新建、编辑都可改。
  */
 export function RequirementLibraryFormModal() {
   const { t } = useTranslation();
@@ -40,6 +43,8 @@ export function RequirementLibraryFormModal() {
     createLibrary,
     updateLibrary,
     isMutating,
+    moduleStore,
+    selectedModuleId,
   } = useRequirementLibrariesContext();
   const { requirementTypes, isLoading: isRequirementTypesLoading } = useRequirementTypes(workspaceSlug);
   const isEditMode = libraryToEdit !== null;
@@ -49,6 +54,7 @@ export function RequirementLibraryFormModal() {
   const [description, setDescription] = useState("");
   const [requirementTypeId, setRequirementTypeId] = useState("");
   const [productCategoryId, setProductCategoryId] = useState<string | null>(null);
+  const [moduleId, setModuleId] = useState<string | null>(null);
   const [errors, setErrors] = useState<TFieldErrors>({});
   // 弹窗打开时拉产品模板列表（新建、编辑都能选）
   const { categories: productCategories, isLoading: isProductCategoriesLoading } = useProductCategories(
@@ -68,8 +74,11 @@ export function RequirementLibraryFormModal() {
     setDescription(libraryToEdit?.description ?? "");
     setRequirementTypeId(libraryToEdit?.requirement_type_id ?? "");
     setProductCategoryId(libraryToEdit?.product_category_id ?? null);
+    // 新建时带上列表页左栏选中的模块（「全部」「未归类」都不带）
+    const defaultModuleId = selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null;
+    setModuleId(libraryToEdit ? (libraryToEdit.module_id ?? null) : defaultModuleId);
     setErrors({});
-  }, [isOpen, libraryToEdit]);
+  }, [isOpen, libraryToEdit, selectedModuleId]);
 
   // 与产品需求的类型选择器口径一致：停用的类型不可再新建引用
   const activeRequirementTypes = useMemo(
@@ -113,7 +122,9 @@ export function RequirementLibraryFormModal() {
           identifier,
           description: description.trim(),
           product_category_id: productCategoryId,
+          module_id: moduleId,
         });
+        void moduleStore.refresh().catch(() => undefined);
         handleClose();
         setToast({
           type: TOAST_TYPE.SUCCESS,
@@ -127,8 +138,10 @@ export function RequirementLibraryFormModal() {
         identifier,
         requirement_type_id: requirementTypeId,
         product_category_id: productCategoryId,
+        module_id: moduleId,
         description: description.trim(),
       });
+      void moduleStore.refresh().catch(() => undefined);
       handleClose();
       navigate(`/${workspaceSlug}/templates/libraries/${library.id}`);
       setToast({
@@ -142,6 +155,7 @@ export function RequirementLibraryFormModal() {
         identifier?: string[];
         requirement_type_id?: string[];
         product_category_id?: string[];
+        module_id?: string[];
         error?: string;
       };
       // 后端返回 REQUIREMENT_LIBRARY_IDENTIFIER_ALREADY_EXISTS / _INVALID 两种错误码
@@ -164,7 +178,7 @@ export function RequirementLibraryFormModal() {
         setToast({
           type: TOAST_TYPE.ERROR,
           title: t("error"),
-          message: payload?.error ?? t("requirement_libraries.toast.failed"),
+          message: payload?.error ?? payload?.module_id?.[0] ?? t("requirement_libraries.toast.failed"),
         });
       }
     }
@@ -336,6 +350,11 @@ export function RequirementLibraryFormModal() {
             </div>
           ) : null}
           {errors.productCategory && <p className="mt-1.5 text-11 text-danger-primary">{errors.productCategory}</p>}
+        </div>
+        {/* 所属模块：模板中心标准需求库左栏的分组树 */}
+        <div>
+          <span className="mb-1.5 flex items-center text-12 font-medium text-secondary">所属模块</span>
+          <LibraryModuleSelect modules={moduleStore.modules} value={moduleId} onChange={setModuleId} />
         </div>
         {/* 描述 */}
         <label className="block">

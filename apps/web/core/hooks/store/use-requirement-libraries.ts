@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   TCreateRequirementLibraryPayload,
   TRequirementLibrary,
@@ -23,11 +23,15 @@ export const useRequirementLibraries = (workspaceSlug: string | undefined) => {
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug));
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 拖动排序先改本地再请求，失败时用它回滚
+  const librariesRef = useRef(libraries);
+  librariesRef.current = libraries;
 
   const upsertLibrary = useCallback((library: TRequirementLibrary) => {
     setLibraries((current) => {
       const index = current.findIndex((item) => item.id === library.id);
-      if (index === -1) return [library, ...current];
+      // 新建的库后端排在最后（sort_order 取当前最大 + 步长），本地也追加到末尾
+      if (index === -1) return [...current, library];
       return current.map((item) => (item.id === library.id ? library : item));
     });
   }, []);
@@ -123,6 +127,45 @@ export const useRequirementLibraries = (workspaceSlug: string | undefined) => {
     [workspaceSlug]
   );
 
+  /**
+   * 拖动排序，松手即存：orderedIds 是全部库或当前看到的那几个库的新顺序。
+   * 先在本地换好（与后端同一口径 —— 这几个库在全量列表里占的位置不变，位置上的库换成新顺序），
+   * 再请求；失败回滚到拖动前并把错误抛给调用方提示。
+   */
+  const reorderLibraries = useCallback(
+    async (orderedIds: string[]) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      const snapshot = librariesRef.current;
+      const byId = new Map(snapshot.map((library) => [library.id, library]));
+      const requested = new Set(orderedIds);
+      let cursor = 0;
+      setLibraries(
+        snapshot.map((library) => {
+          if (!requested.has(library.id)) return library;
+          const next = byId.get(orderedIds[cursor]);
+          cursor += 1;
+          return next ?? library;
+        })
+      );
+      try {
+        await requirementService.reorderLibraries(workspaceSlug, orderedIds);
+      } catch (requestError) {
+        setLibraries(snapshot);
+        throw requestError;
+      }
+    },
+    [workspaceSlug]
+  );
+
+  /** 删了分组模块（含子树）后，挂在上面的库后端已回到未归类，本地同步一下 */
+  const detachModules = useCallback((moduleIds: Set<string>) => {
+    setLibraries((current) =>
+      current.map((library) =>
+        library.module_id && moduleIds.has(library.module_id) ? { ...library, module_id: null } : library
+      )
+    );
+  }, []);
+
   return {
     libraries,
     isLoading,
@@ -133,6 +176,8 @@ export const useRequirementLibraries = (workspaceSlug: string | undefined) => {
     updateLibrary,
     deleteLibrary,
     deleteLibraries,
+    reorderLibraries,
+    detachModules,
     upsertLibrary,
   };
 };

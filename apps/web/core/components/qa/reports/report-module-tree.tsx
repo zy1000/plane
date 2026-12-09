@@ -9,7 +9,7 @@ import {
   ModuleBulkCreateModal,
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
-  appendUnassignedNode,
+  prependUnassignedNode,
   collectAncestorKeys,
   indexModuleTree,
   isInSubtree,
@@ -27,7 +27,7 @@ type Props = {
   modules: TReportModule[];
   /** 项目报告总数，显示在「全部报告」上 */
   total: number;
-  /** 未归类（module 为空）的报告数，树末尾「未归类」节点 */
+  /** 未归类（module 为空）的报告数，树里「未归类」节点 */
   unassignedTotal: number;
   /** 模块第一次拉取已结束；空树也算加载完 */
   loaded: boolean;
@@ -81,7 +81,7 @@ export const ReportModuleTree = ({
 
   const treeNodes = useMemo(
     () =>
-      appendUnassignedNode(toTreeNodes(modules), unassignedTotal, {
+      prependUnassignedNode(toTreeNodes(modules), unassignedTotal, {
         keepWhenEmpty: selectedModuleId === UNASSIGNED_MODULE_KEY,
       }),
     [modules, unassignedTotal, selectedModuleId]

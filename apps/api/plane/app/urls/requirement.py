@@ -19,6 +19,11 @@ from plane.app.views.requirement import (
     RequirementLibraryConfigurationAPIView,
     RequirementLibraryItemViewSet,
     RequirementLibraryViewSet,
+    RequirementLibraryModuleAPIView,
+    RequirementLibraryModuleBulkAPIView,
+    RequirementLibraryModuleDetailAPIView,
+    RequirementLibraryModuleMoveAPIView,
+    RequirementLibraryReorderAPIView,
     RequirementModuleAPIView,
     RequirementModuleDetailAPIView,
     RequirementModuleMoveAPIView,
@@ -88,6 +93,33 @@ urlpatterns = [
         "workspaces/<str:slug>/requirement-libraries/",
         RequirementLibraryViewSet.as_view({"get": "list", "post": "create"}),
         name="requirement-libraries",
+    ),
+    # 标准库顺序（模板中心「调整顺序」）
+    path(
+        "workspaces/<str:slug>/requirement-libraries/reorder/",
+        RequirementLibraryReorderAPIView.as_view(),
+        name="requirement-library-reorder",
+    ),
+    # 标准库模块：工作区下给标准库分组的树（与库内的需求模块无关）
+    path(
+        "workspaces/<str:slug>/requirement-library-modules/",
+        RequirementLibraryModuleAPIView.as_view(),
+        name="requirement-library-modules",
+    ),
+    path(
+        "workspaces/<str:slug>/requirement-library-modules/move/",
+        RequirementLibraryModuleMoveAPIView.as_view(),
+        name="requirement-library-module-move",
+    ),
+    path(
+        "workspaces/<str:slug>/requirement-library-modules/bulk/",
+        RequirementLibraryModuleBulkAPIView.as_view(),
+        name="requirement-library-module-bulk",
+    ),
+    path(
+        "workspaces/<str:slug>/requirement-library-modules/<uuid:module_id>/",
+        RequirementLibraryModuleDetailAPIView.as_view(),
+        name="requirement-library-module-detail",
     ),
     path(
         "workspaces/<str:slug>/requirement-libraries/<uuid:pk>/",

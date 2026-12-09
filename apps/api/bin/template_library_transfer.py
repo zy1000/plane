@@ -158,6 +158,10 @@ def collect_export_data(reader, workspace):
     data["product_category_modules"] = reader.rows(
         "product_category_modules", f"workspace_id = %s::uuid AND {live}", [ws_id]
     )
+    # 标准库的分组模块（模板中心左栏那棵树）；源环境没有这张表时 rows() 返回空、库都落「未归类」
+    data["requirement_library_modules"] = reader.rows(
+        "requirement_library_modules", f"workspace_id = %s::uuid AND {live}", [ws_id]
+    )
 
     repositories = data["test_repository"] = reader.rows(
         "test_repository",
@@ -461,6 +465,7 @@ class Importer:
         self.allocate_ids()
         self.sync_categories()
         self.sync_types()
+        self.sync_library_modules()
         self.insert_requirement_libraries()
         self.insert_case_repositories()
         self.insert_assets()
@@ -839,6 +844,58 @@ class Importer:
                 ]
         return cleaned
 
+    def sync_library_modules(self):
+        """标准库的分组模块：只带要导入的库用到的模块及其上级，同级同名的沿用本环境已有的，其余新建。
+
+        映射写进 idmap，insert_requirement_libraries 据此把库的 module_id 换成本环境的模块；
+        对不上（源环境上级已删等）的库落「未归类」。
+        """
+        from plane.db.models import RequirementLibraryModule
+
+        source = {row["id"]: row for row in self.data.get("requirement_library_modules", [])}
+        needed = set()
+        for row in self.libraries:
+            module_id = row.get("module_id")
+            while module_id and module_id in source and module_id not in needed:
+                needed.add(module_id)
+                module_id = source[module_id].get("parent_id")
+        if not needed:
+            return
+
+        def chain(module_id):
+            """从根到自己的源模块 id 列表；上级不在导出里时截断。"""
+            ids = []
+            while module_id and module_id in source:
+                ids.insert(0, module_id)
+                module_id = source[module_id].get("parent_id")
+            return ids
+
+        self.say("标准库模块：")
+        for module_id in sorted(needed, key=lambda mid: (len(chain(mid)), by_sort_order(source[mid]))):
+            row = source[module_id]
+            parent_source = row.get("parent_id")
+            path = " / ".join(source[mid]["name"] for mid in chain(module_id))
+            if parent_source and parent_source not in self.idmap:
+                self.say(f"  跳过  {path}：上级模块在源环境已删除，库落「未归类」")
+                continue
+            parent_id = self.idmap.get(parent_source) if parent_source else None
+            module = RequirementLibraryModule.objects.filter(
+                workspace=self.workspace, parent_id=parent_id, name=row["name"]
+            ).first()
+            if module is None:
+                module = RequirementLibraryModule(
+                    id=self.fresh_id(RequirementLibraryModule, row["id"]),
+                    workspace=self.workspace,
+                    parent_id=parent_id,
+                    name=row["name"],
+                    sort_order=row.get("sort_order") or 65535,
+                )
+                module.save(created_by_id=self.user(row.get("created_by_id"), self.operator_id))
+                self.say(f"  新建  {path}")
+            else:
+                self.say(f"  沿用  {path}")
+            self.idmap[module_id] = str(module.id)
+
     def insert_requirement_libraries(self):
         if not self.libraries:
             return
@@ -856,6 +913,8 @@ class Importer:
                     row,
                     workspace_id=self.workspace_id,
                     product_category_id=categories[row["id"]],
+                    # 分组模块换成本环境的（sync_library_modules 建好的）；对不上的落「未归类」
+                    module_id=self.idmap.get(row.get("module_id") or ""),
                     **self.audit(row),
                 )
                 for row in self.libraries

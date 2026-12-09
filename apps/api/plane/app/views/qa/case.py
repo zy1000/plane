@@ -235,8 +235,8 @@ def copy_module_subtree(
 
 
 def build_unassigned_children(repo_id, count, with_count=True):
-    """计划 / 评审用例树里用例库下的「未归类」节点（用例 module 为空），排在「全部模块」之后；没有则不出。
-    调用方在用例库下一个模块都没有时也不加（与用例库那一行重复，同前端 appendUnassignedNode）。
+    """计划 / 评审用例树里用例库下的「未归类」节点（用例 module 为空），排在「全部模块」之前；没有则不出。
+    用例库下一个模块都没有时也出（同前端 prependUnassignedNode：有未归类数据就显示）。
 
     评审用例树的模块节点本来不带计数，with_count=False 时同样不带，免得只有这一行有数字。
     """
@@ -801,6 +801,7 @@ class CaseAPI(BaseViewSet):
                     "repository_id": repo_id,
                     "count": repo_total,
                     "children": [
+                        *build_unassigned_children(repo_id, unassigned_counts.get(repo_id, 0)),
                         {
                             "id": f"{repo_id}:all_modules",
                             "name": "全部模块",
@@ -809,7 +810,6 @@ class CaseAPI(BaseViewSet):
                             "count": repo_total,
                             "children": module_tree,
                         },
-                        *(build_unassigned_children(repo_id, unassigned_counts.get(repo_id, 0)) if module_tree else []),
                     ],
                 }
             )
@@ -941,6 +941,7 @@ class CaseAPI(BaseViewSet):
                     "kind": "repository",
                     "repository_id": repo_id,
                     "children": [
+                        *build_unassigned_children(repo_id, unassigned_counts.get(repo_id, 0), with_count=False),
                         {
                             "id": f"{repo_id}:all_modules",
                             "name": "全部模块",
@@ -948,11 +949,6 @@ class CaseAPI(BaseViewSet):
                             "repository_id": repo_id,
                             "children": module_tree,
                         },
-                        *(
-                            build_unassigned_children(repo_id, unassigned_counts.get(repo_id, 0), with_count=False)
-                            if module_tree
-                            else []
-                        ),
                     ],
                 }
             )

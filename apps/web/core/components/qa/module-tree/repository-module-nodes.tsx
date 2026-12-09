@@ -8,7 +8,7 @@ import { UNASSIGNED_MODULE_LABEL, UnassignedModuleIcon } from "./unassigned-node
  * 把后端「root → 用例库 → 全部模块 → 模块 → 子模块」的树转成模块树节点（计划详情页 / 评审详情页共用）。
  * 根节点由树的固定首行承担，这里只返回用例库这一级起的节点；
  * 「全部模块」（repository_modules_all）这一层被拍平，子模块直接挂在用例库下；
- * 用例库下的「未归类」（repository_unassigned）跟在模块后面，转成虚拟节点。
+ * 用例库下的「未归类」（repository_unassigned）后端排在「全部模块」前面，拍平后就是用例库下第一行，转成虚拟节点。
  */
 export const buildRepositoryModuleNodes = (tree: any, getKey: (node: any) => string): TModuleTreeNode[] => {
   if (!tree) return [];

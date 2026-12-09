@@ -19,7 +19,7 @@ import {
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
   UNASSIGNED_MODULE_LABEL,
-  appendUnassignedNode,
+  prependUnassignedNode,
   type TBulkModuleItem,
   type TModuleTreeDropEvent,
   type TModuleTreeEditing,
@@ -139,7 +139,7 @@ export default function ReviewsPage() {
   const [reviews, setReviews] = useState<ReviewItem[]>(initialReviews);
   const [total, setTotal] = useState<number>(0);
   const [allTotal, setAllTotal] = useState<number | undefined>(undefined);
-  // 未归类（module 为空）的评审数，树末尾「未归类」节点用
+  // 未归类（module 为空）的评审数，树里「未归类」节点用
   const [unassignedTotal, setUnassignedTotal] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
@@ -366,7 +366,7 @@ export default function ReviewsPage() {
         count: getNodeCount(m),
         children: build(m.children || []),
       }));
-    return appendUnassignedNode(build(modules), unassignedTotal, {
+    return prependUnassignedNode(build(modules), unassignedTotal, {
       keepWhenEmpty: selectedModuleId === UNASSIGNED_MODULE_KEY,
     });
   }, [modules, unassignedTotal, selectedModuleId]);

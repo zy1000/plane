@@ -52,6 +52,8 @@ class RequirementLibraryViewSet(BaseViewSet):
                     distinct=True,
                 ),
             )
+            # 带聚合的查询不会套用 Meta.ordering，「调整顺序」存的顺序要显式排
+            .order_by("sort_order", "created_at", "id")
         )
 
     def get_serializer_context(self):

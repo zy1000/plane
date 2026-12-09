@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent, KeyboardEvent, ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, GripVertical, ListChecks } from "lucide-react";
 import { CustomMenu, Tooltip } from "@plane/ui";
@@ -16,6 +16,7 @@ import type {
   TModuleTreeNode,
 } from "./types";
 import { MODULE_TREE_ROOT_KEY } from "./types";
+import { UNASSIGNED_MODULE_KEY } from "./unassigned-node";
 
 /**
  * 行样式与项目研发需求页的树（requirements/module-tree/project-requirement-tree.tsx）同一套紧凑数值：
@@ -51,6 +52,11 @@ export type TModuleTreeProps = {
   getMenuItems?: (node: TModuleTreeNode) => TModuleTreeMenuItem[];
   dragMode?: TModuleTreeDragMode;
   onDrop?: (event: TModuleTreeDropEvent) => void;
+  /**
+   * 从树外拖进来的东西（如标准需求库表格的行）：active 时真实模块与「未归类」都可作落点，
+   * 悬停高亮，松手回调落点 key（「未归类」是 UNASSIGNED_MODULE_KEY）。
+   */
+  externalDrop?: { active: boolean; onDrop: (targetKey: string) => void };
   /** 一级节点从第几层缩进起（嵌在别的树里时用，如项目用例页挂在用例库行下面） */
   baseDepth?: number;
   className?: string;
@@ -90,6 +96,7 @@ export const ModuleTree = ({
   getMenuItems,
   dragMode = "none",
   onDrop,
+  externalDrop,
   baseDepth = 0,
   className,
 }: TModuleTreeProps) => {
@@ -114,6 +121,15 @@ export const ModuleTree = ({
     setDragKey(null);
     setDropTarget(null);
   };
+
+  const externalActive = Boolean(externalDrop?.active);
+  /** 外部拖入的落点：真实模块与「未归类」；「全部」、产品集分组这类虚拟节点不行 */
+  const canExternalDrop = (target: TModuleTreeNode | null): target is TModuleTreeNode =>
+    target !== null && (!target.virtual || target.key === UNASSIGNED_MODULE_KEY);
+  // 外部拖动结束（松手在树外 / Esc）时清掉残留的高亮
+  useEffect(() => {
+    if (!externalActive && !dragKey) setDropTarget(null);
+  }, [externalActive, dragKey]);
 
   /** 把悬停位置换算成真正要提交的落点；不合法返回 null */
   const resolveDrop = (
@@ -158,7 +174,20 @@ export const ModuleTree = ({
     target: TModuleTreeNode | null,
     targetExpanded: boolean
   ) => {
-    if (!dragKey || dragMode === "none") return;
+    if (!dragKey) {
+      if (!externalActive) return;
+      if (!canExternalDrop(target)) {
+        setDropTarget(null);
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDropTarget((prev) =>
+        prev?.key === target.key && prev.position === "into" ? prev : { key: target.key, position: "into" }
+      );
+      return;
+    }
+    if (dragMode === "none") return;
     const position = computePosition(event, target === null);
     const resolved = resolveDrop(dragKey, target, position, targetExpanded);
     if (!resolved) {
@@ -172,7 +201,13 @@ export const ModuleTree = ({
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>, target: TModuleTreeNode | null, targetExpanded: boolean) => {
-    if (!dragKey) return;
+    if (!dragKey) {
+      if (!externalActive || !canExternalDrop(target)) return;
+      event.preventDefault();
+      setDropTarget(null);
+      externalDrop?.onDrop(target.key);
+      return;
+    }
     event.preventDefault();
     const position = computePosition(event, target === null);
     const resolved = resolveDrop(dragKey, target, position, targetExpanded);

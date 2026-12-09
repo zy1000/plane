@@ -1,7 +1,8 @@
 from rest_framework import serializers
 
 from plane.app.serializers.product import IDENTIFIER_PATTERN
-from plane.db.models import ProductCategory, RequirementLibrary, RequirementType
+from plane.db.models import ProductCategory, RequirementLibrary, RequirementLibraryModule, RequirementType
+from plane.utils.requirement_library_module import next_library_sort_order
 
 from .base import BaseSerializer
 
@@ -21,6 +22,13 @@ class RequirementLibrarySerializer(BaseSerializer):
         required=False,
     )
     product_category_detail = serializers.SerializerMethodField()
+    # 所属分组模块（模板中心标准需求库左栏的树）：可空 = 未归类，新建、编辑都可改
+    module_id = serializers.PrimaryKeyRelatedField(
+        source="module",
+        queryset=RequirementLibraryModule.objects.all(),
+        allow_null=True,
+        required=False,
+    )
     name = serializers.CharField(max_length=255, required=False)
     # 与 name 一样 required=False + 在 validate() 里补必填校验，这样 PATCH 只改
     # description 时不用把标识一起传上来
@@ -38,6 +46,7 @@ class RequirementLibrarySerializer(BaseSerializer):
             "requirement_type_detail",
             "product_category_id",
             "product_category_detail",
+            "module_id",
             "name",
             # 库内条目编号的前缀（SEC-12），也是导入后目标行溯源显示的前缀。
             # 可改 —— 前缀是读时解析的，改完已导入需求的来源编号自动跟随。
@@ -127,6 +136,12 @@ class RequirementLibrarySerializer(BaseSerializer):
                 }
             )
 
+        module = attrs.get("module")
+        if module is not None and module.workspace_id != workspace.id:
+            raise serializers.ValidationError(
+                {"module_id": "Module does not belong to this workspace."}
+            )
+
         requirement_type = attrs.get(
             "requirement_type", getattr(self.instance, "requirement_type", None)
         )
@@ -172,6 +187,8 @@ class RequirementLibrarySerializer(BaseSerializer):
 
     def create(self, validated_data):
         library = RequirementLibrary(**validated_data)
+        # 新建的库排在最后（「调整顺序」重编号后存量不再是默认值 65535）
+        library.sort_order = next_library_sort_order(library.workspace_id)
         library.full_clean(exclude=["created_by", "updated_by"])
         library.save()
         return library

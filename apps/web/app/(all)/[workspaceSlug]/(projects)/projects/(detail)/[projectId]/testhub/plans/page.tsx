@@ -12,7 +12,7 @@ import {
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
   UNASSIGNED_MODULE_LABEL,
-  appendUnassignedNode,
+  prependUnassignedNode,
   type TBulkModuleItem,
   type TModuleTreeDropEvent,
   type TModuleTreeEditing,
@@ -87,7 +87,7 @@ export default function TestPlanDetailPage() {
   const [filters, setFilters] = useState<{ name?: string; states?: string[] }>({});
 
   const [allTotal, setAllTotal] = useState<number | undefined>(undefined);
-  // 未归类（module 为空）的计划数，树末尾「未归类」节点用
+  // 未归类（module 为空）的计划数，树里「未归类」节点用
   const [unassignedTotal, setUnassignedTotal] = useState<number | undefined>(undefined);
   const [moduleCounts, setModuleCounts] = useState<Record<string, number>>({});
   // 模块计数已是子树累计，兜底只加一级模块 + 未归类
@@ -349,7 +349,7 @@ export default function TestPlanDetailPage() {
         count: getNodeCount(m),
         children: build(m.children || []),
       }));
-    return appendUnassignedNode(build(modules), unassignedTotal, {
+    return prependUnassignedNode(build(modules), unassignedTotal, {
       keepWhenEmpty: selectedModuleId === UNASSIGNED_MODULE_KEY,
     });
   }, [modules, unassignedTotal, selectedModuleId]);

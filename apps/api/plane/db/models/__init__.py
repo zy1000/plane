@@ -178,6 +178,7 @@ from .requirement import (
     RequirementIssue,
     RequirementItemStatus,
     RequirementLibrary,
+    RequirementLibraryModule,
     RequirementModule,
     RequirementPriority,
     RequirementProductScope,

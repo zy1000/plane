@@ -68,6 +68,17 @@ import type {
 import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
 import { APIService } from "@/services/api.service";
 
+/** 标准库模块（工作区下给标准库分组的树）：节点形状与需求模块一致，侧栏共用 */
+export type TRequirementLibraryModule = TRequirementModule;
+
+export type TRequirementLibraryModuleTreeResponse = {
+  modules: TRequirementLibraryModule[];
+  /** 工作区全部标准库数，「全部标准库」的计数 */
+  total: number;
+  /** 没挂模块的标准库数，「未归类」的计数 */
+  unassigned: number;
+};
+
 /**
  * 从 Content-Disposition 解析下载文件名，支持 RFC5987 的 `filename*=UTF-8''...`。
  * 与 services/issue/issue.service.ts 里那份同形 —— 后端也用的同一个响应头工具。
@@ -373,6 +384,80 @@ export class RequirementService extends APIService {
 
   async deleteLibrary(workspaceSlug: string, libraryId: string): Promise<void> {
     return this.delete(`/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 保存标准库顺序：全部库，或某个模块下的那几个（其余库位置不动） */
+  async reorderLibraries(workspaceSlug: string, libraryIds: string[]): Promise<void> {
+    return this.post(`/api/workspaces/${workspaceSlug}/requirement-libraries/reorder/`, { library_ids: libraryIds })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /* --- 标准库模块（给标准库分组的树） --------------------------------------- */
+
+  async listLibraryModules(workspaceSlug: string): Promise<TRequirementLibraryModuleTreeResponse> {
+    return this.get(`/api/workspaces/${workspaceSlug}/requirement-library-modules/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async createLibraryModule(
+    workspaceSlug: string,
+    data: TCreateRequirementModulePayload
+  ): Promise<TRequirementLibraryModule> {
+    return this.post(`/api/workspaces/${workspaceSlug}/requirement-library-modules/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateLibraryModule(
+    workspaceSlug: string,
+    moduleId: string,
+    data: TUpdateRequirementModulePayload
+  ): Promise<TRequirementLibraryModule> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/requirement-library-modules/${moduleId}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 删除模块连带删子模块；模块下的标准库回到「未归类」 */
+  async deleteLibraryModule(workspaceSlug: string, moduleId: string): Promise<void> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/requirement-library-modules/${moduleId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async moveLibraryModule(
+    workspaceSlug: string,
+    data: TMoveRequirementModulePayload
+  ): Promise<TRequirementLibraryModule> {
+    return this.post(`/api/workspaces/${workspaceSlug}/requirement-library-modules/move/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量新建（缩进树），同级重名跳过 */
+  async bulkCreateLibraryModules(
+    workspaceSlug: string,
+    data: { parent: string | null; items: TBulkModuleItem[] }
+  ): Promise<TBulkModuleResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/requirement-library-modules/bulk/`, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

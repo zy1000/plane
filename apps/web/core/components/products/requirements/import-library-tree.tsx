@@ -220,8 +220,9 @@ export const RequirementImportLibraryTree = ({
       const byModule = groupItemsByModule(items);
       const modules = buildModuleNodes(treesByLibrary.get(library.id) ?? [], byModule);
       const unassigned = byModule.get(UNASSIGNED_MODULE_ID) ?? [];
+      // 「未归类」放在库下第一行（同各模块树），有未归类条目就显示
       if (unassigned.length) {
-        modules.push({
+        modules.unshift({
           moduleId: UNASSIGNED_MODULE_ID,
           name: t("requirement_modules.unassigned"),
           isUnassigned: true,

@@ -11,7 +11,7 @@ import { Copy, FolderInput, FolderLock, FolderPlus, ListPlus, Lock, PackageCheck
 import { Button } from "@plane/propel/button";
 import type { TProductSet } from "@plane/types";
 import {
-  appendUnassignedNode,
+  prependUnassignedNode,
   MODULE_TREE_ROOT_KEY,
   ModuleBulkCreateModal,
   ModuleTreePanel,
@@ -260,7 +260,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const [filters, setFilters] = useState<TCasesFilters>({});
   const [filterExpression, setFilterExpression] = useState<TCaseFilterExpression>(EMPTY_CASE_FILTER_EXPRESSION);
   const [allTotal, setAllTotal] = useState<number | undefined>(undefined);
-  /** 没挂模块的用例数，树末尾「未归类」节点用 */
+  /** 没挂模块的用例数，树里「未归类」节点用 */
   const [unassignedTotal, setUnassignedTotal] = useState<number>(0);
   useEffect(() => {
     onAllTotalChange?.(allTotal);
@@ -656,7 +656,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
             children: build(node?.children || []),
           };
         });
-    return appendUnassignedNode(build(modules), unassignedTotal, {
+    return prependUnassignedNode(build(modules), unassignedTotal, {
       keepWhenEmpty: selectedModuleId === UNASSIGNED_MODULE_KEY,
     });
   }, [modules, unassignedTotal, selectedModuleId, lockedRootKeys, isReference]);

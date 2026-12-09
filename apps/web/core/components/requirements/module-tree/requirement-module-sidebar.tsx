@@ -16,7 +16,7 @@ import {
   ModuleBulkCreateModal,
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
-  appendUnassignedNode,
+  prependUnassignedNode,
   collectAncestorKeys,
   indexModuleTree,
   isInSubtree,
@@ -24,6 +24,7 @@ import {
   type TModuleTreeEditing,
   type TModuleTreeMenuItem,
   type TModuleTreeNode,
+  type TModuleTreeProps,
 } from "@/components/qa/module-tree";
 import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
 
@@ -97,6 +98,8 @@ type TProps = {
    * 组内模块只读（不可拖、不能当落点、没有 ⋯ 菜单），点选照常按模块筛列表。
    */
   referencedGroup?: { label: string; count?: number; modules: TRequirementModule[] };
+  /** 从树外拖进模块（标准需求库表格的行拖到模块 / 未归类上），透传给 ModuleTree */
+  externalDrop?: TModuleTreeProps["externalDrop"];
 };
 
 /** 产品集分组节点本身不对应模块：点它只展开 / 收起 */
@@ -126,6 +129,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
     allLabel: allLabelProp,
     getDeleteConfirmContent,
     referencedGroup,
+    externalDrop,
   } = props;
   const isRootLocked = Boolean(lockedRootCategoryName);
   const { t } = useTranslation();
@@ -143,7 +147,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
     [store.modules, isRootLocked]
   );
   const isUnassignedSelected = selectedModuleId === UNASSIGNED_MODULE_KEY;
-  // 末尾的「未归类」（一个模块都没有时不出，见 appendUnassignedNode）
+  // 「全部」下第一行是「未归类」（有未归类数据就出，见 prependUnassignedNode）
   const referencedNode = useMemo<TModuleTreeNode | null>(
     () =>
       referencedGroup && referencedGroup.modules.length > 0
@@ -159,12 +163,16 @@ export const RequirementModuleSidebar = (props: TProps) => {
         : null,
     [referencedGroup]
   );
+  // 从树外拖东西进来时（标准库拖进模块）「未归类」即使计数为 0 也留着，好把库拖出模块
+  const isExternalDragging = Boolean(externalDrop?.active);
   const displayNodes = useMemo(() => {
-    const own = appendUnassignedNode(treeNodes, store.unassigned, { keepWhenEmpty: isUnassignedSelected }).map(
-      (node) => (node.key === UNASSIGNED_MODULE_KEY ? { ...node, label: t("requirement_modules.unassigned") } : node)
+    const own = prependUnassignedNode(treeNodes, store.unassigned, {
+      keepWhenEmpty: isUnassignedSelected || isExternalDragging,
+    }).map((node) =>
+      node.key === UNASSIGNED_MODULE_KEY ? { ...node, label: t("requirement_modules.unassigned") } : node
     );
     return referencedNode ? [...own, referencedNode] : own;
-  }, [treeNodes, store.unassigned, isUnassignedSelected, referencedNode, t]);
+  }, [treeNodes, store.unassigned, isUnassignedSelected, isExternalDragging, referencedNode, t]);
   const { nodeByKey, parentByKey } = useMemo(() => indexModuleTree(displayNodes), [displayNodes]);
 
   // 产品集分组默认展开：引用进来的模块一眼可见
@@ -342,6 +350,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
         getMenuItems={getMenuItems}
         dragMode={readonly ? "none" : "sort"}
         onDrop={(event) => void handleDrop(event)}
+        externalDrop={externalDrop}
         onAddRoot={readonly || isRootLocked ? undefined : () => startCreate(MODULE_TREE_ROOT_KEY)}
         onBulkAdd={
           canBulk
