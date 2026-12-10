@@ -87,17 +87,16 @@ UUID_RE = re.compile(
 SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告")
 PART_TABLES = {
     "迭代": ("cycles", "cycle_issues", "cycle_products"),
-    "发布": ("releases", "release_issues", "release_members", "release_links", "plan_releases_relations"),
+    # plan_releases_relations / test_report_plans 在多个部分间共用，不能整表清空（见 filter_shared_part_junctions）
+    "发布": ("releases", "release_issues", "release_members", "release_links"),
     "测试计划": (
         "test_plan_modules",
         "test_plan",
         "test_plan_reviewers",
-        "plan_releases_relations",
         "test_plan_cases",
         "test_plan_cases_issue",
         "test_plan_case_records",
         "test_plan_case_review_records",
-        "test_report_plans",
     ),
     "用例评审": (
         "test_review_module",
@@ -107,8 +106,44 @@ PART_TABLES = {
         "test_review_through_assignees",
         "db_casereviewrecord",
     ),
-    "测试报告": ("test_report_modules", "test_report", "test_report_plans"),
+    "测试报告": ("test_report_modules", "test_report"),
 }
+
+
+def filter_shared_part_junctions(data, skip_parts, planned_project_ids):
+    """--skip-part 时只去掉「被跳过部分」相关的多对多行，避免连累仍在导入的其他部分。
+
+    例如只跳过「发布」时，测试计划与发布之间的 plan_releases_relations 仍需保留，否则测试计划
+    无法挂到本环境已有或本次导入的发布上。
+    """
+    if not skip_parts:
+        return data
+    planned = set(planned_project_ids)
+
+    def ids_in_planned(table, project_column):
+        return {
+            row["id"]
+            for row in data.get(table, [])
+            if row.get(project_column) in planned
+        }
+
+    release_ids = ids_in_planned("releases", "project_id")
+    plan_ids = ids_in_planned("test_plan", "project_id")
+    report_ids = ids_in_planned("test_report", "project_id")
+
+    def drop_rows(table, foreign_column, removed_ids):
+        if not removed_ids or table not in data:
+            return
+        data[table] = [row for row in data[table] if row.get(foreign_column) not in removed_ids]
+
+    if "发布" in skip_parts:
+        drop_rows("plan_releases_relations", "release_id", release_ids)
+    if "测试计划" in skip_parts:
+        drop_rows("plan_releases_relations", "testplan_id", plan_ids)
+        drop_rows("test_report_plans", "testplan_id", plan_ids)
+    if "测试报告" in skip_parts:
+        drop_rows("test_report_plans", "testreport_id", report_ids)
+    return data
 COUNT_KEYS = (
     ("issues", "工作项"),
     ("cycles", "迭代"),
@@ -1056,6 +1091,7 @@ class Importer:
                 count = sum(1 for row in self.data.get(table, []) if row.get("project_id") in planned)
                 if count:
                     self.note(f"{part}按要求不导", count)
+        self.data = filter_shared_part_junctions(self.data, self.skip_parts, planned)
         emptied = {table for part in self.skip_parts for table in PART_TABLES[part]}
         self.data = dict(self.data, **{table: [] for table in emptied if table in self.data})
 
