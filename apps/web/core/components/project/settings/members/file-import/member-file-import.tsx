@@ -4,10 +4,12 @@
  * See the LICENSE file for details.
  */
 
-import { ArrowLeft } from "lucide-react";
+import { useEffect } from "react";
+import { Check } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TDataDictionaryItem, TProjectPermissionGroup } from "@plane/types";
+import { cn } from "@plane/utils";
 import { MemberFileImportPreview } from "./member-file-import-preview";
 import { MemberFileImportUpload } from "./member-file-import-upload";
 import { useMemberFileImport } from "./use-member-file-import";
@@ -18,9 +20,15 @@ type TProps = {
   groups: TProjectPermissionGroup[];
   jobRoleMap: Map<string, TDataDictionaryItem>;
   isJobRoleColored: boolean;
-  onBack: () => void;
+  onBusyChange?: (busy: boolean) => void;
+  onCancel: () => void;
   onImported: () => void;
 };
+
+const STEPS = [
+  { key: "upload", num: 1, label: "上传表格" },
+  { key: "preview", num: 2, label: "校验预览" },
+] as const;
 
 export function MemberFileImport({
   workspaceSlug,
@@ -28,7 +36,8 @@ export function MemberFileImport({
   groups,
   jobRoleMap,
   isJobRoleColored,
-  onBack,
+  onBusyChange,
+  onCancel,
   onImported,
 }: TProps) {
   const {
@@ -50,6 +59,10 @@ export function MemberFileImport({
     confirmImport,
   } = useMemberFileImport({ workspaceSlug, projectId });
 
+  useEffect(() => {
+    onBusyChange?.(isValidating || isImporting);
+  }, [isImporting, isValidating, onBusyChange]);
+
   const handleConfirmImport = async () => {
     const result = await confirmImport();
     if (!result) return;
@@ -64,29 +77,52 @@ export function MemberFileImport({
     onImported();
   };
 
-  return (
-    <div className="flex max-h-[85vh] flex-col">
-      <div className="flex items-center gap-3 border-b border-subtle px-5 py-4">
-        <button
-          type="button"
-          onClick={step === "preview" ? goBackToUpload : onBack}
-          disabled={isValidating || isImporting}
-          className="flex size-8 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-layer-1-hover hover:text-primary disabled:opacity-50"
-          aria-label={step === "preview" ? "返回上传文件" : "返回添加成员表单"}
-        >
-          <ArrowLeft className="size-4" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-16 font-medium text-primary">从文件导入成员</h3>
-        </div>
-        {step === "preview" && (
-          <span className="rounded-full bg-accent-subtle px-2.5 py-1 text-11 font-medium text-accent-primary tabular-nums">
-            已选导入 {selectedRows.length} 人
-          </span>
-        )}
-      </div>
+  const isPreview = step === "preview";
 
-      <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-6 py-5">
+  return (
+    <div className="flex flex-col">
+      <div className="vertical-scrollbar scrollbar-sm max-h-[75vh] overflow-y-auto px-6 py-5">
+        <div className="mb-4 flex items-center gap-2.5">
+          {STEPS.map((item, index) => {
+            const isDone = isPreview && item.key === "upload";
+            const isActive = step === item.key;
+            return (
+              <div key={item.key} className="flex items-center gap-2.5">
+                {index > 0 && (
+                  <span
+                    className={cn("h-px w-12", isPreview ? "bg-accent-subtle" : "bg-subtle")}
+                    aria-hidden
+                  />
+                )}
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 text-13",
+                    isActive
+                      ? "font-semibold text-primary"
+                      : isDone
+                        ? "font-medium text-accent-primary"
+                        : "font-medium text-tertiary"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid size-5 place-items-center rounded-full text-11 font-semibold tabular-nums",
+                      isActive
+                        ? "bg-accent-primary text-on-color"
+                        : isDone
+                          ? "bg-accent-subtle text-accent-primary ring-1 ring-accent-subtle"
+                          : "bg-layer-3 text-tertiary"
+                    )}
+                  >
+                    {isDone ? <Check className="size-3" /> : item.num}
+                  </span>
+                  {item.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
         {step === "upload" ? (
           <MemberFileImportUpload
             file={file}
@@ -113,36 +149,48 @@ export function MemberFileImport({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-subtle px-6 py-4">
-        {step === "preview" && (
-          <Button variant="secondary" size="lg" className="mr-auto" onClick={goBackToUpload} disabled={isImporting}>
-            重新上传
-          </Button>
-        )}
-        <Button variant="secondary" size="lg" onClick={onBack} disabled={isValidating || isImporting}>
-          返回
-        </Button>
-        {step === "upload" ? (
+      <div className="flex h-[60px] items-center justify-between gap-2 border-t border-subtle px-6">
+        <div>
+          {isPreview && (
+            <Button variant="secondary" size="xl" className="px-3.5" onClick={goBackToUpload} disabled={isImporting}>
+              重新上传
+            </Button>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
           <Button
-            variant="primary"
-            size="lg"
-            disabled={!file}
-            loading={isValidating}
-            onClick={() => void validate()}
+            variant="secondary"
+            size="xl"
+            className="px-3.5"
+            onClick={onCancel}
+            disabled={isValidating || isImporting}
           >
-            下一步：校验数据
+            取消
           </Button>
-        ) : (
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={selectedRows.length === 0}
-            loading={isImporting}
-            onClick={() => void handleConfirmImport()}
-          >
-            {selectedRows.length > 0 ? `确认导入 ${selectedRows.length} 人` : "确认导入"}
-          </Button>
-        )}
+          {step === "upload" ? (
+            <Button
+              variant="primary"
+              size="xl"
+              className="px-3.5"
+              disabled={!file}
+              loading={isValidating}
+              onClick={() => void validate()}
+            >
+              下一步
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="xl"
+              className="px-3.5"
+              disabled={selectedRows.length === 0}
+              loading={isImporting}
+              onClick={() => void handleConfirmImport()}
+            >
+              {selectedRows.length > 0 ? `导入 ${selectedRows.length} 人` : "导入"}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

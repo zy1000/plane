@@ -27,6 +27,8 @@ type Props = {
   fixedChips?: TChipOption[];
   /** 选中标签的配色：neutral 灰底（角色），accent 主色浅底（权限组） */
   tone?: "neutral" | "accent";
+  /** 自定义已选标签样式（如角色字典开启彩色时匹配颜色） */
+  getChipProps?: (option: TChipOption) => { className?: string; style?: React.CSSProperties } | undefined;
   className?: string;
   /** 在弹窗里用时传弹窗内的容器：浮层挂到弹窗里面，否则弹窗的焦点锁会抢走搜索框焦点 */
   portalContainerRef?: React.RefObject<HTMLElement>;
@@ -43,6 +45,7 @@ export function OptionMultiSelect(props: Props) {
     disabled = false,
     fixedChips = [],
     tone = "neutral",
+    getChipProps,
     className,
     portalContainerRef,
   } = props;
@@ -93,34 +96,41 @@ export function OptionMultiSelect(props: Props) {
               {chip.hint && <span className="text-12 text-tertiary">{chip.hint}</span>}
             </span>
           ))}
-          {selected.map((option) => (
-            <span
-              key={option.id}
-              className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-13", chipClass)}
-            >
-              {option.label}
-              {!disabled && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`移除 ${option.label}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggle(option.id);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    toggle(option.id);
-                  }}
-                  className="text-placeholder hover:text-primary"
-                >
-                  <X className="size-3" />
-                </span>
-              )}
-            </span>
-          ))}
+          {selected.map((option) => {
+            const customChip = getChipProps?.(option);
+            return (
+              <span
+                key={option.id}
+                style={customChip?.style}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-12 font-medium",
+                  customChip?.className ?? chipClass
+                )}
+              >
+                {option.label}
+                {!disabled && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`移除 ${option.label}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggle(option.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      toggle(option.id);
+                    }}
+                    className="opacity-65 hover:opacity-100"
+                  >
+                    <X className="size-3" />
+                  </span>
+                )}
+              </span>
+            );
+          })}
           {fixedChips.length === 0 && selected.length === 0 && (
             <span className="px-1 text-13 text-placeholder">{placeholder}</span>
           )}

@@ -13,7 +13,7 @@ import { getJobRoleGroups, jobRoleSourceText } from "@/components/project/settin
 import { JobRoleTags, PermissionGroupPager } from "@/components/workspace/settings/permission-groups";
 import type { TProjectMemberImportRow, TProjectMemberImportValidation } from "@/services/project/project-member.service";
 
-type TFilterTab = "all" | "valid" | "issue";
+type TFilterTab = "all" | "valid" | "skip" | "error";
 
 const PAGE_SIZE = 50;
 
@@ -29,7 +29,7 @@ type TProps = {
   error: string | null;
 };
 
-const CHIP = "inline-flex max-w-full items-center truncate rounded-md border px-2 py-0.5 text-12";
+const CHIP = "inline-flex max-w-full items-center truncate rounded-md border px-2 py-0.5 text-12 font-medium";
 
 const STATUS_BADGE: Record<TProjectMemberImportRow["status"], { label: string; className: string }> = {
   valid: {
@@ -64,10 +64,10 @@ export function MemberFileImportPreview({
     () => validation.rows.filter((row) => row.status === "valid" && Boolean(row.member?.id)),
     [validation.rows]
   );
-  const issueCount = validation.skip_count + validation.error_count;
   const visibleRows = useMemo(() => {
     if (tab === "valid") return validRows;
-    if (tab === "issue") return validation.rows.filter((row) => row.status !== "valid");
+    if (tab === "skip") return validation.rows.filter((row) => row.status === "skip");
+    if (tab === "error") return validation.rows.filter((row) => row.status === "error");
     return validation.rows;
   }, [tab, validRows, validation.rows]);
 
@@ -87,12 +87,13 @@ export function MemberFileImportPreview({
     [selectedRowNumbers, validRows]
   );
   const isAllValidSelected = validRows.length > 0 && selectedValidCount === validRows.length;
-  const isHeaderCheckboxDisabled = validRows.length === 0 || tab === "issue" || isImporting;
+  const isHeaderCheckboxDisabled = validRows.length === 0 || tab === "skip" || tab === "error" || isImporting;
 
   const tabs: { key: TFilterTab; label: string; count: number }[] = [
     { key: "all", label: "全部", count: validation.total_count },
     { key: "valid", label: "可导入", count: validation.valid_count },
-    { key: "issue", label: "跳过 / 失败", count: issueCount },
+    { key: "skip", label: "已跳过", count: validation.skip_count },
+    { key: "error", label: "失败", count: validation.error_count },
   ];
 
   return (
@@ -140,25 +141,17 @@ export function MemberFileImportPreview({
           })}
         </div>
 
-        <div className="flex items-center gap-3 text-12 text-secondary tabular-nums">
-          <span>
-            可导入 <strong className="font-semibold text-success-primary">{validation.valid_count}</strong>
-          </span>
-          <span>
-            已跳过 <strong className="font-semibold text-primary">{validation.skip_count}</strong>
-          </span>
-          <span>
-            失败 <strong className="font-semibold text-danger-primary">{validation.error_count}</strong>
-          </span>
+        <div className="text-12 text-secondary tabular-nums">
+          已选导入 <strong className="font-semibold text-primary">{selectedValidCount}</strong> 人
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-subtle">
-        <div className="vertical-scrollbar scrollbar-sm max-h-[24rem] overflow-y-auto">
+      <div className="overflow-hidden rounded-[10px] border border-subtle bg-surface-1">
+        <div className="vertical-scrollbar scrollbar-sm max-h-[28rem] overflow-y-auto">
           <table className="w-full table-fixed text-13">
-            <thead className="sticky top-0 z-[1] bg-layer-1 text-left text-12 text-tertiary">
-              <tr>
-                <th className="w-10 py-2.5 pl-3">
+            <thead className="sticky top-0 z-[1] bg-surface-2 text-left text-12 text-tertiary">
+              <tr className="border-b border-subtle">
+                <th className="w-10 py-2.5 pl-3.5">
                   <Checkbox
                     aria-label="全选可导入成员"
                     checked={isAllValidSelected}
@@ -169,7 +162,7 @@ export function MemberFileImportPreview({
                 </th>
                 <th className="w-20 px-2 py-2.5 font-medium whitespace-nowrap">行号</th>
                 <th className="w-[22%] px-3 py-2.5 font-medium">成员</th>
-                <th className="w-[18%] px-3 py-2.5 font-medium">角色</th>
+                <th className="w-[18%] px-3 py-2.5 font-medium">项目角色</th>
                 <th className="w-[22%] px-3 py-2.5 font-medium">权限组</th>
                 <th className="px-3 py-2.5 font-medium">校验结果</th>
               </tr>
@@ -189,7 +182,7 @@ export function MemberFileImportPreview({
                     key={row.row_number}
                     className={cn("align-top", row.status !== "valid" && "bg-surface-2/40")}
                   >
-                    <td className="py-2.5 pl-3">
+                    <td className="py-2.5 pl-3.5">
                       <Checkbox
                         aria-label={`选择第 ${row.row_number} 行`}
                         checked={isChecked}
