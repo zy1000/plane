@@ -18,16 +18,17 @@
         --operator-email <导入操作人邮箱> [--email-domain 源域名=本环境域名] \
         [--number-map numbers.csv] [--commit]
 
-搬什么（每个源项目分两部分，各自判断导不导）：
+搬什么（每个源项目分这几部分，导过没有按更细的类别判断，见下文「行 id 沿用」）：
     工作项部分：工作项（负责人、标签、链接、关联关系、订阅人、自定义字段值）、
               迭代（含迭代里的工作项）、发布（含成员、链接、发布里的工作项）
     测试部分：  用例库（模块、标签、用例、用例版本）、测试计划（目录、复核人、计划用例、
               执行记录、复核记录、关联的缺陷）、用例评审（目录、评审人、评审用例、评审记录）、
               测试报告（目录、报告包含的计划）
-    附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片，连文件一起。
+    附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片、用例附件、
+              用例（含历史版本）富文本和步骤里贴的图片，连文件一起。
               挂到本环境里已有的对应工作项上（本次新导的或之前导过的都行），资产 id 沿用，
               所以描述里的图片引用不用改写；之前导工作项时没带附件，补导一次即可。
-不搬：迭代 / 发布文件、用例附件、执行记录附件、用例等其他富文本里的图片、评论、活动日志、工时、
+不搬：迭代 / 发布文件、执行记录附件、评论、活动日志、工时、
      工作项历史版本、个人视图偏好、逾期记录。
 
 导入规则：
@@ -41,14 +42,18 @@
       对不上的值不导（字段在本环境改了名用 --field-map 指定，选项改了写法用 --value-map）；
       标签按名称对应，目标项目没有就新建；阶段按名称对应，对不上置空；
       产品按开发编号 → 名称对应、产品模块按模块路径对应，对不上置空。
-      缺陷没有产品时补成清单第三列的产品（第三列空着就留空）。
-    - 某些类型的工作项不要：--skip-type 史诗（小网的类型名，可写多次），迭代成员、用例关联里引用它们的一并去掉。
+      缺陷、迭代、发布没有产品时补成清单第三列的产品（第三列空着就留空）。
+    - 某些类型的工作项不要：--skip-type 史诗（小网的类型名，可写多次），迭代成员、用例关联里引用它们的一并去掉；
+      反过来只要某些类型：--only-type 缺陷（其余类型都不导，同样去掉引用）。
+    - 某些部分整体不要：--skip-part 迭代 / 发布 / 测试计划 / 用例评审 / 测试报告（可写多次），
+      本次导入的工作项、用例因此丢掉的迭代 / 发布归属、执行情况、评审记录在报告里列出条数。
     - 人员按邮箱对应；对不上的：创建人记为操作人，迭代负责人记为操作人，
       其余负责人 / 成员 / 执行人 / 评审人置空。
       两边邮箱只是域名不同时加 --email-domain security.kaifa.cn=kaifa.cn（可写多次）。
     - 同名发布加「（导入）」后缀；同产品同目录下同名用例评审加「（源项目名）」后缀。
-    - 行 id 沿用源环境的。某个项目的一部分里只要有一行 id 在本环境已存在，就认为这部分
-      导入过，整部分跳过（重复执行不会导出两份）。
+    - 行 id 沿用源环境的。某个项目的工作项、迭代、发布、用例库（含用例）、测试计划、用例评审、
+      测试报告各自判断：其中一类只要有一行 id 在本环境已存在，就认为这类导入过，这一类整体跳过
+      （重复执行不会导出两份；之前用 --skip-part 没导的部分，去掉 --skip-part 重跑即可补上）。
 
 导出走原生 SQL（只认表名），不依赖源环境代码里有没有某个模型，
 所以源环境版本比本脚本所在的仓库旧也能用。
@@ -71,11 +76,39 @@ FORMAT_VERSION = 1
 BUNDLE_KIND = "project_data"
 BATCH_SIZE = 500
 LIVE = "deleted_at IS NULL"
+# 用例里会贴图的列（steps 是 [{description, result, ...}] 列表）
+CASE_RICH_TEXT_FIELDS = ("precondition", "text_description", "text_result", "remark", "steps")
 # 富文本里按资产 id 引用的图片：<image-component src="资产id" ...>
 IMAGE_SRC_RE = re.compile(r'<image-component\b[^>]*?\ssrc="([0-9a-fA-F-]{36})"', re.IGNORECASE)
 UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+# --skip-part：整体不导的部分 -> 它们在导出包里的表
+SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告")
+PART_TABLES = {
+    "迭代": ("cycles", "cycle_issues", "cycle_products"),
+    "发布": ("releases", "release_issues", "release_members", "release_links", "plan_releases_relations"),
+    "测试计划": (
+        "test_plan_modules",
+        "test_plan",
+        "test_plan_reviewers",
+        "plan_releases_relations",
+        "test_plan_cases",
+        "test_plan_cases_issue",
+        "test_plan_case_records",
+        "test_plan_case_review_records",
+        "test_report_plans",
+    ),
+    "用例评审": (
+        "test_review_module",
+        "test_case_review",
+        "test_case_review_assignees",
+        "test_review_through",
+        "test_review_through_assignees",
+        "db_casereviewrecord",
+    ),
+    "测试报告": ("test_report_modules", "test_report", "test_report_plans"),
+}
 COUNT_KEYS = (
     ("issues", "工作项"),
     ("cycles", "迭代"),
@@ -254,6 +287,8 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         "type_extra_field_values",
     ):
         data[table] = reader.rows(table, in_issues, [issue_ids])
+    # 评论（导入时加 --with-comments 才导）
+    comments = data["issue_comments"] = reader.rows("issue_comments", in_issues, [issue_ids])
     data["issue_relations"] = reader.rows(
         "issue_relations",
         f"issue_id = ANY(%s::uuid[]) AND related_issue_id = ANY(%s::uuid[]) AND {LIVE}",
@@ -388,17 +423,26 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         "test_report_plans", "testreport_id = ANY(%s::uuid[])", [ids_of(reports)]
     )
 
-    # ---- 附件部分（--with-files）：工作项附件 + 工作项描述里贴的图片 ----
+    # ---- 附件部分（--with-files）：工作项附件 + 工作项描述里贴的图片 + 用例附件 + 用例富文本里贴的图片 ----
     if with_files:
         in_descriptions = set()
         for row in issues:
             find_uuids(row.get("description_html"), in_descriptions)
+        # 评论里按 id 引用的图片
+        for row in comments:
+            find_uuids(row.get("comment_html"), in_descriptions)
+        # 用例（含历史版本）富文本、步骤里按 id 引用的图片；源环境里多半是 PROJECT_DESCRIPTION
+        for row in cases + data["test_case_versions"]:
+            for field in CASE_RICH_TEXT_FIELDS:
+                find_uuids(row.get(field), in_descriptions)
         data["file_assets"] = reader.rows(
             "file_assets",
             f"{LIVE} AND is_uploaded AND ("
             "(issue_id = ANY(%s::uuid[]) AND entity_type IN ('ISSUE_ATTACHMENT', 'ISSUE_DESCRIPTION'))"
+            " OR (case_id = ANY(%s::uuid[]) AND entity_type = 'CASE_ATTACHMENT')"
+            " OR (comment_id = ANY(%s::uuid[]) AND entity_type = 'COMMENT_DESCRIPTION')"
             " OR id = ANY(%s::uuid[]))",
-            [ids_of(issues), sorted(in_descriptions)],
+            [ids_of(issues), case_ids, ids_of(comments), sorted(in_descriptions)],
         )
 
     # 人员：数据里出现过的 UUID 全拿去和 users 对一遍；只取对应关系要用的几列，不带密码等敏感列
@@ -504,8 +548,8 @@ def cmd_export(args):
         kinds = Counter(row.get("entity_type") for row in data["file_assets"])
         print(
             f"附件 / 图片 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
-            f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，其他 "
-            f"{len(data['file_assets']) - kinds.get('ISSUE_ATTACHMENT', 0) - kinds.get('ISSUE_DESCRIPTION', 0)}），"
+            f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，其他（多为用例里的图片） "
+            f"{len(data['file_assets']) - kinds.get('ISSUE_ATTACHMENT', 0) - kinds.get('ISSUE_DESCRIPTION', 0) - kinds.get('CASE_ATTACHMENT', 0)}），"
             f"文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
         )
         if missing:
@@ -718,6 +762,10 @@ class Importer:
         value_map=None,
         skip_types=(),
         bundle_path=None,
+        only_types=(),
+        skip_parts=(),
+        with_comments=False,
+        add_members=False,
     ):
         self.manifest = manifest
         self.data = data
@@ -739,11 +787,21 @@ class Importer:
         self.value_map = value_map or {}
         # 这些类型（源环境类型名，--skip-type）的工作项不导
         self.skip_types = set(skip_types or ())
+        # 只导这些类型（源环境类型名，--only-type）；空 = 不限
+        self.only_types = set(only_types or ())
+        # 整体不导的部分（--skip-part）
+        self.skip_parts = list(dict.fromkeys(skip_parts or ()))
+        self.with_comments = with_comments
+        self.add_members_wanted = add_members
+        self.comments = []
+        self.added_members = []
         self.skipped_issue_ids = set()
         # 附件部分：导出包路径（上传时按需读文件）、要导的资产、待上传的文件
         self.bundle_path = bundle_path
         self.assets = []
         self.asset_projects = {}
+        self.asset_cases = set()
+        self.comment_project = {}
         self.assets_done_before = 0
         self.pending_uploads = []
         self.uploaded_files = 0
@@ -881,6 +939,7 @@ class Importer:
     def run(self):
         self.map_users()
         self.drop_skipped_types()
+        self.drop_skipped_parts()
         self.select_scope()
         self.select_assets()
         if not (self.part_issue or self.part_test or self.assets):
@@ -889,6 +948,7 @@ class Importer:
             return False
         self.allocate_ids()
         self.insert_issues()
+        self.insert_comments()
         self.insert_releases()
         self.insert_cycles()
         self.insert_cases()
@@ -897,6 +957,7 @@ class Importer:
         self.insert_reports()
         self.insert_assets()
         self.link_products()
+        self.add_members()
         self.finish()
         return True
 
@@ -938,15 +999,16 @@ class Importer:
         self.idmap.update(self.target_of)
 
     def drop_skipped_types(self):
-        """--skip-type：迁移清单里的项目中这些类型的工作项整条不导；迭代成员、用例关联等引用到它们的地方随之去掉。"""
-        if not self.skip_types:
+        """--skip-type / --only-type：迁移清单里的项目中这些类型的工作项整条不导；迭代成员、用例关联等引用到它们的地方随之去掉。"""
+        if not (self.skip_types or self.only_types):
             return
         types = self.source_rows("issue_types")
         kept, skipped, skipped_ids = [], Counter(), set()
         for row in self.data["issues"]:
             name = (types.get(row.get("type_id")) or {}).get("name")
-            if name in self.skip_types and row["project_id"] in self.plan:
-                skipped[name] += 1
+            dropped = name in self.skip_types or (self.only_types and name not in self.only_types)
+            if dropped and row["project_id"] in self.plan:
+                skipped[name or "（无类型）"] += 1
                 skipped_ids.add(row["id"])
                 continue
             kept.append(row)
@@ -954,6 +1016,13 @@ class Importer:
         self.skipped_issue_ids = skipped_ids
         for name, count in skipped.items():
             self.note(f"类型「{name}」的工作项按要求不导", count)
+        relations = sum(
+            1
+            for row in self.data["issue_relations"]
+            if (row["issue_id"] in skipped_ids) != (row["related_issue_id"] in skipped_ids)
+        )
+        if relations:
+            self.note("与按类型不导的工作项之间的关联关系随之不导", relations)
         for table, label in (
             ("cycle_issues", "迭代里的这些工作项"),
             ("release_issues", "发布里的这些工作项"),
@@ -962,6 +1031,33 @@ class Importer:
             count = sum(1 for row in self.data[table] if row["issue_id"] in skipped_ids)
             if count:
                 self.note(f"{label}随之不导（类型 {'、'.join(sorted(skipped))}）", count)
+
+    def drop_skipped_parts(self):
+        """--skip-part：迁移清单里的项目中这些部分整体不导；本次要导的工作项 / 用例因此丢掉的归属记进报告。"""
+        if not self.skip_parts:
+            return
+        planned = {pid for pid in self.plan}
+        kept_issues = {row["id"] for row in self.data["issues"] if row["project_id"] in planned}
+        repositories = {row["id"] for row in self.data["test_repository"] if row["project_id"] in planned}
+        kept_cases = {row["id"] for row in self.data["test_case"] if row["repository_id"] in repositories}
+        lost = (
+            ("迭代", "cycle_issues", "issue_id", kept_issues, "工作项的迭代归属随之丢失（个工作项）"),
+            ("发布", "release_issues", "issue_id", kept_issues, "工作项的发布归属随之丢失（个工作项）"),
+            ("测试计划", "test_plan_cases", "case_id", kept_cases, "用例在测试计划里的执行情况随之丢失（个用例）"),
+            ("用例评审", "test_review_through", "case_id", kept_cases, "用例的评审记录随之丢失（个用例）"),
+        )
+        for part, table, column, pool, text in lost:
+            if part in self.skip_parts:
+                count = len({row[column] for row in self.data.get(table, []) if row.get(column) in pool})
+                if count:
+                    self.note(f"{part}按要求不导：{text}", count)
+        for part, table in (("迭代", "cycles"), ("发布", "releases"), ("测试计划", "test_plan"), ("用例评审", "test_case_review"), ("测试报告", "test_report")):
+            if part in self.skip_parts:
+                count = sum(1 for row in self.data.get(table, []) if row.get("project_id") in planned)
+                if count:
+                    self.note(f"{part}按要求不导", count)
+        emptied = {table for part in self.skip_parts for table in PART_TABLES[part]}
+        self.data = dict(self.data, **{table: [] for table in emptied if table in self.data})
 
     def select_scope(self):
         from plane.db.models import (
@@ -997,7 +1093,27 @@ class Importer:
             "reports": self.existing(TestReport, ids_of(data["test_report"])),
         }
 
-        self.part_issue, self.part_test = set(), set()
+        groups = {
+            "issues": issues_of,
+            "cycles": cycles_of,
+            "releases": releases_of,
+            "repositories": repositories_of,
+            "plans": plans_of,
+            "reviews": reviews_of,
+            "reports": reports_of,
+        }
+        names = {
+            "issues": "工作项",
+            "cycles": "迭代",
+            "releases": "发布",
+            "repositories": "用例库",
+            "plans": "测试计划",
+            "reviews": "用例评审",
+            "reports": "测试报告",
+        }
+        test_keys = ("repositories", "plans", "reviews", "reports")
+        # 每个项目的每一部分各自判断导不导：key -> 这部分本次要导的源项目 id
+        self.parts = {key: set() for key in groups}
         self.say("项目：")
         for row in sorted(data["projects"], key=lambda item: item["name"]):
             pid = row["id"]
@@ -1006,85 +1122,40 @@ class Importer:
             if target is None:
                 continue
             label = f"  {self.project_label(pid)} → {target.identifier}（{target.name}）"
-            counts = Counter()
-            for key, groups in (
-                ("issues", issues_of),
-                ("cycles", cycles_of),
-                ("releases", releases_of),
-                ("repositories", repositories_of),
-                ("plans", plans_of),
-                ("reviews", reviews_of),
-                ("reports", reports_of),
-            ):
-                counts[key] = len(groups.get(pid, []))
+            counts = Counter({key: len(rows.get(pid, [])) for key, rows in groups.items()})
             counts["cases"] = sum(
                 len(cases_of.get(repo["id"], [])) for repo in repositories_of.get(pid, [])
             )
             if not any(counts.values()):
                 self.say(f"{label}：没有可导的数据")
                 continue
-            parts = []
-
-            issue_rows = issues_of.get(pid, []) + cycles_of.get(pid, []) + releases_of.get(pid, [])
-            issue_present = any(
-                r["id"] in present[key]
-                for key, groups in (("issues", issues_of), ("cycles", cycles_of), ("releases", releases_of))
-                for r in groups.get(pid, [])
-            )
-            summary = "，".join(
-                f"{name} {counts[key]}"
-                for key, name in (("issues", "工作项"), ("cycles", "迭代"), ("releases", "发布"))
-                if counts[key]
-            )
-            if issue_rows and issue_present:
-                parts.append(f"{summary}：本环境已有（之前导过），跳过")
-            elif issue_rows:
-                self.part_issue.add(pid)
-                parts.append(summary)
-
-            test_rows = (
-                repositories_of.get(pid, [])
-                + plans_of.get(pid, [])
-                + reviews_of.get(pid, [])
-                + reports_of.get(pid, [])
-            )
-            test_present = any(
-                r["id"] in present[key]
-                for key, groups in (
-                    ("repositories", repositories_of),
-                    ("plans", plans_of),
-                    ("reviews", reviews_of),
-                    ("reports", reports_of),
-                )
-                for r in groups.get(pid, [])
-            )
-            summary = "，".join(
-                f"{name} {counts[key]}"
-                for key, name in (
-                    ("repositories", "用例库"),
-                    ("cases", "用例"),
-                    ("plans", "测试计划"),
-                    ("reviews", "用例评审"),
-                    ("reports", "测试报告"),
-                )
-                if counts[key]
-            )
-            if test_rows and product is None:
-                parts.append(f"测试数据（{summary}）不导：没填用例目标产品")
-            elif test_rows and test_present:
-                parts.append(f"测试数据（{summary}）：本环境已有（之前导过），跳过")
-            elif test_rows:
-                self.part_test.add(pid)
-                parts.append(f"{summary} → 产品 {product.identifier}（{product.name}）")
+            parts, test_new = [], False
+            for key, by_project in groups.items():
+                rows = by_project.get(pid, [])
+                if not rows:
+                    continue
+                summary = f"{names[key]} {counts[key]}" + (f"（用例 {counts['cases']}）" if key == "repositories" else "")
+                if key in test_keys and product is None:
+                    parts.append(f"{summary} 不导：没填用例目标产品")
+                elif any(r["id"] in present[key] for r in rows):
+                    parts.append(f"{summary} 本环境已有（之前导过），跳过")
+                else:
+                    self.parts[key].add(pid)
+                    test_new = test_new or key in test_keys
+                    parts.append(summary)
+            if test_new:
+                parts.append(f"测试数据 → 产品 {product.identifier}（{product.name}）")
             self.say(f"{label}：{'；'.join(parts)}")
+        self.part_issue = self.parts["issues"] | self.parts["cycles"] | self.parts["releases"]
+        self.part_test = set().union(*(self.parts[key] for key in test_keys))
 
         def pick(table, pool, key="project_id"):
             return [row for row in data[table] if row.get(key) in pool]
 
         # ---- 工作项部分 ----
-        self.issues = pick("issues", self.part_issue)
-        self.cycles = pick("cycles", self.part_issue)
-        self.releases = pick("releases", self.part_issue)
+        self.issues = pick("issues", self.parts["issues"])
+        self.cycles = pick("cycles", self.parts["cycles"])
+        self.releases = pick("releases", self.parts["releases"])
         self.new_issue_ids = set(ids_of(self.issues))
         self.new_cycle_ids = set(ids_of(self.cycles))
         self.new_release_ids = set(ids_of(self.releases))
@@ -1093,9 +1164,12 @@ class Importer:
         self.cycle_pool = self.new_cycle_ids | present["cycles"]
         self.release_pool = self.new_release_ids | present["releases"]
         self.issue_project = {row["id"]: row["project_id"] for row in data["issues"]}
+        if self.with_comments:
+            self.comments = [row for row in data.get("issue_comments", []) if row["issue_id"] in self.new_issue_ids]
+        self.new_comment_ids = set(ids_of(self.comments))
 
         # ---- 测试部分 ----
-        self.repositories = pick("test_repository", self.part_test)
+        self.repositories = pick("test_repository", self.parts["repositories"])
         self.new_repository_ids = set(ids_of(self.repositories))
         self.repository_project = {row["id"]: row["project_id"] for row in self.repositories}
         self.case_modules = keep_reachable(
@@ -1107,8 +1181,8 @@ class Importer:
         self.case_pool = self.new_case_ids | present["cases"]
         self.versions = pick("test_case_versions", self.new_case_ids, "case_id")
 
-        self.plan_modules = keep_reachable(pick("test_plan_modules", self.part_test))
-        self.plans = pick("test_plan", self.part_test)
+        self.plan_modules = keep_reachable(pick("test_plan_modules", self.parts["plans"]))
+        self.plans = pick("test_plan", self.parts["plans"])
         self.new_plan_ids = set(ids_of(self.plans))
         self.plan_pool = self.new_plan_ids | present["plans"]
         self.plan_cases = []
@@ -1124,8 +1198,8 @@ class Importer:
             "test_plan_case_review_records", self.new_plan_case_ids, "plan_case_id"
         )
 
-        self.review_modules = keep_reachable(pick("test_review_module", self.part_test))
-        self.reviews = pick("test_case_review", self.part_test)
+        self.review_modules = keep_reachable(pick("test_review_module", self.parts["reviews"]))
+        self.reviews = pick("test_case_review", self.parts["reviews"])
         self.new_review_ids = set(ids_of(self.reviews))
         self.throughs = []
         for row in pick("test_review_through", self.new_review_ids, "review_id"):
@@ -1136,18 +1210,20 @@ class Importer:
         self.new_through_ids = set(ids_of(self.throughs))
         self.review_records = pick("db_casereviewrecord", self.new_through_ids, "crt_id")
 
-        self.report_modules = keep_reachable(pick("test_report_modules", self.part_test))
-        self.reports = pick("test_report", self.part_test)
+        self.report_modules = keep_reachable(pick("test_report_modules", self.parts["reports"]))
+        self.reports = pick("test_report", self.parts["reports"])
         self.new_report_ids = set(ids_of(self.reports))
 
     def select_assets(self):
-        """附件部分（导出包带了 file_assets 才有）：工作项附件、工作项描述里的图片。
+        """附件部分（导出包带了 file_assets 才有）：工作项附件、工作项描述里的图片、用例附件、用例里的图片。
 
-        挂到本环境里已有的对应工作项上：本次新导的，或之前导过、就在清单写的目标项目里的
-        （之前导入时工作项 id 沿用了源环境的）。资产 id 也沿用，描述里按 id 引用的图片不用改写；
+        工作项的挂到本环境里已有的对应工作项上：本次新导的，或之前导过、就在清单写的目标项目里的
+        （之前导入时工作项 id 沿用了源环境的）。用例附件同理挂到对应用例上（之前导过的要在清单写的产品下）。
+        用例富文本里的图片按本环境产品用例编辑器贴图的口径：CASE_ATTACHMENT、不绑用例、不挂项目
+        （绑了用例会混进用例的附件列表）。资产 id 都沿用，富文本里按 id 引用的图片不用改写；
         资产 id 在本环境已存在的算导过，跳过。
         """
-        from plane.db.models import FileAsset, Issue
+        from plane.db.models import FileAsset, Issue, TestCase
 
         rows = self.data.get("file_assets") or []
         if not rows:
@@ -1176,17 +1252,81 @@ class Importer:
                 owners[row["id"]] = self.target(row["project_id"])
         self.asset_projects = owners
 
+        # 用例：本次新导的，或之前导过、就在清单写的产品下的（id 沿用）
+        repository_project = {
+            row["id"]: row["project_id"]
+            for row in self.data["test_repository"]
+            if row["project_id"] in self.plan and self.plan[row["project_id"]][1] is not None
+        }
+        planned_cases = [row for row in self.data["test_case"] if row["repository_id"] in repository_project]
+        case_ok = {row["id"] for row in planned_cases if row["id"] in self.new_case_ids}
+        earlier_cases = {
+            row["id"]: str(self.plan[repository_project[row["repository_id"]]][1].id)
+            for row in planned_cases
+            if row["id"] not in case_ok
+        }
+        ids = sorted(earlier_cases)
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, product_id in TestCase.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
+                "id", "repository__product_id"
+            ):
+                if earlier_cases.get(str(pk)) == str(product_id):
+                    case_ok.add(str(pk))
+        self.asset_cases = case_ok
+        planned_case_ids = {row["id"] for row in planned_cases}
+        case_referencing = {}
+        for row in planned_cases + [
+            version for version in self.data["test_case_versions"] if version.get("case_id") in planned_case_ids
+        ]:
+            found = set()
+            for field in CASE_RICH_TEXT_FIELDS:
+                find_uuids(row.get(field), found)
+            owner = row.get("case_id") or row["id"]
+            for asset_id in found:
+                case_referencing.setdefault(asset_id, owner)
+
+        # 评论里的图片：只跟本次新导的评论走
+        comment_referencing = {}
+        for row in self.comments:
+            found = set()
+            find_uuids(row.get("comment_html"), found)
+            for asset_id in found:
+                comment_referencing.setdefault(asset_id, row["id"])
+        self.comment_project = {
+            row["id"]: self.target(self.issue_project[row["issue_id"]]) for row in self.comments
+        }
+
         done = self.existing(FileAsset, ids_of(rows))
         files = set(self.manifest.get("files") or [])
         for row in rows:
             issue_id = row.get("issue_id")
-            owner = issue_id if issue_id in planned_ids else referencing.get(row["id"])
-            if owner is None:
+            case_id = row.get("case_id")
+            if row.get("entity_type") == "COMMENT_DESCRIPTION" and (
+                row.get("comment_id") in self.new_comment_ids or row["id"] in comment_referencing
+            ):
+                kind = "comment_image"
+                owner = row.get("comment_id") if row.get("comment_id") in self.new_comment_ids else comment_referencing[row["id"]]
+            elif row.get("entity_type") == "CASE_ATTACHMENT" and case_id:
+                kind, owner = "case_attachment", case_id
+                if owner not in planned_case_ids:
+                    continue
+                if owner not in case_ok:
+                    self.note("用例附件所属的用例在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+            elif issue_id in planned_ids or row["id"] in referencing:
+                kind = "issue"
+                owner = issue_id if issue_id in planned_ids else referencing[row["id"]]
+                if owner not in owners:
+                    self.note("附件 / 图片所属的工作项在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+            elif row["id"] in case_referencing:
+                kind, owner = "case_image", case_referencing[row["id"]]
+                if owner not in case_ok:
+                    self.note("用例里的图片所属的用例在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+            else:
                 if issue_id in self.skipped_issue_ids:
-                    self.note("附件 / 图片所属的工作项按 --skip-type 不导，附件也不导")
-                continue
-            if owner not in owners:
-                self.note("附件 / 图片所属的工作项在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    self.note("附件 / 图片所属的工作项按类型不导，附件也不导")
                 continue
             if row["id"] in done:
                 self.assets_done_before += 1
@@ -1194,7 +1334,7 @@ class Importer:
             if row["id"] not in files:
                 self.note("附件 / 图片在导出包里没有文件（源环境取不到），未导入")
                 continue
-            self.assets.append((row, owner))
+            self.assets.append((row, kind, owner))
 
     def allocate_ids(self):
         from plane.db.models import (
@@ -1206,6 +1346,7 @@ class Importer:
             CaseReviewThrough,
             Cycle,
             Issue,
+            IssueComment,
             PlanCase,
             PlanCaseRecord,
             PlanCaseReviewRecord,
@@ -1221,6 +1362,7 @@ class Importer:
 
         for model, rows in (
             (Issue, self.issues),
+            (IssueComment, self.comments),
             (Cycle, self.cycles),
             (Release, self.releases),
             (TestCaseRepository, self.repositories),
@@ -1486,6 +1628,11 @@ class Importer:
             lambda: Product.objects.filter(id=product_id, is_set=True).exists(),
         )
         return None if is_set else product_id
+
+    def listed_bindable_product(self, source_project_id):
+        """清单里给这个项目填的产品，迭代 / 发布没有产品时补成它；没填或填的是产品集返回 None。"""
+        product = self.plan[source_project_id][1]
+        return None if product is None or product.is_set else product
 
     def target_product_module(self, product_id, source_module_id):
         """源产品模块 -> 本环境同一产品下同一路径的模块。"""
@@ -1791,6 +1938,57 @@ class Importer:
             return mapped
         return mapped[0] if mapped else value
 
+    # ---- 评论（--with-comments）----
+
+    def insert_comments(self):
+        """工作项评论：评论人按邮箱对上，对不上的记为操作人；同模型 save() 一样配一行 Description。"""
+        from plane.db.models import Description, IssueComment
+
+        if not self.comments:
+            return
+        to_datetime = Description._meta.get_field("created_at").to_python
+        descriptions, comments = [], []
+        unmatched = Counter()
+        for row in self.comments:
+            issue_id = self.idmap[row["issue_id"]]
+            project_id = self.target(self.issue_project[row["issue_id"]])
+            actor = self.user(row.get("actor_id"))
+            if row.get("actor_id") and not actor:
+                source = next((u for u in self.data.get("users", []) if u["id"] == row["actor_id"]), {})
+                unmatched[source.get("display_name") or source.get("email") or row["actor_id"]] += 1
+            audit = self.audit(row)
+            html = self.remap(row.get("comment_html") or "<p></p>")
+            description = Description(
+                id=uuid.uuid4(),
+                workspace_id=self.workspace_id,
+                project_id=project_id,
+                description_html=html,
+                description_stripped=row.get("comment_stripped") or "",
+                description_json=self.remap(row.get("comment_json") or {}),
+                created_at=to_datetime(row["created_at"]),
+                updated_at=to_datetime(row["updated_at"]),
+                **audit,
+            )
+            descriptions.append(description)
+            comments.append(
+                self.build(
+                    IssueComment,
+                    row,
+                    issue_id=issue_id,
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    actor_id=actor or self.operator_id,
+                    parent_id=self.new_id(row.get("parent_id"), self.new_comment_ids),
+                    description_id=description.id,
+                    **audit,
+                )
+            )
+        with keep_timestamps(Description):
+            Description.objects.bulk_create(descriptions, batch_size=BATCH_SIZE)
+        self.insert(IssueComment, comments)
+        for name, count in unmatched.items():
+            self.note(f"评论人「{name}」按邮箱对不上，评论记在操作人名下", count)
+
     # ---- 发布 / 迭代 ----
 
     def insert_releases(self):
@@ -1811,7 +2009,12 @@ class Importer:
                 self.note(f"发布「{row['name']}」与目标项目已有发布重名，改名为「{name}」")
             # 两边环境的产品 id 不同：按开发编号 / 名称对到本环境，对不上就置空（存量发布允许没有产品）
             product_id = self.target_bindable_product(row.get("product_id"))
-            if row.get("product_id") and not product_id:
+            listed = self.listed_bindable_product(row["project_id"])
+            if not product_id and listed:
+                # 新环境的发布要关联产品：没有产品的补成清单里给这个项目填的产品
+                product_id = str(listed.id)
+                self.note(f"发布没有产品（或在本环境对不上），已补成清单里填的产品 {listed.identifier}")
+            elif row.get("product_id") and not product_id:
                 self.note("发布的产品在本环境找不到（或对到的是产品集），发布的产品已置空")
             if product_id:
                 self.cached(("project_products", project_id), set).add(product_id)
@@ -1925,6 +2128,26 @@ class Importer:
                     **self.audit(row),
                 )
             )
+        # 新环境的迭代要关联产品：一个产品都没有的补成清单里给这个项目填的产品
+        linked = {cycle_id for cycle_id, _ in seen}
+        for row in self.cycles:
+            listed = self.listed_bindable_product(row["project_id"])
+            if row["id"] in linked or listed is None:
+                continue
+            project_id = cycle_project[row["id"]]
+            self.cached(("project_products", project_id), set).add(str(listed.id))
+            products.append(
+                CycleProduct(
+                    id=uuid.uuid4(),
+                    cycle_id=self.idmap[row["id"]],
+                    product_id=listed.id,
+                    project_id=project_id,
+                    workspace_id=self.workspace_id,
+                    created_by_id=self.operator_id,
+                    updated_by_id=self.operator_id,
+                )
+            )
+            self.note(f"迭代没有关联产品，已补成清单里填的产品 {listed.identifier}")
         self.insert(CycleProduct, products)
 
     # ---- 测试 ----
@@ -2187,18 +2410,12 @@ class Importer:
 
         to_datetime = FileAsset._meta.get_field("created_at").to_python
         issue_types = {"ISSUE_ATTACHMENT", "ISSUE_DESCRIPTION"}
-        for row, owner in self.assets:
-            issue_id = self.idmap.get(owner, owner)
+        for row, kind, owner in self.assets:
             attributes = row.get("attributes") or {}
-            asset = FileAsset(
-                # 沿用源 id：描述里的图片按资产 id 引用
+            common = dict(
+                # 沿用源 id：富文本里的图片按资产 id 引用
                 id=row["id"],
                 workspace_id=self.workspace_id,
-                project_id=self.asset_projects[owner],
-                issue_id=issue_id,
-                # 别处复制过来的图片（如评论里的）也按工作项描述图片挂
-                entity_type=row.get("entity_type") if row.get("entity_type") in issue_types else "ISSUE_DESCRIPTION",
-                entity_identifier=issue_id,
                 attributes=attributes,
                 size=row.get("size") or 0,
                 is_uploaded=True,
@@ -2209,6 +2426,30 @@ class Importer:
                 created_at=to_datetime(row["created_at"]),
                 updated_at=to_datetime(row["updated_at"]),
             )
+            if kind == "issue":
+                issue_id = self.idmap.get(owner, owner)
+                asset = FileAsset(
+                    **common,
+                    project_id=self.asset_projects[owner],
+                    issue_id=issue_id,
+                    # 别处复制过来的图片（如评论里的）也按工作项描述图片挂
+                    entity_type=row.get("entity_type") if row.get("entity_type") in issue_types else "ISSUE_DESCRIPTION",
+                    entity_identifier=issue_id,
+                )
+            elif kind == "comment_image":
+                # 同本环境工作项评论贴图：COMMENT_DESCRIPTION、挂评论和项目（图片按项目级地址取）
+                asset = FileAsset(
+                    **common,
+                    project_id=self.comment_project[owner],
+                    comment_id=self.idmap[owner],
+                    entity_type="COMMENT_DESCRIPTION",
+                )
+            elif kind == "case_attachment":
+                # 同本环境产品用例上传附件：绑用例、不挂项目
+                asset = FileAsset(**common, case_id=self.idmap.get(owner, owner), entity_type="CASE_ATTACHMENT")
+            else:
+                # 用例富文本里的图片：同本环境产品用例编辑器贴图，不绑用例（免得混进附件列表）、不挂项目
+                asset = FileAsset(**common, entity_type="CASE_ATTACHMENT")
             # 走模型自己的 save()：存储路径、文件名去重按本环境的规则生成
             with keep_timestamps(FileAsset):
                 asset.save(created_by_id=self.user(row.get("created_by_id"), self.operator_id))
@@ -2221,7 +2462,7 @@ class Importer:
             self.check_description_images()
 
     def check_description_images(self):
-        """核对：清单里这些工作项（本环境已有的）描述里按 id 引用的图片，本环境是不是都有文件了。"""
+        """核对：清单里这些工作项 / 用例（本环境已有的）富文本里按 id 引用的图片，本环境是不是都有文件了。"""
         from plane.db.models import FileAsset
 
         wanted = {}
@@ -2230,17 +2471,42 @@ class Importer:
             if project_id:
                 for asset_id in IMAGE_SRC_RE.findall(row.get("description_html") or ""):
                     wanted[asset_id.lower()] = project_id
+        case_wanted = set()
+        for row in self.data["test_case"]:
+            if row["id"] in self.asset_cases:
+                for field in CASE_RICH_TEXT_FIELDS:
+                    value = row.get(field)
+                    text = value if isinstance(value, str) else json.dumps(value or "", ensure_ascii=False)
+                    case_wanted.update(asset_id.lower() for asset_id in IMAGE_SRC_RE.findall(text.replace('\\"', '"')))
         found = {}
-        ids = sorted(wanted)
+        ids = sorted(set(wanted) | case_wanted)
         for start in range(0, len(ids), BATCH_SIZE):
             for pk, project_id in FileAsset.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
                 "id", "project_id"
             ):
-                found[str(pk)] = str(project_id)
+                found[str(pk)] = str(project_id) if project_id else None
         missing = sum(1 for asset_id, project_id in wanted.items() if found.get(asset_id) != project_id)
         self.description_images = (len(wanted), missing)
         if missing:
             self.note("工作项描述里的图片在本环境没有文件（源环境就缺，或导出时没取到）", missing)
+        comment_wanted = {}
+        for row in self.comments:
+            for asset_id in IMAGE_SRC_RE.findall(row.get("comment_html") or ""):
+                comment_wanted[asset_id.lower()] = self.comment_project[row["id"]]
+        ids = sorted(set(comment_wanted) - set(found))
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, project_id in FileAsset.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
+                "id", "project_id"
+            ):
+                found[str(pk)] = str(project_id) if project_id else None
+        comment_missing = sum(1 for asset_id, project_id in comment_wanted.items() if found.get(asset_id) != project_id)
+        self.comment_images = (len(comment_wanted), comment_missing)
+        if comment_missing:
+            self.note("评论里的图片在本环境没有文件（源环境就缺，或导出时没取到）", comment_missing)
+        case_missing = sum(1 for asset_id in case_wanted if asset_id not in found)
+        self.case_images = (len(case_wanted), case_missing)
+        if case_missing:
+            self.note("用例里的图片在本环境没有文件（源环境就缺，或导出时没取到）", case_missing)
 
     def check_files(self):
         """预检：要上传的文件都在导出包里、对象存储连得上。"""
@@ -2272,6 +2538,78 @@ class Importer:
                         ExtraArgs={"ContentType": content_type},
                     )
                 self.uploaded_files += 1
+
+    def add_members(self):
+        """--add-members：本次导入的数据里出现的人不是目标项目成员的，加为项目成员（同项目成员页「添加成员」：
+        成员行 + 项目个人设置 + 带上工作区角色，权限组只有人人都有的「项目成员」；停用的成员重新启用；不发邮件）。"""
+        if not self.add_members_wanted:
+            return
+        from plane.db.models import Project, ProjectMember, User, WorkspaceMember
+        from plane.utils.project.member import add_user_to_project
+
+        wanted = defaultdict(set)
+
+        def take(project_id, source_user_id):
+            user_id = self.user(source_user_id)
+            if project_id and user_id and user_id != self.operator_id:
+                wanted[project_id].add(user_id)
+
+        new_issues = self.new_issue_ids
+        for row in self.issues:
+            take(self.target(row["project_id"]), row.get("created_by_id"))
+        for table, column in (("issue_assignees", "assignee_id"), ("issue_subscribers", "subscriber_id")):
+            for row in self.data[table]:
+                if row["issue_id"] in new_issues:
+                    take(self.target(self.issue_project[row["issue_id"]]), row.get(column))
+        for row in self.comments:
+            take(self.target(self.issue_project[row["issue_id"]]), row.get("actor_id"))
+        case_project = {row["id"]: self.repository_project[row["repository_id"]] for row in self.cases}
+        for row in self.cases:
+            project_id = self.target(case_project[row["id"]])
+            take(project_id, row.get("created_by_id"))
+            take(project_id, row.get("assignee_id"))
+        review_project = {row["id"]: row["project_id"] for row in self.reviews}
+        for row in self.reviews:
+            take(self.target(row["project_id"]), row.get("created_by_id"))
+        for row in self.data["test_case_review_assignees"]:
+            if row["casereview_id"] in review_project:
+                take(self.target(review_project[row["casereview_id"]]), row.get("user_id"))
+        through_project = {row["id"]: review_project[row["review_id"]] for row in self.throughs}
+        for row in self.data["test_review_through_assignees"]:
+            if row["casereviewthrough_id"] in through_project:
+                take(self.target(through_project[row["casereviewthrough_id"]]), row.get("user_id"))
+        for row in self.review_records:
+            project_id = self.target(through_project.get(row.get("crt_id")))
+            take(project_id, row.get("assignee_id"))
+            take(project_id, row.get("created_by_id"))
+
+        for project_id, user_ids in wanted.items():
+            project = Project.objects.select_related("workspace").get(id=project_id)
+            members = {
+                str(pm.member_id): pm for pm in ProjectMember.objects.filter(project_id=project_id, member_id__in=user_ids)
+            }
+            in_workspace = {
+                str(pk)
+                for pk in WorkspaceMember.objects.filter(
+                    workspace_id=project.workspace_id, member_id__in=user_ids, is_active=True
+                ).values_list("member_id", flat=True)
+            }
+            added = []
+            for user_id, member in members.items():
+                if not member.is_active and user_id in in_workspace:
+                    member.is_active = True
+                    member.save(update_fields=["is_active"])
+                    added.append(user_id)
+            fresh = [user_id for user_id in user_ids if user_id not in members and user_id in in_workspace]
+            outside = [user_id for user_id in user_ids if user_id not in members and user_id not in in_workspace]
+            if fresh:
+                add_user_to_project(list(User.objects.filter(id__in=fresh)), project)
+                added += fresh
+            if outside:
+                self.note("数据里出现的人不是工作区成员，没加进项目", len(outside))
+            if added:
+                names = sorted(User.objects.filter(id__in=added).values_list("display_name", flat=True))
+                self.added_members.append((project, names))
 
     def link_products(self):
         """测试数据的产品、工作项的产品要在目标项目的关联产品池里，没关联的顺带关联。"""
@@ -2334,7 +2672,7 @@ class Importer:
             for target_project, numbers in sorted(ranges.items()):
                 say(f"  {target_project}：{len(numbers)} 个，{target_project}-{min(numbers)} ~ {target_project}-{max(numbers)}")
         say(
-            f"工作项 {len(self.issues)}，迭代 {len(self.cycles)}，发布 {len(self.releases)}；"
+            f"工作项 {len(self.issues)}（评论 {len(self.comments)}），迭代 {len(self.cycles)}，发布 {len(self.releases)}；"
             f"用例库 {len(self.repositories)}，用例 {len(self.cases)}（版本 {len(self.versions)}），"
             f"测试计划 {len(self.plans)}（计划用例 {len(self.plan_cases)}，执行记录 {len(self.records)}），"
             f"用例评审 {len(self.reviews)}（评审用例 {len(self.throughs)}），测试报告 {len(self.reports)}"
@@ -2342,16 +2680,32 @@ class Importer:
         if self.data.get("file_assets") is None:
             say("附件与图片不在导出包里（导出时没加 --with-files），不导入；描述里原来贴的图片显示不出来")
         else:
-            attachments = sum(1 for row, _ in self.assets if row.get("entity_type") == "ISSUE_ATTACHMENT")
+            kinds = Counter(
+                "工作项附件" if kind == "issue" and row.get("entity_type") == "ISSUE_ATTACHMENT"
+                else "工作项描述图片" if kind == "issue"
+                else "用例附件" if kind == "case_attachment"
+                else "评论图片" if kind == "comment_image"
+                else "用例图片"
+                for row, kind, _ in self.assets
+            )
             say(
-                f"附件 / 图片 {len(self.assets)} 个（工作项附件 {attachments}，描述图片 {len(self.assets) - attachments}）"
+                f"附件 / 图片 {len(self.assets)} 个（"
+                + "，".join(f"{name} {kinds.get(name, 0)}" for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片"))
+                + "）"
                 + (f"，文件已上传 {self.uploaded_files} 个" if self.uploaded_files else "（预检不上传，文件都在导出包里）")
                 + (f"；之前导过、跳过 {self.assets_done_before} 个" if self.assets_done_before else "")
             )
             total, missing = getattr(self, "description_images", (0, 0))
-            say(f"描述里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
+            say(f"工作项描述里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
+            total, missing = getattr(self, "case_images", (0, 0))
+            say(f"用例富文本里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
+            if self.comments:
+                total, missing = getattr(self, "comment_images", (0, 0))
+                say(f"评论里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
         for project, count in self.new_project_links:
             say(f"项目 {project.identifier}（{project.name}）新关联产品 {count} 个")
+        for project, names in self.added_members:
+            say(f"项目 {project.identifier}（{project.name}）新加项目成员 {len(names)} 个：{'、'.join(names)}")
         if self.reassigned_ids:
             say(f"id 在本环境已被占用、换了新 id 的行：{self.reassigned_ids}（引用处已一并改写）")
         if self.notes:
@@ -2419,6 +2773,10 @@ def cmd_import(args):
         args.value_map,
         args.skip_type,
         args.input,
+        args.only_type,
+        args.skip_part,
+        args.with_comments,
+        args.add_members,
     )
     has_work = False
     try:
@@ -2469,7 +2827,7 @@ def main():
     export.add_argument(
         "--with-files",
         action="store_true",
-        help="连同工作项附件、工作项描述里的图片（含文件）一起导出；文件多时包会很大，建议配合 --project",
+        help="连同工作项附件、工作项描述里的图片、用例附件、用例里的图片（含文件）一起导出；文件多时包会很大，建议配合 --project",
     )
 
     load = commands.add_parser("import", help="在目标环境按迁移清单导入（默认只预检）")
@@ -2508,6 +2866,30 @@ def main():
         default=[],
         metavar="源类型名",
         help="这些类型（小网的类型名，如 史诗）的工作项不导；可写多次",
+    )
+    load.add_argument(
+        "--only-type",
+        action="append",
+        default=[],
+        metavar="源类型名",
+        help="只导这些类型（小网的类型名，如 缺陷）的工作项，其余类型都不导；可写多次",
+    )
+    load.add_argument(
+        "--skip-part",
+        action="append",
+        default=[],
+        choices=SKIPPABLE_PARTS,
+        help="这些部分整体不导：" + " / ".join(SKIPPABLE_PARTS) + "；可写多次",
+    )
+    load.add_argument(
+        "--with-comments",
+        action="store_true",
+        help="连同工作项评论一起导（评论里的图片要导出时加了 --with-files 才有）；默认不导评论",
+    )
+    load.add_argument(
+        "--add-members",
+        action="store_true",
+        help="本次导入的数据里出现的人（创建人、负责人、订阅人、评论人、用例维护人、评审人）不是目标项目成员的，加为项目成员",
     )
     load.add_argument("--number-map", help="输出工作项新旧编号对照（csv）")
     load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")
