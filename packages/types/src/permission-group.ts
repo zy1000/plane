@@ -83,16 +83,18 @@ export type TPermissionGroupJobRoles = {
   is_editable?: boolean;
 };
 
-/** 组里的一个人：直接添加的，或经角色算进来的（两者可同时成立） */
+/** 组里的一个人：直接添加的，或经团队 / 经角色算进来的（可同时成立） */
 export type TPermissionGroupMember = {
   /** 用户 id */
   id: string;
   is_direct: boolean;
+  /** 他所在的、且带来这个组的团队：工作区权限组 / 数据权限是绑了组的团队，项目里的组是项目里被授了这个组的团队 */
+  teams?: { id: string; name: string }[];
   /** 他挂着的、且组绑定了的角色 */
   job_role_ids: string[];
 };
 
-/** roles/<id>/members/ 的响应：members = 直接添加 ∪ 经角色；member_ids 只有直接添加的（添加成员弹窗用它排除已添加的） */
+/** roles/<id>/members/ 的响应：members = 直接添加 ∪ 经团队 ∪ 经角色；member_ids 只有直接添加的（添加成员弹窗用它排除已添加的） */
 export type TPermissionGroupMembers = {
   member_ids: string[];
   members: TPermissionGroupMember[];

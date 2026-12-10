@@ -7,7 +7,7 @@
   为空 = 本项目自定义。没有「脱离」。
 - 没有系统组：每个组都能改名、改权限、删除、绑人；成员不默认属于任何组。
 - 类型限定 ``type_limits``：{key: [排除的类型 id]}，只允许工作项 / 缺陷的新建、编辑、删除。
-- 组的成员 = 直接添加 ∪ 经角色（组绑了角色，挂着这个角色的人自动算在组里，见 utils/group_job_roles.py）。
+- 组的成员 = 直接添加 ∪ 经团队（工作区权限组、数据权限）∪ 经角色（组绑了角色，挂着这个角色的人自动算在组里，见 utils/group_job_roles.py）。
 """
 
 from collections import defaultdict
@@ -25,6 +25,7 @@ from plane.db.models import (
     ProjectMemberJobRole,
     ProjectMemberRole,
     ProjectRole,
+    WorkspaceGroupRole,
     WorkspaceMember,
     WorkspaceMemberRole,
     WorkspaceRole,
@@ -42,6 +43,7 @@ from plane.utils.group_job_roles import (
     merge_members,
     project_group_job_roles,
     project_job_role_holders,
+    project_team_members,
     workspace_group_job_roles,
     workspace_job_role_holders,
 )
@@ -174,8 +176,8 @@ def set_project_role_permissions(role, permission_keys, type_limits):
 
 
 def workspace_group_member_ids(workspace) -> dict:
-    """{组 id: [用户 id, ...]}：工作区权限组 / 数据权限的成员 = 直接添加 ∪ 经角色，去重，直接添加的在前。
-    列表的人数和叠放头像都从这里取。"""
+    """{组 id: [用户 id, ...]}：工作区权限组 / 数据权限的成员 = 直接添加 ∪ 经团队 ∪ 经角色，去重，直接添加的在前。
+    列表的人数和叠放头像都从这里取（口径同详情「成员」页签，见 ``workspace_group_members``）。"""
     result, seen = defaultdict(list), defaultdict(set)
 
     def add(role_id, user_id):
@@ -189,6 +191,18 @@ def workspace_group_member_ids(workspace) -> dict:
         )
         .order_by("created_at")
         .values_list("role_id", "member__member_id")
+    ):
+        add(role_id, user_id)
+    for role_id, user_id in (
+        WorkspaceGroupRole.objects.filter(
+            group__workspace=workspace,
+            group__deleted_at__isnull=True,
+            group__group_members__deleted_at__isnull=True,
+            group__group_members__member__is_active=True,
+            group__group_members__member__deleted_at__isnull=True,
+        )
+        .order_by("created_at")
+        .values_list("role_id", "group__group_members__member__member_id")
     ):
         add(role_id, user_id)
     bindings = workspace_group_job_roles(workspace.id, WORKSPACE_LEVEL_KINDS)
@@ -331,11 +345,18 @@ def project_group_rows(project):
     template_job_roles = workspace_group_job_roles(project.workspace_id, [WorkspaceRole.KIND_PROJECT_TEMPLATE])
     custom_job_roles = project_group_job_roles(project.id)
     holders = project_job_role_holders(project.id) if (template_job_roles or custom_job_roles) else {}
+    # 项目里授给团队的组：团队里的项目成员也算在组里（口径同详情「成员」页签）
+    team_members = project_team_members(project.id)
     by_template = {row.source_template_id: row for row in rows if row.source_template_id}
 
     def entry(row, job_role_ids, **values):
         payload = values.pop("payload")
-        member_ids = [member["id"] for member in merge_members(direct.get(row.id, ()) if row else (), job_role_ids, holders)]
+        member_ids = [
+            member["id"]
+            for member in merge_members(
+                direct.get(row.id, ()) if row else (), job_role_ids, holders, team_members.get(row.id, ()) if row else ()
+            )
+        ]
         values["permission_count"] = len(payload["permission_keys"])
         values["member_count"] = len(member_ids)
         values["member_preview_ids"] = member_ids[:3]

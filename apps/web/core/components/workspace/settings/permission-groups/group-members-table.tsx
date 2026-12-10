@@ -16,17 +16,17 @@ import { useMember } from "@/hooks/store/use-member";
 import { MemberIdentityCell, getMemberDisplayName } from "./member-identity-cell";
 import { PermissionGroupPager, PermissionGroupSearch, PermissionGroupSegmented } from "./ui";
 
-type TSourceFilter = "all" | "direct" | "job-role";
+type TSourceFilter = "all" | "direct" | "team" | "job-role";
 
 type Props = {
   workspaceSlug: string;
-  /** 直接添加 ∪ 经角色；null = 还在加载 */
+  /** 直接添加 ∪ 经团队 ∪ 经角色；null = 还在加载 */
   members: TPermissionGroupMember[] | null;
   /** 直接进组的叫法：工作区权限组「直接添加」，项目里「直接分配」 */
   directLabel?: string;
   /** 工具栏右侧：添加成员按钮 / 到成员页调整的链接 */
   action?: ReactNode;
-  /** 给了才有「操作」列。只有直接进组的人能移出；经角色的要摘角色或解除组与角色的绑定 */
+  /** 给了才有「操作」列。只有直接进组的人能移出；经团队的到团队页调整，经角色的要摘角色或解除组与角色的绑定 */
   onRemove?: (userId: string) => void;
   error?: string | null;
   onRetry?: () => void;
@@ -39,11 +39,15 @@ const GRID_COLUMNS = {
   plain: "grid-cols-[minmax(220px,1.5fr)_104px_minmax(120px,1fr)_minmax(200px,1.5fr)]",
 };
 
-const matchesSource = (member: TPermissionGroupMember, filter: TSourceFilter) =>
-  filter === "all" || (filter === "direct" ? member.is_direct : member.job_role_ids.length > 0);
+const matchesSource = (member: TPermissionGroupMember, filter: TSourceFilter) => {
+  if (filter === "direct") return member.is_direct;
+  if (filter === "team") return (member.teams?.length ?? 0) > 0;
+  if (filter === "job-role") return member.job_role_ids.length > 0;
+  return true;
+};
 
 /**
- * 权限组详情的成员表（工作区、项目两级共用）：组里的人 = 直接进组的 ∪ 挂着组所绑角色的，
+ * 权限组详情的成员表（工作区、项目两级共用）：组里的人 = 直接进组的 ∪ 所在团队绑了这个组的 ∪ 挂着组所绑角色的，
  * 「授权来源」列标明是哪一种；可按来源筛选、搜索、分页。
  */
 export const PermissionGroupMembersTable = observer(function PermissionGroupMembersTable(props: Props) {
@@ -60,6 +64,7 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
 
   const all = members ?? [];
   const directCount = all.filter((member) => member.is_direct).length;
+  const teamCount = all.filter((member) => (member.teams?.length ?? 0) > 0).length;
   const jobRoleCount = all.filter((member) => member.job_role_ids.length > 0).length;
 
   const keyword = query.trim().toLowerCase();
@@ -81,12 +86,13 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <PermissionGroupSearch value={query} onChange={setQuery} placeholder="搜索姓名、邮箱、工号" className="w-72" />
-          {jobRoleCount > 0 && (
+          {(teamCount > 0 || jobRoleCount > 0) && (
             <PermissionGroupSegmented<TSourceFilter>
               items={[
                 { key: "all", label: "全部", count: all.length },
                 { key: "direct", label: directLabel, count: directCount },
-                { key: "job-role", label: "经角色", count: jobRoleCount },
+                ...(teamCount > 0 ? [{ key: "team" as const, label: "经团队", count: teamCount }] : []),
+                ...(jobRoleCount > 0 ? [{ key: "job-role" as const, label: "经角色", count: jobRoleCount }] : []),
               ]}
               value={filter}
               onChange={setFilter}
@@ -140,6 +146,15 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
                         {directLabel}
                       </span>
                     )}
+                    {member.teams?.map((team) => (
+                      <span
+                        key={team.id}
+                        className="inline-flex h-6 max-w-full shrink-0 items-center truncate rounded-md border border-dashed border-subtle-1 px-2 text-12 font-medium text-secondary"
+                        title={`经团队「${team.name}」`}
+                      >
+                        团队 · {team.name}
+                      </span>
+                    ))}
                     {member.job_role_ids.map((jobRoleId) => {
                       const role = jobRoleMap.get(jobRoleId);
                       return role ? (

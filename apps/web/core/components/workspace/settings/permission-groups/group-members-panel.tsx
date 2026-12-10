@@ -28,8 +28,8 @@ type Props = {
 };
 
 /**
- * 工作区权限组 / 数据权限详情的「成员」页签：直接添加的人 ∪ 挂着组所绑角色的人（「授权来源」列标明）。
- * 这里只能增删直接添加的人；经角色的要摘掉角色或解除组与角色的绑定。团队绑定带来的不在这里列（在团队页看）
+ * 工作区权限组 / 数据权限详情的「成员」页签：直接添加的人 ∪ 所在团队绑了这个组的人 ∪ 挂着组所绑角色的人（「授权来源」列标明）。
+ * 这里只能增删直接添加的人；经团队的到团队页调整，经角色的要摘掉角色或解除组与角色的绑定。
  */
 export const PermissionGroupMembersPanel = observer(function PermissionGroupMembersPanel(props: Props) {
   const { workspaceSlug, group, canManage, members, onChanged } = props;

@@ -120,7 +120,7 @@ export const PermissionGroupDetail = observer(function PermissionGroupDetail(pro
     [templateProjects.projects]
   );
   const excludedCount = templateProjects.projects.length - referencingCount;
-  // 组里的人 = 直接添加 ∪ 经角色（挂着组所绑角色的工作区成员）
+  // 组里的人 = 直接添加 ∪ 经团队（所在团队绑了这个组）∪ 经角色（挂着组所绑角色的工作区成员）
   const groupMembers = members.members;
   // 不用 useMemo：成员详情晚于成员 id 到达时要跟着重算（observer 会重渲）
   const departmentCount = countDepartments(
@@ -129,6 +129,7 @@ export const PermissionGroupDetail = observer(function PermissionGroupDetail(pro
   );
   const memberCount = members.isLoading && groupMembers.length === 0 ? (group?.member_count ?? 0) : groupMembers.length;
   const directMemberCount = groupMembers.filter((member) => member.is_direct).length;
+  const teamMemberCount = groupMembers.filter((member) => (member.teams?.length ?? 0) > 0).length;
   const jobRoleMemberCount = groupMembers.filter((member) => member.job_role_ids.length > 0).length;
   const jobRoleCount =
     jobRoles.isLoading && jobRoles.jobRoles.length === 0 ? (group?.job_role_ids?.length ?? 0) : jobRoles.jobRoles.length;
@@ -150,8 +151,14 @@ export const PermissionGroupDetail = observer(function PermissionGroupDetail(pro
       value: memberCount,
       unit: "人",
       sub:
-        jobRoleMemberCount > 0
-          ? `直接添加 ${directMemberCount} · 经角色 ${jobRoleMemberCount}`
+        teamMemberCount > 0 || jobRoleMemberCount > 0
+          ? [
+              `直接添加 ${directMemberCount}`,
+              teamMemberCount > 0 ? `经团队 ${teamMemberCount}` : "",
+              jobRoleMemberCount > 0 ? `经角色 ${jobRoleMemberCount}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : departmentCount > 0
             ? `来自 ${departmentCount} 个部门`
             : undefined,
@@ -221,6 +228,7 @@ export const PermissionGroupDetail = observer(function PermissionGroupDetail(pro
     workspacePermissionCount,
     memberCount,
     directMemberCount,
+    teamMemberCount,
     jobRoleMemberCount,
     jobRoleCount,
     departmentCount,

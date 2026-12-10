@@ -224,7 +224,7 @@ class WorkspaceRolePermissionAPIView(BaseAPIView):
 
 
 def _members_response(role):
-    """``members``：直接添加 ∪ 经角色（带来源）；``member_ids``：直接添加的人，添加成员弹窗用它排除已添加的。"""
+    """``members``：直接添加 ∪ 经团队 ∪ 经角色（带来源）；``member_ids``：直接添加的人，添加成员弹窗用它排除已添加的。"""
     return {
         "member_ids": [str(value) for value in group_member_ids(role)],
         "members": workspace_group_members(role) if role.can_have_members else [],

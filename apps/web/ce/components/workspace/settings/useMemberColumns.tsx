@@ -21,6 +21,7 @@ import {
   MemberActionsColumn,
   NetworkZoneColumn,
   PermissionGroupsColumn,
+  getHeldJobRoleIds,
 } from "@/components/workspace/settings/member-columns";
 import { MemberInlineMultiSelect } from "@/components/workspace/settings/member-inline-select";
 import type { TInlineSelectOption } from "@/components/workspace/settings/member-inline-select";
@@ -99,26 +100,28 @@ export const useMemberColumns = () => {
     }
   };
 
-  /** 某一类权限组的单元格：只改这一类，另一类（及未识别的 id）原样带回；经团队拿到的组勾着不可取消 */
+  /** 某一类权限组的单元格：只改这一类，另一类（及未识别的 id）原样带回；经团队 / 经角色拿到的组勾着不可取消 */
   const renderGroupCell = (rowData: RowData, kind: TAssignablePermissionGroupKind) => {
     const isKind = (id: string) => groupMap.get(id)?.kind === kind;
     const direct = rowData.custom_role_ids ?? [];
     const directOfKind = direct.filter(isKind);
-    const viaTeam = new Set((rowData.group_role_ids ?? []).filter((id) => !direct.includes(id)));
+    const viaTeam = new Set(rowData.group_role_ids ?? []);
     const options: TInlineSelectOption[] = roles
       .filter((group) => group.kind === kind)
-      .map((group) =>
-        viaTeam.has(group.id)
-          ? { id: group.id, label: group.name, locked: true, hint: "经团队" }
-          : { id: group.id, label: group.name }
-      );
+      .map((group) => {
+        if (direct.includes(group.id)) return { id: group.id, label: group.name };
+        if (viaTeam.has(group.id)) return { id: group.id, label: group.name, locked: true, hint: "经团队" };
+        if (getHeldJobRoleIds(group, rowData.job_role_ids).length > 0)
+          return { id: group.id, label: group.name, locked: true, hint: "经角色" };
+        return { id: group.id, label: group.name };
+      });
     return (
       <MemberInlineMultiSelect
         value={directOfKind}
         options={options}
         disabled={!canInlineEdit(rowData)}
         searchPlaceholder={`搜索${PERMISSION_GROUP_KIND_LABELS[kind]}`}
-        display={<PermissionGroupsColumn rowData={rowData} groupMap={groupMap} kind={kind} />}
+        display={<PermissionGroupsColumn rowData={rowData} groupMap={groupMap} jobRoleMap={jobRoleMap} kind={kind} />}
         onSave={(ids) => saveAccess(rowData, { custom_role_ids: [...direct.filter((id) => !isKind(id)), ...ids] })}
       />
     );

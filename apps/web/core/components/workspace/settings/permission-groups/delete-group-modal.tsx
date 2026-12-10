@@ -25,11 +25,11 @@ const describeImpact = (group: IPermissionGroup) => {
         : "目前没有项目引用这个权限组。";
     case "data":
       return group.member_count > 0
-        ? `组内的 ${group.member_count} 名成员会失去这些项目 / 产品的可见范围（通过团队获得的也一并失去）。`
+        ? `组内的 ${group.member_count} 名成员（含经团队、经角色获得的）会失去这些项目 / 产品的可见范围。`
         : "组里目前没有成员。";
     default:
       return group.member_count > 0
-        ? `组里的 ${group.member_count} 名成员将失去这个权限组给的权限（通过团队获得的也一并失去）。`
+        ? `组里的 ${group.member_count} 名成员（含经团队、经角色获得的）将失去这个权限组给的权限。`
         : "组里目前没有成员。";
   }
 };

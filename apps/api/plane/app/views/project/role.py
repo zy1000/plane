@@ -206,7 +206,7 @@ class ProjectRolePermissionAPIView(BaseAPIView):
 
 
 class ProjectRoleMembersAPIView(BaseAPIView):
-    """项目权限组详情的「成员」页签。``members`` = 直接分配 ∪ 经角色（带来源）；``member_ids`` 只有直接分配的。
+    """项目权限组详情的「成员」页签。``members`` = 直接分配 ∪ 经团队 ∪ 经角色（带来源）；``member_ids`` 只有直接分配的。
     标准权限组还没人直接分配时在本项目没有行，但挂着所绑角色的成员照样算在内。"""
 
     @allow_project_member

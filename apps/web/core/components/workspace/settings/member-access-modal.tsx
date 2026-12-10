@@ -10,6 +10,8 @@ import { Button } from "@plane/propel/button";
 import type { IPermissionGroup, IWorkspaceMember, TDataDictionaryItem } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { jobRoleSourceText } from "@/components/project/settings/members/helpers";
+import { getHeldJobRoleIds } from "./member-columns";
 import { PERMISSION_GROUP_KIND_LABELS, splitAssignablePermissionGroups } from "./permission-group-kind";
 import { MemberIdentityCell } from "./permission-groups/member-identity-cell";
 
@@ -31,7 +33,7 @@ type TOption = {
   label: string;
   /** 右侧小字 */
   hint?: string;
-  /** 经团队拿到：已勾、不可改 */
+  /** 经团队 / 经角色拿到：已勾、不可改 */
   locked?: boolean;
 };
 
@@ -74,8 +76,13 @@ function CheckList(props: { options: TOption[]; value: string[]; onChange: (valu
                   onChange(picked.has(option.id) ? value.filter((id) => id !== option.id) : [...value, option.id])
                 }
               />
-              <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {option.hint && <span className="shrink-0 text-11 text-tertiary">{option.hint}</span>}
+              {/* 组名优先显示完整，来源说明占剩余宽度、放不下就截断（悬停看全） */}
+              <span className="min-w-0 shrink truncate">{option.label}</span>
+              {option.hint && (
+                <span className="min-w-[3em] flex-1 truncate text-right text-11 text-tertiary" title={option.hint}>
+                  {option.hint}
+                </span>
+              )}
             </label>
           ))
         )}
@@ -86,7 +93,8 @@ function CheckList(props: { options: TOption[]; value: string[]; onChange: (valu
 
 /**
  * 编辑成员（成员表「编辑」）：角色（找人用；绑了该角色的权限组同时生效）+ 工作区权限组（能做什么）+ 数据权限（能看哪些项目 / 产品）。
- * 两类组勾选的并集提交成一个 custom_role_ids；经团队拿到的组在对应清单里灰显，要改去团队页。
+ * 两类组勾选的并集提交成一个 custom_role_ids；经团队拿到的组在对应清单里灰显，要改去团队页；
+ * 经角色拿到的组同样灰显，跟着上面「角色」清单里当前勾的走（勾上角色，绑了它的组立刻显示为已获得）。
  */
 export function MemberAccessModal(props: Props) {
   const { member, jobRoles, groups, teamGroups, onClose, onSubmit } = props;
@@ -101,15 +109,24 @@ export function MemberAccessModal(props: Props) {
   }, [member]);
 
   const jobRoleOptions = useMemo(() => jobRoles.map((item) => ({ id: item.id, label: item.label })), [jobRoles]);
+  const jobRoleMap = useMemo(() => new Map(jobRoles.map((item) => [item.id, item])), [jobRoles]);
   const groupOptions = useMemo(() => {
+    const direct = new Set(value.custom_role_ids);
     const toOption = (group: IPermissionGroup): TOption => {
-      if (!teamGroups.has(group.id)) return { id: group.id, label: group.name };
-      const teamName = teamGroups.get(group.id);
-      return { id: group.id, label: group.name, locked: true, hint: teamName ? `经团队「${teamName}」` : "经团队" };
+      const sources: string[] = [];
+      if (teamGroups.has(group.id)) {
+        const teamName = teamGroups.get(group.id);
+        sources.push(teamName ? `经团队「${teamName}」` : "经团队");
+      }
+      // 已直接勾选的组保持可改；没直接勾、但绑了当前所选角色的组算经角色获得
+      const jobRoleIds = direct.has(group.id) ? [] : getHeldJobRoleIds(group, value.job_role_ids);
+      if (jobRoleIds.length > 0) sources.push(jobRoleSourceText(jobRoleIds, jobRoleMap));
+      if (sources.length === 0) return { id: group.id, label: group.name };
+      return { id: group.id, label: group.name, locked: true, hint: sources.join("、") };
     };
     const byKind = splitAssignablePermissionGroups(groups);
     return { workspace: byKind.workspace.map(toOption), data: byKind.data.map(toOption) };
-  }, [groups, teamGroups]);
+  }, [groups, teamGroups, jobRoleMap, value.job_role_ids, value.custom_role_ids]);
 
   const handleSubmit = async () => {
     setIsSubmitting(true);

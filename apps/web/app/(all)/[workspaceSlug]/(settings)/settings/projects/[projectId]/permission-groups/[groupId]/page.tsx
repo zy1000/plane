@@ -77,8 +77,9 @@ function ProjectPermissionGroupDetailPage({ params }: Route.ComponentProps) {
     (members ?? []).map((member) => member.id),
     getUserDetails
   );
-  // 组里的人 = 直接分配 ∪ 经角色（本项目里挂着组所绑角色的成员）
+  // 组里的人 = 直接分配 ∪ 经团队（项目里把组授给了团队，团队里的项目成员）∪ 经角色（本项目里挂着组所绑角色的成员）
   const directMemberCount = (members ?? []).filter((member) => member.is_direct).length;
+  const teamMemberCount = (members ?? []).filter((member) => (member.teams?.length ?? 0) > 0).length;
   const jobRoleMemberCount = (members ?? []).filter((member) => member.job_role_ids.length > 0).length;
   const jobRoleCount =
     jobRoles.isLoading && jobRoles.jobRoles.length === 0 ? (group?.job_role_ids?.length ?? 0) : jobRoles.jobRoles.length;
@@ -96,8 +97,14 @@ function ProjectPermissionGroupDetailPage({ params }: Route.ComponentProps) {
       value: members?.length ?? group?.member_count ?? 0,
       unit: "人",
       sub:
-        jobRoleMemberCount > 0
-          ? `直接分配 ${directMemberCount} · 经角色 ${jobRoleMemberCount}`
+        teamMemberCount > 0 || jobRoleMemberCount > 0
+          ? [
+              `直接分配 ${directMemberCount}`,
+              teamMemberCount > 0 ? `经团队 ${teamMemberCount}` : "",
+              jobRoleMemberCount > 0 ? `经角色 ${jobRoleMemberCount}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : departmentCount > 0
             ? `来自 ${departmentCount} 个部门`
             : undefined,

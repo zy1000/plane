@@ -12,6 +12,8 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { IPermissionGroup, IWorkspaceMember, TNetworkZone } from "@plane/types";
 import { AlertModalCore, CustomSelect } from "@plane/ui";
 import { cn } from "@plane/utils";
+// components
+import { jobRoleSourceText } from "@/components/project/settings/members/helpers";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 // local imports
@@ -23,16 +25,21 @@ export type RowData = IWorkspaceMember;
 
 const CHIP = "inline-flex h-5 max-w-full items-center truncate rounded border px-1.5 text-12";
 
+/** 他挂着的角色里，这个组绑了哪几个（组绑了角色，挂着角色的人自动在组里） */
+export const getHeldJobRoleIds = (group: IPermissionGroup, memberJobRoleIds: string[] | undefined) =>
+  (group.job_role_ids ?? []).filter((id) => memberJobRoleIds?.includes(id));
+
 /**
  * 权限组列：按 kind 各一列（工作区权限组 / 数据权限），只列该类的组。
- * 直绑的组实底 chip（两类两种底色）+ 团队带来的组（虚线框，悬停看来源）。
+ * 直绑的组实底 chip（两类两种底色）+ 经团队 / 经角色带来的组（虚线框，悬停看授权来源）。
  */
 export const PermissionGroupsColumn = observer(function PermissionGroupsColumn(props: {
   rowData: RowData;
   groupMap: Map<string, IPermissionGroup>;
+  jobRoleMap: Map<string, { label: string }>;
   kind: TAssignablePermissionGroupKind;
 }) {
-  const { rowData, groupMap, kind } = props;
+  const { rowData, groupMap, jobRoleMap, kind } = props;
   // 停用状态只在第一列（工作区权限组）标一次
   if (rowData.is_active === false)
     return kind === "workspace" ? <span className="text-13 text-placeholder">已停用</span> : null;
@@ -40,8 +47,18 @@ export const PermissionGroupsColumn = observer(function PermissionGroupsColumn(p
     ids.map((id) => groupMap.get(id)).filter((group): group is IPermissionGroup => !!group && group.kind === kind);
   const direct = pick(rowData.custom_role_ids ?? []);
   const directIds = new Set(direct.map((group) => group.id));
-  const viaTeam = pick((rowData.group_role_ids ?? []).filter((id) => !directIds.has(id)));
-  const names = [...direct.map((group) => group.name), ...viaTeam.map((group) => group.name)];
+  const teamGroupIds = new Set(rowData.group_role_ids ?? []);
+  // 没直绑、经团队或经角色拿到的组，各带一句授权来源
+  const inherited = [...groupMap.values()].flatMap((group) => {
+    if (group.kind !== kind || directIds.has(group.id)) return [];
+    const jobRoleIds = getHeldJobRoleIds(group, rowData.job_role_ids);
+    const sources = [
+      teamGroupIds.has(group.id) ? "经团队" : "",
+      jobRoleIds.length > 0 ? jobRoleSourceText(jobRoleIds, jobRoleMap) : "",
+    ].filter(Boolean);
+    return sources.length > 0 ? [{ group, source: sources.join("、") }] : [];
+  });
+  const names = [...direct.map((group) => group.name), ...inherited.map(({ group }) => group.name)];
 
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1" title={names.join("、")}>
@@ -51,11 +68,11 @@ export const PermissionGroupsColumn = observer(function PermissionGroupsColumn(p
           {group.name}
         </span>
       ))}
-      {viaTeam.map((group) => (
+      {inherited.map(({ group, source }) => (
         <span
           key={group.id}
           className={cn(CHIP, "border-dashed border-subtle-1 text-tertiary")}
-          title={`通过团队获得：${group.name}`}
+          title={`${source}获得：${group.name}`}
         >
           {group.name}
         </span>

@@ -14,10 +14,12 @@
 from collections import defaultdict
 
 from plane.db.models import (
+    ProjectGroupRole,
     ProjectMemberJobRole,
     ProjectMemberRole,
     ProjectRole,
     ProjectRoleJobRole,
+    WorkspaceGroupMember,
     WorkspaceMemberJobRole,
     WorkspaceMemberRole,
     WorkspaceRole,
@@ -138,21 +140,32 @@ def workspace_job_role_user_ids(workspace_id, role_ids) -> set:
 
 
 # ---------------------------------------------------------------------------
-# 组的成员 = 直接添加 ∪ 经角色
+# 组的成员 = 直接添加 ∪ 经团队 ∪ 经角色
 # ---------------------------------------------------------------------------
 
 
-def merge_members(direct_user_ids, job_role_ids, holders) -> list:
-    """[{"id": 用户 id, "is_direct", "job_role_ids"}]：直接添加的在前，各自保持原顺序；一个人只出现一次。
-    ``holders`` 是 {角色 id: [用户 id]}。"""
+def merge_members(direct_user_ids, job_role_ids, holders, team_members=()) -> list:
+    """[{"id": 用户 id, "is_direct", "teams", "job_role_ids"}]：直接添加的在前，然后经团队、经角色，各自保持原顺序；
+    一个人只出现一次。``holders`` 是 {角色 id: [用户 id]}；``team_members`` 是 [(团队 id, 团队名, 用户 id)]
+    （工作区权限组 / 数据权限：绑了组的团队；项目里的组：项目里授给了哪些团队，见 ``project_team_members``）。"""
     members = {}
+
+    def entry(user_id, is_direct=False):
+        return members.setdefault(
+            str(user_id), {"id": str(user_id), "is_direct": is_direct, "teams": [], "job_role_ids": []}
+        )
+
     for user_id in direct_user_ids:
-        members.setdefault(str(user_id), {"id": str(user_id), "is_direct": True, "job_role_ids": []})
+        entry(user_id, is_direct=True)
+    for team_id, team_name, user_id in team_members:
+        teams = entry(user_id)["teams"]
+        if all(team["id"] != str(team_id) for team in teams):
+            teams.append({"id": str(team_id), "name": team_name})
     for job_role_id in job_role_ids:
         for user_id in holders.get(job_role_id, ()):
-            entry = members.setdefault(str(user_id), {"id": str(user_id), "is_direct": False, "job_role_ids": []})
-            if str(job_role_id) not in entry["job_role_ids"]:
-                entry["job_role_ids"].append(str(job_role_id))
+            held = entry(user_id)["job_role_ids"]
+            if str(job_role_id) not in held:
+                held.append(str(job_role_id))
     return list(members.values())
 
 
@@ -170,11 +183,49 @@ def workspace_group_members(role) -> list:
             job_role_id: [user_id for _, user_id in pairs]
             for job_role_id, pairs in workspace_job_role_holders(role.workspace_id, job_role_ids).items()
         }
-    return merge_members(direct, job_role_ids, holders)
+    # 经团队：绑了这个组的团队里的活跃成员
+    team_members = (
+        WorkspaceGroupMember.objects.filter(
+            group__deleted_at__isnull=True,
+            group__group_roles__role=role,
+            group__group_roles__deleted_at__isnull=True,
+            member__is_active=True,
+            member__deleted_at__isnull=True,
+        )
+        .order_by("group__name", "created_at")
+        .values_list("group_id", "group__name", "member__member_id")
+    )
+    return merge_members(direct, job_role_ids, holders, team_members)
+
+
+def project_team_members(project_id, role_ids=None) -> dict:
+    """{项目权限组行 id: [(团队 id, 团队名, 用户 id)]}：项目里把组授给了团队，团队里同时是本项目活跃成员的人
+    （团队授权只对项目成员生效，不会把人拉进项目）。"""
+    queryset = ProjectGroupRole.objects.filter(
+        project_id=project_id,
+        group__deleted_at__isnull=True,
+        group__group_members__deleted_at__isnull=True,
+        group__group_members__member__is_active=True,
+        group__group_members__member__deleted_at__isnull=True,
+        # 与上面同一个 filter()：走同一条成员关联，保证「团队里的这个人」就是「项目里的这个人」
+        group__group_members__member__member__member_project__project_id=project_id,
+        group__group_members__member__member__member_project__is_active=True,
+        group__group_members__member__member__member_project__deleted_at__isnull=True,
+    )
+    if role_ids is not None:
+        queryset = queryset.filter(role_id__in=list(role_ids))
+    result = defaultdict(list)
+    for role_id, team_id, team_name, user_id in (
+        queryset.order_by("group__name", "created_at")
+        .values_list("role_id", "group_id", "group__name", "group__group_members__member__member_id")
+        .distinct()
+    ):
+        result[role_id].append((team_id, team_name, user_id))
+    return result
 
 
 def project_group_members(project, row, template) -> list:
-    """项目权限组详情「成员」页签。``row`` 是项目里的行（标准权限组还没人直接分配时为 None），
+    """项目权限组详情「成员」页签：直接分配 ∪ 经团队 ∪ 经角色。``row`` 是项目里的行（标准权限组还没人直接分配时为 None），
     ``template`` 非空 = 标准权限组，角色跟模板走。"""
     direct = (
         ProjectMemberRole.objects.filter(role=row, member__is_active=True, member__deleted_at__isnull=True)
@@ -186,7 +237,8 @@ def project_group_members(project, row, template) -> list:
     source = template if template is not None else row
     job_role_ids = list(_links(source).order_by("created_at").values_list("job_role_id", flat=True)) if source else []
     holders = project_job_role_holders(project.id, job_role_ids) if job_role_ids else {}
-    return merge_members(direct, job_role_ids, holders)
+    team_members = project_team_members(project.id, [row.id]).get(row.id, ()) if row is not None else ()
+    return merge_members(direct, job_role_ids, holders, team_members)
 
 
 # ---------------------------------------------------------------------------
