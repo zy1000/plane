@@ -15,17 +15,9 @@ import { Tooltip } from "@plane/propel/tooltip";
 import type { TProduct } from "@plane/types";
 import { ContentWrapper, ERowVariant, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageHead } from "@/components/core/page-title";
-import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
-import {
-  DateCell,
-  EmptyCell,
-  NAME_COLUMN_MIN_WIDTH,
-  TABLE_HEADER_CELL_CLASS,
-  TABLE_STICKY_CELL_CLASS,
-  TextCell,
-  UserCell,
-} from "@/components/project/table/columns";
+import { TABLE_HEADER_CELL_CLASS, TABLE_STICKY_CELL_CLASS } from "@/components/project/table/columns";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { useUserPermissions } from "@/hooks/store/user";
 import { DeleteProductModal } from "./delete-modal";
@@ -35,17 +27,24 @@ import { productMatchesConditions } from "./filters/match-product";
 import { ProductKindIcon } from "./sets/product-set-tree";
 import { useProductListFiltering } from "./filters/use-product-list-filter";
 import { hasProductPermission } from "./permissions";
+import {
+  PRODUCT_ACTIONS_MIN_WIDTH,
+  PRODUCT_COLUMN_MIN_WIDTH,
+  PRODUCT_COLUMNS,
+  PRODUCT_DEFAULT_WIDTHS,
+  PRODUCT_NAME_KEY,
+  PRODUCT_NAME_MIN_WIDTH,
+} from "./product-list-columns";
 
-/** 名称列之后各列宽度：代号 / 编号 / 产品模板 / 阶段 / 状态 / 负责人 / 更新时间 / 操作（4 个图标按钮），与项目列表同档 */
-const PRODUCT_COLUMN_WIDTHS = [140, 168, 112, 120, 112, 112, 140, 112, 160];
-const PRODUCT_TABLE_MIN_WIDTH = NAME_COLUMN_MIN_WIDTH + PRODUCT_COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0);
-
-const ProductDictionaryCell = ({ item }: { item: TProduct["stage_detail"] }) =>
-  item ? (
-    <DictionaryValueTag label={item.label} color={resolveDictionaryItemColor(item)} className="text-xs" />
-  ) : (
-    <EmptyCell />
-  );
+/** 列之间的竖线（表头 + 表体，与行分隔线同色，同产品集页签），操作列在最右不画 */
+const COL_DIVIDER = "border-r border-subtle";
+/**
+ * 左固定的名称列：折叠边框模型下 border 不跟着 sticky 走，横向滚动时竖线会留在原地，
+ * 改用内阴影画在格子自己身上
+ */
+const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
+/** 可拖宽的表头格：右缘热区靠 relative + group/header 定位和显示悬停线 */
+const RESIZABLE_TH = `${TABLE_HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
 
 export const ProductsRoot = observer(function ProductsRoot() {
   const { workspaceSlug } = useParams();
@@ -60,6 +59,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
     fetchProducts,
     openProductModal,
     setProductToDelete,
+    productDisplay,
   } = useProductsContext();
   // 产品集也是产品对象：进过它的详情页后会留在 context 的 products 里，产品列表不列
   const products = useMemo(() => allProducts.filter((product) => !product.is_set), [allProducts]);
@@ -85,6 +85,14 @@ export const ProductsRoot = observer(function ProductsRoot() {
     [normalizedSearch, products, conditions, currentUserId]
   );
   const hasActiveQuery = Boolean(normalizedSearch) || hasConditions;
+
+  // 名称、操作两列常驻，中间的列按「显示属性」开关；拖过的列宽按工作区记在本地
+  const visibleColumns = PRODUCT_COLUMNS.filter((column) => productDisplay.displayProperties[column.key]);
+  const { widthOf, setWidth } = useColumnWidths(PRODUCT_DEFAULT_WIDTHS, `products-column-widths:v1:${slug}`);
+  const tableMinWidth =
+    widthOf(PRODUCT_NAME_KEY) +
+    PRODUCT_ACTIONS_MIN_WIDTH +
+    visibleColumns.reduce((sum, column) => sum + widthOf(column.key), 0);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -166,26 +174,36 @@ export const ProductsRoot = observer(function ProductsRoot() {
             <div className="m-0 flex h-full w-full flex-col overflow-hidden rounded border border-subtle bg-surface-1">
               <div className="vertical-scrollbar horizontal-scrollbar scrollbar-lg min-h-0 flex-1 overflow-auto">
                 {/* 样式与项目列表（project/table-list.tsx）一致：吸顶表头、行分隔线、名称列左固定 */}
-                <table className="w-full table-fixed text-sm" style={{ minWidth: PRODUCT_TABLE_MIN_WIDTH }}>
+                <table className="w-full table-fixed text-sm" style={{ minWidth: tableMinWidth }}>
                   <colgroup>
-                    <col />
-                    {PRODUCT_COLUMN_WIDTHS.map((width, index) => (
-                      <col key={index} style={{ width }} />
+                    <col style={{ width: widthOf(PRODUCT_NAME_KEY) }} />
+                    {visibleColumns.map((column) => (
+                      <col key={column.key} style={{ width: widthOf(column.key) }} />
                     ))}
+                    {/* 操作列不定宽：吃掉剩余宽度 */}
+                    <col />
                   </colgroup>
                   <thead className="sticky top-0 z-[2] border-b border-subtle bg-layer-1">
                     <tr>
-                      <th className={cn(TABLE_HEADER_CELL_CLASS, TABLE_STICKY_CELL_CLASS, "bg-layer-1")}>
+                      {/* sticky 本身就是定位元素，拖宽热区以它为参照，不能再加 relative */}
+                      <th
+                        className={`${TABLE_HEADER_CELL_CLASS} ${TABLE_STICKY_CELL_CLASS} ${STICKY_COL_DIVIDER} group/header truncate bg-layer-1`}
+                      >
                         {t("workspace_products.fields.name")}
+                        <ColumnResizeHandle
+                          minWidth={PRODUCT_NAME_MIN_WIDTH}
+                          onResize={(width) => setWidth(PRODUCT_NAME_KEY, width)}
+                        />
                       </th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.short_name")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.code")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.identifier")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.product_template.label")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.stage")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.status")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.owner")}</th>
-                      <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.updated_at")}</th>
+                      {visibleColumns.map((column) => (
+                        <th key={column.key} className={RESIZABLE_TH}>
+                          {t(column.label)}
+                          <ColumnResizeHandle
+                            minWidth={PRODUCT_COLUMN_MIN_WIDTH}
+                            onResize={(width) => setWidth(column.key, width)}
+                          />
+                        </th>
+                      ))}
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.actions")}</th>
                     </tr>
                   </thead>
@@ -198,7 +216,11 @@ export const ProductsRoot = observer(function ProductsRoot() {
                       return (
                         <tr key={product.id} className="group border-b border-subtle hover:bg-layer-1-hover">
                           <td
-                            className={cn(TABLE_STICKY_CELL_CLASS, "bg-surface-1 px-4 py-3 group-hover:bg-layer-1-hover")}
+                            className={cn(
+                              TABLE_STICKY_CELL_CLASS,
+                              STICKY_COL_DIVIDER,
+                              "bg-surface-1 px-4 py-3 group-hover:bg-layer-1-hover"
+                            )}
                           >
                             <Link
                               to={`/${slug}/products/${product.id}/overview`}
@@ -209,30 +231,11 @@ export const ProductsRoot = observer(function ProductsRoot() {
                               <p className="min-w-0 truncate text-sm font-medium text-primary">{product.name}</p>
                             </Link>
                           </td>
-                          <td className="px-4 py-3">
-                            <TextCell value={product.short_name} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <TextCell value={product.code} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <TextCell value={product.identifier} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <TextCell value={product.product_template_detail?.name} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <ProductDictionaryCell item={product.stage_detail} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <ProductDictionaryCell item={product.status_detail} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <UserCell user={product.owner_detail} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <DateCell value={product.updated_at} />
-                          </td>
+                          {visibleColumns.map((column) => (
+                            <td key={column.key} className={`truncate px-4 py-3 ${COL_DIVIDER}`}>
+                              {column.render(product)}
+                            </td>
+                          ))}
                           <td className="px-4 py-3">
                             <div className="flex items-center justify-start gap-2">
                               <Tooltip

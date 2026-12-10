@@ -11,6 +11,9 @@ import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useProductsContext } from "./context";
+import { ListDisplayDropdown } from "./list-display-dropdown";
+import { PRODUCT_COLUMNS } from "./product-list-columns";
+import { PRODUCT_SET_COLUMNS } from "./sets/product-set-columns";
 import { useIsProductSetsTab } from "./sets/use-products-list-tab";
 
 function ListTab(props: { to: string; label: string; count: number; isActive: boolean; onClick: () => void }) {
@@ -35,8 +38,17 @@ export const ProductsHeader = observer(function ProductsHeader() {
   const { workspaceSlug } = useParams();
   const { t } = useTranslation();
   const { allowWorkspacePermissionKeys } = useUserPermissions();
-  const { products, sets, searchQuery, setSearchQuery, filter, openProductModal, openProductSetModal } =
-    useProductsContext();
+  const {
+    products,
+    sets,
+    searchQuery,
+    setSearchQuery,
+    filter,
+    productDisplay,
+    productSetDisplay,
+    openProductModal,
+    openProductSetModal,
+  } = useProductsContext();
   const isSetsTab = useIsProductSetsTab();
   const slug = workspaceSlug?.toString() ?? "";
   const canCreate = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], slug);
@@ -90,11 +102,16 @@ export const ProductsHeader = observer(function ProductsHeader() {
             className="focus:border-accent-primary h-8 w-full rounded-md border border-subtle bg-surface-1 pr-2 pl-8 text-12 text-primary outline-none placeholder:text-placeholder"
           />
         </label>
-        {!isSetsTab && (
-          <div className="hidden items-center md:flex">
-            <FiltersToggle filter={filter} enableQuickAddFilter={false} />
-          </div>
-        )}
+        <div className="hidden items-center gap-2 md:flex">
+          {isSetsTab ? (
+            <ListDisplayDropdown columns={PRODUCT_SET_COLUMNS} display={productSetDisplay} />
+          ) : (
+            <>
+              <FiltersToggle filter={filter} enableQuickAddFilter={false} />
+              <ListDisplayDropdown columns={PRODUCT_COLUMNS} display={productDisplay} />
+            </>
+          )}
+        </div>
         {canCreate &&
           (isSetsTab ? (
             <Button variant="primary" size="lg" onClick={() => openProductSetModal()}>

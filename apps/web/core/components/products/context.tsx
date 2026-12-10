@@ -4,6 +4,12 @@ import { useProductSets } from "@/hooks/store/use-product-sets";
 import { useProducts } from "@/hooks/store/use-products";
 import type { TProductRichFilter } from "./filters/use-product-list-filter";
 import { useProductListFilterInstance } from "./filters/use-product-list-filter";
+import { DEFAULT_PRODUCT_DISPLAY_PROPERTIES } from "./product-list-columns";
+import type { TProductColumnKey } from "./product-list-columns";
+import { DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES } from "./sets/product-set-columns";
+import type { TProductSetColumnKey } from "./sets/product-set-columns";
+import { useListDisplayProperties } from "./use-list-display-properties";
+import type { TListDisplay } from "./use-list-display-properties";
 
 export type TProductModalMode = "view" | "create" | "edit";
 
@@ -30,6 +36,9 @@ type TProductsContext = ReturnType<typeof useProducts> & {
   setSearchQuery: (value: string) => void;
   /** 列表页的富筛选实例（页头漏斗 + 筛选行共用），属性配置由列表页根注册 */
   filter: TProductRichFilter;
+  /** 两个页签各自的「显示属性」（页头下拉 + 表格共用），按工作区记在本地 */
+  productDisplay: TListDisplay<TProductColumnKey>;
+  productSetDisplay: TListDisplay<TProductSetColumnKey>;
   modal: TProductModalState;
   productToDelete: TProduct | null;
   openProductModal: (mode: TProductModalMode, product?: TProduct) => void;
@@ -45,6 +54,15 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
   const sets = useProductSets(workspaceSlug);
   const [productSetModal, setProductSetModal] = useState<TProductSetModalState>({ isOpen: false, productSet: null });
   const filter = useProductListFilterInstance(workspaceSlug);
+  const productDisplay = useListDisplayProperties(
+    `products-display:v1:${workspaceSlug}`,
+    DEFAULT_PRODUCT_DISPLAY_PROPERTIES
+  );
+  // v2：默认值改过（最后修改人改为默认不显示）
+  const productSetDisplay = useListDisplayProperties(
+    `product-sets-display:v2:${workspaceSlug}`,
+    DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [modal, setModal] = useState<TProductModalState>({
     isOpen: false,
@@ -91,13 +109,15 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
       searchQuery,
       setSearchQuery,
       filter,
+      productDisplay,
+      productSetDisplay,
       modal,
       productToDelete,
       openProductModal,
       closeProductModal,
       setProductToDelete,
     }),
-    [filter, modal, productSetModal, productToDelete, products, searchQuery, sets, workspaceSlug]
+    [filter, modal, productDisplay, productSetDisplay, productSetModal, productToDelete, products, searchQuery, sets, workspaceSlug]
   );
 
   return <ProductsContext.Provider value={value}>{children}</ProductsContext.Provider>;
