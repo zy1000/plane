@@ -4,20 +4,16 @@
  * See the LICENSE file for details.
  */
 
-import { uniq, unset, set, update, sortBy } from "lodash-es";
+import { uniq, unset, set, sortBy } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // plane imports
-import type {
-  IProjectBulkAddFormData,
-  IProjectUserPropertiesResponse,
-  IUserLite,
-  TProjectMembership,
-} from "@plane/types";
+import type { IProjectUserPropertiesResponse, IUserLite, TProjectMembership } from "@plane/types";
 // plane web imports
 import type { RootStore } from "@/plane-web/store/root.store";
 // services
 import { ProjectMemberService, ProjectService } from "@/services/project";
+import type { TProjectBulkAddPayload } from "@/services/project/project-member.service";
 // store
 import type { IProjectStore } from "@/store/project/project.store";
 import type { IRouterStore } from "@/store/router.store";
@@ -71,7 +67,7 @@ export interface IBaseProjectMemberStore {
   bulkAddMembersToProject: (
     workspaceSlug: string,
     projectId: string,
-    data: IProjectBulkAddFormData
+    data: TProjectBulkAddPayload
   ) => Promise<TProjectMembership[]>;
   // crud actions
   /** 整份替换成员的权限组（custom_role_ids）和 / 或角色（job_role_ids），没传的不动 */
@@ -293,19 +289,18 @@ export abstract class BaseProjectMemberStore implements IBaseProjectMemberStore 
    * @param data
    * @returns Promise<TProjectMembership[]>
    */
-  bulkAddMembersToProject = async (workspaceSlug: string, projectId: string, data: IProjectBulkAddFormData) =>
+  bulkAddMembersToProject = async (workspaceSlug: string, projectId: string, data: TProjectBulkAddPayload) =>
     await this.projectMemberService.bulkAddMembersToProject(workspaceSlug, projectId, data).then((response) => {
       runInAction(() => {
         response.forEach((member) => {
           set(this.projectMemberMap, [projectId, member.member], member);
         });
+        const project = this.projectRoot.projectMap?.[projectId];
+        if (project && response.length > 0) {
+          const existing = Array.isArray(project.members) ? project.members : [];
+          project.members = uniq([...existing, ...response.map((m) => m.member)]);
+        }
       });
-      update(this.projectRoot.projectMap, [projectId, "members"], (memberIds) =>
-        uniq([...memberIds, ...data.members.map((m) => m.member_id)])
-      );
-      this.projectRoot.projectMap[projectId].members = this.projectRoot.projectMap?.[projectId]?.members?.concat(
-        data.members.map((m) => m.member_id)
-      );
 
       return response;
     });

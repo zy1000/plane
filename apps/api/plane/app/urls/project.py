@@ -22,7 +22,12 @@ from plane.app.views import (
     ProjectMemberPreferenceEndpoint,
     ProjectMemberCustomRolesAPIView,
 )
-from plane.app.views.project.member import ProjectMemberBulkJobRolesAPIView, ProjectMyPermissionKeysAPIView
+from plane.app.views.project.member import (
+    ProjectMemberBulkJobRolesAPIView,
+    ProjectMemberImportTemplateAPIView,
+    ProjectMemberImportValidateAPIView,
+    ProjectMyPermissionKeysAPIView,
+)
 from plane.app.views.project.announcement import AnnouncementAPIView
 from plane.app.views.project.base import ProjectAPI
 from plane.app.views.project.pms import PmsSyncAPIView, ProjectPmsInfoAPIView, ProjectPmsInfoDetailAPIView
@@ -112,6 +117,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/members/job-roles/",
         ProjectMemberBulkJobRolesAPIView.as_view(),
         name="project-member-bulk-job-roles",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/members/import/template/",
+        ProjectMemberImportTemplateAPIView.as_view(),
+        name="project-member-import-template",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/members/import/validate/",
+        ProjectMemberImportValidateAPIView.as_view(),
+        name="project-member-import-validate",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/members/<uuid:pk>/custom-roles/",

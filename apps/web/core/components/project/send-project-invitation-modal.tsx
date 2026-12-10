@@ -23,6 +23,7 @@ import {
   jobRoleSourceText,
 } from "@/components/project/settings/members/helpers";
 import type { TJobRoleGroup } from "@/components/project/settings/members/helpers";
+import { MemberFileImport } from "@/components/project/settings/members/file-import";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectGroups } from "@/hooks/store/use-project-groups";
@@ -149,7 +150,7 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
   workspaceSlug,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<"form" | "team-picker">("form");
+  const [view, setView] = useState<"form" | "team-picker" | "file-import">("form");
   const [memberIds, setMemberIds] = useState<string[]>([]);
   /** 只记手动改过的人；没改过的显示他的工作区角色 */
   const [jobRoleOverrides, setJobRoleOverrides] = useState<Record<string, string[]>>({});
@@ -162,7 +163,7 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
     workspace: { workspaceMemberIds, getWorkspaceMemberDetails },
   } = useMember();
   const { roles: groups, fetchRoles } = useProjectRoles(workspaceSlug, projectId);
-  const { jobRoles, jobRoleMap } = useJobRoles(workspaceSlug);
+  const { jobRoles, jobRoleMap, isColored } = useJobRoles(workspaceSlug);
   const {
     groups: teams,
     isLoading: isTeamsLoading,
@@ -189,11 +190,24 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
     return (getWorkspaceMemberDetails(memberId)?.job_role_ids ?? []).filter((id) => available.has(id));
   };
 
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
     void fetchRoles();
     void fetchTeams();
   }, [fetchRoles, fetchTeams, isOpen]);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    },
+    []
+  );
 
   const reset = () => {
     setMemberIds([]);
@@ -205,7 +219,11 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
 
   const handleClose = () => {
     onClose();
-    setTimeout(reset, 300);
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      reset();
+    }, 300);
   };
 
   const handleSubmit = async () => {
@@ -235,9 +253,9 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
   return (
     <ModalCore
       isOpen={isOpen}
-      handleClose={handleClose}
+      handleClose={view === "file-import" || isSubmitting ? undefined : handleClose}
       position={EModalPosition.TOP}
-      width={view === "team-picker" ? EModalWidth.XXXXL : EModalWidth.XXXL}
+      width={view === "form" ? EModalWidth.XXXL : EModalWidth.XXXXL}
     >
       {view === "team-picker" ? (
         <TeamMemberPicker
@@ -255,17 +273,40 @@ export const SendProjectInvitationModal = observer(function SendProjectInvitatio
             setView("form");
           }}
         />
+      ) : view === "file-import" ? (
+        <MemberFileImport
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          groups={groups}
+          jobRoleMap={jobRoleMap}
+          isJobRoleColored={isColored}
+          onBack={() => setView("form")}
+          onImported={() => {
+            onSuccess?.();
+            handleClose();
+          }}
+        />
       ) : (
         <div ref={containerRef} className="flex flex-col">
           <div className="flex items-center justify-between gap-4 border-b border-subtle px-6 py-4">
             <h3 className="text-16 font-medium text-primary">添加成员</h3>
-            <button
-              type="button"
-              className="text-13 text-accent-primary hover:underline"
-              onClick={() => setView("team-picker")}
-            >
-              从团队导入
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                className="text-13 text-accent-primary hover:underline"
+                onClick={() => setView("file-import")}
+              >
+                从文件导入
+              </button>
+              <span className="h-3.5 w-px bg-layer-3" aria-hidden />
+              <button
+                type="button"
+                className="text-13 text-accent-primary hover:underline"
+                onClick={() => setView("team-picker")}
+              >
+                从团队导入
+              </button>
+            </div>
           </div>
           <div className="flex flex-col gap-5 px-6 py-5">
             <div>

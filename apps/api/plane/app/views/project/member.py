@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 # Third Party imports
+from django.http import FileResponse
 from rest_framework.response import Response
 from rest_framework import serializers as drf_serializers
 from rest_framework import status
@@ -27,10 +28,15 @@ from plane.utils.job_role import (
     set_member_job_roles,
     validate_job_role_ids,
 )
-from plane.utils.permission_groups import PermissionGroupError, resolve_project_group_ids
+from plane.utils.permission_groups import (
+    PermissionGroupError,
+    resolve_project_group_id_map,
+    resolve_project_group_ids,
+)
 from plane.utils.project.member import copy_workspace_job_roles
+from plane.utils.project import member_import as member_import_excel
 
-from plane.db.models import Project, ProjectMember, ProjectUserProperty, WorkspaceMember
+from plane.db.models import Project, ProjectMember, ProjectMemberJobRole, ProjectUserProperty, WorkspaceMember
 from plane.db.models.project import ProjectMemberRole
 from plane.bgtasks.project_add_user_email_task import project_add_user_email
 from plane.utils.host import base_host
@@ -54,6 +60,78 @@ def _member_list_context(project_members):
         "role_sources_by_member_id": build_project_member_role_sources(project_members),
         "job_role_ids_by_member_id": member_job_role_map([pm.id for pm in project_members], project=True),
     }
+
+
+def _bulk_set_member_groups(project, project_members, group_ids_by_member, actor):
+    """批量整份替换一批项目成员的权限组（避免大批量导入时的逐人 N+1 查询）。"""
+    if not project_members:
+        return
+    pm_list = list(project_members.values())
+    wanted_by_pm_id = {
+        pm.id: {str(value) for value in group_ids_by_member.get(member_id, [])}
+        for member_id, pm in project_members.items()
+    }
+    existing_pairs = set()
+    delete_pks = []
+    for link_pk, pm_id, role_id in ProjectMemberRole.objects.filter(member__in=pm_list).values_list(
+        "pk", "member_id", "role_id"
+    ):
+        role_id_str = str(role_id)
+        if role_id_str not in wanted_by_pm_id.get(pm_id, set()):
+            delete_pks.append(link_pk)
+        else:
+            existing_pairs.add((pm_id, role_id_str))
+    if delete_pks:
+        ProjectMemberRole.objects.filter(pk__in=delete_pks).delete(soft=False)
+    to_create = [
+        ProjectMemberRole(
+            member=pm,
+            role_id=role_id,
+            project=project,
+            workspace_id=project.workspace_id,
+            created_by=actor,
+            updated_by=actor,
+        )
+        for pm in pm_list
+        for role_id in wanted_by_pm_id[pm.id]
+        if (pm.id, role_id) not in existing_pairs
+    ]
+    if to_create:
+        ProjectMemberRole.objects.bulk_create(to_create, ignore_conflicts=True)
+
+
+def _bulk_set_member_job_roles(project, project_members, job_roles_by_member):
+    """批量整份替换指定项目成员的角色。"""
+    target_pms = {mid: pm for mid, pm in project_members.items() if mid in job_roles_by_member}
+    if not target_pms:
+        return
+    pm_list = list(target_pms.values())
+    wanted_by_pm_id = {pm.id: {str(value) for value in job_roles_by_member[mid]} for mid, pm in target_pms.items()}
+    existing_pairs = set()
+    delete_pks = []
+    for link_pk, pm_id, job_role_id in ProjectMemberJobRole.objects.filter(member__in=pm_list).values_list(
+        "pk", "member_id", "job_role_id"
+    ):
+        job_role_id_str = str(job_role_id)
+        if job_role_id_str not in wanted_by_pm_id.get(pm_id, set()):
+            delete_pks.append(link_pk)
+        else:
+            existing_pairs.add((pm_id, job_role_id_str))
+    if delete_pks:
+        ProjectMemberJobRole.objects.filter(pk__in=delete_pks).delete(soft=False)
+    to_create = [
+        ProjectMemberJobRole(
+            member=pm,
+            job_role_id=job_role_id,
+            project_id=project.id,
+            workspace_id=project.workspace_id,
+        )
+        for pm in pm_list
+        for job_role_id in wanted_by_pm_id[pm.id]
+        if (pm.id, job_role_id) not in existing_pairs
+    ]
+    if to_create:
+        ProjectMemberJobRole.objects.bulk_create(to_create, ignore_conflicts=True)
 
 
 def _set_member_groups(project, project_member, group_ids, actor):
@@ -101,11 +179,13 @@ class ProjectMemberViewSet(BaseViewSet):
         job_role_ids 不传时默认带上此人在工作区的角色。
         """
         members = request.data.get("members", [])
+        skip_existing = bool(request.data.get("skip_existing", False))
         project = Project.objects.get(pk=project_id, workspace__slug=slug)
-        if not len(members):
+        if not isinstance(members, list) or not len(members):
             return Response({"error": "At least one member is required"}, status=status.HTTP_400_BAD_REQUEST)
 
-        member_ids, group_ids_by_member, job_roles_by_member = [], {}, {}
+        member_ids, raw_group_ids_by_member, raw_job_roles_by_member = [], {}, {}
+        all_job_role_ids = []
         for member in members:
             member_id = member.get("member_id")
             if not member_id:
@@ -114,16 +194,14 @@ class ProjectMemberViewSet(BaseViewSet):
             job_role_ids = member.get("job_role_ids")
             if not isinstance(group_ids, list) or (job_role_ids is not None and not isinstance(job_role_ids, list)):
                 return Response({"error": "role_ids / job_role_ids must be lists"}, status=status.HTTP_400_BAD_REQUEST)
-            member_ids.append(str(member_id))
-            try:
-                group_ids_by_member[str(member_id)] = resolve_project_group_ids(project, group_ids)
-            except PermissionGroupError as exc:
-                return Response({"error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
+            member_id_str = str(member_id)
+            member_ids.append(member_id_str)
+            cleaned_groups = [str(value) for value in group_ids if value]
+            raw_group_ids_by_member[member_id_str] = cleaned_groups
             if job_role_ids is not None:
-                valid, invalid = validate_job_role_ids(project.workspace_id, job_role_ids)
-                if invalid:
-                    return Response({"error": "角色不存在。"}, status=status.HTTP_400_BAD_REQUEST)
-                job_roles_by_member[str(member_id)] = valid
+                cleaned_roles = list(dict.fromkeys(str(value) for value in job_role_ids if value))
+                raw_job_roles_by_member[member_id_str] = cleaned_roles
+                all_job_role_ids.extend(cleaned_roles)
 
         if len(member_ids) != len(set(member_ids)):
             return Response({"error": "Duplicate members are not allowed"}, status=status.HTTP_400_BAD_REQUEST)
@@ -141,52 +219,101 @@ class ProjectMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # 已有（含停用的）成员重新启用，其余新建
-        existing = {str(pm.member_id): pm for pm in ProjectMember.objects.filter(project=project, member_id__in=member_ids)}
-        for project_member in existing.values():
-            if not project_member.is_active:
-                project_member.is_active = True
-                project_member.save(update_fields=["is_active"])
-        sort_order_map = {
-            str(item["user_id"]): item["min_sort_order"]
-            for item in ProjectUserProperty.objects.filter(workspace__slug=slug, user_id__in=member_ids)
-            .values("user_id")
-            .annotate(min_sort_order=Min("sort_order"))
-        }
-        new_ids = [member_id for member_id in member_ids if member_id not in existing]
-        ProjectMember.objects.bulk_create(
-            [ProjectMember(member_id=member_id, project=project, workspace_id=project.workspace_id) for member_id in new_ids],
-            ignore_conflicts=True,
-        )
-        ProjectUserProperty.objects.bulk_create(
-            [
-                ProjectUserProperty(
-                    user_id=member_id,
-                    project=project,
-                    workspace_id=project.workspace_id,
-                    sort_order=(sort_order_map[member_id] - 10000) if sort_order_map.get(member_id) is not None else 65535,
-                )
-                for member_id in new_ids
-            ],
-            ignore_conflicts=True,
-        )
+        if all_job_role_ids:
+            _, invalid_job_roles = validate_job_role_ids(project.workspace_id, all_job_role_ids)
+            if invalid_job_roles:
+                return Response({"error": "角色不存在。"}, status=status.HTTP_400_BAD_REQUEST)
 
-        project_members = {str(pm.member_id): pm for pm in ProjectMember.objects.filter(project=project, member_id__in=member_ids)}
-        defaults = [member_id for member_id in member_ids if member_id not in job_roles_by_member]
-        copy_workspace_job_roles(project, defaults)
-        for member_id, project_member in project_members.items():
-            _set_member_groups(project, project_member, group_ids_by_member.get(member_id, []), request.user)
-            if member_id in job_roles_by_member:
-                set_member_job_roles(project_member, job_roles_by_member[member_id], project=True)
+        try:
+            with transaction.atomic():
+                # 已有（含停用的）成员按 skip_existing 决定跳过活跃成员或重新启用，其余新建
+                existing = {
+                    str(pm.member_id): pm for pm in ProjectMember.objects.filter(project=project, member_id__in=member_ids)
+                }
+                if skip_existing:
+                    target_member_ids = [
+                        mid for mid in member_ids if not (mid in existing and existing[mid].is_active)
+                    ]
+                else:
+                    target_member_ids = list(member_ids)
+
+                if not target_member_ids:
+                    return Response([], status=status.HTTP_201_CREATED)
+
+                target_group_ids = [
+                    gid for mid in target_member_ids for gid in raw_group_ids_by_member.get(mid, [])
+                ]
+                group_id_map = resolve_project_group_id_map(project, target_group_ids)
+                group_ids_by_member = {
+                    mid: list(dict.fromkeys(group_id_map[value] for value in raw_group_ids_by_member.get(mid, [])))
+                    for mid in target_member_ids
+                }
+
+                inactive_pks = [
+                    existing[mid].pk for mid in target_member_ids if mid in existing and not existing[mid].is_active
+                ]
+                if inactive_pks:
+                    ProjectMember.objects.filter(pk__in=inactive_pks).update(is_active=True)
+
+                new_ids = [mid for mid in target_member_ids if mid not in existing]
+                if new_ids:
+                    sort_order_map = {
+                        str(item["user_id"]): item["min_sort_order"]
+                        for item in ProjectUserProperty.objects.filter(workspace__slug=slug, user_id__in=new_ids)
+                        .values("user_id")
+                        .annotate(min_sort_order=Min("sort_order"))
+                    }
+                    ProjectMember.objects.bulk_create(
+                        [
+                            ProjectMember(member_id=mid, project=project, workspace_id=project.workspace_id)
+                            for mid in new_ids
+                        ],
+                        ignore_conflicts=True,
+                    )
+                    ProjectUserProperty.objects.bulk_create(
+                        [
+                            ProjectUserProperty(
+                                user_id=mid,
+                                project=project,
+                                workspace_id=project.workspace_id,
+                                sort_order=(
+                                    (sort_order_map[mid] - 10000) if sort_order_map.get(mid) is not None else 65535
+                                ),
+                            )
+                            for mid in new_ids
+                        ],
+                        ignore_conflicts=True,
+                    )
+
+                project_members = {
+                    str(pm.member_id): pm
+                    for pm in ProjectMember.objects.filter(project=project, member_id__in=target_member_ids)
+                }
+                defaults = [mid for mid in target_member_ids if mid not in raw_job_roles_by_member]
+                if defaults:
+                    copy_workspace_job_roles(project, defaults)
+                _bulk_set_member_groups(project, project_members, group_ids_by_member, request.user)
+                _bulk_set_member_job_roles(project, project_members, raw_job_roles_by_member)
+
+                new_id_set = set(new_ids)
+                email_member_ids = [pm.id for mid, pm in project_members.items() if mid in new_id_set]
+                if email_member_ids:
+                    host = base_host(request=request, is_app=True)
+                    actor_id = request.user.id
+
+                    def _dispatch_emails():
+                        for pm_id in email_member_ids:
+                            project_add_user_email.delay(host, pm_id, actor_id)
+
+                    transaction.on_commit(_dispatch_emails)
+        except PermissionGroupError as exc:
+            return Response({"error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
 
         project_members = (
-            ProjectMember.objects.filter(project=project, member_id__in=member_ids)
+            ProjectMember.objects.filter(project=project, member_id__in=target_member_ids)
             .select_related("member")
             .prefetch_related(ACTIVE_MEMBER_ROLES_PREFETCH)
         )
-        for project_member in project_members:
-            if str(project_member.member_id) in new_ids:
-                project_add_user_email.delay(base_host(request=request, is_app=True), project_member.id, request.user.id)
         serializer = ProjectMemberRoleSerializer(project_members, many=True, context=_member_list_context(project_members))
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -493,3 +620,39 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
         serializer = ProjectMemberPreferenceSerializer(project_member)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+class ProjectMemberImportTemplateAPIView(BaseAPIView):
+    """下载项目成员 Excel 导入模板（附当前工作区角色与本项目权限组可选项）。"""
+
+    @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
+    def get(self, request, slug, project_id):
+        project = Project.objects.filter(pk=project_id, workspace__slug=slug).first()
+        if project is None:
+            return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
+        buffer = member_import_excel.build_member_import_template(project)
+        stem = project.identifier or project.name or "项目"
+        response = FileResponse(buffer, content_type=XLSX_CONTENT_TYPE)
+        return member_import_excel.attach_download_filename(response, f"{stem}-成员导入模板.xlsx")
+
+
+class ProjectMemberImportValidateAPIView(BaseAPIView):
+    """上传项目成员 Excel 并逐行校验，返回预览结果（不写库）。"""
+
+    @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
+    def post(self, request, slug, project_id):
+        project = Project.objects.filter(pk=project_id, workspace__slug=slug).first()
+        if project is None:
+            return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
+        file_obj = request.FILES.get("file")
+        error_msg = member_import_excel.validate_upload(file_obj)
+        if error_msg:
+            return Response({"error": error_msg}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            result = member_import_excel.validate_member_import_workbook(project, file_obj)
+        except member_import_excel.MemberImportError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        return Response(result, status=status.HTTP_200_OK)

@@ -308,10 +308,11 @@ def template_reference_row(project, template):
     )
 
 
-def resolve_project_group_ids(project, group_ids):
-    """成员绑定接口收到的 id 可以是本项目权限组 id，也可以是模板 id（自动建引用行）。
-    返回 ProjectRole id 列表；有不认识的 id 抛错。"""
-    ids = [str(value) for value in group_ids or [] if value]
+def resolve_project_group_id_map(project, group_ids):
+    """批量把本项目权限组 id / 模板 id 映射为 {输入 id 字符串: ProjectRole id}（自动建模板引用行）；有不认识的 id 抛错。"""
+    ids = list(dict.fromkeys(str(value) for value in group_ids or [] if value))
+    if not ids:
+        return {}
     rows = {str(row.id): row for row in ProjectRole.objects.filter(project=project, id__in=ids)}
     templates = {
         str(template.id): template
@@ -319,15 +320,22 @@ def resolve_project_group_ids(project, group_ids):
             workspace_id=project.workspace_id, kind=WorkspaceRole.KIND_PROJECT_TEMPLATE, id__in=ids
         )
     }
-    resolved = []
+    mapping = {}
     for value in ids:
         if value in rows:
-            resolved.append(rows[value].id)
+            mapping[value] = rows[value].id
         elif value in templates:
-            resolved.append(template_reference_row(project, templates[value]).id)
+            mapping[value] = template_reference_row(project, templates[value]).id
         else:
             raise PermissionGroupError("权限组不存在或不属于本项目")
-    return list(dict.fromkeys(resolved))
+    return mapping
+
+
+def resolve_project_group_ids(project, group_ids):
+    """成员绑定接口收到的 id 可以是本项目权限组 id，也可以是模板 id（自动建引用行）。
+    返回 ProjectRole id 列表；有不认识的 id 抛错。"""
+    mapping = resolve_project_group_id_map(project, group_ids)
+    return list(dict.fromkeys(mapping[str(value)] for value in group_ids or [] if value))
 
 
 def project_group_rows(project):
