@@ -29,9 +29,9 @@ type TPane = "reviews" | "products";
 
 /** 评审清单：勾选 / 编号 / 评审或评审活动 / 类型 / 加入阶段 */
 const REVIEW_GRID = "grid grid-cols-[1.25rem_5.5rem_minmax(0,1fr)_6.5rem_11rem] items-center gap-x-3 px-5";
-/** 产品清单：勾选 / 开发编号 / 产品名称 / 产品代号 / 产品阶段 / 负责人 */
+/** 产品清单：勾选 / 开发编号 / 产品名称 / 产品简称 / 产品代号 / 产品阶段 / 负责人 */
 const PRODUCT_GRID =
-  "grid grid-cols-[1.25rem_6.5rem_minmax(0,1fr)_10rem_6rem_7.5rem] items-center gap-x-3 px-5";
+  "grid grid-cols-[1.25rem_6rem_minmax(15rem,1.8fr)_minmax(7rem,0.8fr)_minmax(7.5rem,0.85fr)_5.5rem_6.5rem] items-center gap-x-2.5 px-5";
 const LIST_HEAD = "h-9 shrink-0 border-y border-subtle bg-layer-1 text-12 font-medium text-tertiary";
 
 /**
@@ -339,7 +339,7 @@ export const AddAxesModal = observer(function AddAxesModal({
           return false;
         if (leadFilter.length > 0 && !leadFilter.includes(link.product_project_lead_detail?.id ?? "")) return false;
         if (!productKeyword) return true;
-        return [link.product_name, link.product_identifier, link.product_code].some((value) =>
+        return [link.product_name, link.product_short_name, link.product_identifier, link.product_code].some((value) =>
           (value ?? "").toLowerCase().includes(productKeyword)
         );
       }),
@@ -567,22 +567,24 @@ export const AddAxesModal = observer(function AddAxesModal({
         {toolbarCount(visibleLinks.length, selectableProductIds.length, "add_axes_product_count")}
         {hideToggle}
       </div>
-      <div className={cn(PRODUCT_GRID, LIST_HEAD)}>
-        <HeadCheckbox
-          pickedCount={pickedVisibleProducts}
-          selectableCount={selectableProductIds.length}
-          label={t(`${I18N}.add_axes_select_all`)}
-          onSelectAll={() => setProductIds((current) => [...new Set([...current, ...selectableProductIds])])}
-          onClearAll={() => setProductIds((current) => current.filter((id) => !selectableProductIds.includes(id)))}
-        />
-        <span>{t(`${I18N}.add_axes_col_identifier`)}</span>
-        <span>{t(`${I18N}.add_axes_col_product_name`)}</span>
-        <span>{t(`${I18N}.add_axes_col_product_code`)}</span>
-        <span>{t(`${I18N}.add_axes_col_product_stage`)}</span>
-        <span>{t(`${I18N}.add_axes_col_lead`)}</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {isLoadingProducts
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="min-w-[55rem]">
+          <div className={cn(PRODUCT_GRID, LIST_HEAD, "sticky top-0 z-[1]")}>
+            <HeadCheckbox
+              pickedCount={pickedVisibleProducts}
+              selectableCount={selectableProductIds.length}
+              label={t(`${I18N}.add_axes_select_all`)}
+              onSelectAll={() => setProductIds((current) => [...new Set([...current, ...selectableProductIds])])}
+              onClearAll={() => setProductIds((current) => current.filter((id) => !selectableProductIds.includes(id)))}
+            />
+            <span>{t(`${I18N}.add_axes_col_identifier`)}</span>
+            <span>{t(`${I18N}.add_axes_col_product_name`)}</span>
+            <span>{t("workspace_products.fields.short_name")}</span>
+            <span>{t(`${I18N}.add_axes_col_product_code`)}</span>
+            <span>{t(`${I18N}.add_axes_col_product_stage`)}</span>
+            <span>{t(`${I18N}.add_axes_col_lead`)}</span>
+          </div>
+          {isLoadingProducts
           ? listLoader
           : links.length === 0
             ? emptyLine(t(`${I18N}.add_products_empty`))
@@ -626,6 +628,9 @@ export const AddAxesModal = observer(function AddAxesModal({
                         </span>
                         {locked && <InMatrixTag label={t(`${I18N}.add_products_in_matrix`)} />}
                       </span>
+                      <span className={cn("truncate text-13", muted)} title={link.product_short_name ?? undefined}>
+                        {link.product_short_name || "—"}
+                      </span>
                       <span className={cn("truncate text-13", muted)} title={link.product_code || undefined}>
                         {link.product_code || "—"}
                       </span>
@@ -654,6 +659,7 @@ export const AddAxesModal = observer(function AddAxesModal({
                     </label>
                   );
                 })}
+        </div>
       </div>
     </>
   );
@@ -664,7 +670,13 @@ export const AddAxesModal = observer(function AddAxesModal({
   ];
 
   return (
-    <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.CENTER} width={EModalWidth.VIXL}>
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.VIIXL}
+      className="sm:max-w-[84rem]"
+    >
       <TailoringModalHeader title={t(`${I18N}.add_axes_title`)} onClose={onClose} className="border-b-0" />
 
       <div className="flex h-11 shrink-0 items-stretch gap-2 border-b border-subtle px-4">
@@ -732,7 +744,7 @@ export const AddAxesModal = observer(function AddAxesModal({
                     {pickedLinks.map((link) => (
                       <RailItem
                         key={link.product}
-                        code={link.product_identifier}
+                        code={[link.product_identifier, link.product_short_name].filter(Boolean).join(" · ")}
                         title={link.product_name}
                         removeLabel={removeLabel}
                         onRemove={() => toggleProduct(link.product)}

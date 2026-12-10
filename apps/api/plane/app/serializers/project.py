@@ -358,6 +358,7 @@ class ProjectLiteSerializer(BaseSerializer):
             "id",
             "identifier",
             "name",
+            "rd_project_no",
             "cover_image",
             "cover_image_url",
             "logo_props",

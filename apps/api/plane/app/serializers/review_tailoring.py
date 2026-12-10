@@ -128,10 +128,11 @@ class ReviewTailoringItemSerializer(BaseSerializer):
 
 
 class ReviewTailoringProductSerializer(serializers.Serializer):
-    """矩阵横轴的一列。手写而不是复用 ProductSerializer：这里只要够画表头的四个字段。"""
+    """矩阵横轴的一列。手写而不是复用 ProductSerializer：这里只要够画表头的字段。"""
 
     id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(read_only=True)
+    short_name = serializers.CharField(read_only=True, allow_null=True)
     code = serializers.CharField(read_only=True)
     identifier = serializers.CharField(read_only=True)
 

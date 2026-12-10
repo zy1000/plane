@@ -10,7 +10,7 @@ from plane.db.models import UserFavorite, Cycle, Module, Issue, IssueView, Page,
 class ProjectFavoriteLiteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Project
-        fields = ["id", "name", "logo_props"]
+        fields = ["id", "name", "rd_project_no", "logo_props"]
 
 
 class PageFavoriteLiteSerializer(serializers.ModelSerializer):

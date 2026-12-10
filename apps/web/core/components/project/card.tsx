@@ -213,9 +213,17 @@ export const ProjectCard = observer(function ProjectCard(props: Props) {
             </div>
 
             <div className="flex min-w-0 flex-col justify-between gap-0.5">
-              <h3 className="truncate text-14 font-semibold text-primary">{project.name}</h3>
-              <span className="flex items-center gap-1.5">
-                <p className="text-11 font-medium text-tertiary">{project.identifier} </p>
+              <h3 className="truncate text-14 font-semibold text-primary" title={project.name}>
+                {project.name}
+              </h3>
+              <span className="flex min-w-0 items-center gap-1.5 text-11 font-medium text-tertiary">
+                {project.rd_project_no && (
+                  <span className="truncate text-secondary" title={project.rd_project_no}>
+                    {project.rd_project_no}
+                  </span>
+                )}
+                {project.rd_project_no && project.identifier && <span className="shrink-0">·</span>}
+                <span className="shrink-0">{project.identifier}</span>
               </span>
             </div>
           </div>

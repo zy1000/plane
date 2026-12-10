@@ -68,7 +68,13 @@ const ProductRow: FC<{ link: TProductProject; href: string; kind: "set" | "child
           <p className="truncate text-13 font-semibold text-primary transition-colors group-hover:text-accent-primary">
             {link.product_name}
           </p>
-          <p className="mt-0.5 flex min-w-0 gap-2 text-11 text-tertiary">
+          <p className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-11 text-tertiary">
+            {!link.product_is_set && link.product_short_name && (
+              <span className="truncate" title={link.product_short_name}>
+                {t("workspace_products.fields.short_name")}{" "}
+                <span className="rounded bg-layer-1 px-1 text-secondary">{link.product_short_name}</span>
+              </span>
+            )}
             {/* 产品集没有项目代号（库里的 code 只是名称的副本） */}
             {!link.product_is_set && link.product_code && (
               <span className="truncate">

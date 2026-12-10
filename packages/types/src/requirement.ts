@@ -464,6 +464,7 @@ export type TRequirementSource = "own" | "referenced";
 export type TRequirementScopeProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   in_scope: boolean;
   /** 已把这条需求转为自有时，自有那条的编号（MP01-3-1）；此时不能再勾选 */
@@ -517,6 +518,7 @@ export type TSetRequirementModulePayload = {
 export type TProjectRequirementModuleGroup = {
   product_id: string;
   product_name: string;
+  product_short_name?: string | null;
   product_identifier: string;
   /** 该产品已关联进本项目的需求数（含未挂靠模块的行） */
   total: number;
@@ -628,6 +630,7 @@ export type TProfileRequirementsResponse = Omit<TPaginatedResponse<TProjectRequi
 export type TProductOption = {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   code: string;
   logo_props: TLogoProps | null;
@@ -652,6 +655,7 @@ export type TProductProject = {
   project: string;
   workspace: string;
   product_name: string;
+  product_short_name?: string | null;
   product_identifier: string;
   /** 产品代号（与开发编号 identifier 是两个字段） */
   product_code: string;
@@ -670,6 +674,7 @@ export type TProductProject = {
     id: string;
     name: string;
     identifier: string;
+    rd_project_no?: string | null;
     logo_props?: TLogoProps;
   } | null;
   /** 项目负责人（产品概览「关联项目」卡用） */

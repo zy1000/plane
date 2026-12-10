@@ -27,8 +27,15 @@ export function PowerKProjectsMenu({ projects, onSelect }: Props) {
           <Logo logo={project.logo_props} size={14} />
         </span>
       )}
-      getValue={(project) => project.name}
-      getLabel={(project) => project.name}
+      getValue={(project) => [project.name, project.rd_project_no, project.identifier].filter(Boolean).join(" ")}
+      getLabel={(project) => (
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{project.name}</span>
+          {project.rd_project_no && (
+            <span className="shrink-0 text-12 text-tertiary">{project.rd_project_no}</span>
+          )}
+        </span>
+      )}
       onSelect={onSelect}
       emptyText="No projects found"
     />

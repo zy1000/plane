@@ -43,6 +43,14 @@ export const PowerKModalSearchResults = observer(function PowerKModalSearchResul
             {section.map((item) => {
               let value = `${key}-${item?.id}-${item.name}`;
 
+              if ("identifier" in item && item.identifier) {
+                value = `${value}-${item.identifier}`;
+              }
+
+              if ("rd_project_no" in item && item.rd_project_no) {
+                value = `${value}-${item.rd_project_no}`;
+              }
+
               if ("project__identifier" in item) {
                 value = `${value}-${item.project__identifier}`;
               }

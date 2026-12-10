@@ -304,7 +304,8 @@ def preview_entry(entry, kind, workspace, user=None, limit=20):
         queryset = queryset.filter(q)
     queryset = queryset.distinct()
     count = queryset.count()
-    rows = list(queryset.order_by("name").values("id", "name", "identifier")[:limit])
+    extra_field = "rd_project_no" if kind == "projects" else "short_name"
+    rows = list(queryset.order_by("name").values("id", "name", "identifier", extra_field)[:limit])
     return {"count": count, "items": [{**row, "id": str(row["id"])} for row in rows]}
 
 

@@ -15,7 +15,8 @@ import { PermissionGroupPager, PermissionGroupSearch } from "@/components/worksp
 import { useMember } from "@/hooks/store/use-member";
 import { useJobRoleProjectMembers } from "@/hooks/store/use-workspace-job-roles";
 
-const GRID = "grid grid-cols-[minmax(220px,1.4fr)_minmax(240px,1.8fr)_80px_64px] items-center gap-x-4 px-5";
+const GRID =
+  "grid grid-cols-[minmax(180px,1.2fr)_minmax(150px,0.9fr)_minmax(200px,1.5fr)_72px_56px] items-center gap-x-4 px-5";
 const PAGE_SIZE = 20;
 
 /** 角色详情「项目成员」页签：各项目里挂了这个角色的成员（在项目设置 › 成员里维护） */
@@ -34,8 +35,8 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
     .map((entry) => ({ ...entry, names: entry.member_ids.map((userId) => getMemberDisplayName(getUserDetails(userId))) }))
     .filter((entry) => {
       if (!keyword) return true;
-      const { name, code, identifier } = entry.project;
-      return `${name} ${code} ${identifier} ${entry.names.join(" ")}`.toLowerCase().includes(keyword);
+      const { name, rd_project_no, code, identifier } = entry.project;
+      return `${name} ${rd_project_no ?? ""} ${code} ${identifier} ${entry.names.join(" ")}`.toLowerCase().includes(keyword);
     });
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -53,9 +54,10 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
         className="w-72"
       />
       <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[760px]">
+        <div className="min-w-[840px]">
           <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>项目</span>
+            <span>研发项目编号</span>
             <span>成员</span>
             <span>人数</span>
             <span className="flex justify-end">操作</span>
@@ -86,6 +88,9 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
                     {entry.project.name}
                   </span>
                   <span className="truncate text-13 text-tertiary">{entry.project.code || entry.project.identifier}</span>
+                </span>
+                <span className="truncate text-13 text-secondary" title={entry.project.rd_project_no ?? undefined}>
+                  {entry.project.rd_project_no || "—"}
                 </span>
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span className="shrink-0">

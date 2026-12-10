@@ -49,10 +49,11 @@ export function ProductOverviewProjectsCard({ workspaceSlug, links, isLoading, p
         </ProductOverviewCardEmpty>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-13">
+          <table className="w-full min-w-[740px] border-collapse text-13">
             <thead>
               <tr className="border-b border-subtle text-left text-12 text-tertiary">
                 <th className="h-9 px-4 font-medium">{t("workspace_products.overview.projects.project")}</th>
+                <th className="h-9 px-3 font-medium">{t("workspace_projects.fields.rd_project_no")}</th>
                 <th className="h-9 px-3 font-medium">{t("workspace_products.overview.projects.lead")}</th>
                 <th className="h-9 px-3 font-medium">{t("workspace_products.overview.projects.requirements")}</th>
                 <th className="h-9 px-3 font-medium">{t("workspace_products.overview.projects.status")}</th>
@@ -72,6 +73,14 @@ export function ProductOverviewProjectsCard({ workspaceSlug, links, isLoading, p
                         <span className="truncate font-medium text-primary">{link.project_detail?.name ?? "—"}</span>
                         <span className="truncate text-12 text-tertiary">{link.project_detail?.identifier}</span>
                       </Link>
+                    </td>
+                    <td className="h-14 max-w-52 px-3">
+                      <span
+                        className="block truncate text-12 text-secondary"
+                        title={link.project_detail?.rd_project_no ?? undefined}
+                      >
+                        {link.project_detail?.rd_project_no || "—"}
+                      </span>
                     </td>
                     <td className="h-14 px-3 whitespace-nowrap">
                       {lead ? (

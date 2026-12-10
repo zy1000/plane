@@ -34,6 +34,7 @@ export type TWorkspaceOverviewHealth = {
 export type TWorkspaceOverviewRow = {
   projectId: string;
   projectName: string;
+  projectRdProjectNo?: string | null;
   projectIdentifier?: string;
   projectSearchValue: string;
   projectLeadName?: string;
@@ -255,13 +256,15 @@ export const useWorkspaceOverview = (workspaceSlug: string | undefined) => {
         overdueOtherItems: overdue.other,
       });
       const projectName = projectDetails?.name ?? workItems?.project__name ?? "未命名项目";
+      const projectRdProjectNo = projectDetails?.rd_project_no ?? null;
       const projectIdentifier = projectDetails?.identifier;
 
       return {
         projectId,
         projectName,
+        projectRdProjectNo,
         projectIdentifier,
-        projectSearchValue: [projectName, projectIdentifier].filter(Boolean).join(" "),
+        projectSearchValue: [projectName, projectRdProjectNo, projectIdentifier].filter(Boolean).join(" "),
         projectLeadName: getProjectLeadName(projectDetails?.project_lead, getUserDetails),
         logoProps: projectDetails?.logo_props,
         health,

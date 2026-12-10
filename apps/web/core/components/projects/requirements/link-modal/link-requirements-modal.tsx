@@ -26,6 +26,7 @@ import { useLinkableRequirementGroups } from "./use-linkable-requirement-groups"
 
 /** 弹窗只读产品的名称 / 编号 / 图标；产品集（is_set）也按这个形状传进来 */
 export type TLinkModalProduct = Pick<TProduct, "id" | "name" | "identifier" | "logo_props"> & {
+  short_name?: string | null;
   is_set?: boolean;
   /** 所属产品集 id：左栏按父子排 */
   product_set?: string | null;
@@ -99,6 +100,7 @@ export const LinkRequirementsModal = (props: TProps) => {
       return {
         id: productId,
         name: product?.name ?? "",
+        shortName: product?.short_name ?? null,
         identifier: product?.identifier ?? "",
         logoProps: product?.logo_props ?? null,
         isSet: Boolean(product?.is_set),

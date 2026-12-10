@@ -87,7 +87,10 @@ export const ProductTeamMatrix = observer(function ProductTeamMatrix({ projectId
               <tr key={product.id} className="align-top">
                 <td className="sticky left-0 z-[1] border-r border-subtle bg-surface-1 px-4 py-3">
                   <p className="font-medium text-primary">{product.name}</p>
-                  <p className="text-12 text-tertiary">{product.identifier}</p>
+                  <p className="text-12 text-tertiary">
+                    {product.short_name ? `${product.short_name} · ` : ""}
+                    {product.identifier}
+                  </p>
                 </td>
                 {columns.map((role) => (
                   <td key={role.id} className="p-1">

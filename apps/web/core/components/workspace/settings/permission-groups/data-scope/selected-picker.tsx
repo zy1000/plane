@@ -16,7 +16,7 @@ import { PermissionGroupSearch } from "../ui";
 const I18N = "workspace_settings.settings.roles.data_scope";
 const productService = new ProductService();
 
-type TOption = { id: string; name: string; identifier: string; archived?: boolean };
+type TOption = { id: string; name: string; secondary?: string | null; identifier: string; archived?: boolean };
 
 type Props = {
   workspaceSlug: string;
@@ -40,7 +40,14 @@ const useScopeOptions = (workspaceSlug: string, kind: "projects" | "products") =
       .list(workspaceSlug)
       .then((rows) => {
         if (!cancelled)
-          setProducts(rows.map((row) => ({ id: row.id, name: row.name, identifier: row.code || row.identifier })));
+          setProducts(
+            rows.map((row) => ({
+              id: row.id,
+              name: row.name,
+              secondary: row.short_name,
+              identifier: row.code || row.identifier,
+            }))
+          );
       })
       .catch(() => {
         if (!cancelled) setProducts([]);
@@ -61,6 +68,7 @@ const useScopeOptions = (workspaceSlug: string, kind: "projects" | "products") =
         .map((project) => ({
           id: project.id,
           name: project.name,
+          secondary: project.rd_project_no,
           identifier: project.identifier,
           archived: Boolean(project.archived_at),
         })),
@@ -83,7 +91,9 @@ export const DataScopeSelectedPicker = observer(function DataScopeSelectedPicker
     const rows = keyword
       ? options.filter(
           (option) =>
-            option.name.toLowerCase().includes(keyword) || option.identifier.toLowerCase().includes(keyword)
+            option.name.toLowerCase().includes(keyword) ||
+            (option.secondary ?? "").toLowerCase().includes(keyword) ||
+            option.identifier.toLowerCase().includes(keyword)
         )
       : options;
     // 已选的排前面，方便回看
@@ -128,7 +138,14 @@ export const DataScopeSelectedPicker = observer(function DataScopeSelectedPicker
                 )}
               >
                 <Checkbox checked={isChecked} onChange={() => toggle(option.id)} disabled={readOnly} />
-                <span className="min-w-0 flex-1 truncate text-primary">{option.name}</span>
+                <span className="min-w-0 flex-1 truncate text-primary" title={option.name}>
+                  {option.name}
+                </span>
+                {option.secondary && (
+                  <span className="max-w-44 shrink-0 truncate text-13 text-secondary" title={option.secondary}>
+                    {option.secondary}
+                  </span>
+                )}
                 <span className="shrink-0 text-13 text-tertiary">{option.identifier}</span>
                 {option.archived && <span className="shrink-0 text-11 text-placeholder">{t(`${I18N}.archived`)}</span>}
               </label>

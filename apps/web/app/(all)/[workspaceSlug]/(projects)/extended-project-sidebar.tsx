@@ -74,10 +74,16 @@ export const ExtendedProjectSidebar = observer(function ExtendedProjectSidebar()
   };
 
   // filter projects based on search query
+  const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredProjects = joinedProjects.filter((projectId) => {
     const project = getPartialProjectById(projectId);
     if (!project) return false;
-    return project.name.toLowerCase().includes(searchQuery.toLowerCase()) || project.identifier.includes(searchQuery);
+    if (!normalizedSearch) return true;
+    return (
+      project.name.toLowerCase().includes(normalizedSearch) ||
+      (project.rd_project_no ?? "").toLowerCase().includes(normalizedSearch) ||
+      project.identifier.toLowerCase().includes(normalizedSearch)
+    );
   });
 
   // auth

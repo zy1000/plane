@@ -671,6 +671,7 @@ def issue_products_payload(issue_ids):
             "issue_id",
             "product_id",
             "product__name",
+            "product__short_name",
             "product__identifier",
             "product__code",
             "product__is_set",
@@ -683,6 +684,7 @@ def issue_products_payload(issue_ids):
             {
                 "product_id": str(row["product_id"]),
                 "product_name": row["product__name"],
+                "product_short_name": row["product__short_name"],
                 "product_identifier": row["product__identifier"],
                 "product_code": row["product__code"],
                 "product_is_set": row["product__is_set"],

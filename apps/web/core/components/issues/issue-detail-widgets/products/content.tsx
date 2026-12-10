@@ -33,9 +33,15 @@ export const IssueProductsCollapsibleContent = observer(function IssueProductsCo
             <Link
               to={`/${workspaceSlug?.toString()}/products/${item.product_id}/overview`}
               className="truncate text-13 text-primary hover:text-accent-primary hover:underline"
+              title={item.product_name}
             >
               {item.product_name}
             </Link>
+            {item.product_short_name && (
+              <span className="max-w-44 shrink-0 truncate text-12 text-secondary" title={item.product_short_name}>
+                {item.product_short_name}
+              </span>
+            )}
             {item.product_identifier && (
               <span className="shrink-0 font-mono text-11 text-tertiary">{item.product_identifier}</span>
             )}

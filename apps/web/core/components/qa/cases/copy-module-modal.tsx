@@ -156,7 +156,9 @@ export const CopyModuleModal: React.FC<Props> = ({
       const projectNodes = (ws.products || []).map((proj: any) => {
         const projKey = proj?.id ? `proj:${ws.slug}:${proj.id}` : `proj:${ws.slug}:__no_project__`;
         // product 为空的分组（模板库 product=null 会落在这里），允许调用方自定义标签
-        const projName = proj?.id ? (proj?.name ?? "-") : (emptyProjectGroupLabel ?? proj?.name ?? "-");
+        const baseName = proj?.id ? (proj?.name ?? "-") : (emptyProjectGroupLabel ?? proj?.name ?? "-");
+        const shortName = proj?.id && proj?.short_name ? String(proj.short_name) : "";
+        const projName = shortName ? `${baseName}（${shortName}）` : baseName;
         const repoNodes = (proj.repositories || []).map((repo: any) => ({
           title: renderTitle(repo.name, "repository"),
           key: `repo:${ws.slug}:${repo.id}`,

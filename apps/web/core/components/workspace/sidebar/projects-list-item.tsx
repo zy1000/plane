@@ -344,7 +344,19 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                   <div className="grid size-4 flex-shrink-0 place-items-center">
                     <Logo logo={project.logo_props} size={16} />
                   </div>
-                  <p className="truncate text-13 font-medium text-secondary">{project.name}</p>
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <p className="min-w-0 truncate text-13 font-medium text-secondary" title={project.name}>
+                      {project.name}
+                    </p>
+                    {project.rd_project_no && (
+                      <span
+                        className="max-w-[42%] shrink-0 truncate text-11 text-placeholder"
+                        title={project.rd_project_no}
+                      >
+                        {project.rd_project_no}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </ControlLink>
               <div className="flex items-center gap-1">

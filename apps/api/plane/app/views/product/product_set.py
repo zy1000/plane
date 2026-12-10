@@ -61,6 +61,7 @@ def _member_row(product, counts):
     return {
         "id": product.id,
         "name": product.name,
+        "short_name": product.short_name,
         "identifier": product.identifier,
         "code": product.code,
         "logo_props": product.logo_props,

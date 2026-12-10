@@ -106,6 +106,8 @@ export type TProductSet = Pick<
   created_by_detail: IUserLite | null;
   /** 新建后没改过时为 null */
   updated_by_detail: IUserLite | null;
+  /** 产品集本身无产品简称，留可选以兼容列表公共列渲染 */
+  short_name?: string | null;
   /** 集内产品（按当前用户的产品可见范围），列表里挂在产品集下面当子行 */
   products: TProductSetListMember[];
   requirement_count: number;
@@ -118,6 +120,7 @@ export type TProductSetListMember = Pick<
   TProduct,
   "id" | "name" | "identifier" | "code" | "owner_detail" | "created_at" | "updated_at" | "product_template_detail"
 > & {
+  short_name?: string | null;
   created_by_detail: IUserLite | null;
   updated_by_detail: IUserLite | null;
   requirement_count: number;
@@ -137,7 +140,7 @@ export type TProductSetPayload = {
 };
 
 /** 产品集「产品」页签的一行：GET /product-sets/<id>/products/ */
-export type TProductSetMember = Pick<TProduct, "id" | "name" | "identifier" | "code" | "logo_props"> & {
+export type TProductSetMember = Pick<TProduct, "id" | "name" | "short_name" | "identifier" | "code" | "logo_props"> & {
   status_detail: TDataDictionaryItemLite | null;
   joined_at: string | null;
   /** 这个产品引用了几条产品集需求 / 把几条转成了自有（没删的） */

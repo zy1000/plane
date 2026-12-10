@@ -18,6 +18,7 @@ import {
 export type TProjectRequirementTreeProduct = {
   id: string;
   name: string;
+  shortName?: string | null;
   identifier: string;
   isSet: boolean;
   /** 所属产品集（本项目也关联了它时，产品挂在它下面） */
@@ -113,6 +114,7 @@ export const ProjectRequirementTree = (props: TProps) => {
       .map((group) => ({
         id: group.product_id,
         name: group.product_name || group.product_identifier,
+        shortName: group.product_short_name ?? linkById.get(group.product_id)?.product_short_name ?? null,
         identifier: group.product_identifier,
         isSet: Boolean(linkById.get(group.product_id)?.product_is_set),
         setId: linkById.get(group.product_id)?.product_set_id ?? null,
@@ -126,6 +128,7 @@ export const ProjectRequirementTree = (props: TProps) => {
       .map((link) => ({
         id: link.product,
         name: link.product_name || link.product_identifier,
+        shortName: link.product_short_name ?? null,
         identifier: link.product_identifier,
         isSet: link.product_is_set,
         setId: link.product_set_id,
@@ -143,7 +146,9 @@ export const ProjectRequirementTree = (props: TProps) => {
     const hits = new Map<string, TProjectRequirementTreeProduct>();
     for (const product of products) {
       const productHit =
-        product.name.toLowerCase().includes(query) || product.identifier.toLowerCase().includes(query);
+        product.name.toLowerCase().includes(query) ||
+        (product.shortName ?? "").toLowerCase().includes(query) ||
+        product.identifier.toLowerCase().includes(query);
       const { modules, expandIds } = filterModules(product.modules, query);
       if (modules.length > 0) {
         expandIds.forEach((id) => forced.add(id));
@@ -240,6 +245,7 @@ export const ProjectRequirementTree = (props: TProps) => {
         <ScopeProductRow
           isSet={product.isSet}
           name={product.name}
+          shortName={product.shortName}
           identifier={product.identifier}
           query={query}
           count={product.total}

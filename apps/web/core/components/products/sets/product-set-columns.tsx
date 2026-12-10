@@ -17,6 +17,7 @@ const COUNT_CELL = "text-right text-13 text-primary tabular-nums";
 const DATE_CELL = "truncate text-13 text-secondary tabular-nums";
 
 export type TProductSetColumnKey =
+  | "short_name"
   | "code"
   | "identifier"
   | "product_template"
@@ -53,6 +54,13 @@ export const PRODUCT_SET_ACTIONS_MIN_WIDTH = 176;
 
 /** 产品集列表中间可开关的列，顺序即表格列序 */
 export const PRODUCT_SET_COLUMNS: TProductSetColumn[] = [
+  {
+    key: "short_name",
+    label: "workspace_products.fields.short_name",
+    width: 140,
+    cellClassName: TEXT_CELL,
+    render: (row) => <span title={row.short_name ?? undefined}>{row.short_name || "-"}</span>,
+  },
   {
     key: "code",
     label: `${I18N}.fields.code`,
@@ -140,6 +148,7 @@ export type TProductSetDisplayProperties = Record<TProductSetColumnKey, boolean>
 
 /** 默认不显示编号、最后修改人、修改时间 */
 export const DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES: TProductSetDisplayProperties = {
+  short_name: true,
   code: true,
   identifier: false,
   product_template: true,

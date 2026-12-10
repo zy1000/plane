@@ -509,6 +509,7 @@ def requirement_facets(*, project_id, product_id=None):
         {
             "product_id": str(row["requirement__product_id"]),
             "name": row["requirement__product__name"],
+            "short_name": row["requirement__product__short_name"],
             "identifier": row["requirement__product__identifier"],
             "count": row["count"],
         }
@@ -516,6 +517,7 @@ def requirement_facets(*, project_id, product_id=None):
         .values(
             "requirement__product_id",
             "requirement__product__name",
+            "requirement__product__short_name",
             "requirement__product__identifier",
         )
         .annotate(count=Count("id"))

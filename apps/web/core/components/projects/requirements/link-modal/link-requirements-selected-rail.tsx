@@ -106,7 +106,12 @@ export const LinkRequirementsSelectedRail = ({ groups, count, onRemove, onRemove
                       <ChevronRight className="size-3.5 shrink-0 text-tertiary" />
                     )}
                     <ProductKindIcon isSet={Boolean(product.isSet)} logoProps={product.logoProps} size="sm" />
-                    <span className="truncate text-13 font-semibold text-primary">{name}</span>
+                    <span className="min-w-0 truncate text-13 font-semibold text-primary">{name}</span>
+                    {product.shortName && (
+                      <span className="max-w-24 shrink-0 truncate text-11 text-tertiary" title={product.shortName}>
+                        {product.shortName}
+                      </span>
+                    )}
                     {!isLinked && <AutoLinkTag />}
                     <span className="ml-auto shrink-0 pl-1 text-12 text-tertiary tabular-nums">{rows.length}</span>
                   </button>

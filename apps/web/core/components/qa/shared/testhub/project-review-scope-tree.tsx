@@ -93,6 +93,7 @@ export const ProjectReviewScopeTree = ({
   const isHit = (link: TProductProject) =>
     !searching ||
     link.product_name.toLowerCase().includes(q) ||
+    (link.product_short_name ?? "").toLowerCase().includes(q) ||
     (link.product_identifier ?? "").toLowerCase().includes(q) ||
     (link.product === productId && moduleMatched);
   const visibleLinks = orderedLinks.filter(
@@ -124,6 +125,7 @@ export const ProjectReviewScopeTree = ({
         <ScopeProductRow
           isSet={link.product_is_set}
           name={link.product_name}
+          shortName={link.product_short_name}
           identifier={link.product_identifier ?? ""}
           query={query}
           count={isCurrent ? allTotal : counts?.[id]}

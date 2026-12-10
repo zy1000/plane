@@ -193,10 +193,16 @@ export function ProductSetOverviewInfoCard(props: {
                 </span>
                 <Link
                   to={`/${workspaceSlug}/products/${member.id}/overview`}
-                  className="truncate text-primary hover:underline"
+                  className="min-w-0 truncate text-primary hover:underline"
+                  title={member.name}
                 >
                   {member.name}
                 </Link>
+                {member.short_name && (
+                  <span className="max-w-[42%] shrink-0 truncate text-12 text-tertiary" title={member.short_name}>
+                    {member.short_name}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

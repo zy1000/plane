@@ -2730,6 +2730,7 @@ class UserCaseModuleTreeAPIView(BaseAPIView):
                 product_map[product_key] = {
                     "id": str(product.id) if product else None,
                     "name": product.name if product else "未关联产品",
+                    "short_name": product.short_name if product else None,
                     "repositories": [],
                 }
             product_map[product_key]["repositories"].append(

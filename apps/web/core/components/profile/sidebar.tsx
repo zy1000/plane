@@ -164,11 +164,20 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
                           href={`/${workspaceSlug}/projects/${project.id}/overview`}
                           className="flex w-full items-center justify-between gap-2"
                         >
-                          <div className="flex w-3/4 items-center gap-2">
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
                             <span className="grid h-7 w-7 flex-shrink-0 place-items-center">
                               <Logo logo={projectDetails.logo_props} />
                             </span>
-                            <div className="truncate text-13 font-medium break-words">{projectDetails.name}</div>
+                            <div className="min-w-0">
+                              <div className="truncate text-13 font-medium" title={projectDetails.name}>
+                                {projectDetails.name}
+                              </div>
+                              {projectDetails.rd_project_no && (
+                                <div className="truncate text-11 text-tertiary" title={projectDetails.rd_project_no}>
+                                  {projectDetails.rd_project_no}
+                                </div>
+                              )}
+                            </div>
                           </div>
                           <div className="flex flex-shrink-0 items-center gap-2">
                             {project.assigned_issues > 0 && (
@@ -214,9 +223,17 @@ export const ProfileSidebar = observer(function ProfileSidebar(props: TProfileSi
                               </span>
                             )}
                           </span>
-                          <div className="truncate text-13 font-medium">
-                            {product.name}
-                            <span className="ml-1.5 text-11 font-normal text-placeholder">{product.identifier}</span>
+                          <div className="min-w-0">
+                            <div className="truncate text-13 font-medium" title={product.name}>
+                              {product.name}
+                            </div>
+                            <div
+                              className="truncate text-11 text-placeholder"
+                              title={[product.short_name, product.identifier].filter(Boolean).join(" · ")}
+                            >
+                              {product.short_name && <span className="text-tertiary">{product.short_name} · </span>}
+                              {product.identifier}
+                            </div>
                           </div>
                         </div>
                         {product.assigned_requirements > 0 && (

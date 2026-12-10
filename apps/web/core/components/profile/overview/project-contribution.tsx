@@ -51,13 +51,17 @@ export const ProfileProjectContribution = observer(function ProfileProjectContri
   const projects = userProjectsData.project_data
     .filter((project) => project.completed_issues > 0)
     .sort((a, b) => b.completed_issues - a.completed_issues || a.id.localeCompare(b.id))
-    .map((project, index) => ({
-      id: project.id,
-      key: project.id,
-      name: getProjectById(project.id)?.name ?? project.id,
-      value: project.completed_issues,
-      color: PROJECT_COLORS[index % PROJECT_COLORS.length],
-    }));
+    .map((project, index) => {
+      const details = getProjectById(project.id);
+      return {
+        id: project.id,
+        key: project.id,
+        name: details?.name ?? project.id,
+        rdProjectNo: details?.rd_project_no ?? "",
+        value: project.completed_issues,
+        color: PROJECT_COLORS[index % PROJECT_COLORS.length],
+      };
+    });
   const totalCompletedIssues = projects.reduce((total, project) => total + project.value, 0);
 
   return (
@@ -100,7 +104,14 @@ export const ProfileProjectContribution = observer(function ProfileProjectContri
                     <div key={project.id} className="flex items-center justify-between gap-4 text-13">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="size-2.5 shrink-0 rounded-xs" style={{ backgroundColor: project.color }} />
-                        <span className="truncate text-primary">{project.name}</span>
+                        <span className="truncate text-primary" title={project.name}>
+                          {project.name}
+                        </span>
+                        {project.rdProjectNo && (
+                          <span className="max-w-36 shrink-0 truncate text-12 text-tertiary" title={project.rdProjectNo}>
+                            {project.rdProjectNo}
+                          </span>
+                        )}
                       </div>
                       <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
                         <span className="font-medium text-secondary">{project.value}</span>

@@ -92,6 +92,7 @@ export class ProjectProductStore implements IProjectProductStore {
         const unordered: TProductOption[] = links.map((link) => ({
           id: link.product,
           name: link.product_name,
+          short_name: link.product_short_name ?? null,
           identifier: link.product_identifier,
           code: link.product_code,
           logo_props: link.product_logo_props,

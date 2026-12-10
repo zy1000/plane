@@ -481,7 +481,7 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
             )
             .distinct()
             .order_by("name")
-            .values("id", "name", "identifier", "logo_props")
+            .values("id", "name", "short_name", "identifier", "logo_props")
         )
         for product in products:
             product["assigned_requirements"] = assigned_requirement_counts.get(product["id"], 0)

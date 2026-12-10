@@ -44,7 +44,7 @@ def linked_products(project_id):
 
 def project_matrix(project):
     """项目「研发产品」页：关联产品为行、角色为列。"""
-    products = list(linked_products(project.id).values("id", "name", "identifier", "code"))
+    products = list(linked_products(project.id).values("id", "name", "short_name", "identifier", "code"))
     product_ids = [row["id"] for row in products]
     assignments = ProductTeamAssignment.objects.filter(
         project_id=project.id,
@@ -132,6 +132,7 @@ def product_team(product):
                 "id": str(project.id),
                 "name": project.name,
                 "identifier": project.identifier,
+                "rd_project_no": project.rd_project_no,
                 "cells": [
                     {"job_role_id": job_role_id, "member_ids": member_ids}
                     for job_role_id, member_ids in by_project.get(str(project.id), {}).items()

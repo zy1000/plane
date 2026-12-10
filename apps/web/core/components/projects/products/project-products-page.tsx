@@ -321,6 +321,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                   <th className={REQUIREMENT_LIST_HEADER_CELL_CLASS}>
                     <RequirementListHeaderLabel label={t("project_products.columns.product")} />
                   </th>
+                  <th className={cn("w-40", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                    <RequirementListHeaderLabel label={t("workspace_products.fields.short_name")} />
+                  </th>
                   <th className={cn("w-44", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
                     <RequirementListHeaderLabel label={t("project_products.columns.code")} />
                   </th>
@@ -360,7 +363,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                             {t("project_products.sets.add_products")}
                           </button>
                         </td>
-                        <td colSpan={6} className={cn(REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, "h-10")} />
+                        <td colSpan={7} className={cn(REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, "h-10")} />
                       </tr>
                     );
                   }
@@ -419,6 +422,11 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className={cellClass}>
+                        <span className="block truncate text-secondary" title={link.product_short_name ?? undefined}>
+                          {link.product_short_name || "—"}
+                        </span>
                       </td>
                       <td className={cellClass}>
                         <span className="block truncate text-secondary" title={link.product_code}>

@@ -142,7 +142,14 @@ export const WorkspaceOverviewAttention = ({
               >
                 <span className="min-w-0">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-13 font-medium text-primary">{row.projectName}</span>
+                    <span className="truncate text-13 font-medium text-primary" title={row.projectName}>
+                      {row.projectName}
+                    </span>
+                    {row.projectRdProjectNo && (
+                      <span className="max-w-40 shrink-0 truncate text-11 text-tertiary" title={row.projectRdProjectNo}>
+                        {row.projectRdProjectNo}
+                      </span>
+                    )}
                     <HealthBadge row={row} />
                   </span>
                   <span className="mt-1 flex min-w-0 items-center gap-1 text-12 text-secondary">
@@ -199,6 +206,15 @@ export const WorkspaceOverviewProjectsTable = ({
         accessorKey: "projectSearchValue",
         header: ({ column }) => <SortHeader column={column} label="项目" />,
         cell: ({ row }) => <ProjectCell row={row.original} onOpenProject={openProject} />,
+      },
+      {
+        accessorKey: "projectRdProjectNo",
+        header: ({ column }) => <SortHeader column={column} label="研发项目编号" />,
+        cell: ({ row }) => (
+          <div className="max-w-[200px] truncate text-13 text-secondary" title={row.original.projectRdProjectNo ?? undefined}>
+            {row.original.projectRdProjectNo || "—"}
+          </div>
+        ),
       },
       {
         accessorKey: "healthRank",

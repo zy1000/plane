@@ -51,10 +51,15 @@ export const useFavoriteItemDetails = (workspaceSlug: string, favorite: IFavorit
   const itemLink = generateFavoriteItemLink(workspaceSlug.toString(), favorite);
 
   switch (favoriteItemEntityType) {
-    case "project":
-      itemTitle = currentProjectDetails?.name ?? favoriteItemName;
+    case "project": {
+      const projectName = currentProjectDetails?.name ?? favoriteItemName;
+      const rdProjectNo =
+        currentProjectDetails?.rd_project_no ??
+        (favorite.entity_data as { rd_project_no?: string | null } | undefined)?.rd_project_no;
+      itemTitle = rdProjectNo ? `${projectName} (${rdProjectNo})` : projectName;
       itemIcon = getFavoriteItemIcon("project", currentProjectDetails?.logo_props || favoriteItemLogoProps);
       break;
+    }
     case "page":
       itemTitle = getPageName(pageDetail?.name ?? favoriteItemName);
       itemIcon = getFavoriteItemIcon("page", pageDetail?.logo_props ?? favoriteItemLogoProps);

@@ -140,7 +140,14 @@ export function CaseBulkScopeModal({ workspaceSlug, productSetId, caseIds, membe
               >
                 <Checkbox checked={selectedIds.includes(member.id)} onChange={() => toggle(member.id)} />
                 <span className="shrink-0 font-medium text-primary tabular-nums">{member.identifier}</span>
-                <span className="min-w-0 flex-1 truncate text-secondary">{member.name}</span>
+                <span className="min-w-0 flex-1 truncate text-secondary" title={member.name}>
+                  {member.name}
+                </span>
+                {member.short_name && (
+                  <span className="max-w-[35%] shrink-0 truncate text-12 text-tertiary" title={member.short_name}>
+                    {member.short_name}
+                  </span>
+                )}
               </label>
             ))
           )}

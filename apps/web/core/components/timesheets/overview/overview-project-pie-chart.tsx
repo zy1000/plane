@@ -22,6 +22,7 @@ export const OverviewProjectPieChart = observer(function OverviewProjectPieChart
     return {
       ...item,
       name: project?.name ?? item.name,
+      rdProjectNo: project?.rd_project_no ?? "",
     };
   });
 
@@ -54,7 +55,14 @@ export const OverviewProjectPieChart = observer(function OverviewProjectPieChart
                 <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="h-2.5 w-2.5 flex-shrink-0 rounded-xs" style={{ backgroundColor: item.color }} />
-                    <span className="truncate text-primary">{item.name}</span>
+                    <span className="truncate text-primary" title={item.name}>
+                      {item.name}
+                    </span>
+                    {item.rdProjectNo && (
+                      <span className="max-w-36 shrink-0 truncate text-xs text-tertiary" title={item.rdProjectNo}>
+                        {item.rdProjectNo}
+                      </span>
+                    )}
                   </div>
                   <div className="flex-shrink-0 text-placeholder">
                     {item.value}h ({total > 0 ? Math.round((item.value / total) * 100) : 0}%)

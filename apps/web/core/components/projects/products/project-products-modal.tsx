@@ -39,7 +39,7 @@ type TProps = {
 
 const matchesQuery = (item: TProductPickItem, query: string) => {
   if (!query) return true;
-  return `${item.name} ${item.identifier}`.toLowerCase().includes(query);
+  return `${item.name} ${item.shortName ?? ""} ${item.identifier}`.toLowerCase().includes(query);
 };
 
 const EmptyBlock = ({ title, description, action }: { title: string; description?: string; action?: ReactNode }) => (
@@ -206,13 +206,13 @@ export const ProjectProductsModal = (props: TProps) => {
       isOpen={isOpen}
       handleClose={handleClose}
       position={EModalPosition.CENTER}
-      width={EModalWidth.XXXXL}
-      className="rounded-2xl sm:max-w-[71rem]"
+      width={EModalWidth.VIIXL}
+      className="rounded-2xl sm:max-w-[88rem]"
       initialFocus={searchInputRef}
     >
-      <div className="flex h-[min(90vh,47.5rem)] min-h-0 flex-col">
+      <div className="flex h-[min(90vh,52rem)] min-h-0 flex-col">
         {/* 宽屏左右两栏；窄屏已选栏落到表格下方 */}
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_14rem] lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_14rem] lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:grid-rows-[minmax(0,1fr)]">
           <section className="flex min-h-0 min-w-0 flex-col px-5 pt-6.5 sm:px-7">
             <h2 className="text-20 font-semibold text-primary">{t("project_products.link")}</h2>
             <div className="mt-4.5 mb-3.5 flex flex-wrap items-center gap-2.5">

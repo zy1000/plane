@@ -233,6 +233,7 @@ export type TIssueProductLink = {
   product_id: string;
   product_module_id: string | null;
   product_name?: string;
+  product_short_name?: string | null;
   /** 开发编号 */
   product_identifier?: string;
   product_code?: string;

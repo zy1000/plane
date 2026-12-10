@@ -53,7 +53,7 @@ export const IssueAddProductsModal = observer(function IssueAddProductsModal(pro
     .filter(({ product, parentName }) =>
       !keyword
         ? true
-        : `${product?.name ?? ""} ${product?.identifier ?? ""} ${product?.code ?? ""} ${parentName ?? ""}`
+        : `${product?.name ?? ""} ${product?.short_name ?? ""} ${product?.identifier ?? ""} ${product?.code ?? ""} ${parentName ?? ""}`
             .toLowerCase()
             .includes(keyword)
     );
@@ -81,7 +81,7 @@ export const IssueAddProductsModal = observer(function IssueAddProductsModal(pro
       isOpen={isOpen}
       handleClose={() => !isSubmitting && onClose()}
       position={EModalPosition.TOP}
-      width={EModalWidth.XL}
+      width={EModalWidth.XXXL}
     >
       {/* 在 peek 抽屉里打开时，弹窗渲染在抽屉外：带上这个标记，点弹窗不会被当成「点了抽屉外面」把抽屉关掉 */}
       <div data-prevent-outside-click className="flex max-h-[min(80vh,36rem)] min-h-0 flex-col">
@@ -134,10 +134,18 @@ export const IssueAddProductsModal = observer(function IssueAddProductsModal(pro
                   <span className={cn("flex min-w-0 flex-1 items-center gap-3", isChild && "pl-6")}>
                     <Checkbox checked={isChecked} disabled={isLinked} readOnly tabIndex={-1} className="pointer-events-none" />
                     <ProductKindIcon isSet={!!product?.is_set} size="sm" />
-                    <span className={cn("truncate", isLinked && "text-tertiary", product?.is_set && "font-medium")}>
+                    <span
+                      className={cn("truncate", isLinked && "text-tertiary", product?.is_set && "font-medium")}
+                      title={product?.name}
+                    >
                       {product?.name}
                     </span>
                   </span>
+                  {product?.short_name && (
+                    <span className="max-w-36 shrink-0 truncate text-12 text-secondary" title={product.short_name}>
+                      {product.short_name}
+                    </span>
+                  )}
                   {isLinked && <span className="shrink-0 text-12 text-tertiary">已关联</span>}
                   <span className="w-24 shrink-0 truncate text-right font-mono text-12 text-tertiary">
                     {product?.identifier}

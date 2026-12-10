@@ -25,7 +25,12 @@ export function InUseProductsModal({ workspaceSlug, isOpen, templateName, produc
   const filtered = useMemo(
     () =>
       query.trim()
-        ? products.filter((product) => includesQuery(product.name, query) || includesQuery(product.identifier, query))
+        ? products.filter(
+            (product) =>
+              includesQuery(product.name, query) ||
+              includesQuery(product.short_name ?? "", query) ||
+              includesQuery(product.identifier, query)
+          )
         : products,
     [products, query]
   );
@@ -66,7 +71,14 @@ export function InUseProductsModal({ workspaceSlug, isOpen, templateName, produc
               className="flex h-11 items-center gap-2.5 border-b border-subtle px-3.5 transition-colors last:border-b-0 hover:bg-layer-1-hover"
             >
               <ProductKindIcon isSet={product.is_set} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-14 text-primary">{product.name}</span>
+              <span className="min-w-0 flex-1 truncate text-14 text-primary" title={product.name}>
+                {product.name}
+              </span>
+              {product.short_name && (
+                <span className="max-w-36 shrink-0 truncate text-12 text-secondary" title={product.short_name}>
+                  {product.short_name}
+                </span>
+              )}
               <span className="shrink-0 text-12 text-tertiary tabular-nums">{product.identifier}</span>
             </Link>
           ))

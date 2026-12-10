@@ -747,7 +747,7 @@ class ProjectRecentVisitSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Project
-        fields = ["id", "name", "logo_props", "project_members", "identifier"]
+        fields = ["id", "name", "logo_props", "project_members", "identifier", "rd_project_no"]
 
     def get_project_members(self, obj):
         members = ProjectMember.objects.filter(

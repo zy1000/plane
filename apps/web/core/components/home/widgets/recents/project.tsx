@@ -40,7 +40,14 @@ export function RecentProject(props: BlockProps) {
           <div className="grid size-8 flex-shrink-0 place-items-center rounded-sm bg-layer-2">
             <Logo logo={projectDetails?.logo_props} size={16} />
           </div>
-          <div className="text-13 font-medium whitespace-nowrap text-placeholder">{projectDetails?.identifier}</div>
+          <div className="flex items-center gap-1.5 text-13 font-medium whitespace-nowrap text-placeholder">
+            {projectDetails?.rd_project_no && (
+              <span className="max-w-44 truncate text-secondary" title={projectDetails.rd_project_no}>
+                {projectDetails.rd_project_no}
+              </span>
+            )}
+            <span>{projectDetails?.identifier}</span>
+          </div>
         </div>
       }
       appendTitleElement={

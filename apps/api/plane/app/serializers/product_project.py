@@ -20,6 +20,9 @@ class ProductProjectSerializer(BaseSerializer):
     """
 
     product_name = serializers.CharField(source="product.name", read_only=True)
+    product_short_name = serializers.CharField(
+        source="product.short_name", read_only=True, allow_null=True
+    )
     product_identifier = serializers.CharField(
         source="product.identifier", read_only=True
     )
@@ -60,6 +63,7 @@ class ProductProjectSerializer(BaseSerializer):
             "project",
             "workspace",
             "product_name",
+            "product_short_name",
             "product_identifier",
             "product_code",
             "product_logo_props",

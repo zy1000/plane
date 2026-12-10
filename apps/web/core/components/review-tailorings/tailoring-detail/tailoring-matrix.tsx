@@ -202,10 +202,20 @@ export const TailoringMatrix = ({
                   style={{ height: HEAD_ROW }}
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    {/* 列头写开发编号：产品名往往很长，一屏摆不下几列；全名挂在 hover 上 */}
-                    <Tooltip tooltipContent={product.name}>
-                      <span className="min-w-0 truncate text-13 font-semibold text-primary">
-                        {product.identifier || product.name}
+                    <Tooltip
+                      tooltipContent={
+                        [product.name, product.short_name, product.identifier].filter(Boolean).join(" · ")
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 truncate text-13 font-semibold text-primary">
+                          {product.name || product.identifier}
+                        </span>
+                        {product.short_name && (
+                          <span className="max-w-24 shrink-0 truncate text-12 font-normal text-secondary">
+                            {product.short_name}
+                          </span>
+                        )}
                       </span>
                     </Tooltip>
                     <span className="shrink-0 font-normal tabular-nums">

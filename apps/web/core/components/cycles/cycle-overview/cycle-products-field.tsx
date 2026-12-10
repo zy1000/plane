@@ -31,8 +31,11 @@ export const CycleProductsField = observer(function CycleProductsField(props: Pr
   const { getProductById } = useProjectProduct();
   const [isUpdating, setIsUpdating] = useState(false);
   const products = productIds
-    .map((productId) => ({ id: productId, name: getProductById(productId)?.name }))
-    .filter((product): product is { id: string; name: string } => !!product.name);
+    .map((productId) => {
+      const product = getProductById(productId);
+      return { id: productId, name: product?.name, shortName: product?.short_name };
+    })
+    .filter((product): product is { id: string; name: string; shortName: string | null | undefined } => !!product.name);
 
   const handleChange = (nextIds: string[]) => {
     if (isUpdating || disabled) return;
@@ -64,7 +67,10 @@ export const CycleProductsField = observer(function CycleProductsField(props: Pr
         products.map((product) => (
           <span key={product.id} className="flex min-w-0 items-start gap-1.5 text-sm text-primary">
             <Package className="mt-[3px] size-3 flex-shrink-0 text-accent-primary" />
-            <span className="min-w-0 break-all">{product.name}</span>
+            <span className="min-w-0 break-all">
+              {product.name}
+              {product.shortName && <span className="ml-1.5 text-12 text-tertiary">{product.shortName}</span>}
+            </span>
           </span>
         ))
       ) : (

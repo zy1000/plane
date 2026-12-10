@@ -147,6 +147,7 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
               <thead className="sticky top-0 z-[1] bg-layer-1">
                 <tr className="border-b border-subtle text-12 font-medium text-secondary">
                   <th className="px-5 py-2.5">{t(`${I18N}.product`)}</th>
+                  <th className={`${TH} w-40`}>{t("workspace_products.fields.short_name")}</th>
                   <th className={`${TH} w-40`}>{t(`${I18N}.identifier`)}</th>
                   <th className={`${TH} w-56`}>{t(`${I18N}.code`)}</th>
                   <th className={`${TH} w-36`}>{t(`${I18N}.status`)}</th>
@@ -167,6 +168,11 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                       >
                         {member.name}
                       </Link>
+                    </td>
+                    <td className={TH}>
+                      <span className="block truncate text-secondary" title={member.short_name ?? undefined}>
+                        {member.short_name || "-"}
+                      </span>
                     </td>
                     <td className={`${TH} tabular-nums`}>{member.identifier}</td>
                     <td className={TH}>

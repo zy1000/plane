@@ -11,8 +11,15 @@ import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { PermissionGroupSearch } from "../permission-groups/ui";
 import { VisibleSourceChip } from "./chips";
 
-/** 项目 / 产品共用的一行：名称、代号、来源 */
-export type TVisibleItem = { id: string; name: string; identifier: string; sources: TMyAccessVisibleSource[] };
+/** 项目 / 产品共用的一行：名称、研发项目编号/产品简称、代号、来源 */
+export type TVisibleItem = {
+  id: string;
+  name: string;
+  identifier: string;
+  rd_project_no?: string | null;
+  short_name?: string | null;
+  sources: TMyAccessVisibleSource[];
+};
 
 type Props = {
   isOpen: boolean;
@@ -21,16 +28,21 @@ type Props = {
   title: string;
   /** 项目 / 产品：表头和搜索占位 */
   nameLabel: string;
+  /** 研发项目编号 / 产品简称 */
+  extraLabel: string;
   items: TVisibleItem[];
 };
 
+const getExtraText = (item: TVisibleItem) => item.rd_project_no ?? item.short_name ?? null;
+
 const matches = (item: TVisibleItem, keyword: string) =>
   item.name.toLowerCase().includes(keyword) ||
+  (getExtraText(item) ?? "").toLowerCase().includes(keyword) ||
   item.identifier.toLowerCase().includes(keyword) ||
   item.sources.some((source) => source.group?.name.toLowerCase().includes(keyword));
 
 /** 「查看全部」弹窗：全部可见项目 / 产品，带搜索 */
-export function VisibilityModal({ isOpen, onClose, title, nameLabel, items }: Props) {
+export function VisibilityModal({ isOpen, onClose, title, nameLabel, extraLabel, items }: Props) {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -74,26 +86,33 @@ export function VisibilityModal({ isOpen, onClose, title, nameLabel, items }: Pr
             <thead className="sticky top-0 bg-surface-1">
               <tr className="text-left text-12 text-tertiary">
                 <th className="py-2.5 pr-3 font-medium">{nameLabel}</th>
-                <th className="w-36 py-2.5 pr-3 font-medium">代号</th>
-                <th className="w-[40%] py-2.5 font-medium">来源</th>
+                <th className="w-40 py-2.5 pr-3 font-medium">{extraLabel}</th>
+                <th className="w-28 py-2.5 pr-3 font-medium">代号</th>
+                <th className="w-[34%] py-2.5 font-medium">来源</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-subtle">
-              {filtered.map((item) => (
-                <tr key={item.id}>
-                  <td className="truncate py-2 pr-3 text-primary" title={item.name}>
-                    {item.name}
-                  </td>
-                  <td className="truncate py-2 pr-3 text-secondary">{item.identifier}</td>
-                  <td className="py-2">
-                    <div className="flex flex-wrap gap-1">
-                      {item.sources.map((source, index) => (
-                        <VisibleSourceChip key={`${source.type}-${source.group?.id ?? index}`} source={source} />
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((item) => {
+                const extra = getExtraText(item);
+                return (
+                  <tr key={item.id}>
+                    <td className="truncate py-2 pr-3 text-primary" title={item.name}>
+                      {item.name}
+                    </td>
+                    <td className="truncate py-2 pr-3 text-secondary" title={extra ?? undefined}>
+                      {extra || "—"}
+                    </td>
+                    <td className="truncate py-2 pr-3 text-secondary">{item.identifier}</td>
+                    <td className="py-2">
+                      <div className="flex flex-wrap gap-1">
+                        {item.sources.map((source, index) => (
+                          <VisibleSourceChip key={`${source.type}-${source.group?.id ?? index}`} source={source} />
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}

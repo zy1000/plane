@@ -12,6 +12,7 @@ export type TDeleteBlockedProduct = {
   /** 同一产品可能因为需求和多个用例库各出现一行，key 要区分开 */
   key: string;
   name: string;
+  shortName?: string | null;
   isSet: boolean;
   /** 行内的类型标记，如「产品」「需求」「用例库 整机测试」 */
   tag: string;
@@ -70,7 +71,14 @@ export function DeleteBlockedModal({ workspaceSlug, blocked, categoryLibraries, 
           <Link key={product.key} to={product.to} onClick={onClose} className={ROW_CLASS}>
             <ProductKindIcon isSet={product.isSet} />
             <span className="max-w-40 shrink-0 truncate text-12 text-tertiary">{product.tag}</span>
-            <span className="min-w-0 flex-1 truncate text-14 text-primary">{product.name}</span>
+            <span className="min-w-0 flex-1 truncate text-14 text-primary" title={product.name}>
+              {product.name}
+            </span>
+            {product.shortName && (
+              <span className="max-w-36 shrink-0 truncate text-12 text-secondary" title={product.shortName}>
+                {product.shortName}
+              </span>
+            )}
             {product.summary && <span className="shrink-0 text-12 text-secondary">{product.summary}</span>}
             <ChevronRight className="size-3.5 shrink-0 text-tertiary" />
           </Link>

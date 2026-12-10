@@ -29,6 +29,7 @@ export type TProjectEntityData = {
   logo_props: TLogoProps;
   project_members: string[];
   identifier: string;
+  rd_project_no?: string | null;
 };
 
 export type TIssueEntityData = {

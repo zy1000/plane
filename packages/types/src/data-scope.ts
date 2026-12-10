@@ -36,7 +36,7 @@ export type TDataScopeSummary = {
 /** POST roles/data-scope-preview/：一段白名单现在命中多少、前几条 */
 export type TDataScopePreview = {
   count: number;
-  items: { id: string; name: string; identifier: string }[];
+  items: { id: string; name: string; identifier: string; rd_project_no?: string | null; short_name?: string | null }[];
 };
 
 /** 模板「引用项目」页的一行：工作区的一个项目，`excluded` = 项目里删过引用 */
@@ -44,6 +44,7 @@ export type TTemplateProjectRef = {
   id: string;
   name: string;
   identifier: string;
+  rd_project_no?: string | null;
   logo_props: Record<string, unknown> | null;
   archived_at: string | null;
   project_lead_id: string | null;

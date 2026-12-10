@@ -68,7 +68,11 @@ const RailItem = ({ item, state, onToggle }: TRailEntry & { onToggle: (productId
         >
           {title}
         </span>
-        <span className="mt-0.5 block truncate text-12 text-tertiary" title={item.code || undefined}>
+        <span
+          className="mt-0.5 block truncate text-12 text-tertiary"
+          title={[item.shortName, item.identifier, item.code].filter(Boolean).join(" · ") || undefined}
+        >
+          {item.shortName && <span className="text-secondary">{item.shortName} · </span>}
           <span className="font-mono font-semibold tracking-wide text-secondary">{item.identifier}</span>
           {item.code ? ` · ${item.code}` : null}
         </span>

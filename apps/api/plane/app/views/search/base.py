@@ -68,7 +68,7 @@ class GlobalSearchEndpoint(BaseAPIView):
         )
 
     def filter_projects(self, query, slug, _project_id, _workspace_search):
-        fields = ["name", "identifier"]
+        fields = ["name", "identifier", "rd_project_no"]
         q = Q()
         if query:
             for field in fields:
@@ -82,7 +82,7 @@ class GlobalSearchEndpoint(BaseAPIView):
             )
             .order_by("-created_at")
             .distinct()
-            .values("name", "id", "identifier", "workspace__slug")
+            .values("name", "id", "identifier", "rd_project_no", "workspace__slug")
         )
 
     def filter_issues(self, query, slug, project_id, workspace_search):
@@ -365,7 +365,7 @@ class SearchEndpoint(BaseAPIView):
                     response_data["user_mention"] = list(users[:count])
 
                 elif query_type == "project":
-                    fields = ["name", "identifier"]
+                    fields = ["name", "identifier", "rd_project_no"]
                     q = Q()
 
                     if query:
@@ -379,7 +379,7 @@ class SearchEndpoint(BaseAPIView):
                         )
                         .order_by("-created_at")
                         .distinct()
-                        .values("name", "id", "identifier", "logo_props", "workspace__slug")[:count]
+                        .values("name", "id", "identifier", "rd_project_no", "logo_props", "workspace__slug")[:count]
                     )
                     response_data["project"] = list(projects)
 
@@ -566,7 +566,7 @@ class SearchEndpoint(BaseAPIView):
                     response_data["user_mention"] = list(users)
 
                 elif query_type == "project":
-                    fields = ["name", "identifier"]
+                    fields = ["name", "identifier", "rd_project_no"]
                     q = Q()
 
                     if query:
@@ -580,7 +580,7 @@ class SearchEndpoint(BaseAPIView):
                         )
                         .order_by("-created_at")
                         .distinct()
-                        .values("name", "id", "identifier", "logo_props", "workspace__slug")[:count]
+                        .values("name", "id", "identifier", "rd_project_no", "logo_props", "workspace__slug")[:count]
                     )
                     response_data["project"] = list(projects)
 

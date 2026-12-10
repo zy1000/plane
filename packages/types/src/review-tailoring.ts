@@ -50,6 +50,7 @@ export type TReviewTailoringApproval = {
 export type TReviewTailoringProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   code: string;
   identifier: string;
 };

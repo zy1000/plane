@@ -99,13 +99,24 @@ export const StageReviewGroupSidebar = ({
                       <>
                         <span className="flex min-w-0 flex-1 items-center gap-1.5">
                           {/* 阶段名先占住：项目名再长也不能把它挤成一个字，让项目名去 truncate */}
-                          <span className={cn("truncate text-sm font-medium", group.projectName && "max-w-[58%] shrink-0")}>
+                          <span
+                            className={cn(
+                              "truncate text-sm font-medium",
+                              (group.projectName || group.subtitle) && "max-w-[58%] shrink-0"
+                            )}
+                            title={group.name}
+                          >
                             {group.name}
                           </span>
                           {/* 产品页：两个项目可能有同名阶段，淡色缀项目名区分 */}
                           {group.projectName && (
                             <span className="min-w-0 flex-1 truncate text-12 text-placeholder" title={group.projectName}>
                               · {group.projectName}
+                            </span>
+                          )}
+                          {group.subtitle && (
+                            <span className="min-w-0 flex-1 truncate text-12 text-tertiary" title={group.subtitle}>
+                              {group.subtitle}
                             </span>
                           )}
                           {group.isCurrent && (
@@ -143,6 +154,7 @@ export const StageReviewGroupSidebar = ({
                     tooltipContent={
                       <span className="tabular-nums">
                         {group.name}
+                        {group.subtitle && <span className="text-tertiary"> · {group.subtitle}</span>}
                         <span className="text-tertiary"> · </span>
                         {group.count}
                       </span>

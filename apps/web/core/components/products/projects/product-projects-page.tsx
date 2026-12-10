@@ -81,6 +81,7 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
         id: item.id,
         name: item.name,
         identifier: item.identifier,
+        rd_project_no: item.rd_project_no,
         code: item.code,
         logo_props: item.logo_props,
         created_at: item.created_at,
@@ -94,6 +95,7 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
         id: detail.id,
         name: detail.name,
         identifier: detail.identifier,
+        rd_project_no: detail.rd_project_no ?? stored?.rd_project_no,
         logo_props: detail.logo_props,
         created_at: stored?.created_at,
       });
@@ -192,6 +194,7 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
               <thead className="sticky top-0 z-[1] bg-layer-1">
                 <tr className="border-b border-subtle text-11 font-medium text-secondary">
                   <th className="px-5 py-2.5">{t("workspace_products.projects.title")}</th>
+                  <th className="w-48 px-4 py-2.5">{t("workspace_projects.fields.rd_project_no")}</th>
                   <th className="w-24 px-4 py-2.5">{t("workspace_products.projects.requirement_count")}</th>
                   <th className="w-56 px-4 py-2.5">{t("workspace_products.projects.status_distribution")}</th>
                   <th className="w-24 px-4 py-2.5">{t("workspace_products.projects.completion")}</th>
@@ -221,6 +224,11 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
                             {project?.name ?? link.project}
                           </span>
                         </Link>
+                      </td>
+                      <td className="px-4 py-3 text-13 text-secondary">
+                        <span className="block truncate" title={project?.rd_project_no ?? undefined}>
+                          {project?.rd_project_no || "-"}
+                        </span>
                       </td>
                       <td className="px-4 py-3 text-13 tabular-nums text-primary">
                         {link.requirement_count}

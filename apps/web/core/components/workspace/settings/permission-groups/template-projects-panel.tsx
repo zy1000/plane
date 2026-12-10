@@ -27,7 +27,7 @@ type Props = {
 type TFilter = "referencing" | "excluded";
 
 const PAGE_SIZE = 20;
-const GRID = "grid grid-cols-[minmax(0,1fr)_170px_110px_56px] items-center gap-x-4 px-5";
+const GRID = "grid grid-cols-[minmax(0,1fr)_180px_150px_110px_56px] items-center gap-x-4 px-5";
 const OP_BUTTON = "text-14 hover:underline disabled:cursor-not-allowed disabled:text-placeholder disabled:no-underline";
 
 /**
@@ -52,7 +52,11 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
       projects.filter((project) => {
         if (project.excluded !== (filter === "excluded")) return false;
         if (!keyword) return true;
-        return project.name.toLowerCase().includes(keyword) || project.identifier.toLowerCase().includes(keyword);
+        return (
+          project.name.toLowerCase().includes(keyword) ||
+          (project.rd_project_no ?? "").toLowerCase().includes(keyword) ||
+          project.identifier.toLowerCase().includes(keyword)
+        );
       }),
     [projects, filter, keyword]
   );
@@ -97,9 +101,10 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[680px]">
+        <div className="min-w-[780px]">
           <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>项目</span>
+            <span>研发项目编号</span>
             <span>负责人</span>
             <span>本项目绑定</span>
             <span className="flex justify-end">操作</span>
@@ -133,6 +138,9 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
                     <span className="shrink-0 text-13 text-tertiary tabular-nums">{project.identifier}</span>
                     {project.archived_at && <span className="shrink-0 text-12 text-placeholder">已归档</span>}
                   </div>
+                  <span className="truncate text-13 text-secondary" title={project.rd_project_no ?? undefined}>
+                    {project.rd_project_no || "—"}
+                  </span>
                   {lead ? (
                     <span className="flex min-w-0 items-center gap-2">
                       <Avatar name={lead.display_name} src={getFileURL(lead.avatar_url ?? "")} size="md" />

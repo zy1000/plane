@@ -12,6 +12,7 @@ import { APIService } from "@/services/api.service";
 export type TCaseScopeProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   in_scope: boolean;
   /** 这个产品已把这条用例转为自有时，自有那条的编号；此时不能再勾 */

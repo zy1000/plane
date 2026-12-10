@@ -176,6 +176,7 @@ def scope_overview(product_set, requirement, user):
         {
             "id": member.id,
             "name": member.name,
+            "short_name": member.short_name,
             "identifier": member.identifier,
             "in_scope": member.id in scopes,
             # 已转为自有的产品不能再勾：要先删掉自有那条

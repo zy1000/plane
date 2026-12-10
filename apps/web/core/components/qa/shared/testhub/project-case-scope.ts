@@ -21,6 +21,7 @@ export type TScopeRepository = {
 export type TScopeProductGroup = {
   productId: string;
   productName: string;
+  productShortName?: string | null;
   productIdentifier: string;
   /** 产品集与所属产品集：切换器据此把集内产品画在产品集下面 */
   productIsSet: boolean;
@@ -79,6 +80,7 @@ const fetchProductRepositories = async (
   const base = {
     productId: link.product,
     productName: link.product_name,
+    productShortName: link.product_short_name ?? null,
     productIdentifier: link.product_identifier ?? "",
     productIsSet: link.product_is_set,
     productSetId: link.product_set_id,
@@ -126,6 +128,7 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
       orderedLinks.map((link) => ({
         productId: link.product,
         productName: link.product_name,
+        productShortName: link.product_short_name ?? null,
         productIdentifier: link.product_identifier ?? "",
         productIsSet: link.product_is_set,
         productSetId: link.product_set_id,

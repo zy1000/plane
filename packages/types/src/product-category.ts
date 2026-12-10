@@ -37,6 +37,7 @@ export type TProductCategoryLibrary = {
 export type TProductCategoryProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   is_set: boolean;
 };
@@ -67,7 +68,7 @@ export type TProductCategoryInUseError = {
   error?: string;
   code: "PRODUCT_CATEGORY_IN_USE";
   /** 只列当前用户看得到的产品，其余只报个数 */
-  products: { id: string; name: string; is_set: boolean }[];
+  products: { id: string; name: string; short_name?: string | null; is_set: boolean }[];
   hidden_product_count?: number;
   libraries: { id: string; name: string; kind: TProductCategoryLibraryKind }[];
 };
@@ -80,6 +81,7 @@ export type TProductCategoryModuleInUseProduct = {
   /** 产品 id */
   id: string;
   name: string;
+  short_name?: string | null;
   kind: TProductCategoryLibraryKind;
   repository_name: string | null;
   child_count: number;

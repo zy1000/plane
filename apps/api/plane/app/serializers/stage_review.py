@@ -30,10 +30,11 @@ from .base import BaseSerializer
 
 
 class StageReviewProductSerializer(serializers.Serializer):
-    """列表分组头要的四个字段。手写而不是复用 ProductSerializer：那个太重。"""
+    """列表分组头要的字段。手写而不是复用 ProductSerializer：那个太重。"""
 
     id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(read_only=True)
+    short_name = serializers.CharField(read_only=True, allow_null=True)
     code = serializers.CharField(read_only=True)
     identifier = serializers.CharField(read_only=True)
 
@@ -47,6 +48,7 @@ class StageReviewProjectSerializer(serializers.Serializer):
     id = serializers.UUIDField(read_only=True)
     name = serializers.CharField(read_only=True)
     identifier = serializers.CharField(read_only=True)
+    rd_project_no = serializers.CharField(read_only=True, allow_null=True)
     logo_props = serializers.JSONField(read_only=True)
 
 

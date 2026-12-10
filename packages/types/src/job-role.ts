@@ -56,7 +56,7 @@ export type TJobRole = TJobRoleUsage & {
 export type TJobRolePayload = { label?: string; color?: string };
 
 export type TJobRoleProjectMembers = {
-  project: { id: string; name: string; identifier: string; code: string };
+  project: { id: string; name: string; identifier: string; rd_project_no?: string | null; code: string };
   member_ids: string[];
 };
 

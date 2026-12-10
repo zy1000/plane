@@ -32,13 +32,17 @@ export const LinkRequirementsProductList = (props: TProps) => {
     const total = getTotal(productId);
     const selected = getSelected(productId);
     const isActive = productId === activeProductId;
+    const subParts = [product.shortName, product.identifier && product.identifier !== name ? product.identifier : null].filter(
+      Boolean
+    );
+    const titleText = subParts.length > 0 ? `${name}（${subParts.join(" · ")}）` : name;
     return (
       <button
         key={productId}
         type="button"
         onClick={() => onSelect(productId)}
         aria-current={isActive ? "true" : undefined}
-        title={product.identifier && product.identifier !== name ? `${name}（${product.identifier}）` : name}
+        title={titleText}
         className={cn(
           "flex h-12 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors",
           isActive ? "bg-layer-transparent-active" : "hover:bg-layer-transparent-hover"
@@ -50,8 +54,14 @@ export const LinkRequirementsProductList = (props: TProps) => {
           <span className={`block truncate text-13 text-primary ${isActive ? "font-semibold" : "font-medium"}`}>
             {name}
           </span>
-          {product.identifier && product.identifier !== name && (
-            <span className="mt-0.5 block truncate font-mono text-11 text-tertiary">{product.identifier}</span>
+          {subParts.length > 0 && (
+            <span className="mt-0.5 block truncate text-11 text-tertiary">
+              {product.shortName && <span className="text-secondary">{product.shortName}</span>}
+              {product.shortName && product.identifier && product.identifier !== name && " · "}
+              {product.identifier && product.identifier !== name && (
+                <span className="font-mono">{product.identifier}</span>
+              )}
+            </span>
           )}
         </span>
         <span

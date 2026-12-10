@@ -104,7 +104,7 @@ export type TProductTeamCell = {
 
 /** 项目设置「研发产品」：关联产品为行、角色为列 */
 export type TProjectProductTeamMatrix = {
-  products: { id: string; name: string; identifier: string; code: string }[];
+  products: { id: string; name: string; short_name?: string | null; identifier: string; code: string }[];
   job_roles: TJobRoleOption[];
   /** 本项目用得上的角色（有成员挂着或矩阵里已填），默认只展示这些列 */
   used_job_role_ids: string[];
@@ -118,6 +118,7 @@ export type TProductTeam = {
     id: string;
     name: string;
     identifier: string;
+    rd_project_no?: string | null;
     cells: { job_role_id: string; member_ids: string[] }[];
   }[];
 };

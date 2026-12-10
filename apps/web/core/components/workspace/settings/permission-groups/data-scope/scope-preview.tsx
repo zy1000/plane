@@ -36,14 +36,19 @@ export const DataScopePreview = observer(function DataScopePreview({ kind, mode,
   if (mode === "all") {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {preview.items.slice(0, CHIP_LIMIT).map((item) => (
-          <span
-            key={item.id}
-            className="inline-flex h-8 items-center rounded-full bg-layer-1 px-3.5 text-13 whitespace-nowrap text-secondary"
-          >
-            {item.name}
-          </span>
-        ))}
+        {preview.items.slice(0, CHIP_LIMIT).map((item) => {
+          const secondary = kind === "projects" ? item.rd_project_no : item.short_name;
+          return (
+            <span
+              key={item.id}
+              title={secondary ? `${item.name}（${secondary}）` : item.name}
+              className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-layer-1 px-3.5 text-13 whitespace-nowrap text-secondary"
+            >
+              <span className="truncate">{item.name}</span>
+              {secondary && <span className="max-w-36 shrink-0 truncate text-12 text-tertiary">{secondary}</span>}
+            </span>
+          );
+        })}
         {preview.count > CHIP_LIMIT && <span className="pl-1 text-13 text-tertiary">等 {preview.count} 个</span>}
       </div>
     );
@@ -55,11 +60,15 @@ export const DataScopePreview = observer(function DataScopePreview({ kind, mode,
     );
   }
 
-  const grid = kind === "projects" ? "grid-cols-[minmax(0,1fr)_120px_150px]" : "grid-cols-[minmax(0,1fr)_120px]";
+  const grid =
+    kind === "projects"
+      ? "grid-cols-[minmax(0,1fr)_160px_100px_140px]"
+      : "grid-cols-[minmax(0,1fr)_140px_110px]";
   return (
     <div className="overflow-hidden rounded-lg border border-subtle">
       <div className={`grid ${grid} h-10 items-center gap-x-4 bg-layer-1 px-4 text-13 font-medium text-tertiary`}>
         <span>{kind === "projects" ? "项目" : "产品"}</span>
+        <span>{kind === "projects" ? "研发项目编号" : "产品简称"}</span>
         <span>代号</span>
         {kind === "projects" && <span>负责人</span>}
       </div>
@@ -67,9 +76,15 @@ export const DataScopePreview = observer(function DataScopePreview({ kind, mode,
         const leadValue = kind === "projects" ? getProjectById(item.id)?.project_lead : undefined;
         const leadId = typeof leadValue === "string" ? leadValue : leadValue?.id;
         const lead = leadId ? getUserDetails(leadId) : undefined;
+        const secondary = kind === "projects" ? item.rd_project_no : item.short_name;
         return (
           <div key={item.id} className={`grid ${grid} h-11 items-center gap-x-4 border-t border-subtle px-4 text-14`}>
-            <span className="truncate text-primary">{item.name}</span>
+            <span className="truncate text-primary" title={item.name}>
+              {item.name}
+            </span>
+            <span className="truncate text-13 text-secondary" title={secondary ?? undefined}>
+              {secondary || "—"}
+            </span>
             <span className="truncate text-tertiary tabular-nums">{item.identifier}</span>
             {kind === "projects" &&
               (lead ? (

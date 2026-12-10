@@ -451,6 +451,7 @@ class ProjectRequirementModuleTreeAPIView(BaseAPIView):
                 {
                     "product_id": str(product.id),
                     "product_name": product.name,
+                    "product_short_name": product.short_name,
                     "product_identifier": product.identifier,
                     "total": total,
                     "modules": [

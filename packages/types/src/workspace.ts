@@ -185,6 +185,7 @@ export interface IMyAccessVisibleProject {
   id: string;
   name: string;
   identifier: string;
+  rd_project_no?: string | null;
   is_member: boolean;
   is_lead: boolean;
   sources: TMyAccessVisibleSource[];
@@ -193,6 +194,7 @@ export interface IMyAccessVisibleProject {
 export interface IMyAccessVisibleProduct {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   sources: TMyAccessVisibleSource[];
 }
@@ -271,6 +273,7 @@ export interface IWorkspaceProjectSearchResult {
   id: string;
   identifier: string;
   name: string;
+  rd_project_no?: string | null;
   workspace__slug: string;
 }
 

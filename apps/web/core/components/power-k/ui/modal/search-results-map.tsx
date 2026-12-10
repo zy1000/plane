@@ -103,7 +103,14 @@ export const POWER_K_SEARCH_RESULTS_GROUPS_MAP: Record<TPowerKSearchResultsKeys,
   },
   project: {
     icon: Briefcase,
-    itemName: (project: IWorkspaceProjectSearchResult) => project?.name,
+    itemName: (project: IWorkspaceProjectSearchResult) => (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate">{project?.name}</span>
+        {project?.rd_project_no && (
+          <span className="shrink-0 text-11 text-tertiary">{project.rd_project_no}</span>
+        )}
+      </span>
+    ),
     path: (project: IWorkspaceProjectSearchResult) => `/${project?.workspace__slug}/projects/${project?.id}/issues/`,
     title: "Projects",
   },

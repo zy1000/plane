@@ -87,7 +87,12 @@ export const ProjectCaseScopeTree = ({
   // 搜索：产品名 / 编号命中则整个产品连同它的库都留下；否则只留命中的库（当前库的模块命中也算）
   const visibleRepositories = new Map<string, TScopeRepository[]>();
   for (const group of groups) {
-    if (!searching || matches(group.productName) || matches(group.productIdentifier)) {
+    if (
+      !searching ||
+      matches(group.productName) ||
+      matches(group.productShortName ?? undefined) ||
+      matches(group.productIdentifier)
+    ) {
       visibleRepositories.set(group.productId, group.repositories);
       continue;
     }
@@ -203,6 +208,7 @@ export const ProjectCaseScopeTree = ({
         <ScopeProductRow
           isSet={group.productIsSet}
           name={group.productName}
+          shortName={group.productShortName}
           identifier={group.productIdentifier}
           query={query}
           titleSuffix={group.failed ? "：无查看权限" : ""}

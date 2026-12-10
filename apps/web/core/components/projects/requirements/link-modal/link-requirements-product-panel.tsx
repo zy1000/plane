@@ -20,6 +20,7 @@ export const LINK_ROW_GRID =
 export type TLinkGroupProduct = {
   id: string;
   name: string;
+  shortName?: string | null;
   identifier: string;
   logoProps: TLogoProps | null;
   /** 这一组的来源是产品集 */
@@ -133,6 +134,11 @@ export const LinkRequirementsProductPanel = (props: TProps) => {
         <span className="truncate text-14 font-semibold text-primary" title={title}>
           {title}
         </span>
+        {product.shortName && (
+          <span className="max-w-36 shrink-0 truncate text-12 text-secondary" title={product.shortName}>
+            {product.shortName}
+          </span>
+        )}
         {product.identifier && product.identifier !== title && (
           <span className="shrink-0 font-mono text-12 font-medium text-tertiary">{product.identifier}</span>
         )}

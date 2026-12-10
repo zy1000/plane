@@ -48,8 +48,9 @@ function ProjectPreview({ items }: { items: IMyAccessVisibleProject[] }) {
       <thead>
         <tr className="text-left text-12 text-tertiary">
           <th className="pb-2 pr-3 font-medium">项目</th>
-          <th className="w-28 pb-2 pr-3 font-medium">代号</th>
-          <th className="w-[38%] pb-2 font-medium">来源</th>
+          <th className="w-36 pb-2 pr-3 font-medium">研发项目编号</th>
+          <th className="w-24 pb-2 pr-3 font-medium">代号</th>
+          <th className="w-[34%] pb-2 font-medium">来源</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-subtle">
@@ -57,6 +58,9 @@ function ProjectPreview({ items }: { items: IMyAccessVisibleProject[] }) {
           <tr key={project.id}>
             <td className="truncate py-2 pr-3 text-primary" title={project.name}>
               {project.name}
+            </td>
+            <td className="truncate py-2 pr-3 text-secondary" title={project.rd_project_no ?? undefined}>
+              {project.rd_project_no || "—"}
             </td>
             <td className="truncate py-2 pr-3 text-secondary">{project.identifier}</td>
             <td className="py-2">
@@ -79,8 +83,11 @@ function ProductPreview({ items }: { items: IMyAccessVisibleProduct[] }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {shown.map((product) => (
-        <Chip key={product.id} title={product.name}>
-          {product.name}
+        <Chip
+          key={product.id}
+          title={product.short_name ? `${product.name}（${product.short_name}）` : product.name}
+        >
+          {product.short_name ? `${product.name} · ${product.short_name}` : product.name}
         </Chip>
       ))}
       {items.length > shown.length && <span className="text-13 text-tertiary">等 {items.length} 个</span>}
@@ -119,6 +126,7 @@ export function VisibilitySection({ visibility }: { visibility: IWorkspaceMyAcce
         onClose={() => setModal(null)}
         title="全部可见项目"
         nameLabel="项目"
+        extraLabel="研发项目编号"
         items={projects.items}
       />
       <VisibilityModal
@@ -126,6 +134,7 @@ export function VisibilitySection({ visibility }: { visibility: IWorkspaceMyAcce
         onClose={() => setModal(null)}
         title="全部可见产品"
         nameLabel="产品"
+        extraLabel="产品简称"
         items={products.items}
       />
     </section>

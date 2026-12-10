@@ -179,7 +179,11 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
     if (!q) return joinedProjectIds;
     return joinedProjectIds.filter((pid) => {
       const p = getProjectById(pid);
-      return !!(p?.name?.toLowerCase().includes(q) || p?.identifier?.toLowerCase().includes(q));
+      return !!(
+        p?.name?.toLowerCase().includes(q) ||
+        p?.rd_project_no?.toLowerCase().includes(q) ||
+        p?.identifier?.toLowerCase().includes(q)
+      );
     });
   }, [joinedProjectIds, projectSearchQuery, getProjectById]);
 
@@ -452,15 +456,22 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
             <FolderOpen className="h-3.5 w-3.5 text-tertiary" />
           )}
         </div>
-        <span
-          className={cn(
-            "text-sm font-medium truncate",
-            isActive ? "text-accent-primary" : "text-primary"
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn("text-sm font-medium truncate", isActive ? "text-accent-primary" : "text-primary")}
+              title={project.name}
+            >
+              {project.name}
+            </span>
+            <span className="text-xs font-mono text-tertiary ml-auto shrink-0">{project.identifier}</span>
+          </div>
+          {project.rd_project_no && (
+            <div className="truncate text-11 text-tertiary" title={project.rd_project_no}>
+              {project.rd_project_no}
+            </div>
           )}
-        >
-          {project.name}
-        </span>
-        <span className="text-xs font-mono text-tertiary ml-auto shrink-0">{project.identifier}</span>
+        </div>
       </button>
     );
   };

@@ -30,6 +30,8 @@ export type TStageReviewSidebarGroup = {
   stage?: TStageReviewStageSummary;
   /** 产品页按研发阶段分组时：这一组属于哪个项目，淡色缀在阶段名后面 */
   projectName?: string | null;
+  /** 按产品 / 项目分组时的次要标识（产品简称 / 研发项目编号） */
+  subtitle?: string | null;
   /** 产品页按研发阶段分组时：这一组就是产品档案里的当前阶段 */
   isCurrent?: boolean;
   /** 按阶段分组时：子阶段缩进一级 */
@@ -170,7 +172,7 @@ export const useStageReviewGrouping = ({
 
     const describe = (
       key: string
-    ): Pick<TStageReviewSidebarGroup, "name" | "icon" | "stage" | "isCurrent" | "projectName" | "depth"> => {
+    ): Pick<TStageReviewSidebarGroup, "name" | "subtitle" | "icon" | "stage" | "isCurrent" | "projectName" | "depth"> => {
       const sample = sampleByKey.get(key);
       switch (groupBy) {
         case "stage": {
@@ -188,11 +190,13 @@ export const useStageReviewGrouping = ({
         case "product":
           return {
             name: sample?.product_detail?.name ?? "—",
+            subtitle: sample?.product_detail?.short_name ?? null,
             icon: <Package className="size-4 shrink-0 text-tertiary" strokeWidth={2} />,
           };
         case "project":
           return {
             name: sample?.project_detail?.name ?? "—",
+            subtitle: sample?.project_detail?.rd_project_no ?? null,
             icon: sample?.project_detail ? (
               <Logo logo={sample.project_detail.logo_props} size={14} />
             ) : (

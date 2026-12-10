@@ -144,6 +144,7 @@ export const ScopeTreeRow = ({
 type TScopeProductRowProps = Omit<TScopeTreeRowProps, "icon" | "iconClassName" | "label" | "strong" | "title" | "depth"> & {
   isSet: boolean;
   name: string;
+  shortName?: string | null;
   identifier?: string;
   query?: string;
   depth?: number;
@@ -151,10 +152,11 @@ type TScopeProductRowProps = Omit<TScopeTreeRowProps, "icon" | "iconClassName" |
   titleSuffix?: string;
 };
 
-/** 产品 / 产品集行：编号不占位，只在悬停提示里（搜索仍可按编号匹配） */
+/** 产品 / 产品集行：同时展示产品名称与产品简称（编号挂在悬停提示里，搜索均可匹配） */
 export const ScopeProductRow = ({
   isSet,
   name,
+  shortName,
   identifier,
   query = "",
   depth = 0,
@@ -162,6 +164,7 @@ export const ScopeProductRow = ({
   ...rest
 }: TScopeProductRowProps) => {
   const Icon = isSet ? Layers : Package;
+  const metaParts = [shortName, identifier].filter(Boolean);
   return (
     <ScopeTreeRow
       {...rest}
@@ -169,8 +172,21 @@ export const ScopeProductRow = ({
       strong
       icon={<Icon className="size-3.5" />}
       iconClassName={isSet ? "text-label-indigo-icon" : "text-accent-primary"}
-      label={<ScopeTreeHighlight text={name} query={query} />}
-      title={`${identifier ? `${name}（${identifier}）` : name}${titleSuffix}`}
+      label={
+        shortName ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate">
+              <ScopeTreeHighlight text={name} query={query} />
+            </span>
+            <span className="max-w-[42%] shrink-0 truncate text-11 font-normal text-tertiary">
+              <ScopeTreeHighlight text={shortName} query={query} />
+            </span>
+          </span>
+        ) : (
+          <ScopeTreeHighlight text={name} query={query} />
+        )
+      }
+      title={`${metaParts.length > 0 ? `${name}（${metaParts.join(" · ")}）` : name}${titleSuffix}`}
     />
   );
 };

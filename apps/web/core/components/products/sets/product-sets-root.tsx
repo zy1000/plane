@@ -65,7 +65,9 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
     if (!normalizedSearch) return productSets;
     return productSets.flatMap((productSet) => {
       if (hit([productSet.name, productSet.identifier, productSet.code ?? ""])) return [productSet];
-      const members = productSet.products.filter((member) => hit([member.name, member.identifier, member.code ?? ""]));
+      const members = productSet.products.filter((member) =>
+        hit([member.name, member.short_name ?? "", member.identifier, member.code ?? ""])
+      );
       return members.length > 0 ? [{ ...productSet, products: members }] : [];
     });
   }, [normalizedSearch, productSets]);

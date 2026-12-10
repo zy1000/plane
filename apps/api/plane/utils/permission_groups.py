@@ -253,7 +253,7 @@ def template_projects(template):
             bound[project_id].add(user_id)
     rows = []
     for row in queryset.order_by("name").values(
-        "id", "name", "identifier", "logo_props", "archived_at", "project_lead_id"
+        "id", "name", "identifier", "rd_project_no", "logo_props", "archived_at", "project_lead_id"
     ):
         rows.append(
             {

@@ -27,7 +27,7 @@ class ProductViewSet(BaseViewSet):
     # 产品集是 is_set=True 的产品（ProductSetViewSet 置 True）：列表只出本类，新建时落这个标记。
     # 详情 / 更新 / 删除不按它过滤 —— 产品集的详情页签沿用产品路由。
     is_set = False
-    search_fields = ["name", "identifier", "code"]
+    search_fields = ["name", "short_name", "identifier", "code"]
     filterset_fields = {
         "owner_id": ["exact"],
         "reviewers": ["exact"],

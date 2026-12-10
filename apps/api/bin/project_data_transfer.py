@@ -24,11 +24,11 @@
     测试部分：  用例库（模块、标签、用例、用例版本）、测试计划（目录、复核人、计划用例、
               执行记录、复核记录、关联的缺陷）、用例评审（目录、评审人、评审用例、评审记录）、
               测试报告（目录、报告包含的计划）
-    附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片、用例附件、
-              用例（含历史版本）富文本和步骤里贴的图片，连文件一起。
+    附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片、评论图片、用例附件、
+              用例（含历史版本）富文本和步骤里贴的图片、项目「文件」模块（目录树、文件与当前版本记录），连文件一起。
               挂到本环境里已有的对应工作项上（本次新导的或之前导过的都行），资产 id 沿用，
               所以描述里的图片引用不用改写；之前导工作项时没带附件，补导一次即可。
-不搬：迭代 / 发布文件、执行记录附件、评论、活动日志、工时、
+不搬：迭代 / 发布文件、执行记录附件、活动日志、工时、
      工作项历史版本、个人视图偏好、逾期记录。
 
 导入规则：
@@ -45,8 +45,10 @@
       缺陷、迭代、发布没有产品时补成清单第三列的产品（第三列空着就留空）。
     - 某些类型的工作项不要：--skip-type 史诗（小网的类型名，可写多次），迭代成员、用例关联里引用它们的一并去掉；
       反过来只要某些类型：--only-type 缺陷（其余类型都不导，同样去掉引用）。
-    - 某些部分整体不要：--skip-part 迭代 / 发布 / 测试计划 / 用例评审 / 测试报告（可写多次），
+    - 某些部分整体不要：--skip-part 迭代 / 发布 / 测试计划 / 用例评审 / 测试报告 / 项目文件（可写多次），
       本次导入的工作项、用例因此丢掉的迭代 / 发布归属、执行情况、评审记录在报告里列出条数。
+    - 用例库目录挂到指定受控一级模块下：--case-root-module 软件（导入时先建产品大类的一级模块，
+      再把源用例库原有一级目录全部放到该一级模块下面，不做顶级目录）。
     - 人员按邮箱对应；对不上的：创建人记为操作人，迭代负责人记为操作人，
       其余负责人 / 成员 / 执行人 / 评审人置空。
       两边邮箱只是域名不同时加 --email-domain security.kaifa.cn=kaifa.cn（可写多次）。
@@ -84,7 +86,7 @@ UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 # --skip-part：整体不导的部分 -> 它们在导出包里的表
-SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告")
+SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告", "项目文件")
 PART_TABLES = {
     "迭代": ("cycles", "cycle_issues", "cycle_products"),
     "发布": ("releases", "release_issues", "release_members", "release_links", "plan_releases_relations"),
@@ -108,6 +110,7 @@ PART_TABLES = {
         "db_casereviewrecord",
     ),
     "测试报告": ("test_report_modules", "test_report", "test_report_plans"),
+    "项目文件": ("filestore_folders",),
 }
 COUNT_KEYS = (
     ("issues", "工作项"),
@@ -423,8 +426,43 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         "test_report_plans", "testreport_id = ANY(%s::uuid[])", [ids_of(reports)]
     )
 
-    # ---- 附件部分（--with-files）：工作项附件 + 工作项描述里贴的图片 + 用例附件 + 用例富文本里贴的图片 ----
+    # ---- 附件部分（--with-files）：工作项附件 + 描述图片 + 评论图片 + 用例附件/图片 + 项目文件库 ----
     if with_files:
+        # 项目「文件」模块的目录树（FILESTORE_ROOT -> USER_FOLDER...）
+        filestore_folders = []
+        if "filepath" in reader.tables:
+            roots = reader.rows(
+                "filepath",
+                "entity_type = 'FILESTORE_ROOT' AND entity_id = ANY(%s)",
+                [project_ids],
+                columns="id, name, entity_type, entity_id, parent_id",
+            )
+            folder_project = {}
+            for row in roots:
+                row["project_id"] = row["entity_id"]
+                folder_project[row["id"]] = row["entity_id"]
+                filestore_folders.append(row)
+            frontier = [row["id"] for row in roots]
+            seen_folders = set(frontier)
+            while frontier:
+                children = reader.rows(
+                    "filepath",
+                    "entity_type = 'USER_FOLDER' AND parent_id = ANY(%s)",
+                    [frontier],
+                    columns="id, name, entity_type, entity_id, parent_id",
+                )
+                next_frontier = []
+                for row in children:
+                    if row["id"] in seen_folders:
+                        continue
+                    seen_folders.add(row["id"])
+                    row["project_id"] = folder_project.get(row["parent_id"])
+                    folder_project[row["id"]] = row["project_id"]
+                    filestore_folders.append(row)
+                    next_frontier.append(row["id"])
+                frontier = next_frontier
+        data["filestore_folders"] = filestore_folders
+
         in_descriptions = set()
         for row in issues:
             find_uuids(row.get("description_html"), in_descriptions)
@@ -435,14 +473,18 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         for row in cases + data["test_case_versions"]:
             for field in CASE_RICH_TEXT_FIELDS:
                 find_uuids(row.get(field), in_descriptions)
+        filestore_live = (
+            " AND is_deleted = false" if "is_deleted" in reader.columns("file_assets") else ""
+        )
         data["file_assets"] = reader.rows(
             "file_assets",
             f"{LIVE} AND is_uploaded AND ("
             "(issue_id = ANY(%s::uuid[]) AND entity_type IN ('ISSUE_ATTACHMENT', 'ISSUE_DESCRIPTION'))"
             " OR (case_id = ANY(%s::uuid[]) AND entity_type = 'CASE_ATTACHMENT')"
             " OR (comment_id = ANY(%s::uuid[]) AND entity_type = 'COMMENT_DESCRIPTION')"
+            f" OR (project_id = ANY(%s::uuid[]) AND entity_type = 'PROJECT_FILESTORE'{filestore_live})"
             " OR id = ANY(%s::uuid[]))",
-            [ids_of(issues), case_ids, ids_of(comments), sorted(in_descriptions)],
+            [ids_of(issues), case_ids, ids_of(comments), project_ids, sorted(in_descriptions)],
         )
 
     # 人员：数据里出现过的 UUID 全拿去和 users 对一遍；只取对应关系要用的几列，不带密码等敏感列
@@ -546,11 +588,23 @@ def cmd_export(args):
     print(f"涉及人员 {len(data['users'])} 个")
     if args.with_files:
         kinds = Counter(row.get("entity_type") for row in data["file_assets"])
+        filestore_count = kinds.get("PROJECT_FILESTORE", 0)
+        filestore_dirs = sum(
+            1 for row in data.get("filestore_folders", []) if row.get("entity_type") == "USER_FOLDER"
+        )
+        other_count = (
+            len(data["file_assets"])
+            - kinds.get("ISSUE_ATTACHMENT", 0)
+            - kinds.get("ISSUE_DESCRIPTION", 0)
+            - kinds.get("COMMENT_DESCRIPTION", 0)
+            - kinds.get("CASE_ATTACHMENT", 0)
+            - filestore_count
+        )
         print(
-            f"附件 / 图片 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
-            f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，其他（多为用例里的图片） "
-            f"{len(data['file_assets']) - kinds.get('ISSUE_ATTACHMENT', 0) - kinds.get('ISSUE_DESCRIPTION', 0) - kinds.get('CASE_ATTACHMENT', 0)}），"
-            f"文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
+            f"附件 / 图片 / 项目文件 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
+            f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，评论图片 {kinds.get('COMMENT_DESCRIPTION', 0)}，"
+            f"用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，项目文件 {filestore_count}（目录 {filestore_dirs}），"
+            f"其他 {other_count}），文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
         )
         if missing:
             print(f"  ! {len(missing)} 个取不到文件（导入时这些附件 / 图片会跳过并报告），前 10 个：")
@@ -766,6 +820,7 @@ class Importer:
         skip_parts=(),
         with_comments=False,
         add_members=False,
+        case_root_module=None,
     ):
         self.manifest = manifest
         self.data = data
@@ -793,6 +848,7 @@ class Importer:
         self.skip_parts = list(dict.fromkeys(skip_parts or ()))
         self.with_comments = with_comments
         self.add_members_wanted = add_members
+        self.case_root_module = (case_root_module or "").strip() or None
         self.comments = []
         self.added_members = []
         self.skipped_issue_ids = set()
@@ -802,6 +858,10 @@ class Importer:
         self.asset_projects = {}
         self.asset_cases = set()
         self.comment_project = {}
+        self.filestore_folders = []
+        self.filestore_folder_map = {}
+        self.created_filestore_folders = 0
+        self.filestore_uploaded = []
         self.assets_done_before = 0
         self.pending_uploads = []
         self.uploaded_files = 0
@@ -942,7 +1002,7 @@ class Importer:
         self.drop_skipped_parts()
         self.select_scope()
         self.select_assets()
-        if not (self.part_issue or self.part_test or self.assets):
+        if not (self.part_issue or self.part_test or self.assets or self.filestore_folders):
             self.say()
             self.say("没有需要导入的数据。")
             return False
@@ -1056,6 +1116,14 @@ class Importer:
                 count = sum(1 for row in self.data.get(table, []) if row.get("project_id") in planned)
                 if count:
                     self.note(f"{part}按要求不导", count)
+        if "项目文件" in self.skip_parts:
+            count = sum(
+                1
+                for row in self.data.get("file_assets") or []
+                if row.get("entity_type") == "PROJECT_FILESTORE" and row.get("project_id") in planned
+            )
+            if count:
+                self.note("项目文件按要求不导", count)
         emptied = {table for part in self.skip_parts for table in PART_TABLES[part]}
         self.data = dict(self.data, **{table: [] for table in emptied if table in self.data})
 
@@ -1225,6 +1293,12 @@ class Importer:
         """
         from plane.db.models import FileAsset, Issue, TestCase
 
+        # 项目文件目录树（即使目录下暂无文件也保留空目录）
+        if "项目文件" not in self.skip_parts:
+            self.filestore_folders = [
+                row for row in (self.data.get("filestore_folders") or []) if row.get("project_id") in self.plan
+            ]
+
         rows = self.data.get("file_assets") or []
         if not rows:
             return
@@ -1301,7 +1375,11 @@ class Importer:
         for row in rows:
             issue_id = row.get("issue_id")
             case_id = row.get("case_id")
-            if row.get("entity_type") == "COMMENT_DESCRIPTION" and (
+            if row.get("entity_type") == "PROJECT_FILESTORE":
+                if "项目文件" in self.skip_parts or row.get("project_id") not in self.plan:
+                    continue
+                kind, owner = "filestore", row["project_id"]
+            elif row.get("entity_type") == "COMMENT_DESCRIPTION" and (
                 row.get("comment_id") in self.new_comment_ids or row["id"] in comment_referencing
             ):
                 kind = "comment_image"
@@ -2179,10 +2257,54 @@ class Importer:
             ],
         )
         module_ids = set(ids_of(self.case_modules))
-        self.insert(
-            CaseModule,
-            [self.build(CaseModule, row, category_module_id=None, **self.audit(row)) for row in self.case_modules],
-        )
+        root_anchors = {}
+        if self.case_root_module:
+            from plane.utils.product_category import seed_repository_root_modules
+
+            for repository in TestCaseRepository.objects.filter(
+                id__in=[self.idmap[pk] for pk in self.new_repository_ids]
+            ):
+                seed_repository_root_modules(repository, actor=self.operator)
+                anchor = CaseModule.objects.filter(
+                    repository_id=repository.id, parent__isnull=True, name=self.case_root_module
+                ).first()
+                if anchor is None:
+                    raise ImportAbort(
+                        f"用例库「{repository.name}」没有名为「{self.case_root_module}」的一级模块"
+                        "（请检查目标产品的产品大类配置）"
+                    )
+                root_anchors[str(repository.id)] = str(anchor.id)
+            # 若源一级目录本身与目标一级模块同名，直接合入该一级模块，其余一级目录挂到它下面
+            for row in self.case_modules:
+                if row.get("parent_id") is None and row.get("name") == self.case_root_module:
+                    repo_id = self.idmap[row["repository_id"]]
+                    self.idmap[row["id"]] = root_anchors[repo_id]
+                    self.note(f"用例库原有一级目录「{self.case_root_module}」已并入受控一级模块「{self.case_root_module}」")
+
+        module_objects = []
+        moved_roots = 0
+        for row in self.case_modules:
+            if self.case_root_module and row.get("parent_id") is None:
+                repo_id = self.idmap[row["repository_id"]]
+                if row.get("name") == self.case_root_module:
+                    continue
+                moved_roots += 1
+                module_objects.append(
+                    self.build(
+                        CaseModule,
+                        row,
+                        parent_id=root_anchors[repo_id],
+                        category_module_id=None,
+                        **self.audit(row),
+                    )
+                )
+            else:
+                module_objects.append(
+                    self.build(CaseModule, row, category_module_id=None, **self.audit(row))
+                )
+        if moved_roots:
+            self.note(f"用例库原有一级目录已放到「{self.case_root_module}」下面", moved_roots)
+        self.insert(CaseModule, module_objects)
         label_ids = set(ids_of(self.case_labels))
         self.insert(CaseLabel, [self.build(CaseLabel, row, **self.audit(row)) for row in self.case_labels])
 
@@ -2405,13 +2527,79 @@ class Importer:
 
     # ---- 收尾 ----
 
+    def insert_filestore_folders(self):
+        """重建项目「文件」模块的目录树（FILESTORE_ROOT -> USER_FOLDER...），同名目录已存在则复用。"""
+        from plane.db.models.asset import FilePath
+        from plane.utils.folder_ops import (
+            USER_FOLDER_ENTITY_TYPE,
+            _sanitize_folder_name,
+            create_user_folder,
+            ensure_filestore_root,
+        )
+
+        filestore_projects = {row["project_id"] for row in self.filestore_folders} | {
+            owner for _, kind, owner in self.assets if kind == "filestore"
+        }
+        if not filestore_projects:
+            return
+
+        by_project = group_by(self.filestore_folders, "project_id")
+        for source_project_id in sorted(filestore_projects):
+            target_project_id = self.target(source_project_id)
+            root = ensure_filestore_root(
+                workspace_id=self.workspace_id, project_id=target_project_id
+            )
+            rows = by_project.get(source_project_id, [])
+            root_ids = []
+            children_of = defaultdict(list)
+            for row in rows:
+                if row.get("entity_type") == "FILESTORE_ROOT":
+                    self.filestore_folder_map[row["id"]] = root
+                    root_ids.append(row["id"])
+                elif row.get("entity_type") == "USER_FOLDER":
+                    children_of[row.get("parent_id")].append(row)
+
+            frontier = list(root_ids)
+            while frontier:
+                next_frontier = []
+                for parent_src_id in frontier:
+                    parent_fp = self.filestore_folder_map[parent_src_id]
+                    for row in sorted(children_of.get(parent_src_id, []), key=lambda item: item.get("name") or ""):
+                        cleaned = _sanitize_folder_name(row["name"])
+                        existing = FilePath.objects.filter(
+                            parent=parent_fp,
+                            entity_type=USER_FOLDER_ENTITY_TYPE,
+                            name=cleaned,
+                        ).first()
+                        if existing is None:
+                            target_fp = create_user_folder(
+                                parent=parent_fp,
+                                name=cleaned,
+                                workspace_id=self.workspace_id,
+                                project_id=target_project_id,
+                            )
+                            self.created_filestore_folders += 1
+                        else:
+                            target_fp = existing
+                        self.filestore_folder_map[row["id"]] = target_fp
+                        next_frontier.append(row["id"])
+                frontier = next_frontier
+
     def insert_assets(self):
         from plane.db.models import FileAsset
+        from plane.utils.asset_upload import build_asset_metadata
+        from plane.utils.folder_ops import ensure_filestore_root
+
+        self.insert_filestore_folders()
 
         to_datetime = FileAsset._meta.get_field("created_at").to_python
         issue_types = {"ISSUE_ATTACHMENT", "ISSUE_DESCRIPTION"}
         for row, kind, owner in self.assets:
-            attributes = row.get("attributes") or {}
+            attributes = dict(row.get("attributes") or {})
+            if not attributes.get("name") and row.get("filename"):
+                attributes["name"] = row["filename"]
+            if "size" not in attributes and row.get("size") is not None:
+                attributes["size"] = int(row["size"])
             common = dict(
                 # 沿用源 id：富文本里的图片按资产 id 引用
                 id=row["id"],
@@ -2419,14 +2607,29 @@ class Importer:
                 attributes=attributes,
                 size=row.get("size") or 0,
                 is_uploaded=True,
-                storage_metadata=row.get("storage_metadata") or {},
+                storage_metadata={} if kind == "filestore" else (row.get("storage_metadata") or {}),
                 # 小网过来的文件按小网算（与存量文件同一口径）
                 network_zone="lan",
                 updated_by_id=self.user(row.get("updated_by_id"), self.operator_id),
                 created_at=to_datetime(row["created_at"]),
                 updated_at=to_datetime(row["updated_at"]),
             )
-            if kind == "issue":
+            if kind == "filestore":
+                target_project_id = self.target(owner)
+                target_folder = self.filestore_folder_map.get(row.get("path_id"))
+                if target_folder is None:
+                    target_folder = ensure_filestore_root(
+                        workspace_id=self.workspace_id, project_id=target_project_id
+                    )
+                asset = FileAsset(
+                    **common,
+                    project_id=target_project_id,
+                    path=target_folder,
+                    entity_type="PROJECT_FILESTORE",
+                    is_deleted=False,
+                    is_archived=False,
+                )
+            elif kind == "issue":
                 issue_id = self.idmap.get(owner, owner)
                 asset = FileAsset(
                     **common,
@@ -2456,7 +2659,12 @@ class Importer:
             key = asset.storage_key
             if not key:
                 raise ImportAbort(f"附件 {attributes.get('name')}（{row['id']}）没能生成存储路径")
-            self.pending_uploads.append((row["id"], key, attributes.get("type") or "application/octet-stream"))
+            metadata = build_asset_metadata(asset)
+            self.pending_uploads.append(
+                (row["id"], key, attributes.get("type") or "application/octet-stream", metadata)
+            )
+            if kind == "filestore":
+                self.filestore_uploaded.append((asset, row))
 
         if self.data.get("file_assets") is not None:
             self.check_description_images()
@@ -2516,28 +2724,57 @@ class Importer:
 
         with zipfile.ZipFile(self.bundle_path) as bundle:
             names = set(bundle.namelist())
-        absent = [source_id for source_id, _, _ in self.pending_uploads if f"files/{source_id}" not in names]
+        absent = [source_id for source_id, _, _, _ in self.pending_uploads if f"files/{source_id}" not in names]
         if absent:
             raise ImportAbort(f"导出包里缺 {len(absent)} 个文件，例如 {absent[0]}")
         storage = S3Storage()
         storage.s3_client.head_bucket(Bucket=storage.aws_storage_bucket_name)
+        if self.filestore_uploaded:
+            storage.get_bucket_versioning()
 
     def upload_files(self):
         if not self.pending_uploads:
             return
+        from plane.db.models import FileAsset, FileAssetVersion
         from plane.settings.storage import S3Storage
+        from plane.utils.asset_versions import (
+            ensure_uploads_bucket_versioning,
+            record_latest_object_version,
+        )
 
         storage = S3Storage()
+        if self.filestore_uploaded and not ensure_uploads_bucket_versioning(storage):
+            raise ImportAbort("对象存储开启桶版本控制失败，无法记录项目文件版本")
         with zipfile.ZipFile(self.bundle_path) as bundle:
-            for source_id, key, content_type in self.pending_uploads:
+            for source_id, key, content_type, metadata in self.pending_uploads:
+                extra = {"ContentType": content_type}
+                if metadata:
+                    extra["Metadata"] = metadata
                 with bundle.open(f"files/{source_id}") as source:
                     storage.s3_client.upload_fileobj(
                         source,
                         storage.aws_storage_bucket_name,
                         key,
-                        ExtraArgs={"ContentType": content_type},
+                        ExtraArgs=extra,
                     )
                 self.uploaded_files += 1
+        # 项目文件库：按本环境对象存储真实上传结果补齐当前版本记录，同时保留源时间
+        if self.filestore_uploaded:
+            to_datetime = FileAsset._meta.get_field("created_at").to_python
+            for asset, row in self.filestore_uploaded:
+                version = record_latest_object_version(
+                    asset=asset,
+                    storage=storage,
+                    created_by_id=asset.created_by_id,
+                )
+                created_at = to_datetime(row["created_at"])
+                updated_at = to_datetime(row["updated_at"])
+                FileAsset.all_objects.filter(pk=asset.pk).update(
+                    created_at=created_at, updated_at=updated_at
+                )
+                FileAssetVersion.all_objects.filter(pk=version.pk).update(
+                    created_at=created_at, updated_at=updated_at
+                )
 
     def add_members(self):
         """--add-members：本次导入的数据里出现的人不是目标项目成员的，加为项目成员（同项目成员页「添加成员」：
@@ -2582,6 +2819,25 @@ class Importer:
             project_id = self.target(through_project.get(row.get("crt_id")))
             take(project_id, row.get("assignee_id"))
             take(project_id, row.get("created_by_id"))
+        plan_project = {row["id"]: row["project_id"] for row in self.plans}
+        for row in self.plans:
+            take(self.target(row["project_id"]), row.get("created_by_id"))
+        for row in self.data["test_plan_reviewers"]:
+            if row["testplan_id"] in plan_project:
+                take(self.target(plan_project[row["testplan_id"]]), row.get("user_id"))
+        plan_case_project = {row["id"]: plan_project.get(row["plan_id"]) for row in self.plan_cases}
+        for row in self.plan_cases:
+            take(self.target(plan_case_project.get(row["id"])), row.get("assignee_id"))
+        for row in self.records:
+            project_id = self.target(plan_case_project.get(row.get("plan_case_id")))
+            take(project_id, row.get("assignee_id"))
+            take(project_id, row.get("created_by_id"))
+        for row in self.plan_review_records:
+            project_id = self.target(plan_case_project.get(row.get("plan_case_id")))
+            take(project_id, row.get("reviewer_id"))
+        for row, kind, owner in self.assets:
+            if kind == "filestore":
+                take(self.target(owner), row.get("created_by_id"))
 
         for project_id, user_ids in wanted.items():
             project = Project.objects.select_related("workspace").get(id=project_id)
@@ -2644,11 +2900,12 @@ class Importer:
                 ["updated_at"],
                 batch_size=BATCH_SIZE,
             )
-        # 产品设了产品模板时，新用例库补上受控的一级模块（同名的根模块会被收编）
-        for repository in TestCaseRepository.objects.filter(
-            id__in=[self.idmap[pk] for pk in self.new_repository_ids]
-        ):
-            seed_repository_root_modules(repository, actor=self.operator)
+        # 产品设了产品模板时，新用例库补上受控的一级模块（同名的根模块会被收编；指定 --case-root-module 时已在 insert_cases 建过）
+        if not self.case_root_module:
+            for repository in TestCaseRepository.objects.filter(
+                id__in=[self.idmap[pk] for pk in self.new_repository_ids]
+            ):
+                seed_repository_root_modules(repository, actor=self.operator)
         # 计划状态是派生值，按导入后的计划用例重算一遍
         sync_plan_states([self.idmap[pk] for pk in self.new_plan_ids])
 
@@ -2685,12 +2942,14 @@ class Importer:
                 else "工作项描述图片" if kind == "issue"
                 else "用例附件" if kind == "case_attachment"
                 else "评论图片" if kind == "comment_image"
+                else "项目文件" if kind == "filestore"
                 else "用例图片"
                 for row, kind, _ in self.assets
             )
             say(
-                f"附件 / 图片 {len(self.assets)} 个（"
-                + "，".join(f"{name} {kinds.get(name, 0)}" for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片"))
+                f"附件 / 图片 / 项目文件 {len(self.assets)} 个（"
+                + "，".join(f"{name} {kinds.get(name, 0)}" for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片", "项目文件"))
+                + (f"，新建项目文件目录 {self.created_filestore_folders} 个" if self.created_filestore_folders else "")
                 + "）"
                 + (f"，文件已上传 {self.uploaded_files} 个" if self.uploaded_files else "（预检不上传，文件都在导出包里）")
                 + (f"；之前导过、跳过 {self.assets_done_before} 个" if self.assets_done_before else "")
@@ -2777,6 +3036,7 @@ def cmd_import(args):
         args.skip_part,
         args.with_comments,
         args.add_members,
+        args.case_root_module,
     )
     has_work = False
     try:
@@ -2889,7 +3149,12 @@ def main():
     load.add_argument(
         "--add-members",
         action="store_true",
-        help="本次导入的数据里出现的人（创建人、负责人、订阅人、评论人、用例维护人、评审人）不是目标项目成员的，加为项目成员",
+        help="本次导入的数据里出现的人（创建人、负责人、订阅人、评论人、用例维护人、测试计划/执行/评审相关人、项目文件上传人）不是目标项目成员的，加为项目成员",
+    )
+    load.add_argument(
+        "--case-root-module",
+        metavar="一级模块名",
+        help="把导入的用例库原有一级目录全部挂到该受控一级模块下（如 软件），不做顶级目录",
     )
     load.add_argument("--number-map", help="输出工作项新旧编号对照（csv）")
     load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")

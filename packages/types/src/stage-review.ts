@@ -47,6 +47,7 @@ export const SHIPMENT_ASSESSMENTS: TShipmentAssessment[] = ["normal", "refresh",
 export type TStageReviewProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   code: string;
   identifier: string;
 };
@@ -56,6 +57,7 @@ export type TStageReviewProject = {
   id: string;
   name: string;
   identifier: string;
+  rd_project_no?: string | null;
   logo_props: TLogoProps;
 };
 

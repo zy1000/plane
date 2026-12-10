@@ -273,7 +273,7 @@ def build_category_payloads(categories, *, user, workspace):
     products = list(
         Product.objects.filter(product_template_id__in=category_ids)
         .order_by("name", "id")
-        .values("id", "name", "identifier", "is_set", "product_template_id")
+        .values("id", "name", "short_name", "identifier", "is_set", "product_template_id")
     )
     visible_products, _ = split_visible_products(products, user, workspace)
     products_by_category = defaultdict(list)
@@ -319,6 +319,7 @@ def build_category_payloads(categories, *, user, workspace):
                 {
                     "id": str(product["id"]),
                     "name": product["name"],
+                    "short_name": product["short_name"],
                     "identifier": product["identifier"],
                     "is_set": product["is_set"],
                 }
@@ -613,6 +614,7 @@ def category_module_blockers(module):
                     {
                         "id": str(root.product_id),
                         "name": root.product.name,
+                        "short_name": root.product.short_name,
                         "kind": MODULE_KIND_REQUIREMENT,
                         "repository_name": None,
                         "child_count": stat["children"],
@@ -633,6 +635,7 @@ def category_module_blockers(module):
                     {
                         "id": str(root.repository.product_id),
                         "name": root.repository.product.name,
+                        "short_name": root.repository.product.short_name,
                         "kind": MODULE_KIND_CASE,
                         "repository_name": root.repository.name,
                         "child_count": stat["children"],
@@ -677,7 +680,7 @@ def delete_category_module(module):
 def category_usages(category):
     """删模板前的检查：正在用它的产品与打了它的库。返回 ``(products, libraries)``。"""
     products = [
-        {"id": str(product.id), "name": product.name, "is_set": product.is_set}
+        {"id": str(product.id), "name": product.name, "short_name": product.short_name, "is_set": product.is_set}
         for product in Product.objects.filter(product_template=category).order_by("name", "id")
     ]
     libraries = [

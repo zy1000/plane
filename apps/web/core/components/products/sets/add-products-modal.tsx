@@ -14,7 +14,7 @@ import { ProductKindIcon } from "./product-set-tree";
 const I18N = "workspace_product_sets.members";
 /** 窄屏（< sm，弹窗占满宽度）不出项目代号列，否则名称列会被挤没 */
 const ROW_GRID =
-  "grid grid-cols-[20px_minmax(0,1fr)_140px] sm:grid-cols-[20px_minmax(0,1fr)_140px_140px] items-center gap-3 px-6";
+  "grid grid-cols-[20px_minmax(14rem,1.6fr)_136px_112px] sm:grid-cols-[20px_minmax(16rem,1.8fr)_minmax(8rem,0.9fr)_112px_136px] items-center gap-3 px-6";
 /** 工作区的产品可能有几千个，候选分页列出，靠搜索缩小范围 */
 const PAGE_SIZE = 20;
 
@@ -94,7 +94,10 @@ export function AddProductsModal({
         .filter((product) => codeFilter === null || (product.code ?? "").trim() === codeFilter)
         .filter(
           (product) =>
-            !query || [product.name, product.identifier].some((text) => text.toLocaleLowerCase().includes(query))
+            !query ||
+            [product.name, product.short_name ?? "", product.identifier].some((text) =>
+              text.toLocaleLowerCase().includes(query)
+            )
         ),
     [pool, codeFilter, query]
   );
@@ -147,7 +150,8 @@ export function AddProductsModal({
       isOpen={isOpen}
       handleClose={() => !isSubmitting && handleClose()}
       position={EModalPosition.TOP}
-      width={EModalWidth.XXL}
+      width={EModalWidth.VXL}
+      className="sm:max-w-[66rem]"
     >
       <div className="flex max-h-[min(80vh,40rem)] min-h-0 flex-col">
         <div className="flex h-16 shrink-0 items-center gap-3 pr-4 pl-6">
@@ -184,23 +188,30 @@ export function AddProductsModal({
             onChange={setCodeFilter}
           />
         </div>
-        <div className={cn(ROW_GRID, "h-10 shrink-0 border-y border-subtle bg-layer-1 text-13 font-medium text-secondary")}>
-          {pageRows.length > 0 ? (
-            <Checkbox
-              checked={isPageAllSelected}
-              indeterminate={pageSelectedCount > 0 && !isPageAllSelected}
-              onChange={togglePage}
-              aria-label={t(`${I18N}.select_page`)}
-            />
-          ) : (
-            <span />
-          )}
-          <span>{t(`${I18N}.product`)}</span>
-          <span>{t(`${I18N}.identifier`)}</span>
-          <span className="hidden sm:block">{t("workspace_product_sets.fields.code")}</span>
-        </div>
-        <div className="vertical-scrollbar scrollbar-sm min-h-40 flex-1 overflow-y-auto">
-          {candidates.length === 0 && takenCount === 0 ? (
+        <div className="vertical-scrollbar horizontal-scrollbar scrollbar-sm min-h-40 flex-1 overflow-auto">
+          <div className="min-w-[36rem] sm:min-w-[47rem]">
+            <div
+              className={cn(
+                ROW_GRID,
+                "sticky top-0 z-[1] h-10 border-y border-subtle bg-layer-1 text-13 font-medium text-secondary"
+              )}
+            >
+              {pageRows.length > 0 ? (
+                <Checkbox
+                  checked={isPageAllSelected}
+                  indeterminate={pageSelectedCount > 0 && !isPageAllSelected}
+                  onChange={togglePage}
+                  aria-label={t(`${I18N}.select_page`)}
+                />
+              ) : (
+                <span />
+              )}
+              <span>{t(`${I18N}.product`)}</span>
+              <span>{t("workspace_products.fields.short_name")}</span>
+              <span>{t(`${I18N}.identifier`)}</span>
+              <span className="hidden sm:block">{t("workspace_product_sets.fields.code")}</span>
+            </div>
+            {candidates.length === 0 && takenCount === 0 ? (
             codeFilter !== null && !query ? (
               <div className="flex flex-col items-center gap-3 py-12">
                 <p className="text-13 text-tertiary">{t(`${I18N}.no_candidates_in_code`, { code: codeFilter })}</p>
@@ -226,7 +237,7 @@ export function AddProductsModal({
                       key={product.id}
                       className={cn(
                         ROW_GRID,
-                        "h-12 cursor-pointer border-b border-subtle text-14 text-primary",
+                        "min-h-12 cursor-pointer border-b border-subtle py-2 text-14 text-primary",
                         selectedIds.includes(product.id)
                           ? "bg-accent-primary/5 hover:bg-accent-primary/10"
                           : "hover:bg-layer-1-hover"
@@ -235,7 +246,12 @@ export function AddProductsModal({
                       <Checkbox checked={selectedIds.includes(product.id)} onChange={() => toggle(product.id)} />
                       <span className="flex min-w-0 items-center gap-2.5">
                         <ProductKindIcon isSet={false} />
-                        <span className="truncate font-medium">{product.name}</span>
+                        <span className="line-clamp-2 leading-snug font-medium break-words" title={product.name}>
+                          {product.name}
+                        </span>
+                      </span>
+                      <span className="line-clamp-2 text-13 leading-snug break-words text-secondary" title={product.short_name ?? undefined}>
+                        {product.short_name || "-"}
                       </span>
                       <span className="truncate font-mono text-12 text-secondary">{product.identifier}</span>
                       <span className="hidden truncate text-13 text-secondary sm:block">{product.code}</span>
@@ -270,11 +286,16 @@ export function AddProductsModal({
                             {group.products.map((product) => (
                               <div
                                 key={product.id}
-                                className="grid h-9 grid-cols-[minmax(0,1fr)_140px] sm:grid-cols-[minmax(0,1fr)_140px_140px] items-center gap-3 pr-6 pl-3 text-13 text-tertiary"
+                                className="grid min-h-9 grid-cols-[minmax(14rem,1.6fr)_136px_112px] sm:grid-cols-[minmax(16rem,1.8fr)_minmax(8rem,0.9fr)_112px_136px] items-center gap-3 py-1.5 pr-6 pl-3 text-13 text-tertiary"
                               >
                                 <span className="flex min-w-0 items-center gap-2.5">
                                   <ProductKindIcon isSet={false} muted />
-                                  <span className="truncate">{product.name}</span>
+                                  <span className="truncate" title={product.name}>
+                                    {product.name}
+                                  </span>
+                                </span>
+                                <span className="truncate text-12" title={product.short_name ?? undefined}>
+                                  {product.short_name || "-"}
                                 </span>
                                 <span className="truncate font-mono text-12">{product.identifier}</span>
                                 <span className="hidden truncate text-12 sm:block">{product.code}</span>
@@ -289,6 +310,7 @@ export function AddProductsModal({
               )}
             </>
           )}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2.5 border-t border-subtle px-6 py-4">
           <span className="shrink-0 text-13 font-medium text-primary">

@@ -177,7 +177,9 @@ def _visible_projects(workspace, user, bindings, passthrough):
     queryset = Project.objects.filter(workspace=workspace, archived_at__isnull=True)
     if not scope.all:
         queryset = queryset.filter(id__in=list(scope.ids))
-    rows = list(queryset.order_by("name").values("id", "name", "identifier", "project_lead_id", "created_by_id"))
+    rows = list(
+        queryset.order_by("name").values("id", "name", "identifier", "rd_project_no", "project_lead_id", "created_by_id")
+    )
     member_ids = set(
         ProjectMember.objects.filter(member=user, workspace=workspace, is_active=True, deleted_at__isnull=True).values_list(
             "project_id", flat=True
@@ -207,6 +209,7 @@ def _visible_projects(workspace, user, bindings, passthrough):
                 "id": pid,
                 "name": row["name"],
                 "identifier": row["identifier"],
+                "rd_project_no": row["rd_project_no"],
                 "is_member": row["id"] in member_ids,
                 "is_lead": is_lead,
                 "sources": sources,
@@ -220,7 +223,7 @@ def _visible_products(workspace, user, bindings, passthrough, visible_project_id
     queryset = Product.objects.filter(workspace=workspace)
     if not scope.all:
         queryset = queryset.filter(id__in=list(scope.ids))
-    rows = list(queryset.order_by("name").values("id", "name", "identifier", "owner_id"))
+    rows = list(queryset.order_by("name").values("id", "name", "short_name", "identifier", "owner_id"))
     product_ids = [row["id"] for row in rows]
     reviewer_ids = set(
         Product.reviewers.through.objects.filter(product_id__in=product_ids, user_id=user.id).values_list(
@@ -253,7 +256,15 @@ def _visible_products(workspace, user, bindings, passthrough, visible_project_id
             sources.append({"type": "linked_project", "group": None})
         for source in sources:
             by_source[source["type"]] += 1
-        items.append({"id": pid, "name": row["name"], "identifier": row["identifier"], "sources": sources})
+        items.append(
+            {
+                "id": pid,
+                "name": row["name"],
+                "short_name": row["short_name"],
+                "identifier": row["identifier"],
+                "sources": sources,
+            }
+        )
     return {"total": len(items), "by_source": dict(by_source), "items": items}
 
 

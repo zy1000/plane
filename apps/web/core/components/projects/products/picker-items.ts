@@ -8,6 +8,8 @@ import type { TLogoProps, TProduct, TProductProject, TProductSet } from "@plane/
 export type TProductPickItem = {
   id: string;
   name: string;
+  /** 产品简称（产品集与本地自建为空） */
+  shortName: string | null;
   /** 开发编号 */
   identifier: string;
   /** 项目代号；存量产品可能为空串 */
@@ -49,6 +51,7 @@ export const buildProductPickItems = (
     return {
       id: productSet.id,
       name: productSet.name,
+      shortName: null,
       identifier: productSet.identifier,
       code: productSet.code ?? "",
       logoProps: productSet.logo_props ?? null,
@@ -66,6 +69,7 @@ export const buildProductPickItems = (
       return {
         id: product.id,
         name: product.name,
+        shortName: product.short_name ?? null,
         identifier: product.identifier,
         code: product.code ?? "",
         logoProps: product.logo_props ?? null,
@@ -100,6 +104,7 @@ export const buildLinkOnlyItems = (
     .map((link) => ({
       id: link.product,
       name: link.product_name,
+      shortName: link.product_short_name ?? null,
       identifier: link.product_identifier,
       code: link.product_code ?? "",
       logoProps: link.product_logo_props,

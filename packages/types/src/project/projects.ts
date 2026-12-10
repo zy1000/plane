@@ -73,6 +73,8 @@ export interface IPartialProject {
   // ---- 0348 扩展字段：API 创建时必填（business_unit / business_category 除外），但 DB 可空（迁移前的存量项目为 null，编辑时必须补齐）----
   /** 项目代号，工作区内唯一 */
   code?: string | null;
+  /** 研发项目编号：简道云同步来的项目取 rd_proj_no（形如 代号-YYNNN），本地自建的可空 */
+  rd_project_no?: string | null;
   /** 所属BU（数据字典值 id，选填） */
   business_unit?: string | null;
   business_unit_detail?: TDataDictionaryItemLite | null;
@@ -127,8 +129,6 @@ export interface IProject extends IPartialProject {
   timezone?: string;
   /** PMS 系统中的项目名称（可选） */
   pms_project_name?: string | null;
-  /** 研发项目编号：简道云同步来的项目取 rd_proj_no（形如 代号-YYNNN），本地自建的可空 */
-  rd_project_no?: string | null;
   /** 外部来源（如 "jiandaoyun_rd_project" = 简道云同步来的研发项目，风险编号由简道云生成） */
   external_source?: string | null;
   estimated_hours?: number | string | null;
@@ -152,6 +152,7 @@ export interface IProjectLite {
   id: string;
   name: string;
   identifier: string;
+  rd_project_no?: string | null;
   logo_props: TLogoProps;
 }
 

@@ -139,9 +139,14 @@ export function CaseScopeModal({ workspaceSlug, productSetId, target, handleClos
                   >
                     {product.identifier}
                   </span>
-                  <span className={cn("min-w-0 flex-1 truncate", isConverted ? "text-tertiary" : "text-secondary")}>
+                  <span className={cn("min-w-0 flex-1 truncate", isConverted ? "text-tertiary" : "text-secondary")} title={product.name}>
                     {product.name}
                   </span>
+                  {product.short_name && (
+                    <span className="max-w-[35%] shrink-0 truncate text-12 text-tertiary" title={product.short_name}>
+                      {product.short_name}
+                    </span>
+                  )}
                   {isConverted && (
                     <span className="inline-flex h-[22px] shrink-0 items-center rounded-md bg-layer-1 px-2 text-12 text-secondary tabular-nums">
                       已转为自有 {product.converted_code}

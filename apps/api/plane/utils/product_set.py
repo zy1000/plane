@@ -96,6 +96,7 @@ def product_set_stats(product_sets, user):
             {
                 "id": member.id,
                 "name": member.name,
+                "short_name": member.short_name,
                 "identifier": member.identifier,
                 "code": member.code,
                 "owner_detail": UserLiteSerializer(member.owner).data if member.owner_id else None,

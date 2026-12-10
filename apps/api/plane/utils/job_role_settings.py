@@ -201,7 +201,14 @@ def project_members(workspace_id, role_id):
     rows = (
         _visible_project_links(workspace_id)
         .filter(job_role_id=role_id)
-        .values("project_id", "project__name", "project__identifier", "project__code", "member__member_id")
+        .values(
+            "project_id",
+            "project__name",
+            "project__identifier",
+            "project__rd_project_no",
+            "project__code",
+            "member__member_id",
+        )
         .order_by("project__name", "created_at")
     )
     for row in rows:
@@ -213,6 +220,7 @@ def project_members(workspace_id, role_id):
                     "id": project_id,
                     "name": row["project__name"],
                     "identifier": row["project__identifier"],
+                    "rd_project_no": row["project__rd_project_no"],
                     "code": row["project__code"] or "",
                 },
                 "member_ids": [],

@@ -165,9 +165,11 @@ export const CopyCaseModal: React.FC<Props> = ({
       const hasProject = !!proj?.id;
       const projId = hasProject ? String(proj.id) : NO_PROJECT_KEY;
       // product 为空的分组（接口返回「未关联产品」），允许调用方自定义标签（如模板场景「模板库」）
-      const projectName = hasProject
+      const baseName = hasProject
         ? String(proj?.name || projId)
         : emptyProjectGroupLabel || String(proj?.name || "未关联产品");
+      const shortName = hasProject && proj?.short_name ? String(proj.short_name) : "";
+      const projectName = shortName ? `${baseName}（${shortName}）` : baseName;
       return { proj, projId, projectName };
     });
     named.sort((a, b) => a.projectName.localeCompare(b.projectName));

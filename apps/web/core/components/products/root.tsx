@@ -77,7 +77,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
       products.filter(
         (product) =>
           (!normalizedSearch ||
-            [product.name, product.code, product.identifier].some((text) =>
+            [product.name, product.short_name, product.code, product.identifier].some((text) =>
               (text ?? "").toLocaleLowerCase().includes(normalizedSearch)
             )) &&
           productMatchesConditions(product, conditions, currentUserId)

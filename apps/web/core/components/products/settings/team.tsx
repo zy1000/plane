@@ -106,7 +106,10 @@ export const ProductTeamSettings = observer(function ProductTeamSettings() {
                     <tr key={project.id} className="align-top">
                       <td className="sticky left-0 bg-surface-1 px-4 py-3">
                         <p className="font-medium text-primary">{project.name}</p>
-                        <p className="text-12 text-tertiary">{project.identifier}</p>
+                        <p className="text-12 text-tertiary">
+                          {project.rd_project_no ? `${project.rd_project_no} · ` : ""}
+                          {project.identifier}
+                        </p>
                       </td>
                       {columns.map((role) => (
                         <td key={role.id} className="px-4 py-3">

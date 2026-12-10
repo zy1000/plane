@@ -14,6 +14,7 @@ export type TProductProjectCandidate = {
   id: string;
   name: string;
   identifier: string;
+  rd_project_no?: string | null;
   code?: string | null;
   logo_props?: TLogoProps;
   created_at?: Date | string | null;
@@ -75,7 +76,9 @@ export const ProductProjectsModal = (props: TProps) => {
     if (!keyword) return codeMatchedProjects;
     return codeMatchedProjects.filter(
       (project) =>
-        project.name.toLowerCase().includes(keyword) || project.identifier.toLowerCase().includes(keyword)
+        project.name.toLowerCase().includes(keyword) ||
+        project.identifier.toLowerCase().includes(keyword) ||
+        (project.rd_project_no ?? "").toLowerCase().includes(keyword)
     );
   }, [keyword, codeMatchedProjects]);
 
@@ -198,9 +201,19 @@ export const ProductProjectsModal = (props: TProps) => {
                 <span className="grid size-4 shrink-0 place-items-center">
                   <Logo logo={project.logo_props} size={14} />
                 </span>
-                <span className="min-w-0 truncate">{project.name}</span>
+                <span className="min-w-0 truncate" title={project.name}>
+                  {project.name}
+                </span>
+                {project.rd_project_no && (
+                  <span
+                    className="max-w-52 shrink-0 truncate rounded bg-layer-2 px-1.5 py-0.5 text-11 text-secondary"
+                    title={project.rd_project_no}
+                  >
+                    {project.rd_project_no}
+                  </span>
+                )}
                 {project.identifier && (
-                  <span className="shrink-0 rounded bg-layer-2 px-1.5 py-0.5 text-11 text-secondary">
+                  <span className="shrink-0 rounded bg-layer-2 px-1.5 py-0.5 text-11 text-tertiary">
                     {project.identifier}
                   </span>
                 )}

@@ -14,7 +14,8 @@ import { ProductKindIcon, ProductSetTreeGuide } from "@/components/products/sets
 import type { TProductPickItem, TProductPickState } from "./picker-items";
 import { getProductPickState } from "./picker-items";
 
-const ROW_GRID = "grid grid-cols-[1rem_minmax(0,1fr)_14rem_7rem_9rem] items-center gap-x-3.5 px-3.5";
+const ROW_GRID =
+  "grid grid-cols-[1rem_minmax(18rem,1.9fr)_minmax(8rem,0.85fr)_minmax(8.5rem,0.9fr)_6.25rem_6.75rem] items-center gap-x-3 px-3.5";
 
 const TILE_SIZE_CLASS = {
   md: "size-7.5 rounded-lg",
@@ -94,7 +95,7 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child, hasChildre
       }}
       className={cn(
         ROW_GRID,
-        "relative h-14 w-full border-b text-left transition-colors",
+        "relative min-h-14 w-full border-b py-2 text-left transition-colors",
         (child && !child.isLast) || hasChildren ? "border-transparent" : "border-subtle",
         isLocked && "cursor-default bg-accent-primary/5",
         (state === "linked" || state === "new") && "bg-accent-primary/5 hover:bg-accent-primary/10",
@@ -107,7 +108,7 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child, hasChildre
         <Checkbox checked={state !== "remove" && state !== "none"} disabled={isLocked} readOnly tabIndex={-1} />
       </span>
       <span className={cn("flex min-w-0 items-center gap-2.5", child && "pl-7")}>
-        {child && <ProductSetTreeGuide left={59} isLast={child.isLast} />}
+        {child && <ProductSetTreeGuide left={57} isLast={child.isLast} />}
         {item.isSet ? (
           <ProductKindIcon
             isSet
@@ -118,12 +119,17 @@ const ProjectProductsTableRow = ({ item, isSelected, onToggle, child, hasChildre
         ) : (
           <ProductPickTile logoProps={item.logoProps} />
         )}
-        <span className="truncate text-14 font-medium text-primary" title={title}>
-          {title}
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-14 leading-snug font-medium break-words text-primary" title={title}>
+            {title}
+          </span>
+          {hasChildren && (
+            <span className="mt-0.5 block text-11 text-tertiary">{t("project_products.set_only_hint")}</span>
+          )}
         </span>
-        {hasChildren && (
-          <span className="shrink-0 text-12 text-tertiary">{t("project_products.set_only_hint")}</span>
-        )}
+      </span>
+      <span className="line-clamp-2 text-13 leading-snug break-words text-secondary" title={item.shortName ?? undefined}>
+        {item.shortName || "—"}
       </span>
       <span className="truncate text-13 text-secondary" title={item.code || undefined}>
         {item.code || "—"}
@@ -203,7 +209,7 @@ export const ProjectProductsTable = ({ items, setItemsById, selectedIds, onToggl
   const { t } = useTranslation();
 
   return (
-    <div className="min-w-[44rem]">
+    <div className="min-w-[54rem]">
       <div
         className={cn(
           ROW_GRID,
@@ -212,6 +218,7 @@ export const ProjectProductsTable = ({ items, setItemsById, selectedIds, onToggl
       >
         <span />
         <span>{t("project_products.columns.product")}</span>
+        <span>{t("workspace_products.fields.short_name")}</span>
         <span>{t("project_products.columns.code")}</span>
         <span>{t("project_products.columns.identifier")}</span>
         <span>{t("project_products.columns.status")}</span>

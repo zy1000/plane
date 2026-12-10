@@ -129,6 +129,7 @@ export function ProductCategoryDetail({
           products: (payload.products ?? []).map((product) => ({
             key: product.id,
             name: product.name,
+            shortName: product.short_name ?? null,
             isSet: product.is_set,
             tag: t(product.is_set ? "product_categories.product_kind.product_set" : "product_categories.product_kind.product"),
             to: getProductPath(workspaceSlug, product.id),
@@ -161,6 +162,7 @@ export function ProductCategoryDetail({
           products: (payload.products ?? []).map((product) => ({
             key: `${product.kind}-${product.id}-${product.repository_name ?? ""}`,
             name: product.name,
+            shortName: product.short_name ?? null,
             isSet: isSetById.get(product.id) ?? false,
             tag:
               product.kind === "case"
@@ -235,10 +237,14 @@ export function ProductCategoryDetail({
                   <Link
                     key={product.id}
                     to={getProductPath(workspaceSlug, product.id)}
-                    className="inline-flex h-7 max-w-60 items-center gap-1.5 rounded-md border border-subtle-1 bg-surface-1 pr-2.5 pl-1 text-13 text-primary transition-colors hover:bg-layer-transparent-hover"
+                    title={product.short_name ? `${product.name}（${product.short_name}）` : product.name}
+                    className="inline-flex h-7 max-w-72 items-center gap-1.5 rounded-md border border-subtle-1 bg-surface-1 pr-2.5 pl-1 text-13 text-primary transition-colors hover:bg-layer-transparent-hover"
                   >
                     <ProductKindIcon isSet={product.is_set} size="sm" />
                     <span className="truncate">{product.name}</span>
+                    {product.short_name && (
+                      <span className="max-w-24 shrink-0 truncate text-12 text-tertiary">{product.short_name}</span>
+                    )}
                   </Link>
                 ))}
                 {category.products.length > VISIBLE_PRODUCT_COUNT && (

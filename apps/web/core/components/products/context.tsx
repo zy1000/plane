@@ -58,9 +58,9 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
     `products-display:v1:${workspaceSlug}`,
     DEFAULT_PRODUCT_DISPLAY_PROPERTIES
   );
-  // v2：默认值改过（最后修改人改为默认不显示）
+  // v3：新增「产品简称」列且默认开启
   const productSetDisplay = useListDisplayProperties(
-    `product-sets-display:v2:${workspaceSlug}`,
+    `product-sets-display:v3:${workspaceSlug}`,
     DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES
   );
   const [searchQuery, setSearchQuery] = useState("");
