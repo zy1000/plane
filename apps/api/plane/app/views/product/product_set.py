@@ -100,7 +100,7 @@ class ProductSetProductsEndpoint(BaseAPIView):
         }
         return Response([_member_row(product, counts) for product in members], status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_SET_EDIT, level="PRODUCT")
     def post(self, request, slug, product_id):
         product_ids = request.data.get("product_ids")
         if not isinstance(product_ids, list):
@@ -116,7 +116,7 @@ class ProductSetProductsEndpoint(BaseAPIView):
             return Response(error.payload(), status=error.status)
         return Response({"added": [product.id for product in added]}, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_SET_EDIT, level="PRODUCT")
     def delete(self, request, slug, product_id, member_id):
         with transaction.atomic():
             # 锁产品集这一行：与改使用范围、转为自有互斥，免得移出后又被写进一条范围行

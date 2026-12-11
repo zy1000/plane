@@ -51,7 +51,8 @@ export const ProductsHeader = observer(function ProductsHeader() {
   } = useProductsContext();
   const isSetsTab = useIsProductSetsTab();
   const slug = workspaceSlug?.toString() ?? "";
-  const canCreate = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], slug);
+  const canCreateProduct = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], slug);
+  const canCreateProductSet = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_SET_CREATE], slug);
   // 进过产品集详情后，那一条也会被放进 products（详情页靠它取当前对象），计数时排除
   const productCount = products.filter((product) => !product.is_set).length;
   const clearSearch = () => setSearchQuery("");
@@ -112,16 +113,17 @@ export const ProductsHeader = observer(function ProductsHeader() {
             </>
           )}
         </div>
-        {canCreate &&
-          (isSetsTab ? (
-            <Button variant="primary" size="lg" onClick={() => openProductSetModal()}>
-              {t("workspace_product_sets.create")}
-            </Button>
-          ) : (
-            <Button variant="primary" size="lg" onClick={() => openProductModal("create")}>
-              {t("workspace_products.create_product")}
-            </Button>
-          ))}
+        {isSetsTab
+          ? canCreateProductSet && (
+              <Button variant="primary" size="lg" onClick={() => openProductSetModal()}>
+                {t("workspace_product_sets.create")}
+              </Button>
+            )
+          : canCreateProduct && (
+              <Button variant="primary" size="lg" onClick={() => openProductModal("create")}>
+                {t("workspace_products.create_product")}
+              </Button>
+            )}
       </Header.RightItem>
     </Header>
   );

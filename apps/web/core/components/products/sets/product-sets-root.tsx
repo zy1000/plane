@@ -5,8 +5,8 @@ import { Pagination } from "antd";
 import { AlertCircle, ChevronDown, ChevronRight, Layers } from "lucide-react";
 import {
   PERMISSION_KEYS,
-  PRODUCT_SETTINGS_DELETE_PERMISSION_KEY,
-  PRODUCT_SETTINGS_EDIT_PERMISSION_KEY,
+  PRODUCT_SET_SETTINGS_DELETE_PERMISSION_KEY,
+  PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY,
 } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -50,7 +50,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
   const { workspaceSlug, sets, searchQuery, openProductSetModal, products, fetchProducts, productSetDisplay } =
     useProductsContext();
   const { productSets, isLoading, hasError, fetchProductSets, deleteProductSet } = sets;
-  const canCreate = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], workspaceSlug);
+  const canCreate = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_SET_CREATE], workspaceSlug);
   const memberActions = useProductSetMemberActions(workspaceSlug || undefined);
 
   // ProductsProvider 在列表与详情间一直挂着，需求 / 用例 / 缺陷数在详情里变了它不知道：每次进列表重拉一次
@@ -247,8 +247,8 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                   </thead>
                   <tbody>
                     {pageRows.map((productSet) => {
-                      const editable = hasProductPermission(productSet, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY);
-                      const deletable = hasProductPermission(productSet, PRODUCT_SETTINGS_DELETE_PERMISSION_KEY);
+                      const editable = hasProductPermission(productSet, PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY);
+                      const deletable = hasProductPermission(productSet, PRODUCT_SET_SETTINGS_DELETE_PERMISSION_KEY);
                       // 搜索时强制展开，命中的集内产品才看得到
                       const isExpanded = Boolean(normalizedSearch) || !collapsedIds.has(productSet.id);
                       const members = productSet.products;

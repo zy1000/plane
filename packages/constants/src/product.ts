@@ -8,6 +8,10 @@
 export const PRODUCT_SETTINGS_EDIT_PERMISSION_KEY = "workspace.product.edit" as const;
 /** 删除产品 */
 export const PRODUCT_SETTINGS_DELETE_PERMISSION_KEY = "workspace.product.delete" as const;
+/** 编辑产品集（基本信息 / 集内产品的添加与移出） */
+export const PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY = "workspace.product_set.edit" as const;
+/** 删除产品集 */
+export const PRODUCT_SET_SETTINGS_DELETE_PERMISSION_KEY = "workspace.product_set.delete" as const;
 /** 新建需求（手动录入 / 标准库导入 / Excel 导入） */
 export const PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY = "project.requirement.create" as const;
 /** 编辑需求内容 / 状态 / 模块归属 / 附件 */
@@ -22,5 +26,7 @@ export const PRODUCT_CHANGE_REQUEST_SUBMIT_PERMISSION_KEY = "project.change_requ
 export const PRODUCT_BASELINE_MANAGE_PERMISSION_KEY = "project.requirement_baseline.manage" as const;
 /** 产品侧关联 / 解除关联项目 */
 export const PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY = "workspace.product.edit" as const;
+/** 产品集侧关联 / 解除关联项目 */
+export const PRODUCT_SET_PROJECT_LINK_MANAGE_PERMISSION_KEY = "workspace.product_set.edit" as const;
 /** 产品侧的需求 ↔ 用例关联 */
 export const PRODUCT_TEST_CASE_LINK_MANAGE_PERMISSION_KEY = "project.requirement.edit" as const;

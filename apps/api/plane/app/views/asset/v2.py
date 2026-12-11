@@ -40,7 +40,13 @@ from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
 from plane.utils.file_path import build_resolver, rebind_asset_to_path
 from plane.utils.asset_upload import presigned_post_for_asset
-from plane.utils.product import can_create_product, can_manage_product, can_view_product, has_product_permission
+from plane.utils.product import (
+    can_create_product,
+    can_create_product_set,
+    can_manage_product,
+    can_view_product,
+    has_product_permission,
+)
 
 
 def requirement_asset_owner_exists(workspace, entity_identifier):
@@ -557,7 +563,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                     {"error": "Product not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
-            elif not can_create_product(request.user, workspace):
+            elif not (can_create_product(request.user, workspace) or can_create_product_set(request.user, workspace)):
                 return Response(
                     {"error": "You do not have permission to create product assets."},
                     status=status.HTTP_403_FORBIDDEN,
@@ -1338,7 +1344,7 @@ class DuplicateAssetEndpoint(BaseAPIView):
                     {"error": "Product not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
-            elif not can_create_product(request.user, workspace):
+            elif not (can_create_product(request.user, workspace) or can_create_product_set(request.user, workspace)):
                 return Response(
                     {"error": "You do not have permission to create product assets."},
                     status=status.HTTP_403_FORBIDDEN,

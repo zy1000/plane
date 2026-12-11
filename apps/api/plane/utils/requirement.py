@@ -479,11 +479,11 @@ def get_requirement_eligible_user_ids(
 
     if product_id:
         # 产品没有成员：负责人 / 审批人取产品负责人、评审人、各活跃关联项目的成员，
-        # 以及工作区 owner 与持 workspace.product.edit 的人（能维护全部产品）。
+        # 以及工作区 owner 与持对应编辑权限（产品看 workspace.product.edit，产品集看 workspace.product_set.edit）的人。
         from plane.app.permissions.keys import PermissionKey
         from plane.db.models import ProductProject, WorkspaceMemberRole, WorkspaceRole
 
-        product = Product.objects.filter(id=product_id).only("owner_id").first()
+        product = Product.objects.filter(id=product_id).only("owner_id", "is_set").first()
         linked_project_ids = ProductProject.objects.filter(
             product_id=product_id, deleted_at__isnull=True
         ).values_list("project_id", flat=True)
@@ -504,10 +504,15 @@ def get_requirement_eligible_user_ids(
         workspace_owner_id = Workspace.objects.filter(id=workspace_id).values_list("owner_id", flat=True).first()
         if workspace_owner_id in candidate_ids:
             eligible.add(workspace_owner_id)
+        edit_key = (
+            PermissionKey.WORKSPACE_PRODUCT_SET_EDIT.value
+            if product is not None and product.is_set
+            else PermissionKey.WORKSPACE_PRODUCT_EDIT.value
+        )
         editor_group_ids = [
             role.id
             for role in WorkspaceRole.objects.filter(workspace_id=workspace_id)
-            if PermissionKey.WORKSPACE_PRODUCT_EDIT.value in (role.permissions or {}).get("permission_keys", [])
+            if edit_key in (role.permissions or {}).get("permission_keys", [])
         ]
         eligible |= set(
             WorkspaceMemberRole.objects.filter(

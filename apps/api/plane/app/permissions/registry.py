@@ -91,6 +91,7 @@ _WORKSPACE = [
         [
             ("workspace.project", "项目", _actions("create")),
             ("workspace.product", "产品", _actions("view", "create", "edit", "delete")),
+            ("workspace.product_set", "产品集", _actions("create", "edit", "delete")),
         ],
     ),
     (

@@ -752,8 +752,12 @@ def _get_user_product_permission_keys(user, product) -> set:
         return set()
     keys = set(context.keys)
     if product.owner_id == user.id:
-        # 产品负责人能改自己产品的基本信息（删产品仍看 workspace.product.delete）
-        keys.add(PermissionKey.WORKSPACE_PRODUCT_EDIT.value)
+        # 负责人能改自己产品 / 产品集的基本信息（删除仍看各自的 delete key）
+        keys.add(
+            PermissionKey.WORKSPACE_PRODUCT_SET_EDIT.value
+            if product.is_set
+            else PermissionKey.WORKSPACE_PRODUCT_EDIT.value
+        )
     if context.passthrough or product.owner_id == user.id:
         keys |= PROJECT_KEYS - _inactive_keys(user)
     else:
@@ -786,7 +790,12 @@ def bulk_product_permission_keys(user, products) -> dict:
         group = (
             (product.workspace_id,)
             if passthrough
-            else (product.workspace_id, product.owner_id == user.id, frozenset(cache[("product_links", product.id)]))
+            else (
+                product.workspace_id,
+                product.is_set,
+                product.owner_id == user.id,
+                frozenset(cache[("product_links", product.id)]),
+            )
         )
         keys = keys_by_group.get(group)
         if keys is None:

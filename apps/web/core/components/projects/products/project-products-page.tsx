@@ -18,7 +18,7 @@ import { ChevronDown, ChevronRight, FolderKanban, Link2, Package } from "lucide-
 import { Link, useParams } from "react-router";
 import {
   PERMISSION_KEYS,
-  PRODUCT_SETTINGS_EDIT_PERMISSION_KEY,
+  PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY,
   PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY,
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
@@ -72,9 +72,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     project
   );
   const canManage = allowProjectPermissionKeys([PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY], slug, project);
-  // 建产品集与建产品同一条工作区权限（workspace.product.create）；建完要挂到本项目，所以还得有关联权限
+  // 建产品集走独立的工作区权限（workspace.product_set.create）；建完要挂到本项目，所以还得有关联权限
   const canCreateProductSet =
-    canManage && allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_CREATE], slug);
+    canManage && allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_SET_CREATE], slug);
 
   const {
     links,
@@ -107,7 +107,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     canManage &&
     hasProductPermission(
       productSets.find((productSet) => productSet.id === productSetId),
-      PRODUCT_SETTINGS_EDIT_PERMISSION_KEY
+      PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY
     );
   const [collapsedSetIds, setCollapsedSetIds] = useState<Set<string>>(() => new Set());
   const toggleSet = (setId: string) =>

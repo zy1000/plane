@@ -4,17 +4,16 @@ from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import (
-    PermissionKey,
-    allow_fine_permission,
-    allow_workspace_member,
-)
+from plane.app.permissions import allow_workspace_member
+from plane.app.permissions.base import PRODUCT_DENIED, _get_user_product_permission_keys
 from plane.app.serializers.product import ProductSerializer, build_product_list_payload
-from plane.app.permissions.base import _get_user_product_permission_keys
 from plane.app.views.base import BaseAPIView, BaseViewSet
 from plane.db.models import DataDictionaryItem, PlanCase, Product, ProductCategory, User, Workspace
 from plane.utils.product import (
     can_create_product,
+    can_create_product_set,
+    can_delete_product,
+    can_manage_product,
     can_view_product,
     filter_visible_products,
 )
@@ -110,9 +109,20 @@ class ProductViewSet(BaseViewSet):
                 {"error": "Workspace not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        if not can_create_product(request.user, workspace):
+        can_create = (
+            can_create_product_set(request.user, workspace)
+            if self.is_set
+            else can_create_product(request.user, workspace)
+        )
+        if not can_create:
             return Response(
-                {"error": "You do not have permission to create products."},
+                {
+                    "error": (
+                        "You do not have permission to create product sets."
+                        if self.is_set
+                        else "You do not have permission to create products."
+                    )
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -136,6 +146,11 @@ class ProductViewSet(BaseViewSet):
                 {"error": "Product not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        if not can_manage_product(request.user, product):
+            return Response(
+                {"error": PRODUCT_DENIED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         data = request.data.copy()
         data.pop("workspace", None)
         serializer = self.get_serializer(
@@ -152,21 +167,26 @@ class ProductViewSet(BaseViewSet):
         )
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    @allow_workspace_member
     def update(self, request, slug, pk):
         return self._update(request, pk, partial=False)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    @allow_workspace_member
     def partial_update(self, request, slug, pk):
         return self._update(request, pk, partial=True)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_DELETE, level="PRODUCT")
+    @allow_workspace_member
     def destroy(self, request, slug, pk):
         product = self._get_product(pk)
         if product is None:
             return Response(
                 {"error": "Product not found."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        if not can_delete_product(request.user, product):
+            return Response(
+                {"error": PRODUCT_DENIED},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         # 产品集里还有产品时不让删：先把产品移出，免得产品悄悄失去所属产品集
@@ -194,12 +214,14 @@ class ProductViewSet(BaseViewSet):
         product.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_PRODUCT_EDIT, level="PRODUCT")
+    @allow_workspace_member
     def product_template_preview(self, request, slug, pk):
         """存量产品补选产品模板前的影响预览（?product_template_id=），保存前的确认框用。"""
         product = self._get_product(pk)
         if product is None:
             return Response({"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_product(request.user, product):
+            return Response({"error": PRODUCT_DENIED}, status=status.HTTP_403_FORBIDDEN)
         try:
             template_id = uuid.UUID(str(request.query_params.get("product_template_id")))
         except ValueError:

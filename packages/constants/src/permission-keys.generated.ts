@@ -18,6 +18,9 @@ export const PERMISSION_KEYS = {
   WORKSPACE_PRODUCT_CREATE: "workspace.product.create",
   WORKSPACE_PRODUCT_EDIT: "workspace.product.edit",
   WORKSPACE_PRODUCT_DELETE: "workspace.product.delete",
+  WORKSPACE_PRODUCT_SET_CREATE: "workspace.product_set.create",
+  WORKSPACE_PRODUCT_SET_EDIT: "workspace.product_set.edit",
+  WORKSPACE_PRODUCT_SET_DELETE: "workspace.product_set.delete",
   WORKSPACE_REQUIREMENT_LIBRARY_VIEW: "workspace.requirement_library.view",
   WORKSPACE_REQUIREMENT_LIBRARY_MANAGE: "workspace.requirement_library.manage",
   WORKSPACE_CASE_TEMPLATE_VIEW: "workspace.case_template.view",
@@ -353,6 +356,30 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
             },
             {
               "key": "workspace.product.delete",
+              "action": "delete",
+              "label": "删除",
+              "type_limitable": false
+            }
+          ]
+        },
+        {
+          "key": "workspace.product_set",
+          "label": "产品集",
+          "actions": [
+            {
+              "key": "workspace.product_set.create",
+              "action": "create",
+              "label": "新建",
+              "type_limitable": false
+            },
+            {
+              "key": "workspace.product_set.edit",
+              "action": "edit",
+              "label": "编辑",
+              "type_limitable": false
+            },
+            {
+              "key": "workspace.product_set.delete",
               "action": "delete",
               "label": "删除",
               "type_limitable": false

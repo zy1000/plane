@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { observer } from "mobx-react";
 import { ChevronDown, Layers, MoreHorizontal, Package, Settings } from "lucide-react";
 import { Link, useLocation } from "react-router";
-import { PRODUCT_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
+import { PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import { Menu } from "@plane/propel/menu";
@@ -233,7 +233,7 @@ const ProductNavigationRoot = observer(function ProductNavigationRoot(props: TPr
             />
             {isSet ? (
               currentSet &&
-              hasProductPermission(currentSet, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY) && (
+              hasProductPermission(currentSet, PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY) && (
                 <Tooltip tooltipContent={t("workspace_product_sets.edit")} position="bottom">
                   <button
                     type="button"

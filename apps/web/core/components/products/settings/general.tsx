@@ -2,11 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Archive, Trash2 } from "lucide-react";
 import { observer } from "mobx-react";
 import { useNavigate, useParams } from "react-router";
-import {
-  PRODUCT_SETTINGS_DELETE_PERMISSION_KEY,
-  PRODUCT_SETTINGS_EDIT_PERMISSION_KEY,
-  WORKSPACE_OWNER_ACCESS,
-} from "@plane/constants";
+import { WORKSPACE_OWNER_ACCESS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -27,7 +23,7 @@ import { useWorkspace } from "@/hooks/store/use-workspace";
 import { WorkspaceService } from "@/services/workspace.service";
 import { useProductsContext } from "../context";
 import { DeleteProductModal } from "../delete-modal";
-import { hasProductPermission } from "../permissions";
+import { getProductDeletePermissionKey, getProductEditPermissionKey, hasProductPermission } from "../permissions";
 import { useProductMemberCandidates } from "../use-product-member-candidates";
 import { ProductExtendedFields, useProductExtendedFields } from "../extended-fields";
 import { ProductLogoHeader } from "../logo-header";
@@ -77,9 +73,12 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
       workspaceSlug: workspaceSlug ?? "",
     });
 
-  // 持 workspace.product.edit（或工作区 owner）能看全部产品，换负责人不会失去访问
+  const editPermissionKey = getProductEditPermissionKey(product);
+  const deletePermissionKey = getProductDeletePermissionKey(product);
+
+  // 持对应编辑权限（或工作区 owner）能看全部产品 / 产品集，换负责人不会失去访问
   const canSeeAllProducts = Boolean(
-    workspaceSlug && allowWorkspacePermissionKeys([PRODUCT_SETTINGS_EDIT_PERMISSION_KEY, WORKSPACE_OWNER_ACCESS], workspaceSlug)
+    workspaceSlug && allowWorkspacePermissionKeys([editPermissionKey, WORKSPACE_OWNER_ACCESS], workspaceSlug)
   );
 
   // 负责人候选：工作区活跃成员（资格由后端校验）。先兜住当前负责人，避免成员未加载时下拉空掉
@@ -115,9 +114,9 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
 
   if (!workspaceSlug || !productId || !product) return null;
 
-  // 设置区对能看见产品的人开放，这一页的字段按「编辑产品设置」决定可写，删除另看自己的 key
-  const canEdit = hasProductPermission(product, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY);
-  const canDelete = hasProductPermission(product, PRODUCT_SETTINGS_DELETE_PERMISSION_KEY);
+  // 设置区对能看见产品的人开放，这一页的字段按「编辑产品 / 产品集」决定可写，删除另看自己的 key
+  const canEdit = hasProductPermission(product, editPermissionKey);
+  const canDelete = hasProductPermission(product, deletePermissionKey);
 
   const handleSave = async () => {
     const trimmedName = name.trim();
@@ -170,7 +169,7 @@ export const ProductGeneralSettings = observer(function ProductGeneralSettings()
       // 还看得见产品（关联项目成员 / 评审人 / 能维护全部产品）就留在这页（自动转只读），否则踢走；
       // 白名单带来的可见性这里判不了，踢走后列表页会按后端结果重新展示
       const canStillView = isLinkedMember || canSeeAllProducts;
-      if (!hasProductPermission(savedProduct, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY) && !canStillView) {
+      if (!hasProductPermission(savedProduct, editPermissionKey) && !canStillView) {
         navigate(`/${workspaceSlug}/products?tab=products`, { replace: true });
       }
     } catch (error) {

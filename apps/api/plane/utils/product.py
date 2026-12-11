@@ -1,7 +1,8 @@
 """产品的权限判断（docs/permission-refactor/data-permission-plan.md）。
 
 产品没有自己的成员和 key：
-- 产品本体（新建 / 改基本信息 / 删）看工作区的 workspace.product.*，产品负责人能改自己的产品；
+- 产品本体（新建 / 改基本信息 / 删）看工作区的 workspace.product.*，产品集看 workspace.product_set.*，
+  产品 / 产品集负责人能改自己负责的这一条；
 - 产品内容（需求、用例、评审…）看能进的关联项目里的项目 key，见 permissions/base.py::_get_user_product_permission_keys；
 - 可见性在 utils/visibility.py：直通 / 负责人 / 评审人 / 可见项目关联的产品 / 各工作区权限组的产品白名单并集。
 """
@@ -20,6 +21,18 @@ from plane.utils.visibility import can_access_product, visible_products_q, visib
 
 def can_create_product(user, workspace) -> bool:
     return PermissionKey.WORKSPACE_PRODUCT_CREATE.value in workspace_context(user, workspace).keys
+
+
+def can_create_product_set(user, workspace) -> bool:
+    return PermissionKey.WORKSPACE_PRODUCT_SET_CREATE.value in workspace_context(user, workspace).keys
+
+
+def product_edit_permission_key(product) -> PermissionKey:
+    return PermissionKey.WORKSPACE_PRODUCT_SET_EDIT if product.is_set else PermissionKey.WORKSPACE_PRODUCT_EDIT
+
+
+def product_delete_permission_key(product) -> PermissionKey:
+    return PermissionKey.WORKSPACE_PRODUCT_SET_DELETE if product.is_set else PermissionKey.WORKSPACE_PRODUCT_DELETE
 
 
 def can_manage_workspace_products(user, workspace) -> bool:
@@ -66,8 +79,13 @@ def readable_project_ids(user, slug, project_ids, *permission_keys):
 
 
 def can_manage_product(user, product) -> bool:
-    """改产品基本信息：产品负责人或 workspace.product.edit。"""
-    return has_product_permission(user, product, PermissionKey.WORKSPACE_PRODUCT_EDIT)
+    """改产品 / 产品集基本信息：对应负责人或 workspace.product.edit / workspace.product_set.edit。"""
+    return has_product_permission(user, product, product_edit_permission_key(product))
+
+
+def can_delete_product(user, product) -> bool:
+    """删产品 / 产品集：workspace.product.delete / workspace.product_set.delete。"""
+    return has_product_permission(user, product, product_delete_permission_key(product))
 
 
 def can_view_product(user, product) -> bool:

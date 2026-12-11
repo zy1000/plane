@@ -17,7 +17,7 @@ from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.mixins import get_scoped_product
 from plane.db.models import ProductProject, Project
 from plane.utils.visibility import visible_projects_q
-from plane.utils.product import has_product_permission
+from plane.utils.product import can_manage_product
 from plane.utils.requirement_project import (
     RequirementLinkError,
     resolve_linkable_products,
@@ -196,9 +196,7 @@ class ProductProjectViewSet(BaseViewSet):
             return Response(
                 {"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        if not has_product_permission(
-            request.user, product, PermissionKey.WORKSPACE_PRODUCT_EDIT
-        ):
+        if not can_manage_product(request.user, product):
             return Response(
                 {"error": "You do not have permission to update this product."},
                 status=status.HTTP_403_FORBIDDEN,

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { PackageOpen } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { PRODUCT_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
+import { PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -30,7 +30,7 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
   const slug = workspaceSlug?.toString() ?? "";
   const { products, sets, fetchProducts } = useProductsContext();
   const productSet = products.find((item) => item.id === productId);
-  const canManage = hasProductPermission(productSet, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY);
+  const canManage = hasProductPermission(productSet, PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY);
   const { members, isLoading, hasError, isMutating, fetchMembers, addMembers, removeMember } = useProductSetMembers(
     slug || undefined,
     productId?.toString()

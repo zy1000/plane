@@ -7,7 +7,6 @@ import { Button } from "@plane/propel/button";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import { PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
 import type { TProductProject } from "@plane/types";
 import { AlertModalCore, Breadcrumbs, CustomMenu, Header, Loader } from "@plane/ui";
 import { renderFormattedDate } from "@plane/utils";
@@ -21,7 +20,7 @@ import { useProjectFilter } from "@/hooks/store/use-project-filter";
 import { getCompletionRate, ProductProjectStatusBar } from "./product-project-status-bar";
 import { ProductProjectsModal, type TProductProjectCandidate } from "./product-projects-modal";
 import { useProductsContext } from "../context";
-import { hasProductPermission } from "../permissions";
+import { getProductProjectLinkManagePermissionKey, hasProductPermission } from "../permissions";
 
 export const ProductProjectsPage = observer(function ProductProjectsPage() {
   const { t } = useTranslation();
@@ -32,7 +31,7 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
   const slug = workspaceSlug?.toString() ?? "";
   const product = products.find((item) => item.id === productId);
   const featureTitle = t("workspace_products.navigation.projects");
-  const canManage = hasProductPermission(product, PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY);
+  const canManage = hasProductPermission(product, getProductProjectLinkManagePermissionKey(product));
   const { links, isLoading, isMutating, error, fetchProjects, updateProjects } = useProductProjects({
     workspaceSlug: slug || undefined,
     productId: productId?.toString(),

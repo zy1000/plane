@@ -1,11 +1,7 @@
 import { observer } from "mobx-react";
 import { useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
-import {
-  PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY,
-  PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY,
-  PRODUCT_SETTINGS_EDIT_PERMISSION_KEY,
-} from "@plane/constants";
+import { PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY } from "@plane/constants";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import { useTemplatePermissions } from "@/components/template-management/permissions";
@@ -15,7 +11,11 @@ import { useProductReleases } from "@/hooks/store/use-product-releases";
 import { useProductsContext } from "../context";
 import { ProductModal } from "../modal";
 import { getProductTabPath } from "../navigation";
-import { hasProductPermission } from "../permissions";
+import {
+  getProductEditPermissionKey,
+  getProductProjectLinkManagePermissionKey,
+  hasProductPermission,
+} from "../permissions";
 import { ProductOverviewHeader } from "./overview-header";
 import { ProductOverviewInfoCard, ProductSetOverviewInfoCard } from "./overview-info-card";
 import { ProductOverviewProjectsCard } from "./overview-projects-card";
@@ -48,9 +48,9 @@ export const ProductOverviewPage = observer(function ProductOverviewPage() {
   if (!product) return null;
 
   const pathOf = (tab: Parameters<typeof getProductTabPath>[2]) => getProductTabPath(slug, id, tab);
-  const canEdit = hasProductPermission(product, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY);
+  const canEdit = hasProductPermission(product, getProductEditPermissionKey(product));
   const canCreateRequirement = hasProductPermission(product, PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY);
-  const canLinkProjects = hasProductPermission(product, PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY);
+  const canLinkProjects = hasProductPermission(product, getProductProjectLinkManagePermissionKey(product));
 
   return (
     <>
