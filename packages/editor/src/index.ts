@@ -27,3 +27,8 @@ export * from "@/types";
 
 // additional exports
 export { TrailingNode } from "./core/extensions/trailing-node";
+export { ImageFullScreenModal } from "./core/extensions/custom-image/components/toolbar/full-screen/modal";
+export type {
+  TImageFullScreenModalProps,
+  TImagePreviewItem,
+} from "./core/extensions/custom-image/components/toolbar/full-screen/modal";

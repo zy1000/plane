@@ -33,13 +33,15 @@ type Props = {
 export function ImageExtension(props: Props) {
   const { fileHandler } = props;
   // derived values
-  const { getAssetSrc } = fileHandler;
+  const { getAssetSrc, getAssetDownloadSrc, restore: restoreImageFn } = fileHandler;
 
   return ImageExtensionConfig.extend({
     addOptions() {
       return {
         ...this.parent?.(),
         getImageSource: getAssetSrc,
+        getImageDownloadSource: getAssetDownloadSrc,
+        restoreImage: restoreImageFn,
       };
     },
 

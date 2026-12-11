@@ -17,17 +17,14 @@ import { ImageFullScreenActionRoot } from "./full-screen";
 type Props = {
   alignment: TCustomImageAlignment;
   editor: Editor;
-  aspectRatio: number;
-  downloadSrc: string;
+  downloadSrc?: string;
   handleAlignmentChange: (alignment: TCustomImageAlignment) => void;
-  height: string;
   isTouchDevice: boolean;
-  src: string;
-  width: string;
+  onOpenFullScreen: () => void;
 };
 
 export function ImageToolbarRoot(props: Props) {
-  const { alignment, editor, downloadSrc, handleAlignmentChange, isTouchDevice } = props;
+  const { alignment, editor, downloadSrc, handleAlignmentChange, isTouchDevice, onOpenFullScreen } = props;
   // states
   const [shouldShowToolbar, setShouldShowToolbar] = useState(false);
   // derived values
@@ -43,7 +40,7 @@ export function ImageToolbarRoot(props: Props) {
           }
         )}
       >
-        {!isTouchDevice && <ImageDownloadAction src={downloadSrc} />}
+        {!isTouchDevice && downloadSrc && <ImageDownloadAction src={downloadSrc} />}
         {isEditable && (
           <ImageAlignmentAction
             activeAlignment={alignment}
@@ -52,11 +49,7 @@ export function ImageToolbarRoot(props: Props) {
             toggleToolbarViewStatus={setShouldShowToolbar}
           />
         )}
-        <ImageFullScreenActionRoot
-          image={props}
-          isTouchDevice={isTouchDevice}
-          toggleToolbarViewStatus={setShouldShowToolbar}
-        />
+        <ImageFullScreenActionRoot isTouchDevice={isTouchDevice} onOpenFullScreen={onOpenFullScreen} />
       </div>
     </>
   );

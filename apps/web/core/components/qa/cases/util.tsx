@@ -10,9 +10,11 @@ import {
   EllipsisOutlined,
 } from "@ant-design/icons";
 import { Button, ConfigProvider, Input, Modal, Popover } from "antd";
-import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
+import React, { useCallback, useEffect, useState, useRef, useLayoutEffect } from "react";
 import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css"; // 引入默认样式
+import { ImageFullScreenModal } from "@plane/editor";
+import type { TImagePreviewItem } from "@plane/editor";
 
 // 自定义自动高度 Textarea，替代 Antd Input.TextArea 以避免初始渲染闪烁
 const AutoResizeTextarea = ({
@@ -94,6 +96,61 @@ export const RichTextEditor = ({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
+  const [previewState, setPreviewState] = useState<{
+    open: boolean;
+    images: TImagePreviewItem[];
+    initialIndex: number;
+  }>({
+    open: false,
+    images: [],
+    initialIndex: 0,
+  });
+
+  const handleImageDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || target.tagName !== "IMG") return;
+
+      const container = editing
+        ? wrapperRef.current?.querySelector<HTMLElement>(".ql-editor")
+        : contentRef.current;
+      if (!container) return;
+
+      const imgElements = Array.from(container.querySelectorAll<HTMLImageElement>("img"));
+      const images: TImagePreviewItem[] = [];
+      let initialIndex = -1;
+
+      for (const imgEl of imgElements) {
+        const src = imgEl.currentSrc || imgEl.getAttribute("src");
+        if (!src) continue;
+
+        if (imgEl === target) {
+          initialIndex = images.length;
+        }
+
+        images.push({
+          src,
+          downloadSrc: src.startsWith("data:") ? undefined : src,
+          alt: imgEl.alt || undefined,
+        });
+      }
+
+      if (images.length === 0) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      setPreviewState({
+        open: true,
+        images,
+        initialIndex: initialIndex >= 0 ? initialIndex : 0,
+      });
+    },
+    [editing]
+  );
+
+  const handleTogglePreview = useCallback((open: boolean) => {
+    setPreviewState((prev) => ({ ...prev, open }));
+  }, []);
   const hasContent = (() => {
     if (!value) return false;
     const trimmed = value.trim();
@@ -213,7 +270,12 @@ export const RichTextEditor = ({
     const isInQuillPicker = (node: Node | null): boolean => {
       let el = node as HTMLElement | null;
       while (el) {
-        if (el.classList?.contains?.("ql-picker") || el.classList?.contains?.("ql-tooltip")) return true;
+        if (
+          el.classList?.contains?.("ql-picker") ||
+          el.classList?.contains?.("ql-tooltip") ||
+          el.classList?.contains?.("editor-image-full-screen-modal")
+        )
+          return true;
         el = el.parentElement;
       }
       return false;
@@ -236,7 +298,12 @@ export const RichTextEditor = ({
     const isPickerFocus = (() => {
       let el = next as HTMLElement | null;
       while (el) {
-        if (el.classList?.contains?.("ql-picker") || el.classList?.contains?.("ql-tooltip")) return true;
+        if (
+          el.classList?.contains?.("ql-picker") ||
+          el.classList?.contains?.("ql-tooltip") ||
+          el.classList?.contains?.("editor-image-full-screen-modal")
+        )
+          return true;
         el = el.parentElement;
       }
       return false;
@@ -250,7 +317,7 @@ export const RichTextEditor = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!editing || !wrapperRef.current) return;
+      if (!editing || !wrapperRef.current || previewState.open) return;
       if (wrapperRef.current.contains(e.target as Node)) {
         // 阻止所有在编辑器内的按键事件冒泡
         e.stopPropagation();
@@ -270,10 +337,10 @@ export const RichTextEditor = ({
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [editing, onBlur]);
+  }, [editing, onBlur, previewState.open]);
 
   return (
-    <div ref={wrapperRef} onBlur={handleWrapperBlur}>
+    <div ref={wrapperRef} onBlur={handleWrapperBlur} onDoubleClick={handleImageDoubleClick}>
       <style>{`
         .qa-quill {
           --qaq-bg: #ffffff;
@@ -393,6 +460,10 @@ export const RichTextEditor = ({
           .qa-quill .ql-toolbar .ql-picker-label { padding: 4px 6px; }
           .qa-quill .ql-container .ql-editor { padding: 10px 12px; }
         }
+        .qa-rich-text-readonly img,
+        .qa-quill .ql-editor img {
+          cursor: zoom-in;
+        }
       `}</style>
       {editing ? (
         <ReactQuill
@@ -418,7 +489,7 @@ export const RichTextEditor = ({
           {hasContent ? (
             <div
               ref={contentRef}
-              className={`${expanded ? "" : "max-h-[160px] overflow-hidden"} ${editable ? "min-h-[60px]" : ""}`}
+              className={`qa-rich-text-readonly ${expanded ? "" : "max-h-[160px] overflow-hidden"} ${editable ? "min-h-[60px]" : ""}`}
               tabIndex={editable ? 0 : -1}
               onClick={() => editable && setEditing(true)}
               onFocus={() => editable && setEditing(true)}
@@ -471,6 +542,12 @@ export const RichTextEditor = ({
           )}
         </div>
       )}
+      <ImageFullScreenModal
+        isFullScreenEnabled={previewState.open}
+        images={previewState.images}
+        initialIndex={previewState.initialIndex}
+        toggleFullScreenMode={handleTogglePreview}
+      />
     </div>
   );
 };

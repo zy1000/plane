@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { Download, Minus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Minus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { NewTabIcon, PlusIcon, CloseIcon } from "@plane/propel/icons";
@@ -12,83 +12,106 @@ import { NewTabIcon, PlusIcon, CloseIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
 
 const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2;
+const MAX_ZOOM = 3;
 const ZOOM_SPEED = 0.05;
-const ZOOM_STEPS = [0.5, 1, 1.5, 2];
+const ZOOM_STEPS = [0.5, 1, 1.5, 2, 3];
 
-type Props = {
-  aspectRatio: number;
-  downloadSrc: string;
-  isFullScreenEnabled: boolean;
-  isTouchDevice: boolean;
+export type TImagePreviewItem = {
   src: string;
-  toggleFullScreenMode: (val: boolean) => void;
-  width: string;
+  downloadSrc?: string;
+  alt?: string;
 };
 
-function ImageFullScreenModalWithoutPortal(props: Props) {
-  const { aspectRatio, isFullScreenEnabled, isTouchDevice, downloadSrc, src, toggleFullScreenMode, width } = props;
+export type TImageFullScreenModalProps = {
+  isFullScreenEnabled: boolean;
+  isTouchDevice?: boolean;
+  src?: string;
+  downloadSrc?: string;
+  images?: TImagePreviewItem[];
+  initialIndex?: number;
+  toggleFullScreenMode: (val: boolean) => void;
+};
+
+function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
+  const {
+    isFullScreenEnabled,
+    isTouchDevice = false,
+    downloadSrc,
+    src,
+    images,
+    initialIndex = 0,
+    toggleFullScreenMode,
+  } = props;
+
+  const resolvedImages = useMemo<TImagePreviewItem[]>(() => {
+    if (images && images.length > 0) return images;
+    if (src) return [{ src, downloadSrc }];
+    return [];
+  }, [images, src, downloadSrc]);
+
+  const totalImages = resolvedImages.length;
+  const hasMultipleImages = totalImages > 1;
+
   // refs
   const dragStart = useRef({ x: 0, y: 0 });
   const dragOffset = useRef({ x: 0, y: 0 });
-
-  const [magnification, setMagnification] = useState<number>(1);
-  const [initialMagnification, setInitialMagnification] = useState(1);
-  const [isDragging, setIsDragging] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
-  const widthInNumber = useMemo(() => {
-    if (!width) return 0;
-    return Number(width.replace("px", ""));
-  }, [width]);
-
-  const setImageRef = useCallback(
-    (node: HTMLImageElement | null) => {
-      if (!node || !isFullScreenEnabled) return;
-
-      imgRef.current = node;
-
-      const viewportWidth = window.innerWidth * 0.9;
-      const viewportHeight = window.innerHeight * 0.75;
-      const imageWidth = widthInNumber;
-      const imageHeight = imageWidth / aspectRatio;
-
-      const widthRatio = viewportWidth / imageWidth;
-      const heightRatio = viewportHeight / imageHeight;
-
-      setInitialMagnification(Math.min(widthRatio, heightRatio));
-      setMagnification(1);
-
-      // Reset image position
-      node.style.left = "0px";
-      node.style.top = "0px";
-    },
-    [isFullScreenEnabled, widthInNumber, aspectRatio]
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    Math.min(Math.max(initialIndex, 0), Math.max(totalImages - 1, 0))
   );
+  const [magnification, setMagnification] = useState<number>(1);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const safeIndex = Math.min(Math.max(currentIndex, 0), Math.max(totalImages - 1, 0));
+  const currentImage = resolvedImages[safeIndex];
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < totalImages - 1;
+
+  const resetTransform = useCallback(() => {
+    setMagnification(1);
+    setIsDragging(false);
+    dragOffset.current = { x: 0, y: 0 };
+    if (imgRef.current) {
+      imgRef.current.style.left = "0px";
+      imgRef.current.style.top = "0px";
+    }
+  }, []);
+
+  useEffect(() => {
+    modalRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const handleClose = useCallback(() => {
     if (isDragging) return;
     toggleFullScreenMode(false);
-    setMagnification(1);
-    setInitialMagnification(1);
-  }, [isDragging, toggleFullScreenMode]);
+    resetTransform();
+  }, [isDragging, toggleFullScreenMode, resetTransform]);
+
+  const handlePrev = useCallback(() => {
+    setCurrentIndex((prev) => (prev > 0 ? prev - 1 : prev));
+    resetTransform();
+  }, [resetTransform]);
+
+  const handleNext = useCallback(() => {
+    setCurrentIndex((prev) => (prev < totalImages - 1 ? prev + 1 : prev));
+    resetTransform();
+  }, [totalImages, resetTransform]);
 
   const handleMagnification = useCallback((direction: "increase" | "decrease") => {
     setMagnification((prev) => {
-      // Find the appropriate target zoom level based on current magnification
       let targetZoom: number;
       if (direction === "increase") {
         targetZoom = ZOOM_STEPS.find((step) => step > prev) ?? MAX_ZOOM;
       } else {
-        // Reverse the array to find the next lower step
         targetZoom = [...ZOOM_STEPS].reverse().find((step) => step < prev) ?? MIN_ZOOM;
       }
 
-      // Reset position when zoom matches initial magnification
-      if (targetZoom === 1 && imgRef.current) {
+      if (targetZoom <= 1 && imgRef.current) {
         imgRef.current.style.left = "0px";
         imgRef.current.style.top = "0px";
+        dragOffset.current = { x: 0, y: 0 };
       }
 
       return targetZoom;
@@ -104,9 +127,18 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
         if (e.key === "Escape") handleClose();
         if (e.key === "+" || e.key === "=") handleMagnification("increase");
         if (e.key === "-") handleMagnification("decrease");
+        return;
+      }
+
+      if (hasMultipleImages && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (e.key === "ArrowLeft") handlePrev();
+        if (e.key === "ArrowRight") handleNext();
       }
     },
-    [handleClose, handleMagnification]
+    [handleClose, handleMagnification, hasMultipleImages, handlePrev, handleNext]
   );
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -123,8 +155,8 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
       setIsDragging(true);
       dragStart.current = { x: e.clientX, y: e.clientY };
       dragOffset.current = {
-        x: parseInt(imgRef.current.style.left || "0"),
-        y: parseInt(imgRef.current.style.top || "0"),
+        x: parseFloat(imgRef.current.style.left || "0") || 0,
+        y: parseFloat(imgRef.current.style.top || "0") || 0,
       };
     }
   };
@@ -136,18 +168,14 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
       const dx = e.clientX - dragStart.current.x;
       const dy = e.clientY - dragStart.current.y;
 
-      // Apply the scale factor to the drag movement
-      const scaledDx = dx / magnification;
-      const scaledDy = dy / magnification;
-
-      imgRef.current.style.left = `${dragOffset.current.x + scaledDx}px`;
-      imgRef.current.style.top = `${dragOffset.current.y + scaledDy}px`;
+      imgRef.current.style.left = `${dragOffset.current.x + dx}px`;
+      imgRef.current.style.top = `${dragOffset.current.y + dy}px`;
     },
-    [isDragging, magnification]
+    [isDragging]
   );
 
   const handleMouseUp = useCallback(() => {
-    if (!isDragging || !imgRef.current) return;
+    if (!isDragging) return;
     setIsDragging(false);
   }, [isDragging]);
 
@@ -164,15 +192,14 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
           const newZoom = prev * (1 - delta * ZOOM_SPEED);
           const clampedZoom = Math.min(Math.max(newZoom, MIN_ZOOM), MAX_ZOOM);
 
-          // Reset position when zoom matches initial magnification
-          if (clampedZoom === 1 && imgRef.current) {
+          if (clampedZoom <= 1 && imgRef.current) {
             imgRef.current.style.left = "0px";
             imgRef.current.style.top = "0px";
+            dragOffset.current = { x: 0, y: 0 };
           }
 
           return clampedZoom;
         });
-        return;
       }
     },
     [isFullScreenEnabled]
@@ -182,27 +209,31 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
   useEffect(() => {
     if (!isFullScreenEnabled) return;
 
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseup", handleMouseUp);
     window.addEventListener("wheel", handleWheel, { passive: false });
 
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
       window.removeEventListener("wheel", handleWheel);
     };
   }, [isFullScreenEnabled, handleKeyDown, handleMouseMove, handleMouseUp, handleWheel]);
 
-  if (!isFullScreenEnabled) return null;
+  if (!isFullScreenEnabled || !currentImage) return null;
+
+  const canOpenInNewTab = !isTouchDevice && !!currentImage.src && !currentImage.src.startsWith("data:");
+  const canDownload = !isTouchDevice && !!currentImage.downloadSrc;
 
   return (
     <div
+      data-prevent-outside-click
+      onDoubleClick={(e) => e.stopPropagation()}
       className={cn(
-        "pointer-events-none fixed inset-0 z-[1400] size-full bg-black/90 opacity-0 transition-opacity",
+        "editor-image-full-screen-modal pointer-events-auto fixed inset-0 z-[1400] size-full bg-black/90 opacity-100 transition-opacity",
         {
-          "editor-image-full-screen-modal pointer-events-auto opacity-100": isFullScreenEnabled,
           "cursor-default": !isDragging,
           "cursor-grabbing": isDragging,
         }
@@ -213,82 +244,148 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
     >
       <div
         ref={modalRef}
-        onMouseDown={(e) => e.target === modalRef.current && handleClose()}
-        className="relative grid size-full place-items-center overflow-hidden"
+        tabIndex={-1}
+        onMouseDown={(e) => {
+          if (e.target === modalRef.current) handleClose();
+        }}
+        className="relative grid size-full place-items-center overflow-hidden outline-none"
       >
         <button
           type="button"
-          onClick={handleClose}
-          className="absolute top-10 right-10 grid size-8 place-items-center"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleClose();
+          }}
+          className="fixed top-6 right-6 z-20 grid size-9 cursor-pointer place-items-center rounded-full bg-black/50 text-white/75 transition-colors hover:bg-black/80 hover:text-white sm:top-8 sm:right-8"
           aria-label="Close image viewer"
         >
-          <CloseIcon className="size-8 text-white/60 transition-colors hover:text-white" />
+          <CloseIcon className="size-6" />
         </button>
+
+        {hasMultipleImages && (
+          <>
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handlePrev();
+              }}
+              disabled={!canGoPrev}
+              className="fixed top-1/2 left-4 z-20 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-black/60 text-white/85 transition-colors hover:bg-black/85 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-black/60 disabled:hover:text-white/85 sm:left-6 sm:size-11"
+              aria-label="上一张"
+              title="上一张 (←)"
+            >
+              <ChevronLeft className="size-6" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleNext();
+              }}
+              disabled={!canGoNext}
+              className="fixed top-1/2 right-4 z-20 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-black/60 text-white/85 transition-colors hover:bg-black/85 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-black/60 disabled:hover:text-white/85 sm:right-6 sm:size-11"
+              aria-label="下一张"
+              title="下一张 (→)"
+            >
+              <ChevronRight className="size-6" />
+            </button>
+          </>
+        )}
+
         <img
-          ref={setImageRef}
-          src={src}
-          className="read-only-image rounded-lg"
+          key={`${safeIndex}-${currentImage.src}`}
+          ref={imgRef}
+          src={currentImage.src}
+          alt={currentImage.alt ?? ""}
+          draggable={false}
+          className={cn("read-only-image select-none rounded-lg object-contain", {
+            "cursor-grab": magnification > 1 && !isDragging,
+            "cursor-grabbing": isDragging,
+          })}
           style={{
-            width: `${widthInNumber * initialMagnification}px`,
-            maxWidth: "none",
-            maxHeight: "none",
-            aspectRatio,
+            maxWidth: hasMultipleImages ? (isTouchDevice ? "calc(100vw - 112px)" : "calc(100vw - 160px)") : "90vw",
+            maxHeight: "78vh",
+            width: "auto",
+            height: "auto",
             position: "relative",
             transform: `scale(${magnification})`,
             transformOrigin: "center",
-            transition: "width 0.2s ease, transform 0.2s ease",
+            transition: isDragging ? "none" : "transform 0.2s ease",
           }}
           onMouseDown={handleMouseDown}
         />
-        <div className="fixed bottom-10 left-1/2 flex -translate-x-1/2 items-center justify-center gap-1 divide-x divide-subtle-1 rounded-md border border-subtle-1 bg-black py-2">
-          <div className="flex items-center">
+
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed bottom-8 left-1/2 z-20 flex -translate-x-1/2 items-center justify-center gap-1 divide-x divide-subtle-1 rounded-md border border-subtle-1 bg-black/90 px-1 py-1.5 sm:bottom-10"
+        >
+          {hasMultipleImages && (
+            <span className="px-2.5 text-13 tabular-nums text-white/90 select-none">
+              {safeIndex + 1} / {totalImages}
+            </span>
+          )}
+          <div className="flex items-center px-1">
             <button
               type="button"
               onClick={(e) => {
+                e.stopPropagation();
                 if (isTouchDevice) {
                   e.preventDefault();
-                  e.stopPropagation();
                 }
                 handleMagnification("decrease");
               }}
-              className="grid size-6 place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:text-white/30"
+              className="grid size-6 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:cursor-not-allowed disabled:text-white/30"
               disabled={magnification <= MIN_ZOOM}
               aria-label="Zoom out"
             >
               <Minus className="size-4" />
             </button>
-            <span className="w-12 text-center text-13 text-white">{Math.round(100 * magnification)}%</span>
+            <span className="w-12 text-center text-13 tabular-nums text-white select-none">
+              {Math.round(100 * magnification)}%
+            </span>
             <button
               type="button"
               onClick={(e) => {
+                e.stopPropagation();
                 if (isTouchDevice) {
                   e.preventDefault();
-                  e.stopPropagation();
                 }
                 handleMagnification("increase");
               }}
-              className="grid size-6 place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:text-white/30"
+              className="grid size-6 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:cursor-not-allowed disabled:text-white/30"
               disabled={magnification >= MAX_ZOOM}
               aria-label="Zoom in"
             >
               <PlusIcon className="size-4" />
             </button>
           </div>
-          {!isTouchDevice && (
+          {canDownload && (
             <button
               type="button"
-              onClick={() => window.open(downloadSrc, "_blank")}
-              className="grid size-8 flex-shrink-0 place-items-center text-white/60 transition-colors duration-200 hover:text-white"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (currentImage.downloadSrc) {
+                  window.open(currentImage.downloadSrc, "_blank");
+                }
+              }}
+              className="grid size-8 flex-shrink-0 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white"
               aria-label="Download image"
             >
               <Download className="size-4" />
             </button>
           )}
-          {!isTouchDevice && (
+          {canOpenInNewTab && (
             <button
               type="button"
-              onClick={() => window.open(src, "_blank")}
-              className="grid size-8 flex-shrink-0 place-items-center text-white/60 transition-colors duration-200 hover:text-white"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.open(currentImage.src, "_blank");
+              }}
+              className="grid size-8 flex-shrink-0 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white"
               aria-label="Open image in new tab"
             >
               <NewTabIcon className="size-4" />
@@ -300,16 +397,17 @@ function ImageFullScreenModalWithoutPortal(props: Props) {
   );
 }
 
-export function ImageFullScreenModal(props: Props) {
-  let modal = <ImageFullScreenModalWithoutPortal {...props} />;
+export function ImageFullScreenModal(props: TImageFullScreenModalProps) {
+  if (!props.isFullScreenEnabled) return null;
+  if (typeof document === "undefined") return null;
+
+  const modal = <ImageFullScreenModalWithoutPortal {...props} />;
   const portal = document.querySelector("#editor-portal");
   if (portal) {
-    modal = ReactDOM.createPortal(modal, portal);
-  } else {
-    console.warn("Portal element #editor-portal not found. Rendering in document.body");
-    if (typeof document !== "undefined" && document.body) {
-      modal = ReactDOM.createPortal(modal, document.body);
-    }
+    return ReactDOM.createPortal(modal, portal);
+  }
+  if (document.body) {
+    return ReactDOM.createPortal(modal, document.body);
   }
   return modal;
 }

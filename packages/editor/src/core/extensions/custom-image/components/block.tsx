@@ -14,9 +14,54 @@ import type { Pixel, TCustomImageAttributes, TCustomImageSize } from "../types";
 import { ensurePixelString, getImageBlockId, isImageDuplicating } from "../utils";
 import type { CustomImageNodeViewProps } from "./node-view";
 import { ImageToolbarRoot } from "./toolbar";
+import { ImageFullScreenModal } from "./toolbar/full-screen";
+import type { TImagePreviewItem } from "./toolbar/full-screen";
 import { ImageUploadStatus } from "./upload-status";
 
 const MIN_SIZE = 100;
+
+function collectEditorPreviewImages(
+  editorRoot: HTMLElement | null | undefined,
+  currentImgEl: HTMLImageElement | null,
+  fallbackItem: TImagePreviewItem
+): { images: TImagePreviewItem[]; initialIndex: number } {
+  if (!editorRoot) {
+    return { images: [fallbackItem], initialIndex: 0 };
+  }
+
+  const imgElements = Array.from(
+    editorRoot.querySelectorAll<HTMLImageElement>("img.image-component[data-image-preview-src]")
+  );
+
+  const images: TImagePreviewItem[] = [];
+  let initialIndex = -1;
+
+  for (const imgEl of imgElements) {
+    const previewSrc = imgEl.dataset.imagePreviewSrc;
+    if (!previewSrc) continue;
+
+    if (imgEl === currentImgEl) {
+      initialIndex = images.length;
+    }
+
+    images.push({
+      src: previewSrc,
+      downloadSrc: imgEl.dataset.imageDownloadSrc || undefined,
+      alt: imgEl.alt || undefined,
+    });
+  }
+
+  if (images.length === 0) {
+    return { images: [fallbackItem], initialIndex: 0 };
+  }
+
+  if (initialIndex === -1) {
+    const fallbackIndex = images.findIndex((item) => item.src === fallbackItem.src);
+    initialIndex = fallbackIndex >= 0 ? fallbackIndex : 0;
+  }
+
+  return { images, initialIndex };
+}
 
 type CustomImageBlockProps = CustomImageNodeViewProps & {
   editorContainer: HTMLDivElement | null;
@@ -65,6 +110,15 @@ export function CustomImageBlock(props: CustomImageBlockProps) {
   const imageRef = useRef<HTMLImageElement>(null);
   const [hasErroredOnFirstLoad, setHasErroredOnFirstLoad] = useState(false);
   const [hasTriedRestoringImageOnce, setHasTriedRestoringImageOnce] = useState(false);
+  const [fullScreenPreview, setFullScreenPreview] = useState<{
+    open: boolean;
+    images: TImagePreviewItem[];
+    initialIndex: number;
+  }>({
+    open: false,
+    images: [],
+    initialIndex: 0,
+  });
   // extension options
   const isTouchDevice = !!(editor.storage.utility as { isTouchDevice?: boolean } | undefined)?.isTouchDevice;
 
@@ -217,11 +271,51 @@ export function CustomImageBlock(props: CustomImageBlockProps) {
     (!resolvedImageSrc && !isDuplicating) || !initialResizeComplete || hasErroredOnFirstLoad || isDuplicating; // show the image upload status only when the resolvedImageSrc is not ready
   const showUploadStatus = !resolvedImageSrc && !isDuplicating;
   // show the image utils only if the remote image's (post upload) src is set and the initial resize is complete (but not while we're showing the preview imageFromFileSystem)
-  const showImageToolbar = resolvedImageSrc && resolvedDownloadSrc && initialResizeComplete && !isDuplicating;
+  const showImageToolbar = resolvedImageSrc && initialResizeComplete && !isDuplicating;
   // show the image resizer only if the editor is editable, the remote image's (post upload) src is set and the initial resize is complete (but not while we're showing the preview imageFromFileSystem)
   const showImageResizer = editor.isEditable && resolvedImageSrc && initialResizeComplete && !isDuplicating;
   // show the preview image from the file system if the remote image's src is not set
   const displayedImageSrc = resolvedImageSrc || imageFromFileSystem;
+  const canOpenFullScreen = Boolean(resolvedImageSrc && !isDuplicating);
+
+  const openFullScreenPreview = useCallback(() => {
+    if (!resolvedImageSrc || isDuplicating) return;
+
+    let editorRoot: HTMLElement | null = editorContainer;
+    try {
+      editorRoot = editor.view?.dom ?? editorContainer;
+    } catch {
+      editorRoot = editorContainer;
+    }
+
+    const { images, initialIndex } = collectEditorPreviewImages(editorRoot, imageRef.current, {
+      src: resolvedImageSrc,
+      downloadSrc: resolvedDownloadSrc,
+    });
+
+    setFullScreenPreview({
+      open: true,
+      images,
+      initialIndex,
+    });
+  }, [editor, editorContainer, isDuplicating, resolvedDownloadSrc, resolvedImageSrc]);
+
+  const handleToggleFullScreen = useCallback((val: boolean) => {
+    setFullScreenPreview((prev) => ({
+      ...prev,
+      open: val,
+    }));
+  }, []);
+
+  const handleImageDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (!canOpenFullScreen) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openFullScreenPreview();
+    },
+    [canOpenFullScreen, openFullScreenPreview]
+  );
 
   return (
     <div
@@ -251,7 +345,10 @@ export function CustomImageBlock(props: CustomImageBlockProps) {
           ref={imageRef}
           src={displayedImageSrc}
           alt=""
+          data-image-preview-src={canOpenFullScreen ? resolvedImageSrc : undefined}
+          data-image-download-src={canOpenFullScreen ? resolvedDownloadSrc : undefined}
           onLoad={handleImageLoad}
+          onDoubleClick={handleImageDoubleClick}
           onError={(e) =>
             void (async () => {
               // for old image extension this command doesn't exist or if the image failed to load for the first time
@@ -308,17 +405,21 @@ export function CustomImageBlock(props: CustomImageBlockProps) {
           <ImageToolbarRoot
             alignment={nodeAlignment ?? "left"}
             editor={editor}
-            aspectRatio={size.aspectRatio === null ? 1 : size.aspectRatio}
             downloadSrc={resolvedDownloadSrc}
             handleAlignmentChange={(alignment) =>
               updateAttributesSafely({ alignment }, "Failed to update attributes while changing alignment:")
             }
-            height={size.height}
             isTouchDevice={isTouchDevice}
-            width={size.width}
-            src={resolvedImageSrc}
+            onOpenFullScreen={openFullScreenPreview}
           />
         )}
+        <ImageFullScreenModal
+          isFullScreenEnabled={fullScreenPreview.open}
+          isTouchDevice={isTouchDevice}
+          images={fullScreenPreview.images}
+          initialIndex={fullScreenPreview.initialIndex}
+          toggleFullScreenMode={handleToggleFullScreen}
+        />
         {selected && displayedImageSrc === resolvedImageSrc && (
           <div className="pointer-events-none absolute inset-0 size-full bg-accent-primary/30" />
         )}
