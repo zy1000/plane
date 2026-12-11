@@ -23,7 +23,11 @@ create。工作项侧的需求关联（views/requirement/issue.py IssueRequireme
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import (
+    PermissionKey,
+    allow_project_member,
+    resolve_project_grant,
+)
 from plane.app.serializers.requirement_project import ProjectRequirementSerializer
 from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.project import scope_identifier_map
@@ -54,6 +58,22 @@ class BaseRequirementContainerViewSet(BaseViewSet):
     container_model = None  # Cycle | Release | Issue
     link_model = None  # RequirementCycle | RequirementRelease | RequirementIssue
     container_attr = ""  # 关联行上的外键名："cycle" | "release" | "issue"
+    read_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+    )
+    write_permission_keys = (PermissionKey.PROJECT_REQUIREMENT_EDIT,)
+
+    @staticmethod
+    def _check_container_permission(request, slug, project_id, keys):
+        grant = resolve_project_grant(request.user, slug, str(project_id))
+        required = {key.value for key in keys}
+        if not grant.is_member or not (grant.keys & required):
+            return Response(
+                {"error": "您没有所需的项目权限。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
 
     def _get_container(self, slug, project_id, container_id):
         return self.container_model.objects.filter(
@@ -77,8 +97,13 @@ class BaseRequirementContainerViewSet(BaseViewSet):
         """关联写入之后的钩子。默认什么也不做；发布子类覆盖做自动推进。"""
         return None
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_project_member
     def list(self, request, slug, project_id, container_id):
+        denied = self._check_container_permission(
+            request, slug, project_id, self.read_permission_keys
+        )
+        if denied is not None:
+            return denied
         container = self._get_container(slug, project_id, container_id)
         if container is None:
             return Response(
@@ -102,8 +127,13 @@ class BaseRequirementContainerViewSet(BaseViewSet):
             max_per_page=MAX_PER_PAGE,
         )
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_EDIT)
+    @allow_project_member
     def create(self, request, slug, project_id, container_id):
+        denied = self._check_container_permission(
+            request, slug, project_id, self.write_permission_keys
+        )
+        if denied is not None:
+            return denied
         requirement_ids = request.data.get("requirements", [])
         if not requirement_ids:
             return Response(
@@ -178,8 +208,13 @@ class BaseRequirementContainerViewSet(BaseViewSet):
         self._after_link(container, requested)
         return Response({"message": "success"}, status=status.HTTP_201_CREATED)
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_EDIT)
+    @allow_project_member
     def destroy(self, request, slug, project_id, container_id, requirement_id):
+        denied = self._check_container_permission(
+            request, slug, project_id, self.write_permission_keys
+        )
+        if denied is not None:
+            return denied
         link = self.link_model.objects.filter(
             workspace__slug=slug,
             project_id=project_id,
@@ -204,6 +239,16 @@ class CycleRequirementViewSet(BaseRequirementContainerViewSet):
     container_model = Cycle
     link_model = RequirementCycle
     container_attr = "cycle"
+    read_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        PermissionKey.PROJECT_CYCLE_VIEW,
+        PermissionKey.PROJECT_CYCLE_EDIT,
+    )
+    write_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        PermissionKey.PROJECT_CYCLE_EDIT,
+    )
 
 
 class ReleaseRequirementViewSet(BaseRequirementContainerViewSet):
@@ -218,6 +263,16 @@ class ReleaseRequirementViewSet(BaseRequirementContainerViewSet):
     container_model = Release
     link_model = RequirementRelease
     container_attr = "release"
+    read_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        PermissionKey.PROJECT_RELEASE_VIEW,
+        PermissionKey.PROJECT_RELEASE_EDIT,
+    )
+    write_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        PermissionKey.PROJECT_RELEASE_EDIT,
+    )
 
     def _after_link(self, container, requirement_ids):
         if container.status == ReleaseStatus.COMPLETED:

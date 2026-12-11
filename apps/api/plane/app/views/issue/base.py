@@ -1017,7 +1017,7 @@ class ProjectUserDisplayPropertyEndpoint(BaseAPIView):
 
 
 class BulkDeleteIssuesEndpoint(BaseAPIView):
-
+    @allow_project_member
     def delete(self, request, slug, project_id):
         issue_ids = request.data.get("issue_ids", [])
 
@@ -1029,35 +1029,34 @@ class BulkDeleteIssuesEndpoint(BaseAPIView):
         issues = Issue.issue_objects.filter(
             workspace__slug=slug, project_id=project_id, pk__in=issue_ids
         )
-        issue_type_ids = set(
-            issues.filter(type__isnull=False)
-            .values_list("type_id", flat=True)
-            .distinct()
-        )
+        scoped_rows = list(issues.values_list("id", "type_id"))
+        valid_issue_ids = [row[0] for row in scoped_rows]
+        distinct_type_ids = {row[1] for row in scoped_rows}
 
-        for issue_type_id in issue_type_ids:
+        for issue_type_id in distinct_type_ids:
             if not has_project_issue_permission(
                 user=request.user,
                 workspace_slug=slug,
                 project_id=str(project_id),
                 action="delete",
-                issue_type_id=str(issue_type_id),
+                issue_type_id=str(issue_type_id) if issue_type_id else None,
             ):
                 return Response(
-                    {"error": f"您没有所需的项目权限。"},
+                    {"error": "您没有所需的项目权限。"},
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-        total_issues = len(issues)
+        total_issues = len(valid_issue_ids)
 
-        # First, delete all related cycle issues
-        CycleIssue.objects.filter(issue_id__in=issue_ids).delete()
-
-        # Then, delete all related module issues
-        ModuleIssue.objects.filter(issue_id__in=issue_ids).delete()
-
-        # Finally, delete the issues themselves
-        issues.delete()
+        # 严格限定 workspace/project 作用域再删除关联行
+        if valid_issue_ids:
+            CycleIssue.objects.filter(
+                workspace__slug=slug, project_id=project_id, issue_id__in=valid_issue_ids
+            ).delete()
+            ModuleIssue.objects.filter(
+                workspace__slug=slug, project_id=project_id, issue_id__in=valid_issue_ids
+            ).delete()
+            issues.delete()
 
         return Response(
             {"message": f"{total_issues} issues were deleted"},
@@ -1302,8 +1301,14 @@ def _attach_download_filename(response, filename):
 
 
 class BulkExportIssuesEndpoint(BaseAPIView):
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EXPORT)
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EXPORT, PermissionKey.PROJECT_DEFECT_EXPORT)
     def post(self, request, slug, project_id):
+        from plane.app.permissions.base import DEFECT_CATEGORY_NAME, resolve_project_grant
+
+        grant = resolve_project_grant(request.user, slug, str(project_id))
+        can_export_issue = PermissionKey.PROJECT_ISSUE_EXPORT.value in grant.keys
+        can_export_defect = PermissionKey.PROJECT_DEFECT_EXPORT.value in grant.keys
+
         scope = request.data.get("scope", "selected")
         raw_fields = request.data.get("fields") or []
         export_format = (request.data.get("format") or "json").lower()
@@ -1342,11 +1347,20 @@ class BulkExportIssuesEndpoint(BaseAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             queryset = queryset.filter(pk__in=issue_ids)
+            if not can_export_defect and queryset.filter(type__category__name=DEFECT_CATEGORY_NAME).exists():
+                return Response({"error": "您没有导出缺陷的权限。"}, status=status.HTTP_403_FORBIDDEN)
+            if not can_export_issue and queryset.exclude(type__category__name=DEFECT_CATEGORY_NAME).exists():
+                return Response({"error": "您没有导出工作项的权限。"}, status=status.HTTP_403_FORBIDDEN)
         elif scope == "filtered":
             # 复用列表接口的筛选逻辑，参数仍从 query string 读取
             legacy_filters = issue_filters(request.query_params, "GET")
             if legacy_filters:
                 queryset = queryset.filter(**legacy_filters)
+            page_scope = request.query_params.get("scope")
+            if page_scope == "defects":
+                queryset = queryset.filter(type__category__name=DEFECT_CATEGORY_NAME)
+            elif page_scope == "work_items":
+                queryset = queryset.exclude(type__category__name=DEFECT_CATEGORY_NAME)
         else:
             cycle_ids = request.data.get("cycle_ids") or []
             if not cycle_ids:
@@ -1358,6 +1372,11 @@ class BulkExportIssuesEndpoint(BaseAPIView):
                 issue_cycle__cycle_id__in=cycle_ids,
                 issue_cycle__deleted_at__isnull=True,
             )
+
+        if not can_export_defect:
+            queryset = queryset.exclude(type__category__name=DEFECT_CATEGORY_NAME)
+        if not can_export_issue:
+            queryset = queryset.filter(type__category__name=DEFECT_CATEGORY_NAME)
 
         issues = (
             queryset.select_related(

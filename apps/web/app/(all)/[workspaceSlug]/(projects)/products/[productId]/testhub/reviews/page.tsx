@@ -8,6 +8,13 @@ import {
   type TReviewScopeModuleTree,
 } from "@/components/qa/shared/testhub/project-review-scope-tree";
 import { tmProjectProductBasePath } from "@/components/qa/shared/testhub/route-helpers";
+import {
+  PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY,
+  PRODUCT_CASE_REVIEW_DELETE_PERMISSION_KEY,
+  PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY,
+  PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY,
+} from "@plane/constants";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { Modal, Pagination } from "antd";
 import { FolderPlus, ListPlus, Pencil, Trash2 } from "lucide-react";
@@ -31,6 +38,7 @@ import { DEFAULT_REVIEW_DISPLAY_PROPERTIES } from "@/components/qa/review/review
 import { ReviewsTable } from "@/components/qa/review/reviews-table";
 import type { TReviewTableRecord } from "@/components/qa/review/reviews-table";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useTestHub } from "@/components/qa/shared/testhub/testhub-context";
 import { useTranslation } from "@plane/i18n";
 import { qaCaseErrorContent, qaCaseSetToastError, qaCaseSetToastSuccess } from "@/utils/qa-case-error";
@@ -120,10 +128,12 @@ export default function ReviewsPage() {
   const repositoryId =
     repositoryIdFromUrl || (typeof window !== "undefined" ? sessionStorage.getItem("selectedRepositoryId") : null);
   const repositoryKey = repositoryId ? String(repositoryId) : "all";
-  // 用例评审归产品后暂不细分权限（等权限重构），工作区成员都可操作
-  const canCreateReview = true;
-  const canEditReview = true;
-  const canDeleteReview = true;
+  // 按产品关联项目的项目权限并集控制用例评审列表与模块树（后端评审模块树统一走 project.case_review.edit）
+  const { fetched: permissionsFetched, hasPermission } = useProductPermissions(workspaceSlug, productId);
+  const canViewReviews = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY);
+  const canCreateReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY);
+  const canEditReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY);
+  const canDeleteReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_DELETE_PERMISSION_KEY);
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
   useEffect(() => {
     selectedModuleIdRef.current = selectedModuleId;
@@ -257,7 +267,7 @@ export default function ReviewsPage() {
   );
 
   const handleAddUnderNode = (parentId: string) => {
-    if (!canCreateReview) return;
+    if (!canEditReview) return;
     setEditing({ kind: "create", parentKey: parentId });
     if (parentId !== MODULE_TREE_ROOT_KEY)
       setExpandedKeys((prev) => (prev.includes(parentId) ? prev : [...prev, parentId]));
@@ -265,7 +275,7 @@ export default function ReviewsPage() {
 
   const handleCreateCommit = async (parentId: string, inputValue: string) => {
     setEditing(null);
-    if (!canCreateReview) return;
+    if (!canEditReview) return;
     const name = inputValue.trim();
     if (!name || !workspaceSlug || !productId) return;
     const payload: any = { name, product: productId };
@@ -314,7 +324,7 @@ export default function ReviewsPage() {
   };
 
   const confirmDeleteModule = (module: ReviewModule) => {
-    if (!canDeleteReview) return;
+    if (!canEditReview) return;
     Modal.confirm({
       title: "确认删除",
       content: "删除该评审模块将不可恢复，是否继续？",
@@ -379,14 +389,14 @@ export default function ReviewsPage() {
         key: "add",
         label: "添加子模块",
         icon: <FolderPlus className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canCreateReview,
+        disabled: !canEditReview,
         onClick: () => handleAddUnderNode(node.key),
       },
       {
         key: "bulk-add",
         label: "批量添加子模块",
         icon: <ListPlus className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canCreateReview,
+        disabled: !canEditReview,
         onClick: () => setBulkParent(node.key),
       },
     ];
@@ -404,7 +414,7 @@ export default function ReviewsPage() {
           label: "删除",
           icon: <Trash2 className="size-3.5" strokeWidth={1.75} />,
           danger: true,
-          disabled: !canDeleteReview,
+          disabled: !canEditReview,
           onClick: () => confirmDeleteModule(module),
         }
       );
@@ -518,10 +528,14 @@ export default function ReviewsPage() {
     dragMode: canEditReview ? "reparent" : "none",
     onDrop: handleTreeDrop,
   };
-  const handleAddRoot = canCreateReview ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined;
-  const handleBulkAdd = canCreateReview
+  const handleAddRoot = canEditReview ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined;
+  const handleBulkAdd = canEditReview
     ? () => setBulkParent(selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null)
     : undefined;
+
+  if (permissionsFetched && !canViewReviews) {
+    return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+  }
 
   return (
     <div className={styles.container}>

@@ -6,9 +6,15 @@
  * 各自渲染页签栏（同一份视图清单），换分类时要应用哪个页签由页签栏自己交接。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { observer } from "mobx-react";
 import { useParams, useSearchParams } from "react-router";
+import {
+  PROJECT_CUSTOMER_REQUIREMENT_VIEW_PERMISSION_KEY,
+  PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
+} from "@plane/constants";
 import { CustomerRequirementsPage } from "@/components/customer-requirements";
 import type { TViewKindsParams } from "@/components/views/in-page";
+import { useUserPermissions } from "@/hooks/store/user";
 import { ProjectRequirementsPage } from "./project-requirements-page";
 import {
   REQUIREMENT_KIND_PARAM,
@@ -37,13 +43,28 @@ const writeStoredKind = (projectId: string | undefined, kind: TRequirementKind) 
   }
 };
 
-export const ProjectRequirementsRoot = () => {
-  const { projectId } = useParams();
+export const ProjectRequirementsRoot = observer(function ProjectRequirementsRoot() {
+  const { workspaceSlug, projectId } = useParams();
+  const slug = workspaceSlug?.toString() ?? "";
   const project = projectId?.toString();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { allowProjectPermissionKeys, workspaceUserInfo } = useUserPermissions();
 
-  /** 地址上写的是哪一类：带 ?kind=customer 是客户需求，不带就是研发需求 */
-  const urlKind: TRequirementKind = searchParams.get(REQUIREMENT_KIND_PARAM) === "customer" ? "customer" : "dev";
+  const canViewDev = allowProjectPermissionKeys([PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY], slug, project ?? "");
+  const canViewCustomer = allowProjectPermissionKeys(
+    [PROJECT_CUSTOMER_REQUIREMENT_VIEW_PERMISSION_KEY],
+    slug,
+    project ?? ""
+  );
+
+  /** 地址上写的是哪一类：带 ?kind=customer 是客户需求；若无研发需求查看权但有客户需求查看权则默认落客户需求 */
+  const hasExplicitKind = searchParams.has(REQUIREMENT_KIND_PARAM);
+  const urlKind: TRequirementKind =
+    searchParams.get(REQUIREMENT_KIND_PARAM) === "customer"
+      ? "customer"
+      : !hasExplicitKind && workspaceUserInfo && !canViewDev && canViewCustomer
+        ? "customer"
+        : "dev";
 
   /**
    * 带着参数进来（深链 / 刷新）就以地址为准：不让默认视图把人带去另一类。
@@ -97,15 +118,22 @@ export const ProjectRequirementsRoot = () => {
     [setSearchParams]
   );
 
+  const allowedKinds = useMemo(() => {
+    const filtered = REQUIREMENT_VIEW_KINDS.filter((item) =>
+      item.key === "customer" ? canViewCustomer : canViewDev
+    );
+    return filtered.length > 0 ? filtered : REQUIREMENT_VIEW_KINDS;
+  }, [canViewCustomer, canViewDev]);
+
   const viewKinds = useMemo<TViewKindsParams>(
     () => ({
-      kinds: REQUIREMENT_VIEW_KINDS,
+      kinds: allowedKinds,
       current: kind,
       kindOf: getRequirementViewKind,
       onSwitch: handleSwitch,
       locked: isKindLocked,
     }),
-    [handleSwitch, isKindLocked, kind]
+    [allowedKinds, handleSwitch, isKindLocked, kind]
   );
 
   return kind === "customer" ? (
@@ -113,4 +141,4 @@ export const ProjectRequirementsRoot = () => {
   ) : (
     <ProjectRequirementsPage viewKinds={viewKinds} />
   );
-};
+});

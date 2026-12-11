@@ -4,6 +4,8 @@ import {
   WORKSPACE_CASE_TEMPLATE_READ_PERMISSION_KEYS,
   WORKSPACE_DATA_DICTIONARY_READ_PERMISSION_KEYS,
   WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS,
+  WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS,
+  WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS,
   WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS,
   WORKSPACE_REQUIREMENT_TYPE_READ_PERMISSION_KEYS,
   WORKSPACE_REVIEW_TEMPLATE_READ_PERMISSION_KEYS,
@@ -64,12 +66,12 @@ export const TEMPLATE_MANAGEMENT_NAVIGATION_ITEMS: TTemplateManagementNavigation
     permissionKeys: WORKSPACE_CASE_TEMPLATE_READ_PERMISSION_KEYS,
   },
   {
-    // 模板库第一项：标准需求库、测试用例库的第一层由所选模板统一维护；读：需求库或用例模板读权限任一
+    // 模板库第一项：产品模板库独立权限（workspace.product_template.*）
     key: "product",
     group: "templates",
     icon: Tags,
     i18nKey: "workspace_templates.navigation.product_categories",
-    permissionKeys: [...WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS, ...WORKSPACE_CASE_TEMPLATE_READ_PERMISSION_KEYS],
+    permissionKeys: WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS,
   },
   {
     // 阶段类型：评审模板库按它分组、研发模式的阶段引用它，所以排在评审模板库前面；从工作区设置挪进来
@@ -87,12 +89,12 @@ export const TEMPLATE_MANAGEMENT_NAVIGATION_ITEMS: TTemplateManagementNavigation
     permissionKeys: WORKSPACE_REVIEW_TEMPLATE_READ_PERMISSION_KEYS,
   },
   {
-    // 工作项类型库：所有研发模式共用，模式只关联其中一部分；读写口径同研发模式
+    // 工作项类型库：走工作项方案权限（workspace.issue_scheme.*）
     key: "issue-types",
     group: "templates",
     icon: Layers,
     label: "工作项类型",
-    permissionKeys: WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS,
+    permissionKeys: WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS,
   },
   {
     // 需求模板库（即需求类型）：字段结构的定义源，标准需求库与产品需求共用；从工作区设置挪进来
@@ -109,7 +111,7 @@ export const TEMPLATE_MANAGEMENT_NAVIGATION_ITEMS: TTemplateManagementNavigation
     group: "templates",
     icon: Rows3,
     label: "通用字段",
-    permissionKeys: WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS,
+    permissionKeys: WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS,
     alternates: [{ key: "requirement-fields", permissionKeys: WORKSPACE_REQUIREMENT_TYPE_READ_PERMISSION_KEYS }],
   },
   {

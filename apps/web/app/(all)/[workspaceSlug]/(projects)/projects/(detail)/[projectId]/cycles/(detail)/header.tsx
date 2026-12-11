@@ -13,6 +13,7 @@ import { ChartNoAxesColumn, ChevronDown, PanelRight, SlidersHorizontal } from "l
 import {
   EIssueFilterType,
   ISSUE_DISPLAY_FILTERS_BY_PAGE,
+  PERMISSION_KEYS,
   WORK_ITEM_TRACKER_ELEMENTS,
   PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY,
   PROJECT_SPRINTS_ISSUE_MANAGE_PERMISSION_KEY,
@@ -151,7 +152,7 @@ export const CycleIssuesHeader = observer(function CycleIssuesHeader() {
   // 归档的迭代不允许再改关联，与页面里空状态 CTA 的判断保持一致
   const canManageRequirements =
     allowProjectPermissionKeys(
-      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY],
+      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY, PERMISSION_KEYS.PROJECT_CYCLE_EDIT],
       workspaceSlugValue,
       projectIdValue
     ) && !cycleDetails?.archived_at;

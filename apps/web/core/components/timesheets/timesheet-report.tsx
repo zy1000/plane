@@ -32,12 +32,14 @@ import {
   Tag,
   User,
 } from "lucide-react";
+import { PERMISSION_KEYS } from "@plane/constants";
 import { Button as PropelButton, getButtonStyling } from "@plane/propel/button";
 import { FilterIcon, FilterAppliedIcon, CloseIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
 import { EHeaderVariant, Header } from "@plane/ui";
 import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useTimesheetCategories } from "@/hooks/store/use-timesheet-categories";
 import { useTimesheetReport } from "@/hooks/store/use-timesheet-report";
 import { EMPTY_PMS_PROJECT_NAME, type TTimesheetReportRow } from "@/services/issue/timesheet.service";
@@ -207,14 +209,22 @@ export const TimesheetReport = observer(function TimesheetReport({
     }
   }, [visibleColumns]);
 
+  const { allowWorkspacePermissionKeys } = useUserPermissions();
+  const canViewAllTimesheets = allowWorkspacePermissionKeys(
+    [PERMISSION_KEYS.WORKSPACE_TIMESHEET_VIEW_ALL, PERMISSION_KEYS.WORKSPACE_TIMESHEET_MANAGE],
+    workspaceSlug
+  );
+
   useEffect(() => {
     if (workspaceSlug) {
       fetchProjects(workspaceSlug);
-      workspaceMemberStore.fetchWorkspaceMembers(workspaceSlug).catch(() => {
-        /* 忽略成员拉取失败，下拉将为空 */
-      });
+      if (canViewAllTimesheets) {
+        workspaceMemberStore.fetchWorkspaceMembers(workspaceSlug).catch(() => {
+          /* 忽略成员拉取失败，下拉将为空 */
+        });
+      }
     }
-  }, [workspaceSlug, fetchProjects, workspaceMemberStore]);
+  }, [workspaceSlug, fetchProjects, workspaceMemberStore, canViewAllTimesheets]);
 
   useEffect(() => {
     if (error) message.error(error);
@@ -371,7 +381,9 @@ export const TimesheetReport = observer(function TimesheetReport({
     return `${labels[0]} +${labels.length - 1}`;
   };
 
-  const availableProperties = PROPERTY_CONFIGS.filter((p) => !activeKeys.includes(p.key));
+  const availableProperties = PROPERTY_CONFIGS.filter(
+    (p) => (canViewAllTimesheets || p.key !== "member") && !activeKeys.includes(p.key)
+  );
 
   const totalWidth = 48 + visibleColumnDefs.reduce((s, c) => s + c.width, 0);
 
@@ -619,6 +631,7 @@ export const TimesheetReport = observer(function TimesheetReport({
                   );
                 }
                 if (key === "member") {
+                  if (!canViewAllTimesheets) return null;
                   return (
                     <FilterChip
                       key={key}

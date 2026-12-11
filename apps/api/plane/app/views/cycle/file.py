@@ -123,6 +123,7 @@ class CycleFileAPI(BaseViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"], url_path="list")
+    @allow_fine_permission(PermissionKey.PROJECT_CYCLE_VIEW)
     def file_list(self, request, slug, project_id):
         cycle_id = request.query_params.get("cycle_id")
         if not cycle_id:

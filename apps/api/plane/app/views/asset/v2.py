@@ -34,7 +34,16 @@ from plane.db.models import (
 )
 from plane.settings.storage import S3Storage
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, ZONE_VIEW_DENIED, asset_restricted, can_download_asset, is_image_asset
-from plane.app.permissions import allow_workspace_member, allow_project_member
+from plane.app.permissions import (
+    PermissionKey,
+    allow_project_member,
+    allow_real_project_member,
+    allow_workspace_member,
+    has_workspace_permission,
+    is_real_project_member,
+    resolve_project_grant,
+)
+from plane.utils.visibility import can_access_project
 from plane.utils.cache import invalidate_cache_directly
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
@@ -121,18 +130,15 @@ def _is_cross_workspace_product(workspace, product_id):
         return False
 
 
-def _can_access_requirement_asset(user, asset, *, manage=False):
-    """需求附件挂在产品或标准库上（entity_identifier）。产品：看要「需求 · 查看」，改要「需求 · 新建 / 编辑」；
-    标准库：看只要工作区成员，改要「维护需求标准库」。"""
-    from plane.app.permissions import PermissionKey, has_workspace_permission
+def _can_access_requirement_owner(user, workspace, owner_id, *, manage=False):
+    """按需求附件归属方（产品或标准库 id）判权。"""
     from plane.db.models import RequirementLibrary
 
-    owner_id = asset.entity_identifier
     if not owner_id:
-        return asset.created_by_id == user.id
+        return False
     try:
         product = (
-            Product.objects.filter(id=owner_id, workspace_id=asset.workspace_id).select_related("workspace").first()
+            Product.objects.filter(id=owner_id, workspace_id=workspace.id).select_related("workspace").first()
         )
         if product is not None:
             if not can_view_product(user, product):
@@ -143,16 +149,25 @@ def _can_access_requirement_asset(user, asset, *, manage=False):
                 else (PermissionKey.PROJECT_REQUIREMENT_VIEW,)
             )
             return has_product_permission(user, product, *keys)
-        library = RequirementLibrary.objects.filter(id=owner_id, workspace_id=asset.workspace_id).first()
+        library = RequirementLibrary.objects.filter(id=owner_id, workspace_id=workspace.id).first()
     except (TypeError, ValueError, DjangoValidationError):
         return False
     if library is None:
         return False
     if manage:
         return has_workspace_permission(
-            user, asset.workspace.slug, PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE
+            user, workspace.slug, PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE
         )
     return True
+
+
+def _can_access_requirement_asset(user, asset, *, manage=False):
+    """需求附件挂在产品或标准库上（entity_identifier）。产品：看要「需求 · 查看」，改要「需求 · 新建 / 编辑」；
+    标准库：看只要工作区成员，改要「维护需求标准库」。"""
+    owner_id = asset.entity_identifier
+    if not owner_id:
+        return asset.created_by_id == user.id
+    return _can_access_requirement_owner(user, asset.workspace, owner_id, manage=manage)
 
 
 def _can_access_case_asset(user, asset, *, manage=False):
@@ -178,15 +193,55 @@ def _can_access_product_asset(user, asset, *, manage=False):
         FileAsset.EntityTypeContext.TEST_CASE_COMMENT_DESCRIPTION,
     ):
         return _can_access_case_asset(user, asset, manage=manage)
-    if entity_type != FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION:
-        return True
-    if asset.product_id:
-        return (
-            can_manage_product(user, asset.product)
-            if manage
-            else can_view_product(user, asset.product)
+    if entity_type == FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION:
+        if asset.product_id:
+            return (
+                can_manage_product(user, asset.product)
+                if manage
+                else can_view_product(user, asset.product)
+            )
+        return asset.created_by_id == user.id
+    if entity_type == FileAsset.EntityTypeContext.WORKSPACE_LOGO:
+        if not manage:
+            return True
+        return has_workspace_permission(user, asset.workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT)
+    if entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+        if not manage:
+            return not asset.project_id or can_access_project(user, asset.workspace, asset.project_id)
+        if asset.project_id:
+            return (
+                PermissionKey.PROJECT_SETTINGS_EDIT.value
+                in resolve_project_grant(user, asset.workspace.slug, str(asset.project_id)).keys
+            )
+        return asset.created_by_id == user.id or has_workspace_permission(
+            user, asset.workspace.slug, PermissionKey.WORKSPACE_PROJECT_CREATE
         )
-    return asset.created_by_id == user.id
+    if asset.project_id:
+        if not manage:
+            return can_access_project(user, asset.workspace, asset.project_id)
+        if not is_real_project_member(user, asset.workspace.slug, str(asset.project_id)):
+            return False
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.ISSUE_DESCRIPTION,
+            FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.DRAFT_ISSUE_DESCRIPTION,
+            FileAsset.EntityTypeContext.CYCLE_COMMENT_DESCRIPTION,
+            FileAsset.EntityTypeContext.RELEASE_COMMENT_DESCRIPTION,
+            FileAsset.EntityTypeContext.STAGE_REVIEW_COMMENT_DESCRIPTION,
+            FileAsset.EntityTypeContext.RISK_COMMENT_DESCRIPTION,
+        ):
+            return True
+        return (
+            asset.created_by_id == user.id
+            or PermissionKey.PROJECT_SETTINGS_EDIT.value
+            in resolve_project_grant(user, asset.workspace.slug, str(asset.project_id)).keys
+        )
+    if not manage:
+        return True
+    return asset.created_by_id == user.id or has_workspace_permission(
+        user, asset.workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT
+    )
 
 
 class UserAssetsV2Endpoint(BaseAPIView):
@@ -494,6 +549,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         else:
             return
 
+    @allow_workspace_member
     def post(self, request, slug):
         name = request.data.get("name")
         type = request.data.get("type", "image/jpeg")
@@ -508,29 +564,24 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 {"error": "Invalid entity type.", "status": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        # # Check if the file type is allowed
-        # allowed_types = [
-        #     "image/jpeg",
-        #     "image/png",
-        #     "image/webp",
-        #     "image/jpg",
-        #     "image/gif",
-        # ]
-        # if type not in allowed_types:
-        #     return Response(
-        #         {
-        #             "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
-        #             "status": False,
-        #         },
-        #         status=status.HTTP_400_BAD_REQUEST,
-        #     )
+        if entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+            return Response(
+                {"error": "This asset must be uploaded through its own endpoint."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         # Get the size limit
         size_limit = min(settings.FILE_SIZE_LIMIT, size)
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)
+
+        if entity_type == FileAsset.EntityTypeContext.WORKSPACE_LOGO:
+            if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_SETTINGS_EDIT):
+                return Response(
+                    {"error": "You do not have permission to update workspace logo."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         # PROJECT_COVER 兼容旧请求：前端通常把 project_id 放在 entity_identifier。
         if (
@@ -540,6 +591,22 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         ):
             project_scope_id = str(entity_identifier)
 
+        if entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+            if project_scope_id:
+                if (
+                    PermissionKey.PROJECT_SETTINGS_EDIT.value
+                    not in resolve_project_grant(request.user, slug, str(project_scope_id)).keys
+                ):
+                    return Response(
+                        {"error": "You do not have permission to update project cover."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+            elif not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_PROJECT_CREATE):
+                return Response(
+                    {"error": "You do not have permission to create project cover."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         entity_id_fields = self.get_entity_id_field(
             entity_type=entity_type, entity_id=entity_identifier
         )
@@ -548,6 +615,11 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 return Response(
                     {"error": "Requirement owner not found."},
                     status=status.HTTP_404_NOT_FOUND,
+                )
+            if not _can_access_requirement_owner(request.user, workspace, entity_identifier, manage=True):
+                return Response(
+                    {"error": "You do not have permission to upload requirement attachments."},
+                    status=status.HTTP_403_FORBIDDEN,
                 )
         if entity_type == FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION:
             product = _get_product(workspace, entity_identifier)
@@ -566,6 +638,15 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             elif not (can_create_product(request.user, workspace) or can_create_product_set(request.user, workspace)):
                 return Response(
                     {"error": "You do not have permission to create product assets."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        if project_scope_id and entity_type not in (
+            FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION,
+            FileAsset.EntityTypeContext.PROJECT_COVER,
+        ):
+            if not is_real_project_member(request.user, slug, str(project_scope_id)):
+                return Response(
+                    {"error": "You must be a member of this project."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
         if project_scope_id and entity_type != FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION:
@@ -594,6 +675,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
+    @allow_workspace_member
     def patch(self, request, slug, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
@@ -626,6 +708,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_uploaded", "attributes"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @allow_workspace_member
     def put(self, request, slug, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
@@ -656,6 +739,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @allow_workspace_member
     def delete(self, request, slug, asset_id):
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
         if not _can_access_product_asset(request.user, asset, manage=True):
@@ -678,6 +762,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_deleted", "deleted_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @allow_workspace_member
     def get(self, request, slug, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
@@ -854,6 +939,11 @@ class AssetRestoreEndpoint(BaseAPIView):
     @allow_workspace_member
     def post(self, request, slug, asset_id):
         asset = FileAsset.all_objects.get(id=asset_id, workspace__slug=slug)
+        if asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+            return Response(
+                {"error": "This asset must be managed through its own endpoint."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if not _can_access_product_asset(request.user, asset, manage=True):
             return Response(
                 {"error": "You do not have permission to restore this asset."},
@@ -865,13 +955,17 @@ class AssetRestoreEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-#: 有专属接口的附件类型：通用项目资产接口对它们的删除、标记上传 / 改属性一律拒绝
-#: （见 ProjectAssetEndpoint.patch / delete）。这些附件各自按细粒度权限鉴权，有的还带内容变更规则
-#: （客户需求附件：评审中不能动、已通过后改动要退回草稿），通用入口只认项目成员，放过去就绕开了
+#: 有专属接口的附件类型：通用资产接口对它们的上传、删除、标记上传 / 改属性 / 恢复一律拒绝
+#: 这些附件各自按细粒度权限鉴权，通用入口放过去会旁路各模块的细粒度权限与业务状态规则
 DEDICATED_DELETE_ENTITY_TYPES = (
     FileAsset.EntityTypeContext.RISK_FILE,
     FileAsset.EntityTypeContext.STAGE_REVIEW_FILE,
     FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE,
+    FileAsset.EntityTypeContext.PROJECT_FILESTORE,
+    FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+    FileAsset.EntityTypeContext.CYCLE_FILE,
+    FileAsset.EntityTypeContext.RELEASE_FILE,
+    FileAsset.EntityTypeContext.PLAN_CASE_RECORD_FILE,
 )
 
 
@@ -962,7 +1056,7 @@ class ProjectAssetEndpoint(BaseAPIView):
 
         return {}
 
-    @allow_project_member
+    @allow_real_project_member
     def post(self, request, slug, project_id):
         name = request.data.get("name")
         type = request.data.get("type", "image/jpeg")
@@ -982,6 +1076,20 @@ class ProjectAssetEndpoint(BaseAPIView):
                 {"error": "Invalid entity type.", "status": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+            return Response(
+                {"error": "This asset must be uploaded through its own endpoint."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+            if (
+                PermissionKey.PROJECT_SETTINGS_EDIT.value
+                not in resolve_project_grant(request.user, slug, str(project_id)).keys
+            ):
+                return Response(
+                    {"error": "You do not have permission to update project cover."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         # 注：项目作用域下接受任意 MIME；头像/Logo 等图片限制走专用 endpoint。
 
@@ -1017,18 +1125,27 @@ class ProjectAssetEndpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
-    @allow_project_member
+    @allow_real_project_member
     def patch(self, request, slug, project_id, pk):
         # get the asset id
         asset = FileAsset.objects.get(
             id=pk, workspace__slug=slug, project_id=project_id
         )
-        # 风险 / 阶段评审 / 客户需求附件各有自己的「标记已上传」接口，不走这个通用入口
+        # 有专属接口的附件不走通用入口
         if asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
             return Response(
                 {"error": "This asset must be updated through its own endpoint."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+            if (
+                PermissionKey.PROJECT_SETTINGS_EDIT.value
+                not in resolve_project_grant(request.user, slug, str(project_id)).keys
+            ):
+                return Response(
+                    {"error": "You do not have permission to update project cover."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -1041,19 +1158,27 @@ class ProjectAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_uploaded", "attributes"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_project_member
+    @allow_real_project_member
     def delete(self, request, slug, project_id, pk):
         # Get the asset
         asset = FileAsset.objects.get(
             id=pk, workspace__slug=slug, project_id=project_id
         )
-        # 风险 / 阶段评审附件有自己的删除接口（分别按项目角色、细粒度 key 鉴权），这个通用
-        # 入口对访客也开放，放过去就绕开了那边的限制
+        # 有专属删除接口的附件不走通用入口
         if asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
             return Response(
                 {"error": "This asset must be deleted through its own endpoint."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+            if (
+                PermissionKey.PROJECT_SETTINGS_EDIT.value
+                not in resolve_project_grant(request.user, slug, str(project_id)).keys
+            ):
+                return Response(
+                    {"error": "You do not have permission to delete project cover."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         # Check deleted assets
         asset.is_deleted = True
         asset.deleted_at = timezone.now()
@@ -1102,7 +1227,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
         project.cover_image_asset_id = asset.id
         project.save()
 
-    @allow_project_member
+    @allow_real_project_member
     def post(self, request, slug, project_id, entity_id):
         asset_ids = request.data.get("asset_ids", [])
 
@@ -1127,6 +1252,14 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
         # Check if the asset is uploaded
         needs_rebind = False
         if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+            if (
+                PermissionKey.PROJECT_SETTINGS_EDIT.value
+                not in resolve_project_grant(request.user, slug, str(project_id)).keys
+            ):
+                return Response(
+                    {"error": "You do not have permission to update project cover."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             assets.update(project_id=project_id)
             [self.save_project_cover(asset, project_id) for asset in assets]
 

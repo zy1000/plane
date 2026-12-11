@@ -85,7 +85,17 @@ export const WORKSPACE_MEMBER_VIEW_PERMISSION_KEY = "workspace.member.view" as c
 export const WORKSPACE_MEMBER_INVITE_PERMISSION_KEY = "workspace.member.manage" as const;
 export const WORKSPACE_MEMBER_EDIT_PERMISSION_KEY = "workspace.member.manage" as const;
 export const WORKSPACE_MEMBER_REMOVE_PERMISSION_KEY = "workspace.member.manage" as const;
+export const WORKSPACE_MEMBER_READ_PERMISSION_KEYS: string[] = [
+  WORKSPACE_MEMBER_VIEW_PERMISSION_KEY,
+  WORKSPACE_MEMBER_EDIT_PERMISSION_KEY,
+];
 export const WORKSPACE_MEMBER_LEAVE_PERMISSION_KEY = WORKSPACE_MEMBER_ACCESS;
+export const WORKSPACE_JOB_ROLE_VIEW_PERMISSION_KEY = "workspace.job_role.view" as const;
+export const WORKSPACE_JOB_ROLE_MANAGE_PERMISSION_KEY = "workspace.job_role.manage" as const;
+export const WORKSPACE_JOB_ROLE_READ_PERMISSION_KEYS: string[] = [
+  WORKSPACE_JOB_ROLE_VIEW_PERMISSION_KEY,
+  WORKSPACE_JOB_ROLE_MANAGE_PERMISSION_KEY,
+];
 export const WORKSPACE_ROLE_VIEW_PERMISSION_KEY = "workspace.permission_group.view" as const;
 export const WORKSPACE_ROLE_CREATE_PERMISSION_KEY = "workspace.permission_group.manage" as const;
 export const WORKSPACE_ROLE_EDIT_PERMISSION_KEY = "workspace.permission_group.manage" as const;
@@ -109,6 +119,8 @@ export const WORKSPACE_ANALYTICS_VIEW_PERMISSION_KEY = "workspace.analytics.view
 export const WORKSPACE_ANALYTICS_MANAGE_SAVED_VIEW_PERMISSION_KEY = "workspace.analytics.view" as const;
 export const WORKSPACE_ANALYTICS_EXPORT_PERMISSION_KEY = "workspace.analytics.view" as const;
 // 模板中心：需求标准库 + 用例模板库 + 评审模板库（与后端 plane/app/permissions/keys.py 的同名段一致）
+export const WORKSPACE_PRODUCT_TEMPLATE_VIEW_PERMISSION_KEY = "workspace.product_template.view" as const;
+export const WORKSPACE_PRODUCT_TEMPLATE_MANAGE_PERMISSION_KEY = "workspace.product_template.manage" as const;
 export const WORKSPACE_REQUIREMENT_LIBRARY_VIEW_PERMISSION_KEY = "workspace.requirement_library.view" as const;
 export const WORKSPACE_REQUIREMENT_LIBRARY_MANAGE_PERMISSION_KEY = "workspace.requirement_library.manage" as const;
 export const WORKSPACE_REQUIREMENT_LIBRARY_IMPORT_EXPORT_PERMISSION_KEY =
@@ -121,6 +133,14 @@ export const WORKSPACE_REVIEW_TEMPLATE_VIEW_PERMISSION_KEY = "workspace.review_t
 export const WORKSPACE_REVIEW_TEMPLATE_MANAGE_PERMISSION_KEY = "workspace.review_template.manage" as const;
 export const WORKSPACE_DEV_MODE_VIEW_PERMISSION_KEY = "workspace.dev_mode.view" as const;
 export const WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY = "workspace.dev_mode.manage" as const;
+export const WORKSPACE_ISSUE_SCHEME_VIEW_PERMISSION_KEY = "workspace.issue_scheme.view" as const;
+export const WORKSPACE_ISSUE_SCHEME_MANAGE_PERMISSION_KEY = "workspace.issue_scheme.manage" as const;
+
+/** 读产品模板：查看或维护任一即可 */
+export const WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS = [
+  WORKSPACE_PRODUCT_TEMPLATE_VIEW_PERMISSION_KEY,
+  WORKSPACE_PRODUCT_TEMPLATE_MANAGE_PERMISSION_KEY,
+];
 
 /** 读标准库：查看或维护任一即可（后端 LIBRARY_READ_KEYS 的对应物） */
 export const WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS = [
@@ -146,6 +166,12 @@ export const WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS = [
   WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY,
 ];
 
+/** 读工作项方案（工作项类型库、工作项通用字段库、方案工作流）：查看或维护任一即可 */
+export const WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS = [
+  WORKSPACE_ISSUE_SCHEME_VIEW_PERMISSION_KEY,
+  WORKSPACE_ISSUE_SCHEME_MANAGE_PERMISSION_KEY,
+];
+
 /** 模板中心的「需求类型」「需求通用字段库」两项：查看或维护任一即可 */
 export const WORKSPACE_REQUIREMENT_TYPE_READ_PERMISSION_KEYS: string[] = [
   PERMISSION_KEYS.WORKSPACE_REQUIREMENT_TYPE_VIEW,
@@ -166,10 +192,12 @@ export const WORKSPACE_STAGE_TYPE_READ_PERMISSION_KEYS: string[] = [
 
 /** 模板中心入口：任一页签能看就显示 */
 export const WORKSPACE_TEMPLATE_CENTER_PERMISSION_KEYS = [
+  ...WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS,
   ...WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS,
   ...WORKSPACE_CASE_TEMPLATE_READ_PERMISSION_KEYS,
   ...WORKSPACE_REVIEW_TEMPLATE_READ_PERMISSION_KEYS,
   ...WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS,
+  ...WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS,
   ...WORKSPACE_REQUIREMENT_TYPE_READ_PERMISSION_KEYS,
   ...WORKSPACE_DATA_DICTIONARY_READ_PERMISSION_KEYS,
   ...WORKSPACE_STAGE_TYPE_READ_PERMISSION_KEYS,
@@ -194,7 +222,7 @@ export const WORKSPACE_SETTINGS = {
     key: "members",
     i18n_label: "workspace_settings.settings.members.title",
     href: `/settings/members`,
-    permissionKeys: [WORKSPACE_MEMBER_VIEW_PERMISSION_KEY],
+    permissionKeys: WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
     highlight: (pathname: string, baseUrl: string) => pathname === `${baseUrl}/settings/members/`,
   },
   groups: {
@@ -243,12 +271,12 @@ export const WORKSPACE_SETTINGS = {
     permissionKeys: [PERMISSION_KEYS.WORKSPACE_DEPARTMENT_VIEW, PERMISSION_KEYS.WORKSPACE_DEPARTMENT_MANAGE],
     highlight: (pathname: string, baseUrl: string) => pathname.startsWith(`${baseUrl}/settings/departments`),
   },
-  // 角色（数据字典 job_role 的值）：原来在数据字典页维护，读写口径沿用数据字典的 key
+  // 岗位角色：独立于数据字典的权限模块，读写走 workspace.job_role.*
   "job-roles": {
     key: "job-roles",
     i18n_label: "workspace_settings.settings.job_roles.title",
     href: `/settings/job-roles`,
-    permissionKeys: [PERMISSION_KEYS.WORKSPACE_DATA_DICTIONARY_VIEW, PERMISSION_KEYS.WORKSPACE_DATA_DICTIONARY_MANAGE],
+    permissionKeys: WORKSPACE_JOB_ROLE_READ_PERMISSION_KEYS,
     highlight: (pathname: string, baseUrl: string) => pathname.startsWith(`${baseUrl}/settings/job-roles`),
   },
   // 通知：邮件通知规则（什么事件发给哪些角色、即时还是每日摘要）+ 邮件发送记录，与后端 notify/rules、notify/mails 同一口径

@@ -64,7 +64,7 @@ class IssueSchemeConfigPermission(BasePermission):
 
 
 class ProjectEntityPermission(BasePermission):
-    """项目内的通用实体：项目成员即可，细的写权限由视图上的 key 装饰器判。"""
+    """项目内的通用实体：读 = 可进项目（含白名单访客），写 = 真实成员或持项目权限 key（拦截纯只读白名单访客）。"""
 
     def has_permission(self, request, view):
         if request.user.is_anonymous:
@@ -78,8 +78,12 @@ class ProjectEntityPermission(BasePermission):
                 .values_list("id", flat=True)
                 .first()
             )
-            return is_project_member(request.user, view.workspace_slug, str(project_id or ""))
-        return is_project_member(request.user, view.workspace_slug, str(view.project_id or ""))
+        else:
+            project_id = getattr(view, "project_id", None)
+        grant = resolve_project_grant(request.user, view.workspace_slug, str(project_id or ""))
+        if request.method in SAFE_METHODS:
+            return grant.is_member
+        return grant.is_real_member or bool(grant.keys)
 
 
 class ProjectAdminPermission(BasePermission):

@@ -44,7 +44,6 @@ urlpatterns = [
         ReleaseViewSet.as_view(
             {
                 "get": "retrieve",
-                "put": "update",
                 "patch": "partial_update",
                 "delete": "destroy",
             }
@@ -65,9 +64,6 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/releases/<uuid:release_id>/issues/<uuid:issue_id>/",
         ReleaseIssueViewSet.as_view(
             {
-                "get": "retrieve",
-                "put": "update",
-                "patch": "partial_update",
                 "delete": "destroy",
             }
         ),
@@ -83,7 +79,6 @@ urlpatterns = [
         ReleaseLinkViewSet.as_view(
             {
                 "get": "retrieve",
-                "put": "update",
                 "patch": "partial_update",
                 "delete": "destroy",
             }
@@ -100,7 +95,6 @@ urlpatterns = [
         ReleaseCommentViewSet.as_view(
             {
                 "get": "retrieve",
-                "patch": "partial_update",
                 "delete": "destroy",
             }
         ),

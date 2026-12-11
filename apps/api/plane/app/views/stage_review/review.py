@@ -80,6 +80,20 @@ STAGE_REVIEW_READ_KEYS = (
 )
 STAGE_REVIEW_MANAGE_KEY = PermissionKey.PROJECT_STAGE_REVIEW_EDIT
 
+
+def _has_stage_review_manage(user, slug, project_id) -> bool:
+    from plane.app.permissions.base import resolve_project_grant
+
+    return STAGE_REVIEW_MANAGE_KEY.value in resolve_project_grant(user, slug, str(project_id)).keys
+
+
+def _is_review_leader(review, user) -> bool:
+    return review.leaders.filter(id=user.id).exists()
+
+
+def _is_review_participant(review, user) -> bool:
+    return review.leaders.filter(id=user.id).exists() or review.auditors.filter(id=user.id).exists()
+
 STAGE_REVIEW_FILE_ENTITY_TYPE = FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
 
 #: 成品 / 组件版本两张表各自的行序列化器，表名由 URL 固定传入（见 urls）
@@ -410,16 +424,24 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(review.id, status.HTTP_201_CREATED)
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def partial_update(self, request, slug, project_id, pk):
         review = self.get_queryset().filter(pk=pk).first()
         if review is None:
             return self._not_found()
+        has_manage = _has_stage_review_manage(request.user, slug, project_id)
+        if not has_manage and not _is_review_leader(review, request.user):
+            return Response({"error": "您没有编辑该阶段评审的权限。"}, status=status.HTTP_403_FORBIDDEN)
         serializer = StageReviewUpdateSerializer(
             review, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
+        if not has_manage and ({"leader_ids", "auditor_ids", "stage_id"} & set(data.keys())):
+            return Response(
+                {"error": "仅阶段评审管理员可调整负责人、审核人或所属阶段。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         stage_id = data.pop("stage_id", None)
         if stage_id is not None:
             # 同新建：只认本项目的阶段
@@ -444,7 +466,7 @@ class StageReviewViewSet(BaseViewSet):
     # --- 成品 / 组件版本的表格行 --------------------------------------------
     # 三个动作的响应都是完整详情，与 partial_update 同口径：前端整块替换。
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def create_row(self, request, slug, project_id, pk, table):
         serializer = ROW_SERIALIZERS[table](data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -453,6 +475,10 @@ class StageReviewViewSet(BaseViewSet):
                 review = self._locked(pk)
                 if review is None:
                     return self._not_found()
+                if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_leader(
+                    review, request.user
+                ):
+                    return Response({"error": "您没有编辑该阶段评审的权限。"}, status=status.HTTP_403_FORBIDDEN)
                 add_row(
                     review,
                     actor=request.user,
@@ -468,7 +494,7 @@ class StageReviewViewSet(BaseViewSet):
             id=row_id, stage_review_id=review.id
         ).first()
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def update_row(self, request, slug, project_id, pk, table, row_id):
         try:
             with transaction.atomic():
@@ -476,6 +502,10 @@ class StageReviewViewSet(BaseViewSet):
                 row = review and self._row(review, table, row_id)
                 if row is None:
                     return self._not_found()
+                if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_leader(
+                    review, request.user
+                ):
+                    return Response({"error": "您没有编辑该阶段评审的权限。"}, status=status.HTTP_403_FORBIDDEN)
                 serializer = ROW_SERIALIZERS[table](
                     row, data=request.data, partial=True
                 )
@@ -491,7 +521,7 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(pk)
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def destroy_row(self, request, slug, project_id, pk, table, row_id):
         try:
             with transaction.atomic():
@@ -499,6 +529,10 @@ class StageReviewViewSet(BaseViewSet):
                 row = review and self._row(review, table, row_id)
                 if row is None:
                     return self._not_found()
+                if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_leader(
+                    review, request.user
+                ):
+                    return Response({"error": "您没有编辑该阶段评审的权限。"}, status=status.HTTP_403_FORBIDDEN)
                 delete_row(review, row, actor=request.user, table=table)
         except StageReviewError as exc:
             return stage_review_error_response(exc)
@@ -557,7 +591,7 @@ class StageReviewViewSet(BaseViewSet):
 
     # --- 状态推进 ---------------------------------------------------------
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def advance(self, request, slug, project_id, pk):
         """推进一步。``评审中 → 审核中`` 这一跳要带结论，``审核中 → 已评审`` 可带审核意见。"""
         payload = {}
@@ -579,7 +613,7 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(pk)
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def rollback(self, request, slug, project_id, pk):
         """退回上一步。只回一步，且必须带理由。"""
         serializer = StageReviewRollbackSerializer(data=request.data)
@@ -740,13 +774,17 @@ class StageReviewFileAPI(BaseViewSet):
             [self._serialize(asset, request) for asset in assets], status=status.HTTP_200_OK
         )
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def upload(self, request, slug, project_id, stage_review_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
             return Response(
                 {"error": "Stage review not found."}, status=status.HTTP_404_NOT_FOUND
             )
+        if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_participant(
+            review, request.user
+        ):
+            return Response({"error": "您没有上传该阶段评审附件的权限。"}, status=status.HTTP_403_FORBIDDEN)
         try:
             assert_not_locked(review)
         except StageReviewError as exc:
@@ -782,13 +820,17 @@ class StageReviewFileAPI(BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def mark_uploaded(self, request, slug, project_id, stage_review_id, asset_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
             return Response(
                 {"error": "Stage review not found."}, status=status.HTTP_404_NOT_FOUND
             )
+        if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_participant(
+            review, request.user
+        ):
+            return Response({"error": "您没有操作该阶段评审附件的权限。"}, status=status.HTTP_403_FORBIDDEN)
         try:
             assert_not_locked(review)
         except StageReviewError as exc:
@@ -820,13 +862,16 @@ class StageReviewFileAPI(BaseViewSet):
         )
         return Response(self._serialize(asset), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(STAGE_REVIEW_MANAGE_KEY)
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def destroy(self, request, slug, project_id, stage_review_id, asset_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
             return Response(
                 {"error": "Stage review not found."}, status=status.HTTP_404_NOT_FOUND
             )
+        has_manage = _has_stage_review_manage(request.user, slug, project_id)
+        if not has_manage and not _is_review_participant(review, request.user):
+            return Response({"error": "您没有删除该阶段评审附件的权限。"}, status=status.HTTP_403_FORBIDDEN)
         try:
             assert_not_locked(review)
         except StageReviewError as exc:
@@ -843,6 +888,8 @@ class StageReviewFileAPI(BaseViewSet):
             return Response(
                 {"error": "File not found"}, status=status.HTTP_404_NOT_FOUND
             )
+        if not has_manage and asset.created_by_id != request.user.id:
+            return Response({"error": "只能删除自己上传的评审附件。"}, status=status.HTTP_403_FORBIDDEN)
         asset.is_deleted = True
         asset.deleted_at = timezone.now()
         asset.save(update_fields=["is_deleted", "deleted_at"])

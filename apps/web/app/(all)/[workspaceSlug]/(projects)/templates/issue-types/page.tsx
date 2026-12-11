@@ -6,10 +6,10 @@ import type { Route } from "./+types/page";
 
 const TemplateIssueTypesPage = observer(function TemplateIssueTypesPage({ workspaceSlug }: { workspaceSlug: string }) {
   const { workspaceInfoBySlug } = useUserPermissions();
-  const { canViewDevModes } = useTemplatePermissions(workspaceSlug);
+  const { canViewIssueSchemes } = useTemplatePermissions(workspaceSlug);
 
-  // 类型库与研发模式同一套权限（后端同样 403）
-  if (workspaceInfoBySlug(workspaceSlug) && !canViewDevModes) return <NotAuthorizedView className="h-full" />;
+  // 类型库走工作项方案权限（workspace.issue_scheme.view / manage）
+  if (workspaceInfoBySlug(workspaceSlug) && !canViewIssueSchemes) return <NotAuthorizedView className="h-full" />;
 
   return <IssueTypeLibraryPage workspaceSlug={workspaceSlug} />;
 });

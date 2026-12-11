@@ -5,6 +5,10 @@ import {
   WORKSPACE_DATA_DICTIONARY_READ_PERMISSION_KEYS,
   WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY,
   WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS,
+  WORKSPACE_ISSUE_SCHEME_MANAGE_PERMISSION_KEY,
+  WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS,
+  WORKSPACE_PRODUCT_TEMPLATE_MANAGE_PERMISSION_KEY,
+  WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS,
   WORKSPACE_REQUIREMENT_LIBRARY_IMPORT_EXPORT_PERMISSION_KEY,
   WORKSPACE_REQUIREMENT_LIBRARY_MANAGE_PERMISSION_KEY,
   WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS,
@@ -17,6 +21,8 @@ import {
 import { useUserPermissions } from "@/hooks/store/user";
 
 export type TTemplatePermissions = {
+  canViewProductTemplates: boolean;
+  canManageProductTemplates: boolean;
   canViewLibraries: boolean;
   canManageLibraries: boolean;
   canImportExportLibraries: boolean;
@@ -27,6 +33,9 @@ export type TTemplatePermissions = {
   canManageReviewTemplates: boolean;
   canViewDevModes: boolean;
   canManageDevModes: boolean;
+  /** 工作项方案（类型库 / 通用字段库 / 工作流）：看 view / manage，写只认 manage */
+  canViewIssueSchemes: boolean;
+  canManageIssueSchemes: boolean;
   /** 需求类型与需求通用字段库：菜单入口看 view / manage，页面内容工作区成员可读（后端同口径） */
   canViewRequirementTypes: boolean;
   /** 需求类型与需求通用字段库的增删改，与后端同一把 key */
@@ -56,15 +65,19 @@ export const useTemplatePermissions = (workspaceSlug: string | undefined): TTemp
   const { allowWorkspacePermissionKeys } = useUserPermissions();
   const slug = workspaceSlug ?? "";
 
+  const canViewProductTemplates = allowWorkspacePermissionKeys(WORKSPACE_PRODUCT_TEMPLATE_READ_PERMISSION_KEYS, slug);
   const canViewLibraries = allowWorkspacePermissionKeys(WORKSPACE_REQUIREMENT_LIBRARY_READ_PERMISSION_KEYS, slug);
   const canViewCaseTemplates = allowWorkspacePermissionKeys(WORKSPACE_CASE_TEMPLATE_READ_PERMISSION_KEYS, slug);
   const canViewReviewTemplates = allowWorkspacePermissionKeys(WORKSPACE_REVIEW_TEMPLATE_READ_PERMISSION_KEYS, slug);
   const canViewDevModes = allowWorkspacePermissionKeys(WORKSPACE_DEV_MODE_READ_PERMISSION_KEYS, slug);
+  const canViewIssueSchemes = allowWorkspacePermissionKeys(WORKSPACE_ISSUE_SCHEME_READ_PERMISSION_KEYS, slug);
   const canViewRequirementTypes = allowWorkspacePermissionKeys(WORKSPACE_REQUIREMENT_TYPE_READ_PERMISSION_KEYS, slug);
   const canViewDataDictionaries = allowWorkspacePermissionKeys(WORKSPACE_DATA_DICTIONARY_READ_PERMISSION_KEYS, slug);
   const canViewStageTypes = allowWorkspacePermissionKeys(WORKSPACE_STAGE_TYPE_READ_PERMISSION_KEYS, slug);
 
   return {
+    canViewProductTemplates,
+    canManageProductTemplates: allowWorkspacePermissionKeys([WORKSPACE_PRODUCT_TEMPLATE_MANAGE_PERMISSION_KEY], slug),
     canViewLibraries,
     canManageLibraries: allowWorkspacePermissionKeys([WORKSPACE_REQUIREMENT_LIBRARY_MANAGE_PERMISSION_KEY], slug),
     canImportExportLibraries: allowWorkspacePermissionKeys(
@@ -81,6 +94,8 @@ export const useTemplatePermissions = (workspaceSlug: string | undefined): TTemp
     canManageReviewTemplates: allowWorkspacePermissionKeys([WORKSPACE_REVIEW_TEMPLATE_MANAGE_PERMISSION_KEY], slug),
     canViewDevModes,
     canManageDevModes: allowWorkspacePermissionKeys([WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY], slug),
+    canViewIssueSchemes,
+    canManageIssueSchemes: allowWorkspacePermissionKeys([WORKSPACE_ISSUE_SCHEME_MANAGE_PERMISSION_KEY], slug),
     canViewRequirementTypes,
     canManageRequirementTypes: allowWorkspacePermissionKeys(
       [PERMISSION_KEYS.WORKSPACE_REQUIREMENT_TYPE_MANAGE],
@@ -91,10 +106,12 @@ export const useTemplatePermissions = (workspaceSlug: string | undefined): TTemp
     canViewStageTypes,
     canManageStageTypes: allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_STAGE_TYPE_MANAGE], slug),
     canAccessTemplates:
+      canViewProductTemplates ||
       canViewLibraries ||
       canViewCaseTemplates ||
       canViewReviewTemplates ||
       canViewDevModes ||
+      canViewIssueSchemes ||
       canViewRequirementTypes ||
       canViewDataDictionaries ||
       canViewStageTypes,

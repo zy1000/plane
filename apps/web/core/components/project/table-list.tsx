@@ -10,7 +10,6 @@ import {
   PERMISSION_KEYS,
   PROJECT_PUBLISH_CREATE_PERMISSION_KEY,
   PROJECT_PUBLISH_VIEW_PERMISSION_KEY,
-  PROJECT_SETTINGS_EDIT_PERMISSION_KEY,
   PROJECT_TRACKER_ELEMENTS,
   WORKSPACE_PROJECT_CREATE_PERMISSION_KEY,
 } from "@plane/constants";
@@ -361,7 +360,7 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                   // 关闭 / 重新开启与后端 ProjectCloseReopenEndpoint 同一把 key（项目设置编辑）；
                   // 没进过的项目由 store 退回列表接口带的 key
                   const canCloseProject = allowProjectPermissionKeys(
-                    [PROJECT_SETTINGS_EDIT_PERMISSION_KEY],
+                    [PERMISSION_KEYS.PROJECT_SETTINGS_ARCHIVE],
                     workspaceSlugString,
                     project.id
                   );

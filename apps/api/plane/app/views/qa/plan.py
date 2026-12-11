@@ -98,7 +98,7 @@ from plane.utils.qa import (
     sync_plan_states,
 )
 from plane.utils.response import list_response
-from plane.app.views import BaseAPIView, BaseViewSet
+from plane.app.views import ActionOnlyViewSet, BaseAPIView
 from plane.app.serializers import (
     TestPlanCreateUpdateSerializer,
     TestCaseRepositorySerializer,
@@ -110,6 +110,7 @@ from plane.app.permissions import (
     allow_creator_or,
     allow_fine_permission,
     allow_workspace_member,
+    is_real_project_member,
     PermissionKey,
 )
 from plane.app.views.qa.product_scope import allow_product_scope
@@ -117,6 +118,8 @@ from plane.app.views.qa.case_scope import (
     CASE_CREATE,
     CASE_DELETE,
     CASE_EDIT,
+    CASE_MODULE_MANAGE,
+    CASE_REPOSITORY_MANAGE,
     CASE_VIEW,
     TEMPLATE_MANAGE,
     TEMPLATE_READ,
@@ -125,6 +128,7 @@ from plane.app.views.qa.case_scope import (
     issue_scope_error,
     plan_scope_error,
     product_scope_error,
+    project_scope_error,
     readable_repository_q,
 )
 from plane.app.views.qa.template_permissions import template_permission_error
@@ -270,9 +274,11 @@ class RepositoryAPIView(BaseAPIView):
                 {"error": "Product does not belong to this workspace"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        # 产品库：要能看到这个产品，且在产品上有新建用例权限
+        # 产品库：要能看到这个产品，且在产品上有用例库管理权限
         if product is not None:
-            error = product_scope_error(request, slug, [product.id], keys=CASE_CREATE)
+            error = product_scope_error(
+                request, slug, [product.id], keys=CASE_REPOSITORY_MANAGE
+            )
             if error is not None:
                 return error
         # workspace 由服务端按 URL slug 决定，覆盖客户端传值
@@ -291,7 +297,7 @@ class RepositoryAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_REPOSITORY_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             repository_ids=as_id_list(repository_id),
         )
@@ -438,7 +444,7 @@ class RepositoryAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_DELETE,
+            keys=CASE_REPOSITORY_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             repository_ids=as_id_list(plan_ids),
         )
@@ -458,14 +464,21 @@ class PlanAPIView(BaseAPIView):
 
     def get_queryset(self):
         # reviewers / releases 是 M2M，列表逐行取会 N+1；cycle / product 供列表显示名称
-        return TestPlan.objects.select_related("cycle", "product").prefetch_related(
-            "reviewers", "releases"
+        return (
+            TestPlan.objects.filter(
+                project_id=self.kwargs["project_id"],
+                project__workspace__slug=self.kwargs["slug"],
+            )
+            .select_related("cycle", "product")
+            .prefetch_related("reviewers", "releases")
         )
 
     @allow_fine_permission(PermissionKey.PROJECT_TEST_PLAN_CREATE)
     def post(self, request, slug, project_id):
+        data = request.data.copy()
+        data["project"] = str(project_id)
         serializer = self.serializer_class(
-            data=request.data,
+            data=data,
             context={"workspace_slug": slug, "request": request},
         )
         serializer.is_valid(raise_exception=True)
@@ -492,11 +505,17 @@ class PlanAPIView(BaseAPIView):
 
     @allow_fine_permission(PermissionKey.PROJECT_TEST_PLAN_EDIT)
     def put(self, request, slug, project_id):
-        plan_id = request.data.pop("id")
-        plan = self.queryset.get(id=plan_id)
+        data = request.data.copy()
+        plan_id = data.pop("id", None)
+        if isinstance(plan_id, list):
+            plan_id = plan_id[0] if plan_id else None
+        data.pop("project", None)
+        plan = self.get_queryset().filter(id=plan_id).first()
+        if plan is None:
+            return Response({"error": "测试计划不存在。"}, status=status.HTTP_404_NOT_FOUND)
         update_serializer = self.serializer_class(
             instance=plan,
-            data=request.data,
+            data=data,
             partial=True,
             context={"workspace_slug": slug},
         )
@@ -507,10 +526,17 @@ class PlanAPIView(BaseAPIView):
 
     @allow_fine_permission(PermissionKey.PROJECT_TEST_PLAN_DELETE)
     def delete(self, request, slug, project_id):
-        plan_ids = request.data.pop("ids")
-        self.queryset.filter(id__in=plan_ids).delete()
-        # 计划是软删，库级 SET_NULL 不会触发：同步清掉缺陷上的来源计划（含已归档）
-        Issue.all_objects.filter(test_plan_id__in=plan_ids).update(test_plan=None)
+        plan_ids = request.data.get("ids") or []
+        if not isinstance(plan_ids, list):
+            plan_ids = [plan_ids]
+        owned_qs = self.get_queryset().filter(id__in=plan_ids)
+        owned_ids = list(owned_qs.values_list("id", flat=True))
+        if owned_ids:
+            owned_qs.delete()
+            # 计划是软删，库级 SET_NULL 不会触发：同步清掉缺陷上的来源计划（含已归档）
+            Issue.all_objects.filter(project_id=project_id, test_plan_id__in=owned_ids).update(
+                test_plan=None
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -522,9 +548,16 @@ class PlanListAPIView(BaseAPIView):
         "project_id": ["exact", "in"],
     }
 
+    @allow_workspace_member
     def get(self, request, slug):
+        from plane.utils.visibility import visible_projects_q
+
         queryset = (
-            self.filter_queryset(self.queryset.filter(project__workspace__slug=slug))
+            self.filter_queryset(
+                self.queryset.filter(project__workspace__slug=slug).filter(
+                    visible_projects_q(request.user, slug, "project")
+                )
+            )
             .select_related("product")
             .prefetch_related("reviewers")
             .distinct()
@@ -592,8 +625,49 @@ class PlanCaseAPIView(BaseAPIView):
             "case__assignee_id",
         )
 
+    @allow_workspace_member
     def get(self, request, slug):
-        plans = self.filter_queryset(self.get_queryset(slug=slug))
+        plan_ids = []
+        raw_plan_id = request.query_params.get("plan_id")
+        if raw_plan_id:
+            plan_ids.append(raw_plan_id)
+        raw_plan_ids = request.query_params.get("plan_id__in")
+        if raw_plan_ids:
+            plan_ids.extend(value.strip() for value in raw_plan_ids.split(",") if value.strip())
+
+        base_qs = self.get_queryset(slug=slug)
+        if plan_ids:
+            error = plan_scope_error(
+                request,
+                slug,
+                plan_ids,
+                keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW, PermissionKey.PROJECT_TEST_PLAN_EDIT),
+            )
+            if error is not None:
+                return error
+        else:
+            from plane.app.permissions.base import bulk_project_permission_keys
+            from plane.utils.visibility import visible_project_ids
+
+            workspace = Workspace.objects.filter(slug=slug).first()
+            vis_ids = visible_project_ids(request.user, workspace) if workspace else frozenset()
+            perm_map = (
+                bulk_project_permission_keys(
+                    request.user,
+                    workspace,
+                    vis_ids,
+                    (
+                        PermissionKey.PROJECT_TEST_PLAN_VIEW.value,
+                        PermissionKey.PROJECT_TEST_PLAN_EDIT.value,
+                    ),
+                )
+                if workspace and vis_ids
+                else {}
+            )
+            allowed_project_ids = [pid for pid, keys in perm_map.items() if keys]
+            base_qs = base_qs.filter(plan__project_id__in=allowed_project_ids)
+
+        plans = self.filter_queryset(base_qs)
         paginator = self.pagination_class()
         paginated_queryset = paginator.paginate_queryset(plans, request)
         serializer = self.serializer_class(instance=paginated_queryset, many=True)
@@ -621,9 +695,20 @@ class PlanModuleAPIView(BaseAPIView):
     }
 
     def get_queryset(self):
-        return PlanModule.objects.all()
+        return PlanModule.objects.filter(project__workspace__slug=self.workspace_slug)
 
     def post(self, request, slug):
+        error = project_scope_error(
+            request,
+            slug,
+            as_id_list(request.data.get("project")),
+            keys=(
+                PermissionKey.PROJECT_TEST_PLAN_CREATE,
+                PermissionKey.PROJECT_TEST_PLAN_EDIT,
+            ),
+        )
+        if error is not None:
+            return error
         serializer = PlanModuleCreateUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         plan_module = serializer.save()
@@ -631,14 +716,26 @@ class PlanModuleAPIView(BaseAPIView):
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def get(self, request, slug):
-        query = self.filter_queryset(self.get_queryset().filter(parent=None)).order_by(
+        project_ids = as_id_list(request.query_params.get("project_id")) + as_id_list(
+            request.query_params.get("project_id__in")
+        )
+        error = project_scope_error(
+            request,
+            slug,
+            project_ids,
+            keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,),
+        )
+        if error is not None:
+            return error
+        scoped_modules = self.get_queryset().filter(
+            project_id__in=project_ids, deleted_at__isnull=True
+        )
+        query = self.filter_queryset(scoped_modules.filter(parent=None)).order_by(
             "created_at"
         )
 
-        # 一次性取出全部未删除模块，在内存中构建父子关系，避免序列化时逐节点查询子节点
-        all_modules = list(
-            PlanModule.objects.filter(deleted_at__isnull=True).order_by("created_at")
-        )
+        # 一次性取出目标项目下全部未删除模块，在内存中构建父子关系，避免序列化时逐节点查询子节点
+        all_modules = list(scoped_modules.order_by("created_at"))
         children_map = defaultdict(list)
         for module in all_modules:
             if module.parent_id:
@@ -646,11 +743,9 @@ class PlanModuleAPIView(BaseAPIView):
 
         # 一次聚合查出每个模块的计划数量，避免逐节点 COUNT 查询
         count_map = dict(
-            PlanModule.objects.filter(deleted_at__isnull=True)
-            .annotate(
+            scoped_modules.annotate(
                 plan_count=Count("plans", filter=Q(plans__deleted_at__isnull=True))
-            )
-            .values_list("id", "plan_count")
+            ).values_list("id", "plan_count")
         )
 
         serializer = self.serializer_class(
@@ -661,8 +756,25 @@ class PlanModuleAPIView(BaseAPIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def delete(self, request, slug):
-        module_ids = request.data.pop("ids")
-        self.get_queryset().filter(id__in=module_ids).delete(soft=False)
+        module_ids = as_id_list(request.data.get("ids"))
+        if not module_ids:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        targets = self.get_queryset().filter(id__in=module_ids)
+        project_ids = {str(pid) for pid in targets.values_list("project_id", flat=True)}
+        if not project_ids:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        error = project_scope_error(
+            request,
+            slug,
+            project_ids,
+            keys=(
+                PermissionKey.PROJECT_TEST_PLAN_DELETE,
+                PermissionKey.PROJECT_TEST_PLAN_EDIT,
+            ),
+        )
+        if error is not None:
+            return error
+        targets.delete(soft=False)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -678,8 +790,18 @@ class PlanModuleDetailAPIView(BaseAPIView):
             deleted_at__isnull=True,
             project__workspace__slug=slug,
         )
+        error = project_scope_error(
+            request,
+            slug,
+            [module.project_id],
+            keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,),
+        )
+        if error is not None:
+            return error
+        payload = request.data.copy()
+        payload.pop("project", None)
         serializer = self.serializer_class(
-            instance=module, data=request.data, partial=True
+            instance=module, data=payload, partial=True
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
@@ -698,10 +820,20 @@ class PlanModuleCountAPIView(BaseAPIView):
     }
 
     def get(self, request, slug):
-        project_id = request.query_params["project_id"]
+        project_id = request.query_params.get("project_id")
+        error = project_scope_error(
+            request,
+            slug,
+            as_id_list(project_id),
+            keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,),
+        )
+        if error is not None:
+            return error
 
         modules = (
-            self.filter_queryset(self.queryset)
+            self.filter_queryset(
+                self.queryset.filter(project__workspace__slug=slug)
+            )
             .annotate(
                 plan_count=Count("plans", filter=Q(plans__deleted_at__isnull=True))
             )
@@ -731,7 +863,9 @@ class PlanModuleCountAPIView(BaseAPIView):
             return total
 
         project_plans = TestPlan.objects.filter(
-            project_id=project_id, deleted_at__isnull=True
+            project_id=project_id,
+            project__workspace__slug=slug,
+            deleted_at__isnull=True,
         )
         # none：未归类（module 为空）的计划数，与 total 同口径，供树末尾「未归类」节点
         result = dict(
@@ -758,14 +892,25 @@ PLAN_CASE_ENUM_GROUPS = {
 }
 
 
-class PlanView(BaseViewSet):
+class PlanView(ActionOnlyViewSet):
     pagination_class = CustomPaginator
     # case-list 的 ordering 白名单，与计划用例列表页（PlanCaseAPIView）保持一致，执行页才能沿用列表页的顺序
     ordering_fields = ["case__updated_at", "case__code"]
 
-    def _filtered_plan_case_qs(self, request):
+    @staticmethod
+    def _authed_project_id(request):
+        """提取装饰器鉴权使用的 project_id（query_params / data 任一来源），用于封堵跨项目 IDOR。"""
+        data = request.data if isinstance(request.data, dict) else {}
+        return (
+            request.query_params.get("project_id")
+            or data.get("project_id")
+            or data.get("project")
+        )
+
+    def _filtered_plan_case_qs(self, request, slug):
         query = PlanCase.objects.select_related("case", "assignee").filter(
-            plan_id=request.query_params["plan_id"]
+            plan_id=request.query_params["plan_id"],
+            plan__project__workspace__slug=slug,
         )
         if name := request.query_params.get("name__icontains"):
             query = query.filter(case__name__icontains=name)
@@ -822,20 +967,40 @@ class PlanView(BaseViewSet):
     @action(detail=False, methods=["post"], url_path="cancel")
     @allow_fine_permission(PermissionKey.PROJECT_TEST_PLAN_EDIT)
     def cancel(self, request, slug):
-        project_id = request.query_params.get("project_id")
-        qs = PlanCase.objects.filter(id__in=request.data["id"])
+        project_id = self._authed_project_id(request)
+        qs = PlanCase.objects.filter(
+            id__in=request.data["id"],
+            plan__project__workspace__slug=slug,
+        )
         if project_id:
             qs = qs.filter(plan__project_id=project_id)
         # 作废后计划下可能不再有未执行用例，要重算状态；plan_id 得在删前取
         plan_ids = set(qs.values_list("plan_id", flat=True))
+        if plan_ids:
+            error = plan_scope_error(
+                request,
+                slug,
+                plan_ids,
+                keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,),
+            )
+            if error is not None:
+                return error
         qs.delete(soft=False)
         sync_plan_states(plan_ids)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"], url_path="case-list")
     def case_list(self, request, slug):
+        error = plan_scope_error(
+            request,
+            slug,
+            as_id_list(request.query_params.get("plan_id")),
+            keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,),
+        )
+        if error is not None:
+            return error
         query = NumericSuffixCodeOrderingFilter().filter_queryset(
-            request, self._filtered_plan_case_qs(request), self
+            request, self._filtered_plan_case_qs(request, slug), self
         )
         all_param = str(request.query_params.get("all", "")).strip().lower()
         if all_param in {"1", "true", "yes"}:
@@ -855,6 +1020,11 @@ class PlanView(BaseViewSet):
             return Response(
                 {"error": "plan_id is required"}, status=status.HTTP_400_BAD_REQUEST
             )
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,)
+        )
+        if error is not None:
+            return error
 
         base = PlanCase.objects.filter(
             plan_id=plan_id,
@@ -908,6 +1078,11 @@ class PlanView(BaseViewSet):
                 {"error": f"group_by must be one of {', '.join(PLAN_CASE_ENUM_GROUPS)}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,)
+        )
+        if error is not None:
+            return error
 
         base = PlanCase.objects.filter(
             plan_id=plan_id,
@@ -949,7 +1124,7 @@ class PlanView(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        project_id = request.query_params.get("project_id")
+        project_id = self._authed_project_id(request)
         queryset = PlanCase.objects.select_related("plan").filter(
             id=plan_case_id,
             deleted_at__isnull=True,
@@ -959,6 +1134,14 @@ class PlanView(BaseViewSet):
         if project_id:
             queryset = queryset.filter(plan__project_id=project_id)
         plan_case = get_object_or_404(queryset)
+        error = plan_scope_error(
+            request,
+            slug,
+            [plan_case.plan_id],
+            keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,),
+        )
+        if error is not None:
+            return error
 
         # 覆盖执行人；传 null 即清空
         assignee_id = request.data.get("assignee")
@@ -992,6 +1175,11 @@ class PlanView(BaseViewSet):
                 project__workspace__slug=slug,
             )
         )
+        if not is_real_project_member(request.user, slug, str(plan.project_id)):
+            return Response(
+                {"error": "您不是该项目的活跃成员，无法执行测试计划。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         if isinstance(case_ids, str):
             case_ids = [case_ids]
@@ -1084,6 +1272,11 @@ class PlanView(BaseViewSet):
                 project__workspace__slug=slug,
             )
         )
+        if not is_real_project_member(request.user, slug, str(plan.project_id)):
+            return Response(
+                {"error": "您不是该项目的活跃成员，无法复核测试计划。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if not plan.reviewers.exists():
             return Response(
                 status=status.HTTP_403_FORBIDDEN,
@@ -1174,6 +1367,22 @@ class PlanView(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        plan_case = get_object_or_404(
+            PlanCase.objects.filter(
+                id=plan_case_id,
+                deleted_at__isnull=True,
+                plan__project__workspace__slug=slug,
+            )
+        )
+        error = plan_scope_error(
+            request,
+            slug,
+            [plan_case.plan_id],
+            keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,),
+        )
+        if error is not None:
+            return error
+
         records = PlanCaseReviewRecord.objects.select_related("reviewer").filter(
             plan_case_id=plan_case_id,
             deleted_at__isnull=True,
@@ -1191,6 +1400,11 @@ class PlanView(BaseViewSet):
             return Response(
                 {"error": "plan_id is required"}, status=status.HTTP_400_BAD_REQUEST
             )
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,)
+        )
+        if error is not None:
+            return error
 
         fields = request.data.get("fields") or []
         if not isinstance(fields, list) or not fields:
@@ -1242,7 +1456,11 @@ class PlanView(BaseViewSet):
                 "assignee",
             )
             .prefetch_related("case__labels", "case__issues")
-            .filter(plan_id=plan_id, deleted_at__isnull=True)
+            .filter(
+                plan_id=plan_id,
+                plan__project__workspace__slug=slug,
+                deleted_at__isnull=True,
+            )
         )
         if ids:
             qs = qs.filter(id__in=ids)
@@ -1387,15 +1605,35 @@ class PlanView(BaseViewSet):
                 request, slug, keys=CASE_VIEW, template_keys=TEMPLATE_READ, case_ids=[case_id]
             )
         if error is None and plan_id:
-            error = plan_scope_error(
+            # 持有 PROJECT_TEST_PLAN_EDIT 放行；否则要求是该计划项目的真实活跃成员且为本用例执行人
+            plan_error = plan_scope_error(
                 request,
                 slug,
                 [plan_id],
-                keys=(
-                    PermissionKey.PROJECT_TEST_PLAN_EXECUTE,
-                    PermissionKey.PROJECT_TEST_PLAN_EDIT,
-                ),
+                keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,),
             )
+            if plan_error is not None:
+                plan = TestPlan.objects.filter(
+                    id=plan_id,
+                    deleted_at__isnull=True,
+                    project__workspace__slug=slug,
+                ).first()
+                if plan is None:
+                    return Response(
+                        {"error": "测试计划不存在。"},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                is_assigned_executor = (
+                    is_real_project_member(request.user, slug, str(plan.project_id))
+                    and PlanCase.objects.filter(
+                        plan_id=plan.id,
+                        case_id=case_id,
+                        assignee_id=request.user.id,
+                        deleted_at__isnull=True,
+                    ).exists()
+                )
+                if not is_assigned_executor:
+                    error = plan_error
         if error is not None:
             return error
         case = TestCase.objects.get(pk=case_id, repository__workspace__slug=slug)
@@ -1407,7 +1645,16 @@ class PlanView(BaseViewSet):
     def get_records(self, request, slug):
         plan_id = request.query_params["plan_id"]
         case_id = request.query_params["case_id"]
-        plan_case = PlanCase.objects.get(plan_id=plan_id, case_id=case_id)
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_VIEW,)
+        )
+        if error is not None:
+            return error
+        plan_case = PlanCase.objects.get(
+            plan_id=plan_id,
+            case_id=case_id,
+            plan__project__workspace__slug=slug,
+        )
         records = (
             PlanCaseRecord.objects.filter(plan_case=plan_case)
             .annotate(
@@ -1448,9 +1695,16 @@ class PlanView(BaseViewSet):
     def associate_cycle(self, request, slug):
         plan_id = request.data["plan_id"]
         cycle_ids: list = request.data["cycle_id"]
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,)
+        )
+        if error is not None:
+            return error
 
         # 1. 获取 Plan 对象
-        plan = TestPlan.objects.get(pk=plan_id)
+        plan = get_object_or_404(
+            TestPlan, pk=plan_id, deleted_at__isnull=True, project__workspace__slug=slug
+        )
 
         # 2. 批量关联 Cycle
         # 使用 set 运算找出需要新增的 cycle_id，减少数据库查询
@@ -1466,7 +1720,9 @@ class PlanView(BaseViewSet):
         # 获取所有选中 Cycle 下 Issue 关联的 Case ID
         # 通过连表查询一次性获取所有相关的 case_id
         related_case_ids = (
-            CycleIssue.objects.filter(cycle_id__in=cycle_ids)
+            CycleIssue.objects.filter(
+                cycle_id__in=cycle_ids, project_id=plan.project_id
+            )
             .values_list("issue__cases__id", flat=True)
             .distinct()
         )
@@ -1535,7 +1791,7 @@ class PlanView(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        project_id = request.query_params.get("project_id")
+        project_id = self._authed_project_id(request)
         plan_lookup = {
             "id": plan_id,
             "deleted_at__isnull": True,
@@ -1544,6 +1800,11 @@ class PlanView(BaseViewSet):
         if project_id:
             plan_lookup["project_id"] = project_id
         plan = get_object_or_404(TestPlan, **plan_lookup)
+        error = plan_scope_error(
+            request, slug, [plan.id], keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,)
+        )
+        if error is not None:
+            return error
 
         if assignee_id and _invalid_workspace_member_ids(slug, [assignee_id]):
             return Response(
@@ -1626,12 +1887,20 @@ class PlanView(BaseViewSet):
         has_override_assignee = "assignee" in data
         override_assignee_id = data.get("assignee")
 
-        project_id = request.query_params.get("project_id")
+        project_id = self._authed_project_id(request)
         plan_lookup = {"deleted_at__isnull": True, "project__workspace__slug": slug}
         if project_id:
             plan_lookup["project_id"] = project_id
         source_plan = get_object_or_404(TestPlan, id=data["source_plan_id"], **plan_lookup)
         target_plan = get_object_or_404(TestPlan, id=data["target_plan_id"], **plan_lookup)
+        error = plan_scope_error(
+            request,
+            slug,
+            [source_plan.id, target_plan.id],
+            keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,),
+        )
+        if error is not None:
+            return error
         if source_plan.project_id != target_plan.project_id:
             return Response(
                 {"error": "只能复制到同一项目下的测试计划"},
@@ -1744,6 +2013,11 @@ class PlanView(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        error = plan_scope_error(
+            request, slug, [plan_id], keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,)
+        )
+        if error is not None:
+            return error
         plan = get_object_or_404(
             TestPlan, pk=plan_id, deleted_at__isnull=True, project__workspace__slug=slug
         )
@@ -1751,6 +2025,7 @@ class PlanView(BaseViewSet):
         related_case_ids = (
             ModuleIssue.objects.filter(
                 module_id__in=module_ids,
+                project_id=plan.project_id,
                 deleted_at__isnull=True,
             )
             .values_list("issue__cases__id", flat=True)
@@ -1814,9 +2089,20 @@ class PlanView(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        plan = get_object_or_404(
-            TestPlan, pk=plan_id, deleted_at__isnull=True, project__workspace__slug=slug
+        project_id = self._authed_project_id(request)
+        plan_lookup = {
+            "pk": plan_id,
+            "deleted_at__isnull": True,
+            "project__workspace__slug": slug,
+        }
+        if project_id:
+            plan_lookup["project_id"] = project_id
+        plan = get_object_or_404(TestPlan, **plan_lookup)
+        error = plan_scope_error(
+            request, slug, [plan.id], keys=(PermissionKey.PROJECT_TEST_PLAN_EDIT,)
         )
+        if error is not None:
+            return error
 
         related_case_ids = (
             ReleaseIssue.objects.filter(
@@ -2310,7 +2596,7 @@ class CaseModuleAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             repository_ids=as_id_list(request.data.get("repository")),
             module_ids=as_id_list(request.data.get("parent")),
@@ -2347,7 +2633,7 @@ class CaseModuleAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             repository_ids=repository_ids,
             module_ids=module_ids,

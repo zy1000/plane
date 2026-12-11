@@ -35,10 +35,10 @@ export type TIssueTypeLike =
   | null
   | undefined;
 
-export type TIssuePermissionAction = "view" | "create" | "edit" | "delete" | "archive" | "import" | "export";
+export type TIssuePermissionAction = "view" | "create" | "edit" | "delete" | "archive" | "export";
 
-/** 只有工作项 / 缺陷有这些动作（缺陷没有单独的归档 / 导入 / 导出，跟工作项走） */
-const DEFECT_ACTIONS = new Set<TIssuePermissionAction>(["view", "create", "edit", "delete"]);
+/** 工作项与缺陷各自独立控制全部 6 个动作（归档与导出不再借用工作项 key） */
+const DEFECT_ACTIONS = new Set<TIssuePermissionAction>(["view", "create", "edit", "delete", "archive", "export"]);
 
 export interface IBaseUserPermissionStore {
   loader: boolean;

@@ -18,12 +18,15 @@ from rest_framework.parsers import MultiPartParser, FormParser
 # Module imports
 from .. import BaseAPIView
 from plane.app.serializers import IssueAttachmentSerializer
-from plane.db.models import FileAsset, Workspace
+from plane.db.models import FileAsset, Issue, Workspace
+from plane.db.models.state import StateGroup
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.app.permissions import (
     allow_project_member,
-    allow_creator_or,
     allow_fine_permission,
+    has_project_issue_permission,
+    is_real_project_member,
+    resolve_project_grant,
     PermissionKey,
 )
 from plane.settings.storage import S3Storage
@@ -33,13 +36,46 @@ from plane.utils.host import base_host
 from plane.utils.asset_upload import presigned_post_for_asset
 
 
+def _check_issue_attachment_edit(request, slug, project_id, issue_id):
+    issue = (
+        Issue.objects.filter(
+            pk=issue_id,
+            workspace__slug=slug,
+            project_id=project_id,
+            archived_at__isnull=True,
+            project__archived_at__isnull=True,
+        )
+        .select_related("state")
+        .only("id", "type_id", "created_by_id", "state__group")
+        .first()
+    )
+    if issue is None:
+        return Response({"error": "Issue not found."}, status=status.HTTP_404_NOT_FOUND)
+    if issue.state and issue.state.group == StateGroup.TRIAGE.value:
+        grant = resolve_project_grant(request.user, slug, str(project_id))
+        if (
+            PermissionKey.PROJECT_INTAKE_MANAGE.value in grant.keys
+            or (grant.is_real_member and issue.created_by_id == request.user.id)
+        ):
+            return None
+        return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+    assignee_ids = list(issue.assignees.values_list("id", flat=True))
+    if not has_project_issue_permission(
+        request.user, slug, str(project_id), "edit", issue.type_id, assignee_ids
+    ):
+        return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
 class IssueAttachmentEndpoint(BaseAPIView):
     serializer_class = IssueAttachmentSerializer
     model = FileAsset
     parser_classes = (MultiPartParser, FormParser)
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
     def post(self, request, slug, project_id, issue_id):
+        denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         serializer = IssueAttachmentSerializer(data=request.data)
         workspace = Workspace.objects.get(slug=slug)
         if serializer.is_valid():
@@ -63,13 +99,19 @@ class IssueAttachmentEndpoint(BaseAPIView):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @allow_creator_or(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT, model=FileAsset)
     def delete(self, request, slug, project_id, issue_id, pk):
         issue_attachment = FileAsset.objects.filter(
             pk=pk, workspace__slug=slug, project_id=project_id, issue_id=issue_id
         ).first()
         if not issue_attachment:
             return Response(status=status.HTTP_404_NOT_FOUND)
+        if issue_attachment.created_by_id == request.user.id:
+            if not is_real_project_member(request.user, slug, str(project_id)):
+                return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+        else:
+            denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
+            if denied:
+                return denied
         # 物理删除对象存储里的文件，避免 MinIO 累积孤儿
         try:
             object_key = issue_attachment.storage_key
@@ -105,8 +147,10 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
     serializer_class = IssueAttachmentSerializer
     model = FileAsset
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
     def post(self, request, slug, project_id, issue_id):
+        denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         name = request.data.get("name")
         type = request.data.get("type") or "application/octet-stream"
         size = int(request.data.get("size", settings.FILE_SIZE_LIMIT))
@@ -143,10 +187,12 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
     def delete(self, request, slug, project_id, issue_id, pk):
+        denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         issue_attachment = FileAsset.objects.get(
-            pk=pk, workspace__slug=slug, project_id=project_id
+            pk=pk, workspace__slug=slug, project_id=project_id, issue_id=issue_id
         )
         issue_attachment.is_deleted = True
         issue_attachment.deleted_at = timezone.now()
@@ -211,10 +257,12 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             item["can_download"] = can_download_asset(request, asset)
         return Response(data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
     def patch(self, request, slug, project_id, issue_id, pk):
+        denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         issue_attachment = FileAsset.objects.get(
-            pk=pk, workspace__slug=slug, project_id=project_id
+            pk=pk, workspace__slug=slug, project_id=project_id, issue_id=issue_id
         )
         serializer = IssueAttachmentSerializer(issue_attachment)
 

@@ -7,12 +7,12 @@
 import { DEFAULT_DATA_DICTIONARY_COLOR, PERMISSION_KEYS } from "@plane/constants";
 import type { TJobRoleReference, TJobRoleReferenceDimension } from "@plane/types";
 
-/** 与后端 views/workspace/job_role.py 同一口径：查看看数据字典查看 / 维护，增删改排序看数据字典维护 */
+/** 与后端 views/workspace/job_role.py 同一口径：岗位角色独立权限（workspace.job_role.view / manage） */
 export const JOB_ROLE_READ_KEYS = [
-  PERMISSION_KEYS.WORKSPACE_DATA_DICTIONARY_VIEW,
-  PERMISSION_KEYS.WORKSPACE_DATA_DICTIONARY_MANAGE,
+  PERMISSION_KEYS.WORKSPACE_JOB_ROLE_VIEW,
+  PERMISSION_KEYS.WORKSPACE_JOB_ROLE_MANAGE,
 ];
-export const JOB_ROLE_MANAGE_KEYS = [PERMISSION_KEYS.WORKSPACE_DATA_DICTIONARY_MANAGE];
+export const JOB_ROLE_MANAGE_KEYS = [PERMISSION_KEYS.WORKSPACE_JOB_ROLE_MANAGE];
 /** 在角色上添加 / 移除工作区成员：同成员页编辑角色 */
 export const JOB_ROLE_MEMBER_MANAGE_KEYS = [PERMISSION_KEYS.WORKSPACE_MEMBER_MANAGE];
 

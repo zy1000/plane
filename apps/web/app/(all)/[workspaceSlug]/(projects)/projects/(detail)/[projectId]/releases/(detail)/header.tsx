@@ -13,6 +13,7 @@ import { ChartNoAxesColumn, ChevronDown, PanelRight, Rocket, SlidersHorizontal }
 import {
   EIssueFilterType,
   ISSUE_DISPLAY_FILTERS_BY_PAGE,
+  PERMISSION_KEYS,
   WORK_ITEM_TRACKER_ELEMENTS,
   PROJECT_ERROR_MESSAGES,
   PROJECT_RELEASES_ISSUE_MANAGE_PERMISSION_KEY,
@@ -128,7 +129,7 @@ export const ReleaseIssuesHeader = observer(function ReleaseIssuesHeader() {
   // 归档的发布单不允许再改关联，与需求子页空状态 CTA 的判断保持一致
   const canManageRequirements =
     allowProjectPermissionKeys(
-      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY],
+      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY, PERMISSION_KEYS.PROJECT_RELEASE_EDIT],
       workspaceSlugValue ?? "",
       projectIdValue ?? ""
     ) && !releaseDetails?.archived_at;

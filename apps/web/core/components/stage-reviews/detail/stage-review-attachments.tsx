@@ -158,6 +158,7 @@ export const StageReviewAttachments = ({
   projectId,
   attachments,
   editable,
+  canDeleteAsset,
   isMutating,
   drop,
   onDownload,
@@ -168,6 +169,8 @@ export const StageReviewAttachments = ({
   projectId: string;
   attachments: TStageReviewAttachment[];
   editable: boolean;
+  /** 逐条控制是否允许删除（未传时退回 editable）；审核人/负责人无 stage_review.edit 时仅可删本人附件 */
+  canDeleteAsset?: (asset: TStageReviewAttachment) => boolean;
   isMutating: boolean;
   drop: TStageReviewAttachmentDrop;
   onDownload: (assetId: string) => void;
@@ -249,7 +252,7 @@ export const StageReviewAttachments = ({
           <AttachmentRow
             key={asset.id}
             asset={asset}
-            editable={editable}
+            editable={canDeleteAsset ? canDeleteAsset(asset) : editable}
             onPreview={(target) => void requestPreview(target)}
             onDownload={onDownload}
             onDelete={setDeleting}

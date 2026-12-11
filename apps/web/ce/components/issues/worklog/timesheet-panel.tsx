@@ -8,6 +8,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { Listbox, Transition } from "@headlessui/react";
 import { Check, ChevronDown, Clock, Trash2, FileText } from "lucide-react";
+import { PERMISSION_KEYS } from "@plane/constants";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import { TIMESHEET_CATEGORY_KEY } from "@/constants/timesheet-category";
@@ -17,7 +18,7 @@ import {
   getWorkHours,
   getWorkTimeRangeError,
 } from "@/helpers/timesheet-break.helper";
-import { useUser } from "@/hooks/store/user";
+import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { useTimesheetCategories } from "@/hooks/store/use-timesheet-categories";
 import { useUserDayTimesheets } from "@/hooks/store/use-user-day-timesheets";
 import {
@@ -188,6 +189,10 @@ export const TimesheetPanel = observer(function TimesheetPanel(props: TTimesheet
   } = props;
 
   const { data: currentUser } = useUser();
+  const { allowWorkspacePermissionKeys } = useUserPermissions();
+  const canManageTimesheets = Boolean(
+    workspaceSlug && allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_TIMESHEET_MANAGE], workspaceSlug)
+  );
   const { getCategoryByKey } = useTimesheetCategories();
   const { getDayTimesheets, ensureLoaded } = useUserDayTimesheets(workspaceSlug, currentUser?.id);
 
@@ -470,7 +475,7 @@ export const TimesheetPanel = observer(function TimesheetPanel(props: TTimesheet
                     {expandedEntry === userId && (
                       <div className="ml-6 space-y-1 border-l-2 border-subtle pl-3">
                         {userTimesheets.map((t) => {
-                          const isCurrentUserRecord = currentUser?.id === t.member;
+                          const canDeleteRecord = currentUser?.id === t.member || canManageTimesheets;
 
                           return (
                             <div
@@ -484,7 +489,7 @@ export const TimesheetPanel = observer(function TimesheetPanel(props: TTimesheet
                               <span className="text-right tabular-nums text-secondary">
                                 {formatHours(parseFloat(t.hours))}
                               </span>
-                              {isCurrentUserRecord ? (
+                              {canDeleteRecord ? (
                                 <button
                                   title="删除"
                                   onClick={() => deleteTimesheet(t.id)}

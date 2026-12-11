@@ -392,6 +392,7 @@ export const useProductRequirements = ({
     /** 以下按动作拆开，来自产品角色 */
     canCreate: configuration?.can_create ?? false,
     canDelete: configuration?.can_delete ?? false,
+    canExport: configuration?.can_export ?? false,
     canManageModules: configuration?.can_manage_modules ?? false,
     canSubmitReview: configuration?.can_submit_review ?? false,
     canManageBaselines: configuration?.can_manage_baselines ?? false,

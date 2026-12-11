@@ -92,6 +92,7 @@ class RequirementConfigurationAPIView(BaseAPIView):
                     "can_edit": False,
                     "can_create": False,
                     "can_delete": False,
+                    "can_export": False,
                     "can_manage_modules": False,
                     "can_submit_review": False,
                     "can_manage_baselines": False,
@@ -123,6 +124,9 @@ class RequirementConfigurationAPIView(BaseAPIView):
                 ),
                 "can_delete": can_write_requirements(
                     request.user, product, PermissionKey.PROJECT_REQUIREMENT_DELETE
+                ),
+                "can_export": can_write_requirements(
+                    request.user, product, PermissionKey.PROJECT_REQUIREMENT_EXPORT
                 ),
                 "can_manage_modules": can_write_requirements(
                     request.user, product, PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE

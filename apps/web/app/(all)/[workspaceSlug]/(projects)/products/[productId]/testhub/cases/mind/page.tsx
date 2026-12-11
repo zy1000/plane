@@ -3,8 +3,16 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-path";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  PRODUCT_TEST_CASE_CREATE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_DELETE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_MODULE_MANAGE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY,
+} from "@plane/constants";
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { RepositorySelect } from "../../repository-select";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
 import { TestHubHeaderActions } from "@/components/qa/shared/testhub-header-actions";
@@ -22,6 +30,7 @@ import {
   moduleTreeSwitcherIcon,
 } from "@/components/qa/module-tree";
 import type { MindElixirData, NodeObj, Operation, Topic } from "mind-elixir";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useUser } from "@/hooks/store/user";
 import { useTranslation } from "@plane/i18n";
 import {
@@ -85,8 +94,17 @@ export default function TestCasesMindPage() {
   const { data: currentUser } = useUser();
   const currentUserId = currentUser?.id ? String(currentUser.id) : null;
 
-  // 产品下的用例暂不细分权限（等权限重构），工作区成员都可查看 / 编辑脑图
-  const canEditMindmap = true;
+  // 按产品关联项目的项目权限并集控制脑图查看、编辑与模块维护
+  const { fetched: permissionsFetched, hasPermission } = useProductPermissions(
+    workspaceSlug ? String(workspaceSlug) : undefined,
+    productId ? String(productId) : undefined
+  );
+  const canViewMindmap = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY);
+  const canCreateCase = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_CREATE_PERMISSION_KEY);
+  const canEditMindmap = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
+  const canDeleteCase = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_DELETE_PERMISSION_KEY);
+  const canManageCaseModules = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_MODULE_MANAGE_PERMISSION_KEY);
+  const canInteractMindmap = canEditMindmap || canCreateCase || canDeleteCase || canManageCaseModules;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -336,7 +354,9 @@ export default function TestCasesMindPage() {
           const id = getId(item);
           if (!id) return false;
           if (id === toId) return false;
-          return id.startsWith("case:") || id.startsWith("module:");
+          if (id.startsWith("case:")) return canEditMindmap;
+          if (id.startsWith("module:")) return canManageCaseModules;
+          return false;
         });
       },
       moveNodeBefore: (from: any[], to: any) => {
@@ -347,7 +367,9 @@ export default function TestCasesMindPage() {
           const id = getId(item);
           if (!id) return false;
           if (id === toId) return false;
-          return id.startsWith("case:") || id.startsWith("module:");
+          if (id.startsWith("case:")) return canEditMindmap;
+          if (id.startsWith("module:")) return canManageCaseModules;
+          return false;
         });
       },
       moveNodeAfter: (from: any[], to: any) => {
@@ -358,10 +380,13 @@ export default function TestCasesMindPage() {
           const id = getId(item);
           if (!id) return false;
           if (id === toId) return false;
-          return id.startsWith("case:") || id.startsWith("module:");
+          if (id.startsWith("case:")) return canEditMindmap;
+          if (id.startsWith("module:")) return canManageCaseModules;
+          return false;
         });
       },
       beginEdit: (tpc?: any) => {
+        if (!canEditMindmap) return false;
         const node = tpc?.nodeObj || tpc;
         const id = node?.id;
         if (!id) return false;
@@ -378,7 +403,7 @@ export default function TestCasesMindPage() {
       moveUpNode: () => false,
       moveDownNode: () => false,
     }),
-    []
+    [canEditMindmap, canManageCaseModules]
   );
 
   const handleMindOperation = async (op: Operation) => {
@@ -387,6 +412,7 @@ export default function TestCasesMindPage() {
     if (!ws || !pid) return;
 
     if (op.name === "finishEdit") {
+      if (!canEditMindmap) return;
       const tpc = op.obj as any;
       const nodeObj = tpc?.nodeObj || tpc;
       const nodeId = nodeObj?.id ? String(nodeObj.id) : "";
@@ -397,6 +423,10 @@ export default function TestCasesMindPage() {
 
       try {
         if (nodeId.startsWith("case:")) {
+          if (!canDeleteCase) {
+            qaCaseSetToastWarning("您没有删除用例的权限");
+            return;
+          }
           const caseId = nodeId.slice("case:".length);
           const existing = caseMapRef.current[caseId];
           const code = existing?.code ? String(existing.code) : "";
@@ -407,6 +437,10 @@ export default function TestCasesMindPage() {
         }
 
         if (nodeId.startsWith("caseprop:")) {
+          if (!canEditMindmap) {
+            qaCaseSetToastWarning("您没有编辑用例的权限");
+            return;
+          }
           const rest = nodeId.slice("caseprop:".length);
           const [caseId, field] = rest.split(":");
           const existing = caseMapRef.current[caseId] || {};
@@ -477,6 +511,11 @@ export default function TestCasesMindPage() {
           if (!movingId) continue;
 
           if (isCaseNodeId(movingId)) {
+            if (!canEditMindmap) {
+              qaCaseSetToastWarning("您没有编辑用例的权限");
+              failed = true;
+              continue;
+            }
             const caseId = movingId.slice("case:".length);
             const currentModuleId = getCaseModuleId(caseId);
             if (currentModuleId === targetModuleId) continue;
@@ -486,6 +525,11 @@ export default function TestCasesMindPage() {
           }
 
           if (isModuleNodeId(movingId)) {
+            if (!canManageCaseModules) {
+              qaCaseSetToastWarning("您没有管理用例模块的权限");
+              failed = true;
+              continue;
+            }
             const moduleId = movingId.slice("module:".length);
             const currentParentId = getModuleParentId(movingId);
             if (currentParentId === targetModuleId) continue;
@@ -592,6 +636,10 @@ export default function TestCasesMindPage() {
 
     try {
       if (action === "add_case") {
+        if (!canCreateCase) {
+          qaCaseSetToastWarning("您没有新建用例的权限");
+          return;
+        }
         if (!nodeId.startsWith("module:")) {
           qaCaseSetToastWarning("请在模块节点上新增用例");
           return;
@@ -611,6 +659,10 @@ export default function TestCasesMindPage() {
       }
 
       if (action === "rename_module") {
+        if (!canManageCaseModules) {
+          qaCaseSetToastWarning("您没有管理用例模块的权限");
+          return;
+        }
         if (!nodeId.startsWith("module:")) {
           qaCaseSetToastWarning("请在模块节点上重命名");
           return;
@@ -623,6 +675,10 @@ export default function TestCasesMindPage() {
       }
 
       if (action === "add_precondition" || action === "add_remark" || action === "add_text_description") {
+        if (!canEditMindmap) {
+          qaCaseSetToastWarning("您没有编辑用例的权限");
+          return;
+        }
         const caseId = getCaseIdFromNodeId(nodeId);
         if (!caseId) {
           qaCaseSetToastWarning("请在用例节点上操作");
@@ -657,6 +713,10 @@ export default function TestCasesMindPage() {
       }
 
       if (action === "switch_to_text" || action === "switch_to_steps") {
+        if (!canEditMindmap) {
+          qaCaseSetToastWarning("您没有编辑用例的权限");
+          return;
+        }
         const caseId = getCaseIdFromNodeId(nodeId);
         if (!caseId) {
           qaCaseSetToastWarning("请在用例节点上操作");
@@ -688,6 +748,10 @@ export default function TestCasesMindPage() {
       }
 
       if (action === "add_step" || action === "insert_step_above" || action === "insert_step_below") {
+        if (!canEditMindmap) {
+          qaCaseSetToastWarning("您没有编辑用例的权限");
+          return;
+        }
         const caseId = getCaseIdFromNodeId(nodeId);
         if (!caseId) {
           qaCaseSetToastWarning("请在用例/步骤节点上新增步骤");
@@ -721,6 +785,10 @@ export default function TestCasesMindPage() {
 
       if (action === "delete_node") {
         if (nodeId.startsWith("module:")) {
+          if (!canManageCaseModules) {
+            qaCaseSetToastWarning("您没有管理用例模块的权限");
+            return;
+          }
           const moduleId = nodeId.slice("module:".length);
           Modal.confirm({
             title: "确认删除模块？",
@@ -748,6 +816,10 @@ export default function TestCasesMindPage() {
         }
 
         if (nodeId.startsWith("case:")) {
+          if (!canDeleteCase) {
+            qaCaseSetToastWarning("您没有删除用例的权限");
+            return;
+          }
           const caseId = nodeId.slice("case:".length);
           Modal.confirm({
             title: "确认删除用例？",
@@ -770,6 +842,10 @@ export default function TestCasesMindPage() {
         }
 
         if (nodeId.startsWith("caseprop:")) {
+          if (!canEditMindmap) {
+            qaCaseSetToastWarning("您没有编辑用例的权限");
+            return;
+          }
           const rest = nodeId.slice("caseprop:".length);
           const [caseId, field] = rest.split(":");
           if (!caseId || !field) return;
@@ -789,6 +865,10 @@ export default function TestCasesMindPage() {
         }
 
         if (nodeId.startsWith("stepdesc:") || nodeId.startsWith("stepres:")) {
+          if (!canEditMindmap) {
+            qaCaseSetToastWarning("您没有编辑用例的权限");
+            return;
+          }
           const caseId = getCaseIdFromNodeId(nodeId);
           const idx = getStepIndexFromNodeId(nodeId);
           if (!caseId || idx === null) return;
@@ -814,6 +894,10 @@ export default function TestCasesMindPage() {
     if (repositoryId) params.set("repositoryId", String(repositoryId));
     return `${caseBase}/cases${params.toString() ? `?${params.toString()}` : ""}`;
   }, [caseBase, repositoryId]);
+
+  if (permissionsFetched && !canViewMindmap) {
+    return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+  }
 
   return (
     <>
@@ -965,19 +1049,20 @@ export default function TestCasesMindPage() {
                   {!repositoryId && (
                     <div className="flex h-full items-center justify-center text-secondary">请先选择一个用例库</div>
                   )}
-                  {repositoryId && loadingMind && (
+                  {repositoryId && (loadingMind || !permissionsFetched) && (
                     <div className="flex h-full items-center justify-center text-secondary">加载中...</div>
                   )}
-                  {repositoryId && !loadingMind && mindData && (
+                  {repositoryId && !loadingMind && permissionsFetched && mindData && (
                     <CaseMindmap
+                      key={`${canInteractMindmap ? "edit" : "read"}-${canEditMindmap}-${canManageCaseModules}`}
                       data={mindData}
-                      editable={canEditMindmap}
+                      editable={canInteractMindmap}
                       before={mindBefore}
-                      onOperation={canEditMindmap ? handleMindOperation : undefined}
-                      onContextAction={canEditMindmap ? handleContextAction : undefined}
+                      onOperation={canInteractMindmap ? handleMindOperation : undefined}
+                      onContextAction={canInteractMindmap ? handleContextAction : undefined}
                     />
                   )}
-                  {repositoryId && !loadingMind && !mindData && (
+                  {repositoryId && !loadingMind && permissionsFetched && !mindData && (
                     <div className="flex h-full items-center justify-center text-secondary">暂无数据</div>
                   )}
                 </>

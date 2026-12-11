@@ -12,7 +12,7 @@ import { Menu } from "@headlessui/react";
 // plane imports
 import {
   WORKSPACE_MEMBER_INVITE_PERMISSION_KEY,
-  WORKSPACE_MEMBER_VIEW_PERMISSION_KEY,
+  WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
   WORKSPACE_SETTINGS_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -43,7 +43,7 @@ const SidebarDropdownItem = observer(function SidebarDropdownItem(props: TProps)
     [WORKSPACE_SETTINGS_VIEW_PERMISSION_KEY],
     workspace.slug
   );
-  const canViewWorkspaceMembers = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_VIEW_PERMISSION_KEY], workspace.slug);
+  const canViewWorkspaceMembers = allowWorkspacePermissionKeys(WORKSPACE_MEMBER_READ_PERMISSION_KEYS, workspace.slug);
   const canInviteWorkspaceMembers = allowWorkspacePermissionKeys(
     [WORKSPACE_MEMBER_INVITE_PERMISSION_KEY],
     workspace.slug

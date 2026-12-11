@@ -9,6 +9,7 @@ import { Lock } from "lucide-react";
 import { observer } from "mobx-react";
 import { Link } from "react-router";
 // plane imports
+import { PERMISSION_KEYS } from "@plane/constants";
 import { Button } from "@plane/propel/button";
 // components
 import { TypeIcon } from "@/components/common/type-icon-picker";
@@ -19,8 +20,6 @@ import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { IssueSchemeDetachModal } from "./detach-modal";
 
-const PROJECT_SETTINGS_EDIT_KEY = "project.settings.edit";
-
 type Props = {
   workspaceSlug: string;
   projectId: string;
@@ -28,7 +27,7 @@ type Props = {
 
 /**
  * 跟随研发模式时挂在项目设置「工作项类型 / 状态 / 工作流」三页顶部的说明条（docs/issue-scheme/ 5.2）：
- * 这三页只读，改配置去模板中心的工作项类型库；有项目设置编辑权限的人可以切换为项目自定义（单向）。
+ * 这三页只读，改配置去模板中心的工作项类型库；有项目工作项类型管理权限的人可以切换为项目自定义（单向）。
  * 项目自定义时不渲染。
  */
 export const IssueSchemeFollowBanner = observer(function IssueSchemeFollowBanner({ workspaceSlug, projectId }: Props) {
@@ -40,7 +39,7 @@ export const IssueSchemeFollowBanner = observer(function IssueSchemeFollowBanner
   if (!project || project.issue_scheme_detail?.is_project_owned !== false) return null;
 
   const devMode = project.dev_mode_detail;
-  const canDetach = allowProjectPermissionKeys([PROJECT_SETTINGS_EDIT_KEY], workspaceSlug, projectId);
+  const canDetach = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_ISSUE_TYPE_MANAGE], workspaceSlug, projectId);
 
   return (
     <>

@@ -49,11 +49,11 @@ from plane.utils.product_category import (
 )
 
 # 必须用 * 展开传给 allow_fine_permission：直接传元组会被当成一个 key
-READ_KEYS = (*LIBRARY_READ_KEYS, *CASE_TEMPLATE_READ_KEYS)
-MANAGE_KEYS = (
-    PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE,
-    PermissionKey.WORKSPACE_CASE_TEMPLATE_MANAGE,
+READ_KEYS = (
+    PermissionKey.WORKSPACE_PRODUCT_TEMPLATE_VIEW,
+    PermissionKey.WORKSPACE_PRODUCT_TEMPLATE_MANAGE,
 )
+MANAGE_KEYS = (PermissionKey.WORKSPACE_PRODUCT_TEMPLATE_MANAGE,)
 
 
 MODULE_KINDS = {kind for kind, _ in MODULE_KIND_CHOICES}

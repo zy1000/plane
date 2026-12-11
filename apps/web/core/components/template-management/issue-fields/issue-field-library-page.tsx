@@ -17,7 +17,7 @@ import { IssueFieldLibraryContent } from "./issue-field-library-content";
 
 /**
  * 模板中心「通用字段库」的工作项一侧：工作区级字段库。库字段的定义只在这里改，保存后后端同步到所有绑定它的类型。
- * 读要研发模式 view（页面路由已拦），新建 / 编辑 / 删除要研发模式 manage。
+ * 读要工作项方案 view（页面路由已拦），新建 / 编辑 / 删除要工作项方案 manage。
  */
 export const IssueFieldLibraryPage = observer(function IssueFieldLibraryPage({
   workspaceSlug,
@@ -25,7 +25,7 @@ export const IssueFieldLibraryPage = observer(function IssueFieldLibraryPage({
   workspaceSlug: string;
 }) {
   const { t } = useTranslation();
-  const { canManageDevModes: canManage } = useTemplatePermissions(workspaceSlug);
+  const { canManageIssueSchemes: canManage } = useTemplatePermissions(workspaceSlug);
   const { fields, isLoading, hasLoaded, error, fetchFields, createField, updateField, deleteField } =
     useIssueFieldLibrary(workspaceSlug);
   const libraries = useFieldLibrarySwitch(workspaceSlug, "issue", hasLoaded && !error ? fields.length : undefined);

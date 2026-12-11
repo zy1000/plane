@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from plane.app.permissions import (
     allow_project_member,
+    allow_workspace_member,
     allow_fine_permission,
     PermissionKey,
 )
@@ -42,6 +43,7 @@ from plane.utils.workflow.transition import (
     withdraw_transition_record,
 )
 from plane.utils.issue_scheme import project_visible_type_q
+from plane.utils.visibility import visible_projects_q
 
 SPECIAL_APPROVER_PREFIX = "special:"
 SPECIAL_APPROVER_ID_MAP = {
@@ -565,6 +567,7 @@ class WorkspaceBatchIssueTransitionRecordsAPIView(BaseAPIView):
     Body: { "issue_ids": ["uuid1", "uuid2", ...] }
     """
 
+    @allow_workspace_member
     def post(self, request, slug):
         issue_ids = request.data.get("issue_ids", [])
         if not issue_ids:
@@ -577,6 +580,7 @@ class WorkspaceBatchIssueTransitionRecordsAPIView(BaseAPIView):
                 issue__deleted_at__isnull=True,
                 status=TransitionRecordStatus.PENDING,
             )
+            .filter(visible_projects_q(request.user, slug, "issue__project"))
             .select_related("issue", "from_state", "to_state", "transition")
             .prefetch_related("approval_records__approver")
         )

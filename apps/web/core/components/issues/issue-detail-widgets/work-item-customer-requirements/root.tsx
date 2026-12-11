@@ -23,10 +23,13 @@ type Props = {
   issueServiceType: TIssueServiceType;
 };
 
-/** 改客户需求的关联要客户需求的编辑权限（project.requirement.edit），且工作项本身可编辑 */
+/** 改客户需求的关联要客户需求的编辑权限（project.customer_requirement.edit），且工作项本身可编辑 */
 export const useCanManageWorkItemCustomerRequirements = (workspaceSlug: string, projectId: string, disabled: boolean) => {
   const { allowProjectPermissionKeys } = useUserPermissions();
-  return !disabled && allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_EDIT], workspaceSlug, projectId);
+  return (
+    !disabled &&
+    allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_CUSTOMER_REQUIREMENT_EDIT], workspaceSlug, projectId)
+  );
 };
 
 /**

@@ -231,6 +231,15 @@ export const PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY = "project.requirement
 export const PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY = "project.requirement.edit" as const;
 export const PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY = "project.product.manage" as const;
 
+/** 客户需求权限常量（从研发需求独立拆出） */
+export const PROJECT_CUSTOMER_REQUIREMENT_VIEW_PERMISSION_KEY = "project.customer_requirement.view" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_CREATE_PERMISSION_KEY = "project.customer_requirement.create" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_EDIT_PERMISSION_KEY = "project.customer_requirement.edit" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_DELETE_PERMISSION_KEY = "project.customer_requirement.delete" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_SUBMIT_PERMISSION_KEY = "project.customer_requirement.submit" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE_PERMISSION_KEY =
+  "project.customer_requirement_module.manage" as const;
+
 /** 项目收集页权限常量，与后端 PermissionKey.INTAKE_VIEW 一致 */
 export const PROJECT_INTAKE_VIEW_PERMISSION_KEY = "project.intake.view" as const;
 
@@ -320,7 +329,7 @@ export const PROJECT_RELEASES_COMMENT_CREATE_PERMISSION_KEY = "project.release.v
  * 没有「签批」key —— 能不能签批由「是不是本轮签批人」判定，见后端 act_on_tailoring。
  */
 export const PROJECT_REVIEW_TAILORING_VIEW_PERMISSION_KEY = "project.review_tailoring.view" as const;
-export const PROJECT_REVIEW_TAILORING_MANAGE_PERMISSION_KEY = "project.review_tailoring.edit" as const;
+export const PROJECT_REVIEW_TAILORING_MANAGE_PERMISSION_KEY = "project.review_tailoring.manage" as const;
 /** 读接受任一：只配了维护的角色不该被读挡住，口径同后端 TAILORING_READ_KEYS */
 export const PROJECT_REVIEW_TAILORING_READ_PERMISSION_KEYS = [
   PROJECT_REVIEW_TAILORING_VIEW_PERMISSION_KEY,

@@ -1,7 +1,7 @@
 """用例库模块（产品下给用例库分组的树）的端点。
 
 照产品需求模块（views/requirement/module.py）：树 GET 一次返回树 + 子树累加计数 + 「全部」总数 +
-「未归类」数；新建 / 重命名 / 删除 / 拖拽移动。读要能看用例，写要有新建或编辑用例权限（同用例库本身）。
+「未归类」数；新建 / 重命名 / 删除 / 拖拽移动。读要能看用例，写要有用例库管理权限。
 """
 
 from django.db import IntegrityError, transaction
@@ -14,7 +14,7 @@ from plane.app.serializers.qa.repository_module import (
     CaseRepositoryModuleWriteSerializer,
 )
 from plane.app.views.base import BaseAPIView
-from plane.app.views.qa.case_scope import CASE_CREATE, CASE_EDIT, CASE_VIEW
+from plane.app.views.qa.case_scope import CASE_REPOSITORY_MANAGE, CASE_VIEW
 from plane.app.views.qa.product_scope import allow_product_scope
 from plane.db.models import CaseRepositoryModule, Product
 from plane.utils.case_repository_module import build_repository_module_tree_payload
@@ -24,7 +24,7 @@ NOT_FOUND_MODULE = "用例库模块不存在。"
 #: 同级重排后的序号步长，与 CaseRepositoryModule.sort_order 默认值一致
 SORT_ORDER_STEP = 65535
 
-MODULE_WRITE = (*CASE_CREATE, *CASE_EDIT)
+MODULE_WRITE = CASE_REPOSITORY_MANAGE
 
 
 class CaseRepositoryModuleAPIView(BaseAPIView):

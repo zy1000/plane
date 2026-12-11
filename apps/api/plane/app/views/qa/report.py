@@ -18,7 +18,8 @@ from plane.app.serializers.qa.report import (
     TestReportDetailSerializer,
     build_report_plan_stats,
 )
-from plane.app.views import BaseAPIView, BaseViewSet
+from plane.app.views import ActionOnlyViewSet, BaseAPIView
+from plane.app.views.qa.case_scope import project_scope_error
 from plane.app.views.qa.filters import TestReportFilter
 from plane.app.permissions import allow_fine_permission, PermissionKey
 from plane.app.permissions.base import DEFECT_CATEGORY_NAME
@@ -223,14 +224,24 @@ class TestReportAPIView(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class ReportView(BaseViewSet):
+class ReportView(ActionOnlyViewSet):
     """测试报告子资源：分析与执行明细。"""
 
     pagination_class = CustomPaginator
 
-    def _get_report(self, request, slug):
+    def _get_report_or_error(self, request, slug):
         report_id = request.query_params.get("report_id")
-        project_id = request.query_params.get("project_id")
+        if not report_id:
+            return None, Response(
+                {"error": "report_id is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
+        # 无论装饰器从 query_params 还是 data 取的 project_id，都必须与报告真实归属一致，
+        # 并对报告实际 project_id 再校验一次查看权限，杜绝跨项目 IDOR。
+        project_id = (
+            request.query_params.get("project_id")
+            or request.data.get("project_id")
+            or request.data.get("project")
+        )
         qs = TestReport.objects.filter(
             id=report_id,
             deleted_at__isnull=True,
@@ -238,12 +249,23 @@ class ReportView(BaseViewSet):
         )
         if project_id:
             qs = qs.filter(project_id=project_id)
-        return get_object_or_404(qs)
+        report = get_object_or_404(qs)
+        error = project_scope_error(
+            request,
+            slug,
+            [report.project_id],
+            keys=(PermissionKey.PROJECT_TEST_REPORT_VIEW,),
+        )
+        if error is not None:
+            return None, error
+        return report, None
 
     @action(detail=False, methods=["get"], url_path="analysis")
     @allow_fine_permission(PermissionKey.PROJECT_TEST_REPORT_VIEW)
     def analysis(self, request, slug):
-        report = self._get_report(request, slug)
+        report, error = self._get_report_or_error(request, slug)
+        if error is not None:
+            return error
         stats = build_report_stats_map([report.id]).get(report.id, {})
         plan_count = stats.get("plan_count", 0)
         case_count = stats.get("case_count", 0)
@@ -269,7 +291,9 @@ class ReportView(BaseViewSet):
     @action(detail=False, methods=["get"], url_path="case-list")
     @allow_fine_permission(PermissionKey.PROJECT_TEST_REPORT_VIEW)
     def case_list(self, request, slug):
-        report = self._get_report(request, slug)
+        report, error = self._get_report_or_error(request, slug)
+        if error is not None:
+            return error
         plan_ids = list(report.plans.filter(deleted_at__isnull=True).values_list("id", flat=True))
         query = (
             PlanCase.objects.select_related("case", "plan", "case__module", "assignee")

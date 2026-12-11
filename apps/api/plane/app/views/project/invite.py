@@ -51,6 +51,18 @@ class ProjectInvitationsViewset(BaseViewSet):
         )
 
     @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MEMBER_MANAGE)
     def create(self, request, slug, project_id):
         emails = request.data.get("emails", [])
 

@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from plane.app.permissions import PermissionKey, allow_fine_permission
 from plane.app.views.base import BaseAPIView
 from plane.app.views.qa.case_scope import (
-    CASE_EDIT,
+    CASE_MODULE_MANAGE,
     TEMPLATE_MANAGE,
     as_id_list,
     case_scope_error,
@@ -74,7 +74,7 @@ class CaseModuleBulkAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             repository_ids=as_id_list(repository_id),
             module_ids=as_id_list(parent_id),
@@ -143,7 +143,10 @@ class ReviewModuleBulkAPIView(BaseAPIView):
 class ReportModuleBulkAPIView(BaseAPIView):
     model = ReportModule
 
-    @allow_fine_permission(PermissionKey.PROJECT_TEST_REPORT_CREATE)
+    @allow_fine_permission(
+        PermissionKey.PROJECT_TEST_REPORT_CREATE,
+        PermissionKey.PROJECT_TEST_REPORT_EDIT,
+    )
     def post(self, request, slug, project_id):
         if not Project.objects.filter(id=project_id, workspace__slug=slug).exists():
             return Response({"error": "项目不存在。"}, status=status.HTTP_404_NOT_FOUND)

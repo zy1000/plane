@@ -14,7 +14,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module import
-from plane.app.permissions import allow_workspace_member, allow_project_member
+from plane.app.permissions import allow_real_project_member, allow_workspace_member
 from plane.app.serializers import ProjectLiteSerializer, WorkspaceLiteSerializer
 from plane.db.models import Project, Workspace
 from plane.license.utils.instance_value import get_configuration_value
@@ -146,7 +146,7 @@ def get_llm_response(task, prompt, api_key: str, model: str, provider: str) -> T
 
 
 class GPTIntegrationEndpoint(BaseAPIView):
-    @allow_project_member
+    @allow_real_project_member
     def post(self, request, slug, project_id):
         api_key, model, provider = get_llm_config()
 

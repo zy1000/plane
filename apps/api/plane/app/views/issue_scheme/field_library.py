@@ -15,7 +15,7 @@ from plane.app.views.base import BaseViewSet
 from plane.db.models import IssueFieldDefinition, IssueScheme, TypeExtraField, Workspace
 
 #: 读工作项方案（类型库、字段库）：查看或维护任一即可
-DEV_MODE_READ_KEYS = (PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW, PermissionKey.WORKSPACE_ISSUE_SCHEME_MANAGE)
+ISSUE_SCHEME_READ_KEYS = (PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW, PermissionKey.WORKSPACE_ISSUE_SCHEME_MANAGE)
 
 #: 删除仍被类型绑定的库字段
 ISSUE_FIELD_IN_USE = "ISSUE_FIELD_IN_USE"
@@ -73,11 +73,11 @@ class IssueFieldDefinitionViewSet(BaseViewSet):
             )
         return data
 
-    @allow_fine_permission(*DEV_MODE_READ_KEYS, level="WORKSPACE")
+    @allow_fine_permission(*ISSUE_SCHEME_READ_KEYS, level="WORKSPACE")
     def list(self, request, slug):
         return Response(self._with_usage(self.get_queryset()), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*DEV_MODE_READ_KEYS, level="WORKSPACE")
+    @allow_fine_permission(*ISSUE_SCHEME_READ_KEYS, level="WORKSPACE")
     def retrieve(self, request, slug, pk):
         definition = self.get_queryset().filter(pk=pk).first()
         if definition is None:

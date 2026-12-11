@@ -9,7 +9,7 @@ from rest_framework import status
 # Module imports
 from .. import BaseViewSet
 from plane.app.serializers import IssueSubscriberSerializer, ProjectMemberLiteSerializer
-from plane.app.permissions import ProjectEntityPermission, ProjectLitePermission
+from plane.app.permissions import ProjectEntityPermission, ProjectLitePermission, allow_real_project_member
 from plane.db.models import IssueSubscriber, ProjectMember
 from plane.utils.visibility import visible_projects_q
 
@@ -56,6 +56,11 @@ class IssueSubscriberViewSet(BaseViewSet):
         serializer = ProjectMemberLiteSerializer(members, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @allow_real_project_member
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @allow_real_project_member
     def destroy(self, request, slug, project_id, issue_id, subscriber_id):
         issue_subscriber = IssueSubscriber.objects.get(
             project=project_id,

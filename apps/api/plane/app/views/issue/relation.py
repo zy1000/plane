@@ -17,7 +17,12 @@ from rest_framework import status
 # Module imports
 from .. import BaseViewSet
 from plane.app.serializers import IssueRelationSerializer, RelatedIssueSerializer
-from plane.app.permissions import ProjectEntityPermission, allow_fine_permission, PermissionKey
+from plane.app.permissions import (
+    PermissionKey,
+    ProjectEntityPermission,
+    allow_fine_permission,
+    has_project_issue_permission,
+)
 from plane.db.models import (
     Project,
     IssueRelation,
@@ -184,8 +189,25 @@ class IssueRelationViewSet(BaseViewSet):
 
         return Response(response_data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
+    def _check_issue_edit(self, request, slug, project_id, issue_id):
+        issue = (
+            Issue.issue_objects.filter(pk=issue_id, workspace__slug=slug, project_id=project_id)
+            .only("id", "type_id")
+            .first()
+        )
+        if issue is None:
+            return Response({"error": "Issue not found."}, status=status.HTTP_404_NOT_FOUND)
+        assignee_ids = list(issue.assignees.values_list("id", flat=True))
+        if not has_project_issue_permission(
+            request.user, slug, str(project_id), "edit", issue.type_id, assignee_ids
+        ):
+            return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+        return None
+
     def create(self, request, slug, project_id, issue_id):
+        denied = self._check_issue_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         relation_type = request.data.get("relation_type", None)
         if relation_type is None:
             return Response(
@@ -238,8 +260,10 @@ class IssueRelationViewSet(BaseViewSet):
                 status=status.HTTP_201_CREATED,
             )
 
-    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_EDIT, PermissionKey.PROJECT_DEFECT_EDIT)
     def remove_relation(self, request, slug, project_id, issue_id):
+        denied = self._check_issue_edit(request, slug, project_id, issue_id)
+        if denied:
+            return denied
         related_issue = request.data.get("related_issue", None)
 
         issue_relations = IssueRelation.objects.filter(

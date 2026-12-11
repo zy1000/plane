@@ -23,8 +23,8 @@ export const useFieldLibrarySwitch = (
   activeKey: TFieldLibraryKey,
   activeCount: number | undefined
 ): TFieldLibrarySwitchItem[] => {
-  const { canViewDevModes, canViewRequirementTypes } = useTemplatePermissions(workspaceSlug);
-  const showIssue = activeKey === "issue" || canViewDevModes;
+  const { canViewIssueSchemes, canViewRequirementTypes } = useTemplatePermissions(workspaceSlug);
+  const showIssue = activeKey === "issue" || canViewIssueSchemes;
   const showRequirement = activeKey === "requirement" || canViewRequirementTypes;
   const issueLibrary = useIssueFieldLibrary(activeKey !== "issue" && showIssue ? workspaceSlug : undefined);
   const requirementLibrary = useRequirementFieldLibrary(

@@ -21,7 +21,12 @@ from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import (
+    PermissionKey,
+    allow_fine_permission,
+    allow_project_member,
+    resolve_project_grant,
+)
 from plane.app.serializers.requirement import (
     RequirementCreateSerializer,
     RequirementFilterSerializer,
@@ -244,8 +249,37 @@ class ProjectRequirementViewSet(BaseViewSet):
 
     # --- 读 -------------------------------------------------------------
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_project_member
     def list(self, request, slug, project_id):
+        allowed_keys = {
+            PermissionKey.PROJECT_REQUIREMENT_VIEW.value,
+            PermissionKey.PROJECT_REQUIREMENT_EDIT.value,
+        }
+        if request.query_params.get("exclude_cycle_id"):
+            allowed_keys.add(PermissionKey.PROJECT_CYCLE_EDIT.value)
+        if request.query_params.get("exclude_release_id"):
+            allowed_keys.add(PermissionKey.PROJECT_RELEASE_EDIT.value)
+        if request.query_params.get("exclude_issue_id"):
+            allowed_keys.update({
+                PermissionKey.PROJECT_ISSUE_EDIT.value,
+                PermissionKey.PROJECT_DEFECT_EDIT.value,
+            })
+        if request.query_params.get("exclude_customer_requirement_id"):
+            allowed_keys.add(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value)
+        if request.query_params.get("exclude_closed") in ("true", "1"):
+            allowed_keys.update({
+                PermissionKey.PROJECT_CYCLE_EDIT.value,
+                PermissionKey.PROJECT_RELEASE_EDIT.value,
+                PermissionKey.PROJECT_ISSUE_CREATE.value,
+                PermissionKey.PROJECT_ISSUE_EDIT.value,
+                PermissionKey.PROJECT_DEFECT_CREATE.value,
+                PermissionKey.PROJECT_DEFECT_EDIT.value,
+                PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE.value,
+                PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value,
+            })
+        grant = resolve_project_grant(request.user, slug, str(project_id))
+        if not (grant.keys & allowed_keys):
+            return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
         _, specs, by_requirement_type = self._requirement_type_specs(project_id)
         queryset = linked_requirements_queryset(slug=slug, project_id=project_id)
         # 审批态是派生列，必须先 annotate 才能用 Q 过滤
@@ -388,7 +422,7 @@ class ProjectRequirementViewSet(BaseViewSet):
             max_per_page=MAX_PER_PAGE,
         )
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_project_member
     def configuration(self, request, slug, project_id):
         """网格渲染自定义列所需的需求类型与字段。
 
@@ -483,14 +517,17 @@ class ProjectRequirementViewSet(BaseViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_CREATE)
     def create_requirement(self, request, slug, project_id):
         """在项目里提研发需求：建在所选产品下，再把产品、需求一并关联进本项目。
 
         建行与产品侧 RequirementViewSet.create 同一条路径（RequirementCreateSerializer
         + layer.insert，产品行写锁取号），三件事在一个事务里，不会留下「需求建了、
-        没进项目」的半截数据。暂不校验产品侧的建需求权限，能看到本页的人都能提。
+        没进项目」的半截数据。若所选产品尚未关联本项目，额外要求 project.product.manage。
         """
+        from plane.app.permissions.base import resolve_project_grant
+        from plane.db.models import ProductProject
+
         product_id = request.data.get("product_id")
         if not product_id:
             return Response(
@@ -498,6 +535,16 @@ class ProjectRequirementViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         project = Project.objects.get(pk=project_id, workspace__slug=slug)
+        already_linked = ProductProject.objects.filter(
+            project_id=project_id, product_id=product_id, deleted_at__isnull=True
+        ).exists()
+        if not already_linked and not resolve_project_grant(request.user, slug, str(project_id), project=project).allows(
+            PermissionKey.PROJECT_PRODUCT_MANAGE
+        ):
+            return Response(
+                {"error": "所选产品尚未关联到本项目，需要「管理研发产品」权限才能自动关联。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         try:
             with transaction.atomic():
@@ -636,7 +683,7 @@ class ProjectRequirementViewSet(BaseViewSet):
 
     # --- 写：提变更单 ----------------------------------------------------
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_fine_permission(PermissionKey.PROJECT_CHANGE_REQUEST_CREATE)
     def submit_change(self, request, slug, project_id, requirement_id):
         """项目侧发起变更单。
 
@@ -726,22 +773,22 @@ class RequirementProjectsViewSet(BaseViewSet):
 
         projects = request.data.get("projects", [])
         removed_projects = request.data.get("removed_projects", [])
+        from plane.app.permissions.base import resolve_project_grant
 
         if projects:
-            # 目标项目必须已经关联了这个产品 —— 与项目侧关联走的是同一条规则，
-            # 换个方向进来不该松一格
-            allowed = set(
-                str(item)
-                for item in Project.objects.filter(
+            # 目标项目必须已经关联了这个产品，且当前用户在每个目标项目都持有 PROJECT_REQUIREMENT_EDIT
+            candidate_projects = list(
+                Project.objects.filter(
                     id__in=[str(project) for project in projects],
                     workspace__slug=slug,
                     # 归档项目不再收需求，与 annotate_project_ids 的排除条件对齐
                     archived_at__isnull=True,
                     project_productproject__product_id=product.id,
                     project_productproject__deleted_at__isnull=True,
-                ).values_list("id", flat=True)
+                ).select_related("workspace")
             )
-            rejected = [str(item) for item in projects if str(item) not in allowed]
+            linked_ids = {str(p.id) for p in candidate_projects}
+            rejected = [str(item) for item in projects if str(item) not in linked_ids]
             if rejected:
                 return Response(
                     {
@@ -751,6 +798,19 @@ class RequirementProjectsViewSet(BaseViewSet):
                     },
                     status=status.HTTP_409_CONFLICT,
                 )
+            forbidden = [
+                str(p.id)
+                for p in candidate_projects
+                if not resolve_project_grant(request.user, slug, str(p.id), project=p).allows(
+                    PermissionKey.PROJECT_REQUIREMENT_EDIT
+                )
+            ]
+            if forbidden:
+                return Response(
+                    {"error": "您没有修改目标项目关联需求的权限。", "project_ids": forbidden},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            allowed = linked_ids
 
             with transaction.atomic():
                 RequirementProject.objects.bulk_create(
@@ -773,6 +833,19 @@ class RequirementProjectsViewSet(BaseViewSet):
 
         if removed_projects:
             removed_ids = [str(project) for project in removed_projects]
+            target_projects = {
+                str(p.id): p
+                for p in Project.objects.filter(id__in=removed_ids, workspace__slug=slug).select_related("workspace")
+            }
+            for pid in removed_ids:
+                target_project = target_projects.get(pid)
+                if target_project is None or not resolve_project_grant(
+                    request.user, slug, pid, project=target_project
+                ).allows(PermissionKey.PROJECT_REQUIREMENT_EDIT):
+                    return Response(
+                        {"error": "您没有从目标项目解除需求关联的权限。", "project_ids": [pid]},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
             # 与项目侧 destroy 同一条规则：项目关联退出时，子事实一并软删
             RequirementCycle.objects.filter(
                 requirement_id=requirement.id, project_id__in=removed_ids

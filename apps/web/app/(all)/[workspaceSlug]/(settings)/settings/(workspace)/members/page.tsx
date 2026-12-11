@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
 // types
-import { WORKSPACE_MEMBER_INVITE_PERMISSION_KEY, WORKSPACE_MEMBER_VIEW_PERMISSION_KEY } from "@plane/constants";
+import { WORKSPACE_MEMBER_INVITE_PERMISSION_KEY, WORKSPACE_MEMBER_READ_PERMISSION_KEYS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -45,7 +45,7 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
   const { t } = useTranslation();
 
   // derived values
-  const canViewMembers = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_VIEW_PERMISSION_KEY], workspaceSlug);
+  const canViewMembers = allowWorkspacePermissionKeys(WORKSPACE_MEMBER_READ_PERMISSION_KEYS, workspaceSlug);
   const canInviteMembers = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_INVITE_PERMISSION_KEY], workspaceSlug);
   const resultIds = searchQuery
     ? getSearchedWorkspaceMemberIds(searchQuery)

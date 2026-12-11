@@ -49,7 +49,7 @@ const toastSetError = (error: unknown) => {
  */
 export const DevModeIssueTypesPanel = observer(function DevModeIssueTypesPanel() {
   const { workspaceSlug, devModeId, devMode, scopeKey, patchDevMode } = useDevModeDetailContext();
-  const { canManageDevModes: canEdit } = useTemplatePermissions(workspaceSlug);
+  const { canManageDevModes: canEdit, canViewIssueSchemes } = useTemplatePermissions(workspaceSlug);
   const { rows, error, setIssueTypes, createIssueType } = useDevModeIssueTypes(workspaceSlug, devModeId, (count) =>
     patchDevMode({ issue_type_count: count })
   );
@@ -61,7 +61,7 @@ export const DevModeIssueTypesPanel = observer(function DevModeIssueTypesPanel()
   const [isUnlinkSubmitting, setIsUnlinkSubmitting] = useState(false);
 
   const sorting = sortDraft !== null;
-  const showActions = !sorting;
+  const showActions = !sorting && (canViewIssueSchemes || canEdit);
   const devModeName = devMode?.name ?? "";
 
   const handleLinkSubmit = async (issueTypeIds: string[]) => {
@@ -123,7 +123,9 @@ export const DevModeIssueTypesPanel = observer(function DevModeIssueTypesPanel()
     "grid items-center gap-x-4 px-5",
     sorting
       ? "grid-cols-[20px_minmax(220px,2fr)_90px_90px_90px_120px]"
-      : "grid-cols-[minmax(220px,2fr)_90px_90px_90px_120px_160px]"
+      : showActions
+        ? "grid-cols-[minmax(220px,2fr)_90px_90px_90px_120px_160px]"
+        : "grid-cols-[minmax(220px,2fr)_90px_90px_90px_120px]"
   );
 
   const renderRow = (row: TDevModeIssueType) => (
@@ -156,12 +158,14 @@ export const DevModeIssueTypesPanel = observer(function DevModeIssueTypesPanel()
       <span className="text-14 tabular-nums text-secondary">{formatCount(row.issue_count)}</span>
       {showActions && (
         <span className="flex justify-end gap-1">
-          <Link
-            to={issueTypeLibraryPath(workspaceSlug, { typeId: row.issue_type_id })}
-            className="inline-flex h-7 items-center rounded-md px-1.5 text-13 whitespace-nowrap text-accent-primary hover:underline"
-          >
-            去类型库
-          </Link>
+          {canViewIssueSchemes && (
+            <Link
+              to={issueTypeLibraryPath(workspaceSlug, { typeId: row.issue_type_id })}
+              className="inline-flex h-7 items-center rounded-md px-1.5 text-13 whitespace-nowrap text-accent-primary hover:underline"
+            >
+              去类型库
+            </Link>
+          )}
           {canEdit && (
             <button
               type="button"

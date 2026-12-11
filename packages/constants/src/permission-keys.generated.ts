@@ -11,16 +11,19 @@ export const PERMISSION_KEYS = {
   WORKSPACE_DEPARTMENT_MANAGE: "workspace.department.manage",
   WORKSPACE_TEAM_VIEW: "workspace.team.view",
   WORKSPACE_TEAM_MANAGE: "workspace.team.manage",
+  WORKSPACE_JOB_ROLE_VIEW: "workspace.job_role.view",
+  WORKSPACE_JOB_ROLE_MANAGE: "workspace.job_role.manage",
   WORKSPACE_PERMISSION_GROUP_VIEW: "workspace.permission_group.view",
   WORKSPACE_PERMISSION_GROUP_MANAGE: "workspace.permission_group.manage",
   WORKSPACE_PROJECT_CREATE: "workspace.project.create",
-  WORKSPACE_PRODUCT_VIEW: "workspace.product.view",
   WORKSPACE_PRODUCT_CREATE: "workspace.product.create",
   WORKSPACE_PRODUCT_EDIT: "workspace.product.edit",
   WORKSPACE_PRODUCT_DELETE: "workspace.product.delete",
   WORKSPACE_PRODUCT_SET_CREATE: "workspace.product_set.create",
   WORKSPACE_PRODUCT_SET_EDIT: "workspace.product_set.edit",
   WORKSPACE_PRODUCT_SET_DELETE: "workspace.product_set.delete",
+  WORKSPACE_PRODUCT_TEMPLATE_VIEW: "workspace.product_template.view",
+  WORKSPACE_PRODUCT_TEMPLATE_MANAGE: "workspace.product_template.manage",
   WORKSPACE_REQUIREMENT_LIBRARY_VIEW: "workspace.requirement_library.view",
   WORKSPACE_REQUIREMENT_LIBRARY_MANAGE: "workspace.requirement_library.manage",
   WORKSPACE_CASE_TEMPLATE_VIEW: "workspace.case_template.view",
@@ -58,26 +61,29 @@ export const PERMISSION_KEYS = {
   PROJECT_ISSUE_EDIT: "project.issue.edit",
   PROJECT_ISSUE_DELETE: "project.issue.delete",
   PROJECT_ISSUE_ARCHIVE: "project.issue.archive",
-  PROJECT_ISSUE_IMPORT: "project.issue.import",
   PROJECT_ISSUE_EXPORT: "project.issue.export",
   PROJECT_DEFECT_VIEW: "project.defect.view",
   PROJECT_DEFECT_CREATE: "project.defect.create",
   PROJECT_DEFECT_EDIT: "project.defect.edit",
   PROJECT_DEFECT_DELETE: "project.defect.delete",
+  PROJECT_DEFECT_ARCHIVE: "project.defect.archive",
+  PROJECT_DEFECT_EXPORT: "project.defect.export",
   PROJECT_INTAKE_VIEW: "project.intake.view",
   PROJECT_INTAKE_MANAGE: "project.intake.manage",
   PROJECT_REQUIREMENT_VIEW: "project.requirement.view",
   PROJECT_REQUIREMENT_CREATE: "project.requirement.create",
   PROJECT_REQUIREMENT_EDIT: "project.requirement.edit",
   PROJECT_REQUIREMENT_DELETE: "project.requirement.delete",
-  PROJECT_REQUIREMENT_SUBMIT: "project.requirement.submit",
-  PROJECT_REQUIREMENT_REVIEW: "project.requirement.review",
-  PROJECT_REQUIREMENT_IMPORT: "project.requirement.import",
   PROJECT_REQUIREMENT_EXPORT: "project.requirement.export",
   PROJECT_REQUIREMENT_MODULE_MANAGE: "project.requirement_module.manage",
   PROJECT_REQUIREMENT_BASELINE_MANAGE: "project.requirement_baseline.manage",
   PROJECT_CHANGE_REQUEST_CREATE: "project.change_request.create",
-  PROJECT_CHANGE_REQUEST_APPROVE: "project.change_request.approve",
+  PROJECT_CUSTOMER_REQUIREMENT_VIEW: "project.customer_requirement.view",
+  PROJECT_CUSTOMER_REQUIREMENT_CREATE: "project.customer_requirement.create",
+  PROJECT_CUSTOMER_REQUIREMENT_EDIT: "project.customer_requirement.edit",
+  PROJECT_CUSTOMER_REQUIREMENT_DELETE: "project.customer_requirement.delete",
+  PROJECT_CUSTOMER_REQUIREMENT_SUBMIT: "project.customer_requirement.submit",
+  PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE: "project.customer_requirement_module.manage",
   PROJECT_CYCLE_VIEW: "project.cycle.view",
   PROJECT_CYCLE_CREATE: "project.cycle.create",
   PROJECT_CYCLE_EDIT: "project.cycle.edit",
@@ -96,13 +102,9 @@ export const PERMISSION_KEYS = {
   PROJECT_STAGE_VIEW: "project.stage.view",
   PROJECT_STAGE_MANAGE: "project.stage.manage",
   PROJECT_REVIEW_TAILORING_VIEW: "project.review_tailoring.view",
-  PROJECT_REVIEW_TAILORING_CREATE: "project.review_tailoring.create",
-  PROJECT_REVIEW_TAILORING_EDIT: "project.review_tailoring.edit",
-  PROJECT_REVIEW_TAILORING_DELETE: "project.review_tailoring.delete",
-  PROJECT_REVIEW_TAILORING_SUBMIT: "project.review_tailoring.submit",
+  PROJECT_REVIEW_TAILORING_MANAGE: "project.review_tailoring.manage",
   PROJECT_STAGE_REVIEW_VIEW: "project.stage_review.view",
   PROJECT_STAGE_REVIEW_EDIT: "project.stage_review.edit",
-  PROJECT_STAGE_REVIEW_EXPORT: "project.stage_review.export",
   PROJECT_RISK_VIEW: "project.risk.view",
   PROJECT_RISK_CREATE: "project.risk.create",
   PROJECT_RISK_EDIT: "project.risk.edit",
@@ -111,7 +113,6 @@ export const PERMISSION_KEYS = {
   PROJECT_TEST_PLAN_CREATE: "project.test_plan.create",
   PROJECT_TEST_PLAN_EDIT: "project.test_plan.edit",
   PROJECT_TEST_PLAN_DELETE: "project.test_plan.delete",
-  PROJECT_TEST_PLAN_EXECUTE: "project.test_plan.execute",
   PROJECT_TEST_REPORT_VIEW: "project.test_report.view",
   PROJECT_TEST_REPORT_CREATE: "project.test_report.create",
   PROJECT_TEST_REPORT_EDIT: "project.test_report.edit",
@@ -120,8 +121,9 @@ export const PERMISSION_KEYS = {
   PROJECT_TEST_CASE_CREATE: "project.test_case.create",
   PROJECT_TEST_CASE_EDIT: "project.test_case.edit",
   PROJECT_TEST_CASE_DELETE: "project.test_case.delete",
-  PROJECT_TEST_CASE_IMPORT: "project.test_case.import",
   PROJECT_TEST_CASE_EXPORT: "project.test_case.export",
+  PROJECT_TEST_CASE_REPOSITORY_MANAGE: "project.test_case_repository.manage",
+  PROJECT_TEST_CASE_MODULE_MANAGE: "project.test_case_module.manage",
   PROJECT_CASE_REVIEW_VIEW: "project.case_review.view",
   PROJECT_CASE_REVIEW_CREATE: "project.case_review.create",
   PROJECT_CASE_REVIEW_EDIT: "project.case_review.edit",
@@ -195,22 +197,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
     {
       "action": "submit",
       "label": "提交"
-    },
-    {
-      "action": "review",
-      "label": "评审"
-    },
-    {
-      "action": "approve",
-      "label": "审批"
-    },
-    {
-      "action": "execute",
-      "label": "执行"
-    },
-    {
-      "action": "import",
-      "label": "导入"
     },
     {
       "action": "export",
@@ -297,6 +283,24 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
           ]
         },
         {
+          "key": "workspace.job_role",
+          "label": "岗位角色",
+          "actions": [
+            {
+              "key": "workspace.job_role.view",
+              "action": "view",
+              "label": "查看",
+              "type_limitable": false
+            },
+            {
+              "key": "workspace.job_role.manage",
+              "action": "manage",
+              "label": "管理",
+              "type_limitable": false
+            }
+          ]
+        },
+        {
           "key": "workspace.permission_group",
           "label": "权限组",
           "actions": [
@@ -336,12 +340,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
           "key": "workspace.product",
           "label": "产品",
           "actions": [
-            {
-              "key": "workspace.product.view",
-              "action": "view",
-              "label": "查看",
-              "type_limitable": false
-            },
             {
               "key": "workspace.product.create",
               "action": "create",
@@ -392,6 +390,24 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
       "scope": "workspace",
       "label": "模板",
       "modules": [
+        {
+          "key": "workspace.product_template",
+          "label": "产品模板",
+          "actions": [
+            {
+              "key": "workspace.product_template.view",
+              "action": "view",
+              "label": "查看",
+              "type_limitable": false
+            },
+            {
+              "key": "workspace.product_template.manage",
+              "action": "manage",
+              "label": "管理",
+              "type_limitable": false
+            }
+          ]
+        },
         {
           "key": "workspace.requirement_library",
           "label": "需求标准库",
@@ -763,12 +779,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "type_limitable": false
             },
             {
-              "key": "project.issue.import",
-              "action": "import",
-              "label": "导入",
-              "type_limitable": false
-            },
-            {
               "key": "project.issue.export",
               "action": "export",
               "label": "导出",
@@ -803,6 +813,18 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "action": "delete",
               "label": "删除",
               "type_limitable": true
+            },
+            {
+              "key": "project.defect.archive",
+              "action": "archive",
+              "label": "归档",
+              "type_limitable": false
+            },
+            {
+              "key": "project.defect.export",
+              "action": "export",
+              "label": "导出",
+              "type_limitable": false
             }
           ]
         },
@@ -859,24 +881,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "type_limitable": false
             },
             {
-              "key": "project.requirement.submit",
-              "action": "submit",
-              "label": "提交评审",
-              "type_limitable": false
-            },
-            {
-              "key": "project.requirement.review",
-              "action": "review",
-              "label": "评审",
-              "type_limitable": false
-            },
-            {
-              "key": "project.requirement.import",
-              "action": "import",
-              "label": "导入",
-              "type_limitable": false
-            },
-            {
               "key": "project.requirement.export",
               "action": "export",
               "label": "导出",
@@ -917,11 +921,53 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "action": "create",
               "label": "发起",
               "type_limitable": false
+            }
+          ]
+        },
+        {
+          "key": "project.customer_requirement",
+          "label": "客户需求",
+          "actions": [
+            {
+              "key": "project.customer_requirement.view",
+              "action": "view",
+              "label": "查看",
+              "type_limitable": false
             },
             {
-              "key": "project.change_request.approve",
-              "action": "approve",
-              "label": "审批",
+              "key": "project.customer_requirement.create",
+              "action": "create",
+              "label": "新建",
+              "type_limitable": false
+            },
+            {
+              "key": "project.customer_requirement.edit",
+              "action": "edit",
+              "label": "编辑",
+              "type_limitable": false
+            },
+            {
+              "key": "project.customer_requirement.delete",
+              "action": "delete",
+              "label": "删除",
+              "type_limitable": false
+            },
+            {
+              "key": "project.customer_requirement.submit",
+              "action": "submit",
+              "label": "提交评审",
+              "type_limitable": false
+            }
+          ]
+        },
+        {
+          "key": "project.customer_requirement_module",
+          "label": "客户需求模块",
+          "actions": [
+            {
+              "key": "project.customer_requirement_module.manage",
+              "action": "manage",
+              "label": "管理",
               "type_limitable": false
             }
           ]
@@ -1075,27 +1121,9 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "type_limitable": false
             },
             {
-              "key": "project.review_tailoring.create",
-              "action": "create",
-              "label": "新建",
-              "type_limitable": false
-            },
-            {
-              "key": "project.review_tailoring.edit",
-              "action": "edit",
-              "label": "编辑",
-              "type_limitable": false
-            },
-            {
-              "key": "project.review_tailoring.delete",
-              "action": "delete",
-              "label": "删除",
-              "type_limitable": false
-            },
-            {
-              "key": "project.review_tailoring.submit",
-              "action": "submit",
-              "label": "提交签批",
+              "key": "project.review_tailoring.manage",
+              "action": "manage",
+              "label": "管理",
               "type_limitable": false
             }
           ]
@@ -1114,12 +1142,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "key": "project.stage_review.edit",
               "action": "edit",
               "label": "编辑",
-              "type_limitable": false
-            },
-            {
-              "key": "project.stage_review.export",
-              "action": "export",
-              "label": "导出",
               "type_limitable": false
             }
           ]
@@ -1193,12 +1215,6 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "action": "delete",
               "label": "删除",
               "type_limitable": false
-            },
-            {
-              "key": "project.test_plan.execute",
-              "action": "execute",
-              "label": "执行",
-              "type_limitable": false
             }
           ]
         },
@@ -1261,15 +1277,33 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "type_limitable": false
             },
             {
-              "key": "project.test_case.import",
-              "action": "import",
-              "label": "导入",
-              "type_limitable": false
-            },
-            {
               "key": "project.test_case.export",
               "action": "export",
               "label": "导出",
+              "type_limitable": false
+            }
+          ]
+        },
+        {
+          "key": "project.test_case_repository",
+          "label": "用例库",
+          "actions": [
+            {
+              "key": "project.test_case_repository.manage",
+              "action": "manage",
+              "label": "管理",
+              "type_limitable": false
+            }
+          ]
+        },
+        {
+          "key": "project.test_case_module",
+          "label": "用例模块",
+          "actions": [
+            {
+              "key": "project.test_case_module.manage",
+              "action": "manage",
+              "label": "管理",
               "type_limitable": false
             }
           ]

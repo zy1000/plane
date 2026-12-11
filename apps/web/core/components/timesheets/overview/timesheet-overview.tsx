@@ -3,9 +3,11 @@ import { Calendar, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
 import { observer } from "mobx-react";
 import { DatePicker } from "antd";
 import dayjs from "dayjs";
+import { PERMISSION_KEYS } from "@plane/constants";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { useProject } from "@/hooks/store/use-project";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useTimesheetOverview, type TOverviewMode } from "@/hooks/store/use-timesheet-overview";
 import { OverviewKpiCards } from "./overview-kpi-cards";
 import { OverviewDailyBarChart } from "./overview-daily-bar-chart";
@@ -63,6 +65,11 @@ function OverviewSkeleton() {
 
 export const TimesheetOverview = observer(function TimesheetOverview({ workspaceSlug, memberId }: Props) {
   const { fetchProjects } = useProject();
+  const { allowWorkspacePermissionKeys } = useUserPermissions();
+  const canViewAllTimesheets = allowWorkspacePermissionKeys(
+    [PERMISSION_KEYS.WORKSPACE_TIMESHEET_VIEW_ALL, PERMISSION_KEYS.WORKSPACE_TIMESHEET_MANAGE],
+    workspaceSlug
+  );
   const [selectedMemberId, setSelectedMemberId] = useState<string | undefined>(memberId);
   const userTouchedRef = useRef(false);
 
@@ -71,10 +78,12 @@ export const TimesheetOverview = observer(function TimesheetOverview({ workspace
   }, [workspaceSlug, fetchProjects]);
 
   useEffect(() => {
-    if (!userTouchedRef.current && memberId) {
+    if ((!userTouchedRef.current || !canViewAllTimesheets) && memberId) {
       setSelectedMemberId(memberId);
     }
-  }, [memberId]);
+  }, [memberId, canViewAllTimesheets]);
+
+  const effectiveMemberId = canViewAllTimesheets ? selectedMemberId : memberId;
 
   const {
     mode,
@@ -99,7 +108,7 @@ export const TimesheetOverview = observer(function TimesheetOverview({ workspace
     goToWeek,
     goToPrevMonth,
     goToNextMonth,
-  } = useTimesheetOverview({ workspaceSlug, memberId: selectedMemberId });
+  } = useTimesheetOverview({ workspaceSlug, memberId: effectiveMemberId });
 
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -145,14 +154,16 @@ export const TimesheetOverview = observer(function TimesheetOverview({ workspace
             <h1 className="text-lg font-semibold text-primary">工时概览</h1>
           </div>
           <div className="flex items-center gap-3">
-            <OverviewMemberSelect
-              workspaceSlug={workspaceSlug}
-              value={selectedMemberId}
-              onChange={(nextMemberId) => {
-                userTouchedRef.current = true;
-                setSelectedMemberId(nextMemberId);
-              }}
-            />
+            {canViewAllTimesheets && (
+              <OverviewMemberSelect
+                workspaceSlug={workspaceSlug}
+                value={selectedMemberId}
+                onChange={(nextMemberId) => {
+                  userTouchedRef.current = true;
+                  setSelectedMemberId(nextMemberId);
+                }}
+              />
+            )}
             {!isCurrentPeriod && (
               <button
                 onClick={handleCurrentPeriod}

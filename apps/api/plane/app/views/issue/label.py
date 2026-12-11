@@ -15,7 +15,7 @@ from rest_framework import status
 # Module imports
 from .. import BaseViewSet, BaseAPIView
 from plane.app.serializers import LabelSerializer
-from plane.app.permissions import allow_project_member, ProjectBasePermission, allow_fine_permission, PermissionKey
+from plane.app.permissions import allow_project_member, allow_fine_permission, PermissionKey
 from plane.db.models import Project, Label
 from plane.utils.cache import invalidate_cache
 from plane.utils.visibility import visible_projects_q
@@ -24,7 +24,6 @@ from plane.utils.visibility import visible_projects_q
 class LabelViewSet(BaseViewSet):
     serializer_class = LabelSerializer
     model = Label
-    permission_classes = [ProjectBasePermission]
 
     def get_queryset(self):
         return self.filter_queryset(
@@ -44,6 +43,10 @@ class LabelViewSet(BaseViewSet):
     @allow_project_member
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
+
+    @allow_project_member
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     @invalidate_cache(path="/api/workspaces/:slug/labels/", url_params=True, user=False, multiple=True)
     @allow_fine_permission(PermissionKey.PROJECT_LABEL_MANAGE)

@@ -461,6 +461,14 @@ class IntakeIssueDetailAPIEndpoint(BaseAPIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
             issue.delete()
+        elif (
+            PermissionKey.PROJECT_INTAKE_MANAGE.value
+            not in resolve_project_grant(request.user, slug, str(project_id)).keys
+        ):
+            return Response(
+                {"error": "您没有所需的项目权限。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         intake_issue.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

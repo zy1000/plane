@@ -8,6 +8,13 @@ import { PageHead } from "@/components/core/page-title";
 import { Col, Dropdown, Modal, Pagination, Row, Tag } from "antd";
 import { ShareAltOutlined } from "@ant-design/icons";
 import { Copy, FolderInput, FolderLock, FolderPlus, ListPlus, Lock, PackageCheck, Pencil, Trash2, Users } from "lucide-react";
+import {
+  PRODUCT_TEST_CASE_CREATE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_DELETE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_EXPORT_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_MODULE_MANAGE_PERMISSION_KEY,
+} from "@plane/constants";
 import { Button } from "@plane/propel/button";
 import type { TProductSet } from "@plane/types";
 import {
@@ -37,6 +44,7 @@ import { CasesSearchInput } from "./cases-search";
 import { CaseModuleService } from "@/services/qa";
 import UpdateModal from "./update-modal";
 import { useQueryParams } from "@/hooks/use-query-params";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useRepositoryProductTemplate } from "@/hooks/store/use-repository-product-template";
 import { CaseService as ReviewApiService } from "@/services/qa/review.service";
 import {
@@ -216,14 +224,32 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const lockedTemplateName =
     lockedRootCategoryName ?? (repositoryTemplate?.case_modules.length ? repositoryTemplate.name : undefined);
   // 模板模式走工作区级模板权限（与后端 workspace.case_template.* 口径一致）；
-  // 产品下的用例暂不细分权限（等权限重构），工作区成员都可操作
+  // 产品模式走产品关联项目并集权限（project.test_case.* / project.test_case_module.manage），引用库只读
   const { canViewCaseTemplates, canManageCaseTemplates, canImportExportCaseTemplates } =
     useTemplatePermissions(workspaceSlugString);
+  const { fetched: productPermsFetched, hasPermission: hasProductPermission } = useProductPermissions(
+    isTemplateMode ? undefined : workspaceSlugString,
+    isTemplateMode ? undefined : productId
+  );
   // 引用的库（产品集的用例）在集内产品里只读：要改先转为自有
-  const canCreateCase = isTemplateMode ? canManageCaseTemplates : !isReference;
-  const canEditCase = isTemplateMode ? canManageCaseTemplates : !isReference;
-  const canDeleteCase = isTemplateMode ? canManageCaseTemplates : !isReference;
-  const canImportExportCase = isTemplateMode ? canImportExportCaseTemplates : !isReference;
+  const canCreateCase = isTemplateMode
+    ? canManageCaseTemplates
+    : !isReference && productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_CREATE_PERMISSION_KEY);
+  const canEditCase = isTemplateMode
+    ? canManageCaseTemplates
+    : !isReference && productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
+  const canDeleteCase = isTemplateMode
+    ? canManageCaseTemplates
+    : !isReference && productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_DELETE_PERMISSION_KEY);
+  // 全站「导入」并入「新建」；导出独立按 project.test_case.export 控制
+  const canImportCase = isTemplateMode ? canImportExportCaseTemplates : canCreateCase;
+  const canExportCase = isTemplateMode
+    ? canImportExportCaseTemplates
+    : !isReference && productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_EXPORT_PERMISSION_KEY);
+  // 用例模块树管理：产品模式走独立的 project.test_case_module.manage
+  const canManageCaseModules = isTemplateMode
+    ? canManageCaseTemplates
+    : !isReference && productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_MODULE_MANAGE_PERMISSION_KEY);
   const moduleIdFromUrl = searchParams.get("moduleId");
 
   const [cases, setCases] = useState<TestCase[]>([]);
@@ -403,7 +429,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
 
   // 添加：在该节点的子级末尾出现行内输入框（根 key 表示新建一级模块）
   const handleAddUnderNode = (parentId: string) => {
-    if (!canCreateCase) return;
+    if (!canManageCaseModules) return;
     if (!repositoryId) return;
     setEditing({ kind: "create", parentKey: parentId });
     if (parentId !== MODULE_TREE_ROOT_KEY)
@@ -412,7 +438,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
 
   const handleCreateCommit = async (parentId: string, inputValue: string) => {
     setEditing(null);
-    if (!canCreateCase) return;
+    if (!canManageCaseModules) return;
     const name = inputValue.trim();
     if (!name || !workspaceSlug || !repositoryId) return;
     const payload: any = {
@@ -434,7 +460,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   // 新增：删除确认弹窗与删除逻辑
   // 修改：仅接收模块 id，删除单个模块（及其子模块和用例）
   const confirmDeleteNode = (moduleId: string, nodeName: string) => {
-    if (!canDeleteCase) return;
+    if (!canManageCaseModules) return;
     Modal.confirm({
       title: "确认删除",
       content: "将删除该模块及其所有子模块和用例，操作不可撤销。请确认是否继续？",
@@ -459,13 +485,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   };
 
   const startRenameNode = (moduleId: string, currentName: string) => {
-    if (!canEditCase) return;
+    if (!canManageCaseModules) return;
     setEditing({ kind: "rename", key: moduleId, initialValue: currentName });
   };
 
   const handleRenameCommit = async (moduleId: string, inputValue: string) => {
     setEditing(null);
-    if (!canEditCase) return;
+    if (!canManageCaseModules) return;
     const name = inputValue.trim();
     if (!name || !workspaceSlug) return;
     try {
@@ -678,14 +704,14 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         key: "add",
         label: "添加子模块",
         icon: <FolderPlus className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canCreateCase,
+        disabled: !canManageCaseModules,
         onClick: () => handleAddUnderNode(node.key),
       },
       {
         key: "bulk-add",
         label: "批量添加子模块",
         icon: <ListPlus className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canCreateCase,
+        disabled: !canManageCaseModules,
         onClick: () => setBulkParent(node.key),
       },
     ];
@@ -716,7 +742,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         key: "rename",
         label: "重命名",
         icon: <Pencil className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canEditCase,
+        disabled: !canManageCaseModules,
         onClick: () => startRenameNode(node.key, node.label),
       },
       copyItem,
@@ -724,7 +750,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         key: "move",
         label: "移动到…",
         icon: <FolderInput className="size-3.5" strokeWidth={1.75} />,
-        disabled: !canEditCase,
+        disabled: !canManageCaseModules,
         onClick: () => setMovingModule({ id: node.key, name: node.label }),
       },
       {
@@ -732,7 +758,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         label: "删除",
         icon: <Trash2 className="size-3.5" strokeWidth={1.75} />,
         danger: true,
-        disabled: !canDeleteCase,
+        disabled: !canManageCaseModules,
         onClick: () => confirmDeleteNode(node.key, node.label),
       },
     ];
@@ -1057,9 +1083,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                 {
                   key: "from-file",
                   label: "从文件导入",
-                  disabled: !repositoryId || !canImportExportCase,
+                  disabled: !repositoryId || !canImportCase,
                   onClick: () => {
-                    if (!repositoryId || !canImportExportCase) return;
+                    if (!repositoryId || !canImportCase) return;
                     setIsImportModalOpen(true);
                   },
                 },
@@ -1080,10 +1106,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         <button
           type="button"
           onClick={() => {
-            if (!repositoryId || !canImportExportCase) return;
+            if (!repositoryId || !canImportCase) return;
             setIsImportModalOpen(true);
           }}
-          disabled={!repositoryId || !canImportExportCase}
+          disabled={!repositoryId || !canImportCase}
           className="flex items-center justify-center gap-1.5 rounded border border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           导入
@@ -1093,10 +1119,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         <button
           type="button"
           onClick={() => {
-            if (!repositoryId || !canImportExportCase) return;
+            if (!repositoryId || !canExportCase) return;
             setIsExportModalOpen(true);
           }}
-          disabled={!repositoryId || !canImportExportCase}
+          disabled={!repositoryId || !canExportCase}
           className="flex items-center justify-center gap-1.5 rounded border border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           导出
@@ -1116,14 +1142,16 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       onEditCommit: handleEditCommit,
       onEditCancel: () => setEditing(null),
       getMenuItems,
-      dragMode: repositoryId && canEditCase ? "sort" : "none",
+      dragMode: repositoryId && canManageCaseModules ? "sort" : "none",
       onDrop: moduleMove.onDrop,
     },
     allTotal,
     onAddRoot:
-      repositoryId && canCreateCase && !isRootLocked ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY) : undefined,
+      repositoryId && canManageCaseModules && !isRootLocked
+        ? () => handleAddUnderNode(MODULE_TREE_ROOT_KEY)
+        : undefined,
     onBulkAdd:
-      repositoryId && canCreateCase
+      repositoryId && canManageCaseModules
         ? () => setBulkParent(selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null)
         : undefined,
   };

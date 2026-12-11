@@ -91,7 +91,7 @@ from plane.bgtasks.entity_status_email_task import (
     dispatch_release_status_email,
     RELEASE_STATUS_EMAIL_WHITELIST,
 )
-from .. import BaseAPIView, BaseViewSet
+from .. import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.utils.host import base_host
 from plane.utils.visibility import can_access_project, visible_projects_q
@@ -1012,8 +1012,6 @@ class ReleaseViewSet(BaseViewSet):
 
 
 class ReleaseLinkViewSet(BaseViewSet):
-    permission_classes = [ProjectEntityPermission]
-
     model = ReleaseLink
     serializer_class = ReleaseLinkSerializer
 
@@ -1037,6 +1035,26 @@ class ReleaseLinkViewSet(BaseViewSet):
             .order_by("-created_at")
             .distinct()
         )
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
 
 class ReleaseFavoriteViewSet(BaseViewSet):
@@ -1106,7 +1124,7 @@ class ReleaseUserPropertiesEndpoint(BaseAPIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-class ReleaseAPI(BaseViewSet):
+class ReleaseAPI(ActionOnlyViewSet):
     pagination_class = CustomPaginator
 
     @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)

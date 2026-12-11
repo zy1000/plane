@@ -3,13 +3,16 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
+import { PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { cn } from "@plane/utils";
 import { CaseService } from "../../../services/qa/case.service";
 import { CaseService as ReviewApiService } from "../../../services/qa/review.service";
 import { Tag, Spin, Tooltip, Input, Table, Select, Button } from "antd";
 import { getEnums } from "@/components/qa/shared/testhub/util";
 import { tmCaseDetailPath } from "@/components/qa/shared/testhub/route-helpers";
+import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { useMember } from "@/hooks/store/use-member";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import * as LucideIcons from "lucide-react";
 import { ModalHeader } from "./update-modal/modal-header";
 import { TitleInput } from "./update-modal/title-input";
@@ -112,8 +115,19 @@ function UpdateModalBody({
       caseData?.product_id &&
       String(caseData.product_id) !== String(params.productId)
   );
-  // 产品下的用例暂不细分权限（等权限重构），调用方没传 canEdit 就可编辑
-  const canEditCase = (canEdit ?? true) && !isForeignProductCase;
+  const { canManageCaseTemplates } = useTemplatePermissions(templateMode ? String(workspaceSlug || "") : undefined);
+  const { fetched: productPermsFetched, hasPermission: hasProductPermission } = useProductPermissions(
+    !templateMode && canEdit === undefined ? String(workspaceSlug || "") : undefined,
+    !templateMode && canEdit === undefined ? productIdStr : undefined
+  );
+  // 调用方显式传了 canEdit 时以调用方为准；未传时按产品/模板真实权限兜底，绝不默认 true
+  const resolvedCanEdit =
+    canEdit !== undefined
+      ? canEdit
+      : templateMode
+        ? canManageCaseTemplates
+        : productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
+  const canEditCase = resolvedCanEdit && !isForeignProductCase;
 
   // 用例数据变化时通知外部（首次加载与失焦保存后的本地合并都会触发）
   React.useEffect(() => {

@@ -3,7 +3,7 @@
  *
  * 关联行挂在 (客户需求, 项目) 下：项目侧只看本项目；产品侧按需求进过的项目逐个拉，
  * 进了多个项目时每组前面标项目名。没有任何行时整块不出现，入口在关联区的操作条上。
- * 改关联要那个项目的需求编辑权限（project.requirement.edit），按组各自判断。
+ * 改关联要那个项目的客户需求编辑权限（project.customer_requirement.edit），按组各自判断。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
@@ -35,7 +35,11 @@ const ProjectGroup = observer(function ProjectGroup(props: {
     owner: "requirement",
     ownerId: requirementId,
   });
-  const canManage = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_EDIT], workspaceSlug, projectId);
+  const canManage = allowProjectPermissionKeys(
+    [PERMISSION_KEYS.PROJECT_CUSTOMER_REQUIREMENT_EDIT],
+    workspaceSlug,
+    projectId
+  );
 
   useEffect(() => {
     if (isLoading) return;

@@ -272,3 +272,20 @@ class BaseAPIView(ApiKeyRequestThrottlingMixin, TimezoneMixin, ReadReplicaContro
     def expand(self):
         expand = [expand for expand in self.request.GET.get("expand", "").split(",") if expand]
         return expand if expand else None
+
+
+class ActionOnlyViewSet(BaseViewSet):
+    """仅通过 @action 暴露自定义接口的 ViewSet，禁用 ModelViewSet 默认 CRUD 防止 SimpleRouter 裸露无鉴权端点。"""
+
+    def _method_not_allowed(self, request, *args, **kwargs):
+        return Response(
+            {"error": f'Method "{request.method}" not allowed.'},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    list = _method_not_allowed
+    create = _method_not_allowed
+    retrieve = _method_not_allowed
+    update = _method_not_allowed
+    partial_update = _method_not_allowed
+    destroy = _method_not_allowed

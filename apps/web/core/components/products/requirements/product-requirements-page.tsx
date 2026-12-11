@@ -143,7 +143,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
   const canEdit = store.canEdit;
   /** 产品集的需求勾选多行后批量设置使用范围 */
   const onSetScope = isProductSet && canEdit ? setBulkScopeIds : undefined;
-  const { canCreate, canDelete, canManageModules, canSubmitReview, canManageBaselines } = store;
+  const { canCreate, canDelete, canExport, canManageModules, canSubmitReview, canManageBaselines } = store;
   const changesStore = useRequirementChangeRequests({ workspaceSlug, productId });
   const baselinesStore = useRequirementBaselines({ workspaceSlug, productId });
   /**
@@ -499,9 +499,11 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
             )}
             <div className="ml-auto flex min-w-0 items-center gap-2">
               <div ref={setDataToolbarHost} className="flex min-w-0 items-center" />
-              {canCreate && <span aria-hidden className="mx-1 h-5 shrink-0 border-l border-subtle" />}
-              {canCreate && (
+              {(canCreate || canExport) && <span aria-hidden className="mx-1 h-5 shrink-0 border-l border-subtle" />}
+              {(canCreate || canExport) && (
                 <RequirementCreateActions
+                  canCreate={canCreate}
+                  canExport={canExport}
                   canImportFromLibrary={canViewLibraries}
                   onImportPrefetch={() => setShouldPrefetchImport(true)}
                   onImport={() => setIsImportOpen(true)}

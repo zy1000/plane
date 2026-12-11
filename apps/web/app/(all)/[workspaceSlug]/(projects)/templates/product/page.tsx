@@ -11,10 +11,10 @@ const TemplateProductCategoriesPage = observer(function TemplateProductCategorie
   workspaceSlug: string;
 }) {
   const { workspaceInfoBySlug } = useUserPermissions();
-  const { canViewLibraries, canViewCaseTemplates } = useTemplatePermissions(workspaceSlug);
+  const { canViewProductTemplates } = useTemplatePermissions(workspaceSlug);
 
-  // 产品模板同时服务标准需求库与模板用例库：任一读权限即可（后端同口径）
-  if (workspaceInfoBySlug(workspaceSlug) && !canViewLibraries && !canViewCaseTemplates)
+  // 产品模板使用独立权限（workspace.product_template.view / manage）
+  if (workspaceInfoBySlug(workspaceSlug) && !canViewProductTemplates)
     return <NotAuthorizedView className="h-full" />;
 
   return <ProductCategoriesPage workspaceSlug={workspaceSlug} />;

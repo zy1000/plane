@@ -28,7 +28,7 @@ export const IssueTypeLibraryPage = observer(function IssueTypeLibraryPage({
 }: {
   workspaceSlug: string;
 }) {
-  const { canManageDevModes: canEdit } = useTemplatePermissions(workspaceSlug);
+  const { canManageIssueSchemes: canEdit } = useTemplatePermissions(workspaceSlug);
   const { libraryError, scopeKey } = useIssueTypeLibrary(workspaceSlug);
   const issueTypesStore = useProjectIssueTypes(workspaceSlug, scopeKey);
   const [searchParams, setSearchParams] = useSearchParams();

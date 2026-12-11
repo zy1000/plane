@@ -79,9 +79,9 @@ from plane.utils.visibility import visible_projects_q
 #: 读裁剪表：查看或维护任一即可（只配了维护的角色不该被读挡住，口径同评审模板库）
 TAILORING_READ_KEYS = (
     PermissionKey.PROJECT_REVIEW_TAILORING_VIEW,
-    PermissionKey.PROJECT_REVIEW_TAILORING_EDIT,
+    PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE,
 )
-TAILORING_MANAGE_KEY = PermissionKey.PROJECT_REVIEW_TAILORING_EDIT
+TAILORING_MANAGE_KEY = PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE
 
 #: 这些错误是「当前状态不允许」而不是「请求写错了」，回 409 让前端能区分对待
 CONFLICT_CODES = {

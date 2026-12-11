@@ -3,8 +3,13 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Layers } from "lucide-react";
+import {
+  PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY,
+} from "@plane/constants";
 import type { TRequirementSource } from "@plane/types";
 import { Breadcrumbs } from "@plane/ui";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { useProductsContext } from "@/components/products/context";
 import { RequirementSourceSwitcher } from "@/components/products/requirements/product-set/requirement-set-cells";
@@ -12,6 +17,7 @@ import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { RequirementModuleSidebar, type TModuleSidebarStore } from "@/components/requirements/module-tree";
 import { buildRepositoryModulePathMap, useCaseRepositoryModules } from "@/hooks/store/use-case-repository-modules";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useProductTemplate } from "@/hooks/store/use-product-template";
 import { RepositoryService } from "@/services/qa/repository.service";
 import { Space, Table, Tag, Input, Button, Modal, message, Tooltip } from "antd";
@@ -96,6 +102,10 @@ export default function TestManagementHomePage() {
   const { products } = useProductsContext();
   const currentProduct = products.find((item) => item.id === String(productId || ""));
   const parentSet = currentProduct?.product_set_detail ?? null;
+  const { fetched: permissionsFetched, hasPermission } = useProductPermissions(workspaceSlug, productId);
+  const canViewCases = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY);
+  const canManageRepositories =
+    permissionsFetched && hasPermission(PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY);
   // 新建用例库时展示产品模板带入的用例一级模块
   const { template: productTemplate } = useProductTemplate(
     workspaceSlug ? String(workspaceSlug) : undefined,
@@ -116,10 +126,11 @@ export default function TestManagementHomePage() {
   const { registerOpenNewModal, registerOverviewSearch, setOverviewSearchValue } = useTestHub();
   useEffect(() => {
     registerOpenNewModal(() => {
+      if (!canManageRepositories) return;
       setEditing(null);
       setModalOpen(true);
     });
-  }, [registerOpenNewModal]);
+  }, [canManageRepositories, registerOpenNewModal]);
 
   const handleOverviewSearch = (query: string) => {
     const trimmedQuery = query.trim();
@@ -326,8 +337,8 @@ export default function TestManagementHomePage() {
       key: "actions",
       width: 96,
       render: (_: any, record: any) =>
-        // 引用的库归产品集维护，这里不能编辑 / 删除
-        record.is_reference ? (
+        // 引用的库归产品集维护，或无用例库管理权限时不能编辑 / 删除
+        record.is_reference || !canManageRepositories ? (
           <span className="text-placeholder">—</span>
         ) : (
           <Space>
@@ -459,6 +470,10 @@ export default function TestManagementHomePage() {
     void moduleStore.refresh().catch(() => undefined);
   };
 
+  if (permissionsFetched && !canViewCases) {
+    return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+  }
+
   return (
     <>
       <PageHead title="测试管理" />
@@ -497,6 +512,7 @@ export default function TestManagementHomePage() {
             store={sidebarStore}
             selectedModuleId={selectedModuleId}
             onSelect={handleSelectModule}
+            readonly={!canManageRepositories}
             allLabel="全部用例库"
             getDeleteConfirmContent={getModuleDeleteContent}
             onModuleMoved={() => fetchRepositories(1, pageSize, filters)}

@@ -5,13 +5,13 @@
 - 工作项详情：``issues/<id>/customer-requirements/``
 - 研发需求详情（项目侧；产品侧按需求进过的项目逐个调）：``requirements/<id>/customer-requirements/``
 
-权限沿用客户需求那组 key：看 = ``project.requirement.view``，加 / 解关联 = ``project.requirement.edit``。
+权限沿用客户需求那组 key：看 = ``project.customer_requirement.view``，加 / 解关联 = ``project.customer_requirement.edit``。
 """
 
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission
 from plane.app.serializers.customer_requirement import CustomerRequirementListSerializer
 from plane.app.views.base import BaseViewSet
 from plane.app.views.customer_requirement.base import EDIT, VIEW, _requirement_queryset, error_response
@@ -109,6 +109,11 @@ class CustomerRequirementDevRequirementViewSet(BaseRequirementContainerViewSet):
     container_model = CustomerRequirement
     link_model = CustomerRequirementDevRequirement
     container_attr = "customer_requirement"
+    read_permission_keys = (
+        VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+    )
 
     @allow_fine_permission(EDIT)
     def create(self, request, slug, project_id, container_id):

@@ -12,6 +12,7 @@ import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view
 import { PageHead } from "@/components/core/page-title";
 import { ProjectDetailsForm } from "@/components/project/form";
 import { ProjectDetailsFormLoader } from "@/components/project/form-loader";
+import { GeneralProjectSettingsControlSection } from "@/components/project/settings/control-section";
 import { ProjectSettingsReadOnly } from "@/components/project/settings/general";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 // hooks
@@ -44,13 +45,22 @@ function ProjectSettingsPage({ params }: Route.ComponentProps) {
   return (
     <SettingsContentWrapper header={<GeneralProjectSettingsHeader />}>
       <PageHead title={pageTitle} />
-      {/* 管理员是可编辑表单（含危险操作区）；其他成员是同一套分组的只读视图 */}
+      {/* 基本信息按 edit 区分可编辑/只读；危险操作区移出表单统一在底部按 archive/delete 独立控显隐 */}
       {!currentProjectDetails ? (
         <ProjectDetailsFormLoader />
-      ) : canEdit ? (
-        <ProjectDetailsForm project={currentProjectDetails} workspaceSlug={workspaceSlug} projectId={projectId} />
       ) : (
-        <ProjectSettingsReadOnly project={currentProjectDetails} workspaceSlug={workspaceSlug} projectId={projectId} />
+        <>
+          {canEdit ? (
+            <ProjectDetailsForm project={currentProjectDetails} workspaceSlug={workspaceSlug} projectId={projectId} />
+          ) : (
+            <ProjectSettingsReadOnly
+              project={currentProjectDetails}
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+            />
+          )}
+          <GeneralProjectSettingsControlSection projectId={projectId} />
+        </>
       )}
     </SettingsContentWrapper>
   );

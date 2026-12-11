@@ -24,14 +24,18 @@ from .base import (
     allow_creator_or,
     allow_fine_permission,
     allow_project_member,
+    allow_real_project_member,
     allow_workspace_member,
     allow_workspace_owner,
     allow_workspace_self_or_permission,
     is_workspace_member,
     is_project_member,
+    is_real_project_member,
     has_workspace_permission,
     has_project_issue_permission,
     resolve_project_grant,
     resolve_project_issue_type_name,
+    validate_project_role_grant,
+    validate_workspace_role_grant,
 )
 from .page import ProjectPagePermission

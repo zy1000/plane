@@ -231,12 +231,29 @@ class ProductProjectViewSet(BaseViewSet):
                 ignore_conflicts=True,
             )
 
-        for project_id in removed_projects:
-            try:
-                unlink_product_from_project(
-                    slug=slug, project_id=project_id, product_id=product.id
-                )
-            except RequirementLinkError as exc:
-                return _link_error_response(exc)
+        if removed_projects:
+            from plane.app.permissions.base import resolve_project_grant
+
+            removed_ids = [str(project_id) for project_id in removed_projects]
+            target_projects = {
+                str(p.id): p
+                for p in Project.objects.filter(id__in=removed_ids, workspace__slug=slug).select_related("workspace")
+            }
+            for project_id in removed_ids:
+                target_project = target_projects.get(project_id)
+                if target_project is None or not resolve_project_grant(
+                    request.user, slug, project_id, project=target_project
+                ).allows(PermissionKey.PROJECT_PRODUCT_MANAGE):
+                    return Response(
+                        {"error": "您没有解除目标项目产品关联的权限。"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+            for project_id in removed_ids:
+                try:
+                    unlink_product_from_project(
+                        slug=slug, project_id=project_id, product_id=product.id
+                    )
+                except RequirementLinkError as exc:
+                    return _link_error_response(exc)
 
         return Response({"message": "success"}, status=status.HTTP_201_CREATED)

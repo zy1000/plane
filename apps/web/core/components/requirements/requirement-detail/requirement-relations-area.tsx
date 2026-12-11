@@ -150,13 +150,17 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
   const productId = isLibrary ? undefined : entityId;
   const canManage = Boolean(relations && productId && relations.canManage);
   const { allowProjectPermissionKeys } = useUserPermissions();
-  // 关联客户需求改的是客户需求那边：项目侧要本项目的需求编辑权限；产品侧选完项目由后端按项目校验。
+  // 关联客户需求改的是客户需求那边：项目侧要本项目的客户需求编辑权限；产品侧选完项目由后端按项目校验。
   // 已关闭的研发需求不能新挂（已有的可以在块里解除）
   const canLinkCustomerRequirements =
     canManage &&
     requirement.status !== "closed" &&
     (!relations?.projectId ||
-      allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_EDIT], workspaceSlug, relations.projectId));
+      allowProjectPermissionKeys(
+        [PERMISSION_KEYS.PROJECT_CUSTOMER_REQUIREMENT_EDIT],
+        workspaceSlug,
+        relations.projectId
+      ));
 
   const uploads = useRequirementAttachmentUploads({ workspaceSlug, entityId, onChange: onAttachmentsChange });
   const actions = useRelationActions({ workspaceSlug, productId, requirement, projectId: relations?.projectId });

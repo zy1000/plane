@@ -10,7 +10,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission, allow_project_member
 from plane.app.serializers.project_stage import (
     ProjectStageBulkUpdateSerializer,
     ProjectStageSerializer,
@@ -165,7 +165,7 @@ class ProjectStageViewSet(BaseViewSet):
             return Response({"error": "Stage not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(ProjectStageSerializer(stage, context=self._context()).data, status=http_status)
 
-    @allow_fine_permission(PermissionKey.PROJECT_STAGE_VIEW)
+    @allow_project_member
     def list(self, request, slug, project_id):
         stages = self.get_queryset()
         return Response(
@@ -173,11 +173,11 @@ class ProjectStageViewSet(BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    @allow_fine_permission(PermissionKey.PROJECT_STAGE_VIEW)
+    @allow_project_member
     def retrieve(self, request, slug, project_id, pk):
         return self._detail_response(pk)
 
-    @allow_fine_permission(PermissionKey.PROJECT_STAGE_VIEW)
+    @allow_fine_permission(PermissionKey.PROJECT_STAGE_VIEW, PermissionKey.PROJECT_STAGE_MANAGE)
     def plan(self, request, slug, project_id):
         """规划视图要的迭代 + 工作项（阶段走列表接口）。只读，权限同列表。"""
         project = (

@@ -6,7 +6,8 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from plane.app.views.base import BaseViewSet
+from plane.app.permissions import PermissionKey, resolve_project_grant
+from plane.app.views.base import ActionOnlyViewSet
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import FileAsset, Workspace
 from plane.db.models.qa import PlanCaseRecord
@@ -43,7 +44,38 @@ def _resolve_record_scope(record: PlanCaseRecord):
     return workspace_id, project_id
 
 
-class PlanCaseRecordFileAPI(BaseViewSet):
+def _record_permission_error(request, slug, record: PlanCaseRecord, *, write: bool = False):
+    """按执行记录归属的计划/项目做权限校验：
+    - 读（list/download）：项目成员且持有 PROJECT_TEST_PLAN_VIEW 或 PROJECT_TEST_PLAN_EDIT；
+    - 写（upload/uploaded/delete）：持有 PROJECT_TEST_PLAN_EDIT，或仍是真实项目成员且为该计划用例执行人本人。
+    """
+    _, project_id = _resolve_record_scope(record)
+    if not project_id:
+        return Response({"error": "Plan case record scope not found."}, status=status.HTTP_404_NOT_FOUND)
+    grant = resolve_project_grant(request.user, slug, str(project_id))
+    if not grant.is_member:
+        return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+    if not write:
+        if (
+            PermissionKey.PROJECT_TEST_PLAN_VIEW.value in grant.keys
+            or PermissionKey.PROJECT_TEST_PLAN_EDIT.value in grant.keys
+        ):
+            return None
+        return Response({"error": "您没有查看测试计划的权限。"}, status=status.HTTP_403_FORBIDDEN)
+    if PermissionKey.PROJECT_TEST_PLAN_EDIT.value in grant.keys:
+        return None
+    plan_case = record.plan_case
+    if (
+        grant.is_real_member
+        and plan_case is not None
+        and plan_case.assignee_id
+        and str(plan_case.assignee_id) == str(request.user.id)
+    ):
+        return None
+    return Response({"error": "您没有维护该执行记录附件的权限。"}, status=status.HTTP_403_FORBIDDEN)
+
+
+class PlanCaseRecordFileAPI(ActionOnlyViewSet):
     model = FileAsset
     pagination_class = CustomPaginator
 
@@ -58,7 +90,17 @@ class PlanCaseRecordFileAPI(BaseViewSet):
         if not record_id or not name:
             return Response({'error': 'record_id and name are required'}, status=status.HTTP_400_BAD_REQUEST)
 
-        record = PlanCaseRecord.objects.select_related('plan_case__plan').get(id=record_id)
+        record = (
+            PlanCaseRecord.objects.select_related('plan_case__plan')
+            .filter(id=record_id, plan_case__plan__project__workspace__slug=slug)
+            .first()
+        )
+        if record is None:
+            return Response({'error': 'Plan case record not found'}, status=status.HTTP_404_NOT_FOUND)
+        error = _record_permission_error(request, slug, record, write=True)
+        if error is not None:
+            return error
+
         workspace = Workspace.objects.get(slug=slug)
         _, project_id = _resolve_record_scope(record)
         if not project_id:
@@ -85,12 +127,21 @@ class PlanCaseRecordFileAPI(BaseViewSet):
 
     @action(detail=False, methods=['patch'], url_path=r'(?P<asset_id>[^/.]+)/uploaded')
     def mark_uploaded(self, request, slug, asset_id):
-        asset = FileAsset.objects.get(
-            pk=asset_id,
-            workspace__slug=slug,
-            entity_type=PLAN_RECORD_ENTITY_TYPE,
-            is_deleted=False,
+        asset = (
+            FileAsset.objects.select_related('plan_case_record__plan_case__plan')
+            .filter(
+                pk=asset_id,
+                workspace__slug=slug,
+                entity_type=PLAN_RECORD_ENTITY_TYPE,
+                is_deleted=False,
+            )
+            .first()
         )
+        if asset is None or asset.plan_case_record is None:
+            return Response({'error': 'File not found'}, status=status.HTTP_404_NOT_FOUND)
+        error = _record_permission_error(request, slug, asset.plan_case_record, write=True)
+        if error is not None:
+            return error
         asset.is_uploaded = True
         if not asset.storage_metadata:
             get_asset_object_metadata.delay(asset_id=str(asset.id))
@@ -105,6 +156,16 @@ class PlanCaseRecordFileAPI(BaseViewSet):
         record_id = request.query_params.get('record_id')
         if not record_id:
             return Response({'error': 'record_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+        record = (
+            PlanCaseRecord.objects.select_related('plan_case__plan')
+            .filter(id=record_id, plan_case__plan__project__workspace__slug=slug)
+            .first()
+        )
+        if record is None:
+            return Response({'error': 'Plan case record not found'}, status=status.HTTP_404_NOT_FOUND)
+        error = _record_permission_error(request, slug, record, write=False)
+        if error is not None:
+            return error
         assets = (
             FileAsset.objects.filter(
                 plan_case_record_id=record_id,
@@ -127,14 +188,21 @@ class PlanCaseRecordFileAPI(BaseViewSet):
         asset_id = request.data.get('asset_id') or request.data.get('file_id')
         if not asset_id:
             return Response({'error': 'asset_id is required'}, status=status.HTTP_400_BAD_REQUEST)
-        asset = FileAsset.objects.filter(
-            pk=asset_id,
-            workspace__slug=slug,
-            entity_type=PLAN_RECORD_ENTITY_TYPE,
-            is_deleted=False,
-        ).first()
-        if not asset:
+        asset = (
+            FileAsset.objects.select_related('plan_case_record__plan_case__plan')
+            .filter(
+                pk=asset_id,
+                workspace__slug=slug,
+                entity_type=PLAN_RECORD_ENTITY_TYPE,
+                is_deleted=False,
+            )
+            .first()
+        )
+        if not asset or asset.plan_case_record is None:
             return Response({'error': 'File not found'}, status=status.HTTP_404_NOT_FOUND)
+        error = _record_permission_error(request, slug, asset.plan_case_record, write=True)
+        if error is not None:
+            return error
 
         asset.is_deleted = True
         asset.deleted_at = timezone.now()
@@ -151,16 +219,22 @@ class PlanCaseRecordFileAPI(BaseViewSet):
         asset_id = request.query_params.get('asset_id') or request.query_params.get('file_id')
         if not asset_id:
             return Response({'error': 'asset_id is required'}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            asset = FileAsset.objects.get(
+        asset = (
+            FileAsset.objects.select_related('plan_case_record__plan_case__plan')
+            .filter(
                 pk=asset_id,
                 workspace__slug=slug,
                 entity_type=PLAN_RECORD_ENTITY_TYPE,
                 is_uploaded=True,
                 is_deleted=False,
             )
-        except FileAsset.DoesNotExist:
+            .first()
+        )
+        if asset is None or asset.plan_case_record is None:
             return Response({'error': 'File not found'}, status=status.HTTP_404_NOT_FOUND)
+        error = _record_permission_error(request, slug, asset.plan_case_record, write=False)
+        if error is not None:
+            return error
 
         if not can_download_asset(request, asset):
             return Response({"error": ZONE_DOWNLOAD_DENIED}, status=status.HTTP_403_FORBIDDEN)

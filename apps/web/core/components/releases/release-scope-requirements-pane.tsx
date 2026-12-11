@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import useSWR from "swr";
-import { PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
+import { PERMISSION_KEYS, PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
 import { ProductChip } from "@/components/products/product-chip";
 import { ScopeRequirementsSection } from "@/components/projects/requirements/scope-requirements-section";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
@@ -45,10 +45,13 @@ export const ReleaseScopeRequirementsPane = observer(function ReleaseScopeRequir
   isArchived = false,
 }: TProps) {
   const { allowProjectPermissionKeys } = useUserPermissions();
-  // 与 release-detail-content.tsx 同一条判定：复用项目侧的需求关联管理权限，不单设 key
+  // 与后端 ReleaseRequirementViewSet 同口径：需求编辑或发布编辑均可维护发布关联需求
   const canManage =
-    allowProjectPermissionKeys([PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY], workspaceSlug, projectId) &&
-    !isArchived;
+    allowProjectPermissionKeys(
+      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY, PERMISSION_KEYS.PROJECT_RELEASE_EDIT],
+      workspaceSlug,
+      projectId
+    ) && !isArchived;
 
   const {
     requirements,

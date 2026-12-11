@@ -3,6 +3,12 @@
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-path";
 import { useEffect, useRef, useState, useMemo } from "react";
+import {
+  PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY,
+  PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY,
+} from "@plane/constants";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
 import { ChevronDownIcon } from "@plane/propel/icons";
@@ -48,6 +54,7 @@ import type {
 import type { TReviewCaseFilterSelectOption } from "@/components/qa/review/review-case-list-filters/use-review-case-filters-config";
 import { useUser } from "@/hooks/store/user";
 import { useMember } from "@/hooks/store/use-member";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { useTranslation } from "@plane/i18n";
 import {
@@ -78,8 +85,10 @@ export default function CaseManagementReviewDetailPage() {
   const router = useRouter();
   const workspaceSlugString = String(workspaceSlug || "");
   const productIdString = String(productId || "");
-  // 用例评审归产品后暂不细分权限（等权限重构），工作区成员都可操作
-  const canEditReview = true;
+  const { fetched: permissionsFetched, hasPermission } = useProductPermissions(workspaceSlugString, productIdString);
+  const canViewReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY);
+  const canEditReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY);
+  const canEditCase = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
 
   const caseService = useMemo(() => new CaseApiService(), []);
   const reviewService = useMemo(() => new ReviewApiService(), []);
@@ -529,6 +538,10 @@ export default function CaseManagementReviewDetailPage() {
     fetchReviewCaseList(1, pageSize, { moduleId, repositoryId: nextRepositoryId });
   };
 
+  if (permissionsFetched && !canViewReview) {
+    return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+  }
+
   return (
     <>
       <div className="h-full w-full">
@@ -787,6 +800,7 @@ export default function CaseManagementReviewDetailPage() {
       </div>
       <UpdateModal
         open={isCaseModalOpen}
+        canEdit={canEditCase}
         onClose={() => {
           setIsCaseModalOpen(false);
           setActiveCaseId(undefined);

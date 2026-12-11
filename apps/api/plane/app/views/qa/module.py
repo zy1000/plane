@@ -15,7 +15,7 @@ from plane.app.serializers.qa import (
 )
 from plane.app.views import BaseAPIView
 from plane.app.views.qa.case_scope import (
-    CASE_EDIT,
+    CASE_MODULE_MANAGE,
     CASE_VIEW,
     TEMPLATE_MANAGE,
     TEMPLATE_READ,
@@ -126,7 +126,7 @@ class CaseModuleDetailAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             module_ids=[module_id] + as_id_list(request.data.get("parent")),
             repository_ids=as_id_list(request.data.get("repository")),
@@ -168,7 +168,7 @@ class CaseModuleMoveAPIView(BaseAPIView):
         error = case_scope_error(
             request,
             slug,
-            keys=CASE_EDIT,
+            keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             module_ids=as_id_list(request.data.get("module_id"))
             + as_id_list(request.data.get("target_parent_id")),

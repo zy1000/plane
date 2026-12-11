@@ -100,12 +100,16 @@ export const IssuesHeaderActions = observer(function IssuesHeaderActions() {
   const filteredQueryString = useMemo(() => {
     if (!projectId) return "";
     const applied = issuesFilter?.appliedFilters;
-    return stringifyAppliedFilters(applied as Record<string, unknown> | undefined);
+    const base = stringifyAppliedFilters(applied as Record<string, unknown> | undefined);
+    return base ? `${base}&scope=work_items` : "scope=work_items";
   }, [issuesFilter, projectId, issuesFilter?.appliedFilters]);
 
   const canUserCreateIssue = allowIssuePermission("create");
   const isMemberOfProject = isProjectMember();
-  const canImportIssues = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_ISSUE_IMPORT]);
+  const canImportIssues = allowProjectPermissionKeys([
+    PERMISSION_KEYS.PROJECT_ISSUE_CREATE,
+    PERMISSION_KEYS.PROJECT_DEFECT_CREATE,
+  ]);
   const canExportIssues = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_ISSUE_EXPORT]);
 
   return (

@@ -60,7 +60,8 @@ export const ProjectDefectsToolbar = observer(function ProjectDefectsToolbar() {
   const filteredQueryString = useMemo(() => {
     if (!projectIdValue) return "";
     const applied = issuesFilter?.appliedFilters;
-    return stringifyAppliedFilters(applied as Record<string, unknown> | undefined);
+    const base = stringifyAppliedFilters(applied as Record<string, unknown> | undefined);
+    return base ? `${base}&scope=defects` : "scope=defects";
   }, [issuesFilter, projectIdValue, issuesFilter?.appliedFilters]);
 
   const canCreateDefect = allowProjectPermissionKeys(
@@ -72,9 +73,9 @@ export const ProjectDefectsToolbar = observer(function ProjectDefectsToolbar() {
   const activeLayout = projectIdValue
     ? issuesFilter?.getIssueFilters(projectIdValue, "defects")?.displayFilters?.layout
     : undefined;
-  // 缺陷没有单独的导出 key，跟工作项导出走
+  // 缺陷独立导出权限（project.defect.export）
   const canExportDefects = allowProjectPermissionKeys(
-    [PERMISSION_KEYS.PROJECT_ISSUE_EXPORT],
+    [PERMISSION_KEYS.PROJECT_DEFECT_EXPORT],
     workspaceSlugValue,
     projectIdValue
   );

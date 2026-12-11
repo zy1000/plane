@@ -20,7 +20,7 @@ from .utils import is_allowed_to_add_parent
 # Module imports
 from .. import BaseAPIView
 from plane.app.serializers import IssueSerializer
-from plane.app.permissions import ProjectEntityPermission
+from plane.app.permissions import ProjectEntityPermission, has_project_issue_permission
 from plane.db.models import Issue, IssueLink, FileAsset, CycleIssue
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.utils.timezone_converter import user_timezone_converter
@@ -307,7 +307,20 @@ class SubIssuesEndpoint(BaseAPIView):
 
     # Assign multiple sub issues
     def post(self, request, slug, project_id, issue_id):
-        parent_issue = Issue.issue_objects.get(pk=issue_id)
+        parent_issue = (
+            Issue.issue_objects.filter(pk=issue_id, workspace__slug=slug, project_id=project_id)
+            .select_related("type")
+            .prefetch_related("assignees")
+            .first()
+        )
+        if parent_issue is None:
+            return Response({"error": "Issue not found."}, status=status.HTTP_404_NOT_FOUND)
+        parent_assignees = [a.id for a in parent_issue.assignees.all()]
+        if not has_project_issue_permission(
+            request.user, slug, str(project_id), "edit", parent_issue.type_id, parent_assignees
+        ):
+            return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+
         sub_issue_ids = request.data.get("sub_issue_ids", [])
 
         if not len(sub_issue_ids):
@@ -316,9 +329,25 @@ class SubIssuesEndpoint(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        sub_issues = Issue.issue_objects.filter(id__in=sub_issue_ids)
+        sub_issues = list(
+            Issue.issue_objects.filter(
+                id__in=sub_issue_ids, workspace__slug=slug, project_id=project_id
+            )
+            .select_related("type")
+            .prefetch_related("assignees")
+        )
+        if len(sub_issues) != len(set(str(sid) for sid in sub_issue_ids)):
+            return Response(
+                {"error": "Sub issues must belong to this project."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         for sub_issue in sub_issues:
+            sub_assignees = [a.id for a in sub_issue.assignees.all()]
+            if not has_project_issue_permission(
+                request.user, slug, str(project_id), "edit", sub_issue.type_id, sub_assignees
+            ):
+                return Response({"error": "您没有编辑所选子工作项的权限。"}, status=status.HTTP_403_FORBIDDEN)
             if not is_allowed_to_add_parent(parent_issue=parent_issue, sub_issue=sub_issue):
                 return Response(
                     {"error": f"{parent_issue.type.name}不能作为{sub_issue.type.name}的父工作项"},
@@ -328,7 +357,9 @@ class SubIssuesEndpoint(BaseAPIView):
 
         _ = Issue.objects.bulk_update(sub_issues, ["parent"], batch_size=10)
 
-        updated_sub_issues = Issue.issue_objects.filter(id__in=sub_issue_ids).annotate(state_group=F("state__group"))
+        updated_sub_issues = Issue.issue_objects.filter(
+            id__in=sub_issue_ids, workspace__slug=slug, project_id=project_id
+        ).annotate(state_group=F("state__group"))
 
         # Track the issue
         _ = [

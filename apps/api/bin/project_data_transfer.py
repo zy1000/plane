@@ -25,10 +25,10 @@
               执行记录、复核记录、关联的缺陷）、用例评审（目录、评审人、评审用例、评审记录）、
               测试报告（目录、报告包含的计划）
     附件部分（导出时加 --with-files 才有）：工作项附件、工作项描述里贴的图片、评论图片、用例附件、
-              用例（含历史版本）富文本和步骤里贴的图片、项目「文件」模块（目录树、文件与当前版本记录），连文件一起。
-              挂到本环境里已有的对应工作项上（本次新导的或之前导过的都行），资产 id 沿用，
-              所以描述里的图片引用不用改写；之前导工作项时没带附件，补导一次即可。
-不搬：迭代 / 发布文件、执行记录附件、活动日志、工时、
+              用例（含历史版本）富文本和步骤里贴的图片、迭代文件、发布文件、项目「文件」模块（目录树、文件与当前版本记录），连文件一起。
+              挂到本环境里已有的对应工作项 / 迭代 / 发布上（本次新导的或之前导过的都行），资产 id 沿用，
+              所以描述里的图片引用不用改写；之前导工作项 / 迭代 / 发布时没带附件，补导一次即可。
+不搬：执行记录附件、活动日志、工时、
      工作项历史版本、个人视图偏好、逾期记录。
 
 导入规则：
@@ -473,18 +473,30 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         for row in cases + data["test_case_versions"]:
             for field in CASE_RICH_TEXT_FIELDS:
                 find_uuids(row.get(field), in_descriptions)
-        filestore_live = (
-            " AND is_deleted = false" if "is_deleted" in reader.columns("file_assets") else ""
-        )
+        asset_columns = reader.columns("file_assets")
+        live_asset = " AND is_deleted = false" if "is_deleted" in asset_columns else ""
+        asset_clauses = [
+            "(issue_id = ANY(%s::uuid[]) AND entity_type IN ('ISSUE_ATTACHMENT', 'ISSUE_DESCRIPTION'))",
+            "(case_id = ANY(%s::uuid[]) AND entity_type = 'CASE_ATTACHMENT')",
+            "(comment_id = ANY(%s::uuid[]) AND entity_type = 'COMMENT_DESCRIPTION')",
+            f"(project_id = ANY(%s::uuid[]) AND entity_type = 'PROJECT_FILESTORE'{live_asset})",
+            "id = ANY(%s::uuid[])",
+        ]
+        asset_params = [ids_of(issues), case_ids, ids_of(comments), project_ids, sorted(in_descriptions)]
+        if "cycle_id" in asset_columns:
+            asset_clauses.append(
+                f"(cycle_id = ANY(%s::uuid[]) AND entity_type = 'CYCLE_FILE'{live_asset})"
+            )
+            asset_params.append(cycle_ids)
+        if "release_id" in asset_columns:
+            asset_clauses.append(
+                f"(release_id = ANY(%s::uuid[]) AND entity_type = 'RELEASE_FILE'{live_asset})"
+            )
+            asset_params.append(release_ids)
         data["file_assets"] = reader.rows(
             "file_assets",
-            f"{LIVE} AND is_uploaded AND ("
-            "(issue_id = ANY(%s::uuid[]) AND entity_type IN ('ISSUE_ATTACHMENT', 'ISSUE_DESCRIPTION'))"
-            " OR (case_id = ANY(%s::uuid[]) AND entity_type = 'CASE_ATTACHMENT')"
-            " OR (comment_id = ANY(%s::uuid[]) AND entity_type = 'COMMENT_DESCRIPTION')"
-            f" OR (project_id = ANY(%s::uuid[]) AND entity_type = 'PROJECT_FILESTORE'{filestore_live})"
-            " OR id = ANY(%s::uuid[]))",
-            [ids_of(issues), case_ids, ids_of(comments), project_ids, sorted(in_descriptions)],
+            f"{LIVE} AND is_uploaded AND (" + " OR ".join(asset_clauses) + ")",
+            asset_params,
         )
 
     # 人员：数据里出现过的 UUID 全拿去和 users 对一遍；只取对应关系要用的几列，不带密码等敏感列
@@ -589,6 +601,8 @@ def cmd_export(args):
     if args.with_files:
         kinds = Counter(row.get("entity_type") for row in data["file_assets"])
         filestore_count = kinds.get("PROJECT_FILESTORE", 0)
+        cycle_file_count = kinds.get("CYCLE_FILE", 0)
+        release_file_count = kinds.get("RELEASE_FILE", 0)
         filestore_dirs = sum(
             1 for row in data.get("filestore_folders", []) if row.get("entity_type") == "USER_FOLDER"
         )
@@ -598,12 +612,15 @@ def cmd_export(args):
             - kinds.get("ISSUE_DESCRIPTION", 0)
             - kinds.get("COMMENT_DESCRIPTION", 0)
             - kinds.get("CASE_ATTACHMENT", 0)
+            - cycle_file_count
+            - release_file_count
             - filestore_count
         )
         print(
-            f"附件 / 图片 / 项目文件 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
+            f"附件 / 图片 / 文件 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
             f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，评论图片 {kinds.get('COMMENT_DESCRIPTION', 0)}，"
-            f"用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，项目文件 {filestore_count}（目录 {filestore_dirs}），"
+            f"用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，迭代文件 {cycle_file_count}，发布文件 {release_file_count}，"
+            f"项目文件 {filestore_count}（目录 {filestore_dirs}），"
             f"其他 {other_count}），文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
         )
         if missing:
@@ -857,7 +874,11 @@ class Importer:
         self.assets = []
         self.asset_projects = {}
         self.asset_cases = set()
+        self.asset_cycles = {}
+        self.asset_releases = {}
         self.comment_project = {}
+        self.relinked_plan_cycles = 0
+        self.relinked_plan_releases = 0
         self.filestore_folders = []
         self.filestore_folder_map = {}
         self.created_filestore_folders = 0
@@ -1013,6 +1034,7 @@ class Importer:
         self.insert_cycles()
         self.insert_cases()
         self.insert_plans()
+        self.relink_existing_plans()
         self.insert_reviews()
         self.insert_reports()
         self.insert_assets()
@@ -1116,14 +1138,19 @@ class Importer:
                 count = sum(1 for row in self.data.get(table, []) if row.get("project_id") in planned)
                 if count:
                     self.note(f"{part}按要求不导", count)
-        if "项目文件" in self.skip_parts:
-            count = sum(
-                1
-                for row in self.data.get("file_assets") or []
-                if row.get("entity_type") == "PROJECT_FILESTORE" and row.get("project_id") in planned
-            )
-            if count:
-                self.note("项目文件按要求不导", count)
+        for part, entity_type, label in (
+            ("迭代", "CYCLE_FILE", "迭代文件按要求不导"),
+            ("发布", "RELEASE_FILE", "发布文件按要求不导"),
+            ("项目文件", "PROJECT_FILESTORE", "项目文件按要求不导"),
+        ):
+            if part in self.skip_parts:
+                count = sum(
+                    1
+                    for row in self.data.get("file_assets") or []
+                    if row.get("entity_type") == entity_type and row.get("project_id") in planned
+                )
+                if count:
+                    self.note(label, count)
         emptied = {table for part in self.skip_parts for table in PART_TABLES[part]}
         self.data = dict(self.data, **{table: [] for table in emptied if table in self.data})
 
@@ -1291,7 +1318,7 @@ class Importer:
         （绑了用例会混进用例的附件列表）。资产 id 都沿用，富文本里按 id 引用的图片不用改写；
         资产 id 在本环境已存在的算导过，跳过。
         """
-        from plane.db.models import FileAsset, Issue, TestCase
+        from plane.db.models import Cycle, FileAsset, Issue, Release, TestCase
 
         # 项目文件目录树（即使目录下暂无文件也保留空目录）
         if "项目文件" not in self.skip_parts:
@@ -1370,15 +1397,74 @@ class Importer:
             row["id"]: self.target(self.issue_project[row["issue_id"]]) for row in self.comments
         }
 
+        # 迭代 / 发布：本次新导的，或之前导过、就在清单目标项目里的（id 沿用）
+        planned_cycles = [row for row in self.data["cycles"] if row["project_id"] in self.plan]
+        planned_cycle_ids = {row["id"] for row in planned_cycles}
+        cycle_owners = {
+            row["id"]: self.target(row["project_id"])
+            for row in planned_cycles
+            if row["id"] in self.new_cycle_ids
+        }
+        earlier_cycles = [row for row in planned_cycles if row["id"] not in cycle_owners]
+        if earlier_cycles:
+            in_target_cycles = {}
+            ids = [row["id"] for row in earlier_cycles]
+            for start in range(0, len(ids), BATCH_SIZE):
+                for pk, project_id in Cycle.objects.filter(
+                    id__in=ids[start : start + BATCH_SIZE]
+                ).values_list("id", "project_id"):
+                    in_target_cycles[str(pk)] = str(project_id)
+            for row in earlier_cycles:
+                if in_target_cycles.get(row["id"]) == self.target(row["project_id"]):
+                    cycle_owners[row["id"]] = self.target(row["project_id"])
+        self.asset_cycles = cycle_owners
+
+        planned_releases = [row for row in self.data["releases"] if row["project_id"] in self.plan]
+        planned_release_ids = {row["id"] for row in planned_releases}
+        release_owners = {
+            row["id"]: self.target(row["project_id"])
+            for row in planned_releases
+            if row["id"] in self.new_release_ids
+        }
+        earlier_releases = [row for row in planned_releases if row["id"] not in release_owners]
+        if earlier_releases:
+            in_target_releases = {}
+            ids = [row["id"] for row in earlier_releases]
+            for start in range(0, len(ids), BATCH_SIZE):
+                for pk, project_id in Release.objects.filter(
+                    id__in=ids[start : start + BATCH_SIZE]
+                ).values_list("id", "project_id"):
+                    in_target_releases[str(pk)] = str(project_id)
+            for row in earlier_releases:
+                if in_target_releases.get(row["id"]) == self.target(row["project_id"]):
+                    release_owners[row["id"]] = self.target(row["project_id"])
+        self.asset_releases = release_owners
+
         done = self.existing(FileAsset, ids_of(rows))
         files = set(self.manifest.get("files") or [])
         for row in rows:
             issue_id = row.get("issue_id")
             case_id = row.get("case_id")
+            cycle_id = row.get("cycle_id")
+            release_id = row.get("release_id")
             if row.get("entity_type") == "PROJECT_FILESTORE":
                 if "项目文件" in self.skip_parts or row.get("project_id") not in self.plan:
                     continue
                 kind, owner = "filestore", row["project_id"]
+            elif row.get("entity_type") == "CYCLE_FILE" and cycle_id:
+                if "迭代" in self.skip_parts or cycle_id not in planned_cycle_ids:
+                    continue
+                if cycle_id not in cycle_owners:
+                    self.note("迭代文件所属的迭代在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+                kind, owner = "cycle_file", cycle_id
+            elif row.get("entity_type") == "RELEASE_FILE" and release_id:
+                if "发布" in self.skip_parts or release_id not in planned_release_ids:
+                    continue
+                if release_id not in release_owners:
+                    self.note("发布文件所属的发布在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+                kind, owner = "release_file", release_id
             elif row.get("entity_type") == "COMMENT_DESCRIPTION" and (
                 row.get("comment_id") in self.new_comment_ids or row["id"] in comment_referencing
             ):
@@ -2427,6 +2513,72 @@ class Importer:
             ],
         )
 
+    def relink_existing_plans(self):
+        """之前导过测试计划、当时没导迭代 / 发布，本次补导迭代 / 发布时把已存在测试计划的关联挂回去。"""
+        from plane.db.models import TestPlan
+
+        if not (self.new_cycle_ids or self.new_release_ids):
+            return
+        existing_plans = [
+            row
+            for row in self.data["test_plan"]
+            if row["project_id"] in self.plan
+            and row["id"] in self.plan_pool
+            and row["id"] not in self.new_plan_ids
+        ]
+        if not existing_plans:
+            return
+        expected_project = {row["id"]: self.target(row["project_id"]) for row in existing_plans}
+        in_target = {}
+        ids = list(expected_project)
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, project_id, cycle_id in TestPlan.objects.filter(
+                id__in=ids[start : start + BATCH_SIZE]
+            ).values_list("id", "project_id", "cycle_id"):
+                if str(project_id) == expected_project.get(str(pk)):
+                    in_target[str(pk)] = str(cycle_id) if cycle_id else None
+        if not in_target:
+            return
+
+        if self.new_cycle_ids:
+            for row in existing_plans:
+                plan_id = row["id"]
+                src_cycle = row.get("cycle_id")
+                if plan_id in in_target and in_target[plan_id] is None and src_cycle in self.new_cycle_ids:
+                    target_cycle = self.new_id(src_cycle, self.cycle_pool)
+                    if target_cycle:
+                        updated = TestPlan.objects.filter(id=plan_id, cycle_id__isnull=True).update(
+                            cycle_id=target_cycle
+                        )
+                        self.relinked_plan_cycles += updated
+
+        if self.new_release_ids:
+            through = TestPlan.releases.through
+            valid_plans = set(in_target)
+            existing_pairs = {
+                (str(p), str(r))
+                for p, r in through.objects.filter(testplan_id__in=list(valid_plans)).values_list(
+                    "testplan_id", "release_id"
+                )
+            }
+            seen, objects = set(), []
+            for row in self.data.get("plan_releases_relations", []):
+                plan_id = row.get("testplan_id")
+                src_rel = row.get("release_id")
+                if plan_id not in valid_plans or src_rel not in self.new_release_ids:
+                    continue
+                target_rel = self.new_id(src_rel, self.release_pool)
+                if (
+                    target_rel
+                    and (plan_id, target_rel) not in existing_pairs
+                    and (plan_id, target_rel) not in seen
+                ):
+                    seen.add((plan_id, target_rel))
+                    objects.append(through(testplan_id=plan_id, release_id=target_rel))
+            if objects:
+                through.objects.bulk_create(objects, batch_size=BATCH_SIZE)
+                self.relinked_plan_releases += len(objects)
+
     def insert_reviews(self):
         from plane.db.models import CaseReview, CaseReviewModule, CaseReviewRecord, CaseReviewThrough
 
@@ -2626,6 +2778,26 @@ class Importer:
                     project_id=target_project_id,
                     path=target_folder,
                     entity_type="PROJECT_FILESTORE",
+                    is_deleted=False,
+                    is_archived=False,
+                )
+            elif kind == "cycle_file":
+                cycle_id = self.idmap.get(owner, owner)
+                asset = FileAsset(
+                    **common,
+                    project_id=self.asset_cycles[owner],
+                    cycle_id=cycle_id,
+                    entity_type="CYCLE_FILE",
+                    is_deleted=False,
+                    is_archived=False,
+                )
+            elif kind == "release_file":
+                release_id = self.idmap.get(owner, owner)
+                asset = FileAsset(
+                    **common,
+                    project_id=self.asset_releases[owner],
+                    release_id=release_id,
+                    entity_type="RELEASE_FILE",
                     is_deleted=False,
                     is_archived=False,
                 )
@@ -2835,9 +3007,25 @@ class Importer:
         for row in self.plan_review_records:
             project_id = self.target(plan_case_project.get(row.get("plan_case_id")))
             take(project_id, row.get("reviewer_id"))
+        for row in self.cycles:
+            project_id = self.target(row["project_id"])
+            take(project_id, row.get("created_by_id"))
+            take(project_id, row.get("owned_by_id"))
+        release_project = {row["id"]: row["project_id"] for row in self.releases}
+        for row in self.releases:
+            project_id = self.target(row["project_id"])
+            take(project_id, row.get("created_by_id"))
+            take(project_id, row.get("lead_id"))
+        for row in self.data.get("release_members", []):
+            if row.get("release_id") in release_project:
+                take(self.target(release_project[row["release_id"]]), row.get("member_id"))
         for row, kind, owner in self.assets:
             if kind == "filestore":
                 take(self.target(owner), row.get("created_by_id"))
+            elif kind == "cycle_file":
+                take(self.asset_cycles.get(owner), row.get("created_by_id"))
+            elif kind == "release_file":
+                take(self.asset_releases.get(owner), row.get("created_by_id"))
 
         for project_id, user_ids in wanted.items():
             project = Project.objects.select_related("workspace").get(id=project_id)
@@ -2934,6 +3122,11 @@ class Importer:
             f"测试计划 {len(self.plans)}（计划用例 {len(self.plan_cases)}，执行记录 {len(self.records)}），"
             f"用例评审 {len(self.reviews)}（评审用例 {len(self.throughs)}），测试报告 {len(self.reports)}"
         )
+        if self.relinked_plan_cycles or self.relinked_plan_releases:
+            say(
+                f"已存在测试计划补挂关联：关联迭代 {self.relinked_plan_cycles} 个，"
+                f"关联发布 {self.relinked_plan_releases} 条"
+            )
         if self.data.get("file_assets") is None:
             say("附件与图片不在导出包里（导出时没加 --with-files），不导入；描述里原来贴的图片显示不出来")
         else:
@@ -2942,13 +3135,18 @@ class Importer:
                 else "工作项描述图片" if kind == "issue"
                 else "用例附件" if kind == "case_attachment"
                 else "评论图片" if kind == "comment_image"
+                else "迭代文件" if kind == "cycle_file"
+                else "发布文件" if kind == "release_file"
                 else "项目文件" if kind == "filestore"
                 else "用例图片"
                 for row, kind, _ in self.assets
             )
             say(
-                f"附件 / 图片 / 项目文件 {len(self.assets)} 个（"
-                + "，".join(f"{name} {kinds.get(name, 0)}" for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片", "项目文件"))
+                f"附件 / 图片 / 文件 {len(self.assets)} 个（"
+                + "，".join(
+                    f"{name} {kinds.get(name, 0)}"
+                    for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片", "迭代文件", "发布文件", "项目文件")
+                )
                 + (f"，新建项目文件目录 {self.created_filestore_folders} 个" if self.created_filestore_folders else "")
                 + "）"
                 + (f"，文件已上传 {self.uploaded_files} 个" if self.uploaded_files else "（预检不上传，文件都在导出包里）")

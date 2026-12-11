@@ -19,7 +19,13 @@ from plane.app.serializers import (
     ProjectMemberPreferenceSerializer,
 )
 
-from plane.app.permissions import allow_project_member, WorkspaceUserPermission, PermissionKey
+from plane.app.permissions import (
+    PermissionKey,
+    WorkspaceUserPermission,
+    allow_project_member,
+    allow_real_project_member,
+    validate_project_role_grant,
+)
 from plane.app.permissions.base import resolve_project_grant
 from plane.app.serializers.user import UserLiteSerializer
 from plane.utils.job_role import (
@@ -36,7 +42,7 @@ from plane.utils.permission_groups import (
 from plane.utils.project.member import copy_workspace_job_roles
 from plane.utils.project import member_import as member_import_excel
 
-from plane.db.models import Project, ProjectMember, ProjectMemberJobRole, ProjectUserProperty, WorkspaceMember
+from plane.db.models import Project, ProjectMember, ProjectMemberJobRole, ProjectRole, ProjectUserProperty, WorkspaceMember
 from plane.db.models.project import ProjectMemberRole
 from plane.bgtasks.project_add_user_email_task import project_add_user_email
 from plane.utils.host import base_host
@@ -249,6 +255,59 @@ class ProjectMemberViewSet(BaseViewSet):
                     for mid in target_member_ids
                 }
 
+                # 防自我提权与超权授组校验
+                all_resolved_group_ids = {gid for gids in group_ids_by_member.values() for gid in gids}
+                roles_by_id = (
+                    {
+                        str(r.id): r
+                        for r in ProjectRole.objects.filter(
+                            id__in=all_resolved_group_ids, project=project, deleted_at__isnull=True
+                        ).select_related("source_template")
+                    }
+                    if all_resolved_group_ids
+                    else {}
+                )
+                for mid in target_member_ids:
+                    existing_pm = existing.get(mid)
+                    existing_role_ids = (
+                        {
+                            str(rid)
+                            for rid in ProjectMemberRole.objects.filter(
+                                member=existing_pm, deleted_at__isnull=True
+                            ).values_list("role_id", flat=True)
+                        }
+                        if existing_pm is not None
+                        else set()
+                    )
+                    resolved_role_ids = [str(gid) for gid in group_ids_by_member.get(mid, [])]
+                    added_roles = [
+                        roles_by_id[gid]
+                        for gid in resolved_role_ids
+                        if gid not in existing_role_ids and gid in roles_by_id
+                    ]
+                    existing_job_ids = (
+                        {str(v) for v in existing_pm.job_role_links.values_list("job_role_id", flat=True)}
+                        if existing_pm is not None
+                        else set()
+                    )
+                    resolved_job_ids = {str(jid) for jid in raw_job_roles_by_member.get(mid, [])}
+                    added_jobs = [
+                        jid for jid in raw_job_roles_by_member.get(mid, []) if str(jid) not in existing_job_ids
+                    ]
+                    modifies_existing = existing_pm is not None and (
+                        set(resolved_role_ids) != existing_role_ids or resolved_job_ids != existing_job_ids
+                    )
+                    if added_roles or added_jobs or modifies_existing or str(mid) == str(request.user.id):
+                        err = validate_project_role_grant(
+                            request.user,
+                            project,
+                            mid,
+                            added_project_roles=added_roles,
+                            added_job_role_ids=added_jobs,
+                        )
+                        if err:
+                            return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
+
                 inactive_pks = [
                     existing[mid].pk for mid in target_member_ids if mid in existing and not existing[mid].is_active
                 ]
@@ -374,6 +433,7 @@ class ProjectMemberViewSet(BaseViewSet):
         if project_member is None:
             return Response({"error": "Project member not found"}, status=status.HTTP_404_NOT_FOUND)
         project = project_member.project
+        group_ids = None
         if "role_ids" in request.data or "custom_role_ids" in request.data:
             try:
                 group_ids = resolve_project_group_ids(
@@ -381,12 +441,47 @@ class ProjectMemberViewSet(BaseViewSet):
                 )
             except PermissionGroupError as exc:
                 return Response({"error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
-            _set_member_groups(project, project_member, group_ids, request.user)
+        valid_job_roles = None
         if "job_role_ids" in request.data:
-            valid, invalid = validate_job_role_ids(project.workspace_id, request.data.get("job_role_ids") or [])
+            valid_job_roles, invalid = validate_job_role_ids(
+                project.workspace_id, request.data.get("job_role_ids") or []
+            )
             if invalid:
                 return Response({"error": "角色不存在。"}, status=status.HTTP_400_BAD_REQUEST)
-            set_member_job_roles(project_member, valid, project=True)
+
+        added_roles = ()
+        if group_ids is not None:
+            existing_role_ids = set(
+                ProjectMemberRole.objects.filter(member=project_member, deleted_at__isnull=True).values_list(
+                    "role_id", flat=True
+                )
+            )
+            added_role_ids = [gid for gid in group_ids if gid not in existing_role_ids]
+            if added_role_ids:
+                added_roles = list(
+                    ProjectRole.objects.filter(
+                        id__in=added_role_ids, project=project, deleted_at__isnull=True
+                    ).select_related("source_template")
+                )
+        added_jobs = ()
+        if valid_job_roles is not None:
+            existing_job_ids = {str(v) for v in project_member.job_role_links.values_list("job_role_id", flat=True)}
+            added_jobs = [jid for jid in valid_job_roles if str(jid) not in existing_job_ids]
+        if group_ids is not None or valid_job_roles is not None:
+            err = validate_project_role_grant(
+                request.user,
+                project,
+                project_member.member_id,
+                added_project_roles=added_roles,
+                added_job_role_ids=added_jobs,
+            )
+            if err:
+                return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
+
+        if group_ids is not None:
+            _set_member_groups(project, project_member, group_ids, request.user)
+        if valid_job_roles is not None:
+            set_member_job_roles(project_member, valid_job_roles, project=True)
         project_member = ProjectMember.objects.prefetch_related(ACTIVE_MEMBER_ROLES_PREFETCH).get(pk=project_member.pk)
         serializer = ProjectMemberRoleSerializer(project_member, context=_member_list_context([project_member]))
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -530,6 +625,7 @@ class ProjectMemberCustomRolesAPIView(BaseAPIView):
         if not project_member:
             return Response({"error": "Project member not found."}, status=status.HTTP_404_NOT_FOUND)
         project = project_member.project
+        group_ids = None
         if "custom_role_ids" in request.data:
             role_ids = request.data.get("custom_role_ids") or []
             if not isinstance(role_ids, list):
@@ -538,12 +634,47 @@ class ProjectMemberCustomRolesAPIView(BaseAPIView):
                 group_ids = resolve_project_group_ids(project, role_ids)
             except PermissionGroupError as exc:
                 return Response({"error": exc.message}, status=status.HTTP_400_BAD_REQUEST)
-            _set_member_groups(project, project_member, group_ids, request.user)
+        valid_job_roles = None
         if "job_role_ids" in request.data:
-            valid, invalid = validate_job_role_ids(project.workspace_id, request.data.get("job_role_ids") or [])
+            valid_job_roles, invalid = validate_job_role_ids(
+                project.workspace_id, request.data.get("job_role_ids") or []
+            )
             if invalid:
                 return Response({"error": "角色不存在。"}, status=status.HTTP_400_BAD_REQUEST)
-            set_member_job_roles(project_member, valid, project=True)
+
+        added_roles = ()
+        if group_ids is not None:
+            existing_role_ids = set(
+                ProjectMemberRole.objects.filter(member=project_member, deleted_at__isnull=True).values_list(
+                    "role_id", flat=True
+                )
+            )
+            added_role_ids = [gid for gid in group_ids if gid not in existing_role_ids]
+            if added_role_ids:
+                added_roles = list(
+                    ProjectRole.objects.filter(
+                        id__in=added_role_ids, project=project, deleted_at__isnull=True
+                    ).select_related("source_template")
+                )
+        added_jobs = ()
+        if valid_job_roles is not None:
+            existing_job_ids = {str(v) for v in project_member.job_role_links.values_list("job_role_id", flat=True)}
+            added_jobs = [jid for jid in valid_job_roles if str(jid) not in existing_job_ids]
+        if group_ids is not None or valid_job_roles is not None:
+            err = validate_project_role_grant(
+                request.user,
+                project,
+                project_member.member_id,
+                added_project_roles=added_roles,
+                added_job_role_ids=added_jobs,
+            )
+            if err:
+                return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
+
+        if group_ids is not None:
+            _set_member_groups(project, project_member, group_ids, request.user)
+        if valid_job_roles is not None:
+            set_member_job_roles(project_member, valid_job_roles, project=True)
         return Response(self._payload(project_member), status=status.HTTP_200_OK)
 
 
@@ -567,7 +698,18 @@ class ProjectMemberBulkJobRolesAPIView(BaseAPIView):
         valid, invalid = validate_job_role_ids(project.workspace_id, job_role_ids)
         if invalid:
             return Response({"error": "角色不存在。"}, status=status.HTTP_400_BAD_REQUEST)
-        project_members = ProjectMember.objects.filter(project=project, member_id__in=member_ids, is_active=True)
+        project_members = list(ProjectMember.objects.filter(project=project, member_id__in=member_ids, is_active=True))
+        for pm in project_members:
+            existing_job_ids = {str(v) for v in pm.job_role_links.values_list("job_role_id", flat=True)}
+            added_jobs = [jid for jid in valid if str(jid) not in existing_job_ids]
+            err = validate_project_role_grant(
+                request.user,
+                project,
+                pm.member_id,
+                added_job_role_ids=added_jobs,
+            )
+            if err:
+                return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
         with transaction.atomic():
             result = bulk_set_project_member_job_roles(project_members, valid, append=mode == "append")
         return Response(result, status=status.HTTP_200_OK)
@@ -596,8 +738,10 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
             workspace__slug=slug,
         )
 
-    @allow_project_member
+    @allow_real_project_member
     def patch(self, request, slug, project_id, member_id):
+        if str(member_id) != str(request.user.id):
+            return Response({"error": "只能修改自己的项目偏好设置。"}, status=status.HTTP_403_FORBIDDEN)
         project_member = self.get_queryset(slug, project_id, member_id)
 
         serializer = ProjectMemberPreferenceSerializer(
@@ -613,8 +757,10 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
             )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @allow_project_member
+    @allow_real_project_member
     def get(self, request, slug, project_id, member_id):
+        if str(member_id) != str(request.user.id):
+            return Response({"error": "只能查看自己的项目偏好设置。"}, status=status.HTTP_403_FORBIDDEN)
         project_member = self.get_queryset(slug, project_id, member_id)
 
         serializer = ProjectMemberPreferenceSerializer(project_member)

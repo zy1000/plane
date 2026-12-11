@@ -44,7 +44,7 @@ from plane.app.serializers.qa import CaseAttachmentSerializer, IssueListSerializ
     TestCaseCommentSerializer, TestCaseActivitySerializer, PlanCaseRecordSerializer, CaseListSerializer, \
     CaseLabelListSerializer, IssueUnselectSerializer, ReviewCaseRecordsSerializer, ProjectCaseListSerializer
 from plane.app.serializers.qa.case import CaseExecuteRecordSerializer
-from plane.app.views import BaseAPIView, BaseViewSet
+from plane.app.views import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.app.views.qa.utils import UNASSIGNED_MODULE_ID, build_module_filter_q, expand_module_subtree_ids
 from plane.app.views.qa.case_import_target import CaseImportTargetResolver, default_module_for, repository_label
 from plane.utils.import_export import parser_case_file
@@ -307,21 +307,52 @@ class CaseLabelAPIView(BaseAPIView):
     }
 
     def get(self, request, slug):
-        serializer = self.serializer_class(instance=self.filter_queryset(self.queryset), many=True)
+        repository_ids = as_id_list(request.query_params.get('repository_id'))
+        label_ids = as_id_list(request.query_params.get('id'))
+        error = case_scope_error(
+            request,
+            slug,
+            keys=CASE_VIEW,
+            template_keys=TEMPLATE_READ,
+            repository_ids=repository_ids,
+            label_ids=label_ids,
+        )
+        if error is not None:
+            return error
+        queryset = self.queryset.filter(repository__workspace__slug=slug)
+        serializer = self.serializer_class(instance=self.filter_queryset(queryset), many=True)
         return Response(data=serializer.data)
 
     def post(self, request, slug):
         name = request.data['name']
         case_id = request.data['case_id']
+        error = case_scope_error(
+            request, slug, keys=CASE_EDIT, template_keys=TEMPLATE_MANAGE, case_ids=as_id_list(case_id)
+        )
+        if error is not None:
+            return error
 
-        case = TestCase.objects.get(id=case_id)
+        case = get_object_or_404(TestCase, id=case_id, repository__workspace__slug=slug)
         label, _ = CaseLabel.objects.get_or_create(name=name, repository=case.repository)
         case.labels.add(label)
         case.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def delete(self, request, slug):
-        self.filter_queryset(self.queryset).delete(soft=False)
+        repository_ids = as_id_list(request.query_params.get('repository_id'))
+        label_ids = as_id_list(request.query_params.get('id'))
+        error = case_scope_error(
+            request,
+            slug,
+            keys=CASE_EDIT,
+            template_keys=TEMPLATE_MANAGE,
+            repository_ids=repository_ids,
+            label_ids=label_ids,
+        )
+        if error is not None:
+            return error
+        queryset = self.queryset.filter(repository__workspace__slug=slug)
+        self.filter_queryset(queryset).delete(soft=False)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -498,7 +529,7 @@ def scoped_case_repositories_error(request, slug):
     return Response({"error": "product_id or project_id is required"}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class CaseAPI(BaseViewSet):
+class CaseAPI(ActionOnlyViewSet):
     pagination_class = CustomPaginator
 
     @action(detail=False, methods=['get'], url_path='import-template')

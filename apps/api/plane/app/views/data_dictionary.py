@@ -302,12 +302,23 @@ class DataDictionaryItemViewSet(BaseViewSet):
         ).first()
         return (category, None) if category else (None, error)
 
+    def _reject_if_job_role(self, dictionary):
+        if dictionary is not None and dictionary.key == JOB_ROLE_DICTIONARY_KEY:
+            return Response(
+                {"error": "岗位角色请通过工作区「岗位角色」管理接口维护。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
     def create(self, request, slug, dictionary_id):
         if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE):
             return _forbidden()
         dictionary = self._get_dictionary()
         if dictionary is None:
             return _not_found("Data dictionary not found.")
+        denied = self._reject_if_job_role(dictionary)
+        if denied is not None:
+            return denied
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
@@ -345,6 +356,9 @@ class DataDictionaryItemViewSet(BaseViewSet):
             )
             if dictionary is None:
                 return _not_found("Data dictionary not found.")
+            denied = self._reject_if_job_role(dictionary)
+            if denied is not None:
+                return denied
             created, existing = bulk_create_items(dictionary, labels, actor=request.user, category=category)
         skipped.extend({"label": label, "reason": "existing"} for label in existing)
         blank = sum(1 for entry in skipped if entry["reason"] == "blank")
@@ -370,6 +384,9 @@ class DataDictionaryItemViewSet(BaseViewSet):
         item = self.get_queryset().filter(pk=pk).first()
         if item is None:
             return _not_found("Data dictionary item not found.")
+        denied = self._reject_if_job_role(item.dictionary)
+        if denied is not None:
+            return denied
         serializer = self.get_serializer(item, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         old_label = item.label
@@ -392,6 +409,9 @@ class DataDictionaryItemViewSet(BaseViewSet):
         dictionary = self._get_dictionary()
         if dictionary is None:
             return _not_found("Data dictionary not found.")
+        denied = self._reject_if_job_role(dictionary)
+        if denied is not None:
+            return denied
         category, category_error = self._resolve_category(request.data.get("category_id"))
         if category_error is not None:
             return category_error
@@ -418,6 +438,9 @@ class DataDictionaryItemViewSet(BaseViewSet):
         dictionary = self._get_dictionary()
         if dictionary is None:
             return _not_found("Data dictionary not found.")
+        denied = self._reject_if_job_role(dictionary)
+        if denied is not None:
+            return denied
         items = list(self.get_queryset().filter(pk__in=item_ids))
         blocking = {entry["item_id"] for entry in dictionary_item_usage(dictionary)["items"] if entry["blocking"]}
         deleted_ids = [str(item.id) for item in items if str(item.id) not in blocking]
@@ -449,6 +472,9 @@ class DataDictionaryItemViewSet(BaseViewSet):
         item = self.get_queryset().filter(pk=pk).first()
         if item is None:
             return _not_found("Data dictionary item not found.")
+        denied = self._reject_if_job_role(item.dictionary)
+        if denied is not None:
+            return denied
         if is_item_in_use(item):
             return _conflict(
                 "This dictionary value is still in use.",
@@ -490,12 +516,23 @@ class DataDictionaryCategoryViewSet(BaseViewSet):
         context["dictionary"] = self._get_dictionary()
         return context
 
+    def _reject_if_job_role(self, dictionary):
+        if dictionary is not None and dictionary.key == JOB_ROLE_DICTIONARY_KEY:
+            return Response(
+                {"error": "岗位角色请通过工作区「岗位角色」管理接口维护。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
     def create(self, request, slug, dictionary_id):
         if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE):
             return _forbidden()
         dictionary = self._get_dictionary()
         if dictionary is None:
             return _not_found("Data dictionary not found.")
+        denied = self._reject_if_job_role(dictionary)
+        if denied is not None:
+            return denied
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():

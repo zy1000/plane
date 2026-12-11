@@ -79,6 +79,10 @@ class WorkSpaceViewSet(BaseViewSet):
             .annotate(total_members=member_count)
         )
 
+    @allow_workspace_member
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
     def create(self, request):
         try:
             (DISABLE_WORKSPACE_CREATION,) = get_configuration_value(

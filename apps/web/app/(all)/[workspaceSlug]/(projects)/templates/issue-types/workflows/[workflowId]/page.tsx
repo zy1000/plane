@@ -11,9 +11,9 @@ const TemplateIssueTypeWorkflowPage = observer(function TemplateIssueTypeWorkflo
   workspaceSlug: string;
 }) {
   const { workspaceInfoBySlug } = useUserPermissions();
-  const { canViewDevModes } = useTemplatePermissions(workspaceSlug);
+  const { canViewIssueSchemes } = useTemplatePermissions(workspaceSlug);
 
-  if (workspaceInfoBySlug(workspaceSlug) && !canViewDevModes) return <NotAuthorizedView className="h-full" />;
+  if (workspaceInfoBySlug(workspaceSlug) && !canViewIssueSchemes) return <NotAuthorizedView className="h-full" />;
 
   return <IssueTypeLibraryWorkflowPage workspaceSlug={workspaceSlug} />;
 });

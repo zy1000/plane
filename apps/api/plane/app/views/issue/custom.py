@@ -16,7 +16,11 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from plane.app.views import BaseViewSet
+from plane.app.permissions import (
+    PermissionKey,
+    allow_fine_permission,
+)
+from plane.app.views import ActionOnlyViewSet
 from plane.db.models import Project
 from plane.utils.issue_import import (
     build_issues,
@@ -34,9 +38,10 @@ TEMPLATE_PATH = (
 TEMPLATE_FILENAME = "工作项导入模板.xlsx"
 
 
-class IssueAPI(BaseViewSet):
+class IssueAPI(ActionOnlyViewSet):
 
     @action(detail=False, methods=["get"], url_path="import-template")
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_CREATE, PermissionKey.PROJECT_DEFECT_CREATE)
     def download_import_template(self, request, slug, project_id):
         if not TEMPLATE_PATH.exists():
             return Response(
@@ -51,6 +56,7 @@ class IssueAPI(BaseViewSet):
         )
 
     @action(detail=False, methods=["get"], url_path="import-fields")
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_CREATE, PermissionKey.PROJECT_DEFECT_CREATE)
     def import_fields(self, request, slug, project_id):
         """前端在字段映射阶段读取可选属性列表。"""
         return Response(
@@ -59,6 +65,7 @@ class IssueAPI(BaseViewSet):
         )
 
     @action(detail=False, methods=["post"], url_path="inspect-import-file")
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_CREATE, PermissionKey.PROJECT_DEFECT_CREATE)
     def inspect_import_file(self, request, slug, project_id):
         """读取上传文件的列名，并基于模板默认列名给出推荐映射。"""
         file_obj, error = _extract_file(request)
@@ -76,6 +83,7 @@ class IssueAPI(BaseViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="validate-import")
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_CREATE, PermissionKey.PROJECT_DEFECT_CREATE)
     def validate_import(self, request, slug, project_id):
         file_obj, error = _extract_file(request)
         if error:
@@ -109,6 +117,7 @@ class IssueAPI(BaseViewSet):
         return Response(result, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-import")
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_CREATE, PermissionKey.PROJECT_DEFECT_CREATE)
     def bulk_import(self, request, slug, project_id):
         file_obj, error = _extract_file(request)
         if error:

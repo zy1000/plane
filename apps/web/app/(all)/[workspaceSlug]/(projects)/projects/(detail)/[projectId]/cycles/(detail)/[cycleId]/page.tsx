@@ -6,7 +6,7 @@
 
 import { observer } from "mobx-react";
 // plane imports
-import { PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
+import { PERMISSION_KEYS, PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
 // assets
@@ -77,10 +77,13 @@ function CycleDetailPage({ params }: Route.ComponentProps) {
   const cycle = getCycleById(cycleId);
   const project = getProjectById(projectId);
   const pageTitle = project?.name && cycle?.name ? `${project?.name} - ${cycle?.name}` : undefined;
-  // 归档的迭代不允许再改关联
+  // 归档的迭代不允许再改关联；与后端 CycleRequirementViewSet 保持同口径（需求编辑或迭代编辑）
   const canManageRequirements =
-    allowProjectPermissionKeys([PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY], workspaceSlug, projectId) &&
-    !cycle?.archived_at;
+    allowProjectPermissionKeys(
+      [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY, PERMISSION_KEYS.PROJECT_CYCLE_EDIT],
+      workspaceSlug,
+      projectId
+    ) && !cycle?.archived_at;
 
   /**
    * Toggles the sidebar

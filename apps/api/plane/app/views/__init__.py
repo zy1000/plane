@@ -34,7 +34,7 @@ from .user.base import (
 )
 
 
-from .base import BaseAPIView, BaseViewSet
+from .base import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 
 from .workspace.base import (
     WorkSpaceViewSet,

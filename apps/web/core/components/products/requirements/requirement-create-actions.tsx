@@ -10,6 +10,10 @@ import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requ
 type TRequirementCreateActionsProps = {
   onManualEntry: () => void;
   onImport: () => void;
+  /** 是否允许新建（导入与新建需求均走 create 权限） */
+  canCreate?: boolean;
+  /** 是否允许导出 Excel（独立于新建权限） */
+  canExport?: boolean;
   /** 没有「查看需求标准库」时不给「从标准库导入」入口（后端同样 403） */
   canImportFromLibrary?: boolean;
   onImportPrefetch?: () => void;
@@ -32,6 +36,8 @@ type TRequirementCreateActionsProps = {
 export function RequirementCreateActions({
   onManualEntry,
   onImport,
+  canCreate = true,
+  canExport = true,
   canImportFromLibrary = true,
   onImportPrefetch,
   excel,
@@ -47,63 +53,68 @@ export function RequirementCreateActions({
     onImported: excel?.onImported,
   });
 
+  if (!canCreate && !(canExport && excel)) return null;
+
   return (
     <div className="flex items-center gap-2" onMouseEnter={onImportPrefetch} onFocus={onImportPrefetch}>
-      {excel ? (
-        <CustomMenu
-          placement="bottom-end"
-          closeOnSelect
-          maxHeight="lg"
-          customButtonClassName={cn(getButtonStyling("secondary", "xl"), REQUIREMENT_TOOLBAR_BUTTON_CLASS)}
-          customButton={
-            <>
-              {t("common.import")}
-              <ChevronDown className="size-3.5 shrink-0 text-placeholder" />
-            </>
-          }
-          ariaLabel={t("common.import")}
-        >
-          {canImportFromLibrary && (
-            <CustomMenu.MenuItem onClick={onImport}>
-              {t("workspace_products.requirements.data.import_from_library_full")}
-            </CustomMenu.MenuItem>
-          )}
-          <CustomMenu.MenuItem onClick={excelActions.openImport}>
-            {t("requirement_excel.menu.import")}
-          </CustomMenu.MenuItem>
-        </CustomMenu>
-      ) : (
-        canImportFromLibrary && (
-          <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
-            {t("common.import")}
-          </Button>
-        )
-      )}
-      {excel && (
-        <>
-          <Button
-            variant="secondary"
-            size="xl"
-            className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
-            disabled={excelActions.isExporting}
-            onClick={() => void excelActions.handleExport()}
+      {canCreate &&
+        (excel ? (
+          <CustomMenu
+            placement="bottom-end"
+            closeOnSelect
+            maxHeight="lg"
+            customButtonClassName={cn(getButtonStyling("secondary", "xl"), REQUIREMENT_TOOLBAR_BUTTON_CLASS)}
+            customButton={
+              <>
+                {t("common.import")}
+                <ChevronDown className="size-3.5 shrink-0 text-placeholder" />
+              </>
+            }
+            ariaLabel={t("common.import")}
           >
-            {t("export")}
-          </Button>
-          <RequirementExcelImportModal
-            isOpen={excelActions.isImportOpen}
-            onClose={excelActions.closeImport}
-            workspaceSlug={excel.workspaceSlug}
-            scope="product"
-            entityId={excel.productId}
-            requirementTypeIds={excel.requirementTypeIds}
-            onImported={excel.onImported}
-          />
-        </>
+            {canImportFromLibrary && (
+              <CustomMenu.MenuItem onClick={onImport}>
+                {t("workspace_products.requirements.data.import_from_library_full")}
+              </CustomMenu.MenuItem>
+            )}
+            <CustomMenu.MenuItem onClick={excelActions.openImport}>
+              {t("requirement_excel.menu.import")}
+            </CustomMenu.MenuItem>
+          </CustomMenu>
+        ) : (
+          canImportFromLibrary && (
+            <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
+              {t("common.import")}
+            </Button>
+          )
+        ))}
+      {canExport && excel && (
+        <Button
+          variant="secondary"
+          size="xl"
+          className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
+          disabled={excelActions.isExporting}
+          onClick={() => void excelActions.handleExport()}
+        >
+          {t("export")}
+        </Button>
       )}
-      <Button variant="primary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onManualEntry}>
-        {t("requirement_grid.data.add")}
-      </Button>
+      {canCreate && excel && (
+        <RequirementExcelImportModal
+          isOpen={excelActions.isImportOpen}
+          onClose={excelActions.closeImport}
+          workspaceSlug={excel.workspaceSlug}
+          scope="product"
+          entityId={excel.productId}
+          requirementTypeIds={excel.requirementTypeIds}
+          onImported={excel.onImported}
+        />
+      )}
+      {canCreate && (
+        <Button variant="primary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onManualEntry}>
+          {t("requirement_grid.data.add")}
+        </Button>
+      )}
     </div>
   );
 }

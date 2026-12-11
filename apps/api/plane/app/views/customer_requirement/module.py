@@ -33,13 +33,13 @@ def _project(slug, project_id):
 class CustomerRequirementModuleAPIView(BaseAPIView):
     model = CustomerRequirementModule
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_VIEW)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW)
     def get(self, request, slug, project_id):
         if _project(slug, project_id) is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)
         return Response(build_module_tree_payload(project_id), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def post(self, request, slug, project_id):
         project = _project(slug, project_id)
         if project is None:
@@ -62,7 +62,7 @@ class CustomerRequirementModuleDetailAPIView(BaseAPIView):
             id=module_id, project_id=project_id, workspace__slug=slug
         ).first()
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def patch(self, request, slug, project_id, module_id):
         module = self._module(slug, project_id, module_id)
         if module is None:
@@ -78,7 +78,7 @@ class CustomerRequirementModuleDetailAPIView(BaseAPIView):
             return Response({"error": DUPLICATE_NAME_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
         return Response(CustomerRequirementModuleSerializer(module).data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def delete(self, request, slug, project_id, module_id):
         module = self._module(slug, project_id, module_id)
         if module is None:
@@ -96,7 +96,7 @@ class CustomerRequirementModuleMoveAPIView(BaseAPIView):
 
     model = CustomerRequirementModule
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def post(self, request, slug, project_id):
         if _project(slug, project_id) is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)
@@ -138,7 +138,7 @@ class CustomerRequirementModuleBulkAPIView(BaseAPIView):
 
     model = CustomerRequirementModule
 
-    @allow_fine_permission(PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE)
+    @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def post(self, request, slug, project_id):
         if _project(slug, project_id) is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)

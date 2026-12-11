@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
+from plane.app.permissions import allow_project_member, has_project_issue_permission
 from plane.app.serializers.issue import IssueBatchUpdateSerializer
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.app.views import BaseAPIView
@@ -38,6 +39,7 @@ class IssueBatchUpdate(BaseAPIView):
     model = Issue
     queryset = Issue.objects.all()
 
+    @allow_project_member
     def post(self, request, slug, project_id):
         issue_ids = request.data.get("issue_ids", [])
         properties = dict(request.data.get("properties", {}) or {})
@@ -46,7 +48,11 @@ class IssueBatchUpdate(BaseAPIView):
         state_id = properties.get("state_id")
         has_assignee_update = "assignee_ids" in properties
 
-        queryset = self.queryset.filter(project_id=project_id, id__in=issue_ids).select_related("state", "type")
+        queryset = (
+            self.queryset.filter(workspace__slug=slug, project_id=project_id, id__in=issue_ids)
+            .select_related("state", "type")
+            .prefetch_related("assignees")
+        )
         blocked = []
         updated_issue_ids = []
         to_state = None
@@ -62,6 +68,18 @@ class IssueBatchUpdate(BaseAPIView):
                 to_state = None
 
         for query in queryset:
+            assignee_ids = [assignee.id for assignee in query.assignees.all()]
+            if not has_project_issue_permission(
+                request.user, slug, str(project_id), "edit", query.type_id, assignee_ids
+            ):
+                blocked.append(
+                    {
+                        "issue_id": str(query.id),
+                        "error": "您没有编辑该工作项的权限。",
+                        "transition_record_id": None,
+                    }
+                )
+                continue
             if state_id:
                 if to_state is None:
                     blocked.append(
@@ -164,17 +182,24 @@ class IssueBatchUpdate(BaseAPIView):
             )
         return Response({"updated_issue_ids": updated_issue_ids}, status=status.HTTP_200_OK)
 
+    @allow_project_member
     def delete(self, request, slug, project_id):
         issue_ids = request.data.get("issue_ids", [])
         # 先做作用域校验，只保留本 workspace/project 下真实存在的 id —— 与
         # base.py destroy 先取 scoped issue 的做法对齐。不能拿原始 issue_ids
         # 直接删关联行：跨项目 id 会越权删掉其他项目的需求关联；无效/过期 id
         # 会让下方删除循环中途 404，此时关联行已删而逐对重算还没跑到
-        valid_ids = list(
+        scoped_issues = list(
             Issue.objects.filter(
                 workspace__slug=slug, project_id=project_id, pk__in=issue_ids
-            ).values_list("id", flat=True)
+            ).values_list("id", "type_id")
         )
+        for _, issue_type_id in scoped_issues:
+            if not has_project_issue_permission(
+                request.user, slug, str(project_id), "delete", issue_type_id
+            ):
+                return Response({"error": "您没有删除所选工作项的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        valid_ids = [issue_id for issue_id, _ in scoped_issues]
         # 同步软删关联行，保证需求侧工作项计数准确 —— 不能等 Celery 级联清理
         RequirementIssue.objects.filter(issue_id__in=valid_ids).delete()
         CustomerRequirementIssue.objects.filter(issue_id__in=valid_ids).delete()

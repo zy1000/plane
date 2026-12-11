@@ -3,11 +3,13 @@
 import { useCallback, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-path";
+import { PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { Breadcrumbs } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { PageHead } from "@/components/core/page-title";
 import UpdateModal from "@/components/qa/cases/update-modal";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { FileText } from "lucide-react";
 
 /** 用例全屏（独立页面）详情：与抽屉共用同一套展示结构（UpdateModal 的 page 形态） */
@@ -18,6 +20,8 @@ export default function TestCaseDetailPage() {
   const ws = String(workspaceSlug || "");
   const pid = String(productId || "");
   const id = String(caseId || "");
+  const { fetched: permissionsFetched, hasPermission } = useProductPermissions(ws, pid);
+  const canEditCase = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
 
   // 面包屑数据：来自 UpdateModal 内部加载的用例详情（含所属用例库与用例名）
   const [caseName, setCaseName] = useState<string>("");
@@ -48,6 +52,7 @@ export default function TestCaseDetailPage() {
         <UpdateModal
           open
           variant="page"
+          canEdit={canEditCase}
           caseId={id}
           workspaceSlug={ws}
           productId={pid}

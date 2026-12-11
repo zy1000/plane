@@ -20,7 +20,7 @@ from plane.utils.issue_scheme import (
 )
 
 #: 读工作项方案（类型库、字段库）：查看或维护任一即可
-DEV_MODE_READ_KEYS = (PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW, PermissionKey.WORKSPACE_ISSUE_SCHEME_MANAGE)
+ISSUE_SCHEME_READ_KEYS = (PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW, PermissionKey.WORKSPACE_ISSUE_SCHEME_MANAGE)
 
 
 def _library_payload(scheme):
@@ -39,7 +39,7 @@ def _library_payload(scheme):
 class IssueTypeLibraryEndpoint(BaseAPIView):
     """GET workspaces/<slug>/issue-type-library/：本工作区的工作项类型库（没有就建并生成种子）。"""
 
-    @allow_fine_permission(*DEV_MODE_READ_KEYS, level="WORKSPACE")
+    @allow_fine_permission(*ISSUE_SCHEME_READ_KEYS, level="WORKSPACE")
     def get(self, request, slug):
         workspace = Workspace.objects.filter(slug=slug).first()
         if workspace is None:
@@ -51,7 +51,7 @@ class IssueTypeLibraryEndpoint(BaseAPIView):
 class IssueSchemeDetailEndpoint(BaseAPIView):
     """GET workspaces/<slug>/issue-schemes/<issue_scheme_id>/：类型库概况。"""
 
-    @allow_fine_permission(PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW)
+    @allow_fine_permission(*ISSUE_SCHEME_READ_KEYS, level="WORKSPACE")
     def get(self, request, slug, issue_scheme_id):
         scheme = IssueScheme.objects.get(pk=issue_scheme_id, workspace__slug=slug, project__isnull=True)
         ensure_issue_type_library(scheme.workspace_id, created_by=request.user)
@@ -68,7 +68,7 @@ class IssueSchemeDetailEndpoint(BaseAPIView):
 class ProjectIssueSchemeDetachEndpoint(BaseAPIView):
     """POST workspaces/<slug>/projects/<project_id>/issue-scheme/detach/：切换为项目自定义（单向）。"""
 
-    @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
+    @allow_fine_permission(PermissionKey.PROJECT_ISSUE_TYPE_MANAGE)
     def post(self, request, slug, project_id):
         if not Project.objects.filter(pk=project_id, workspace__slug=slug).exists():
             return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)

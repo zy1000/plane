@@ -15,6 +15,13 @@ from plane.utils.minio_utils import get_minio_utils
 from ..base import BaseAPIView, BaseViewSet
 from plane.db.models import FileAsset, Workspace, File
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, legacy_file_restricted
+from plane.app.permissions import (
+    PermissionKey,
+    has_workspace_permission,
+    is_real_project_member,
+    is_workspace_member,
+)
+from plane.app.views.asset.v2 import DEDICATED_DELETE_ENTITY_TYPES, _can_access_product_asset
 from plane.app.serializers import FileAssetSerializer
 
 
@@ -32,33 +39,36 @@ def _resolve_asset_by_key(asset_key: str, *, workspace_id=None, created_by=None)
     return [fa for fa in qs if fa.storage_key == asset_key]
 
 
+def _can_mutate_legacy_workspace_asset(user, file_asset: FileAsset) -> bool:
+    if not file_asset.workspace_id:
+        return file_asset.created_by_id == user.id
+    workspace = Workspace.objects.filter(id=file_asset.workspace_id).first()
+    if workspace is None or not is_workspace_member(user, workspace.slug):
+        return False
+    if file_asset.entity_type in DEDICATED_DELETE_ENTITY_TYPES:
+        return False
+    if not _can_access_product_asset(user, file_asset, manage=True):
+        return False
+    if file_asset.entity_type == FileAsset.EntityTypeContext.WORKSPACE_LOGO:
+        return has_workspace_permission(user, workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT)
+    if file_asset.project_id:
+        if not is_real_project_member(user, workspace.slug, str(file_asset.project_id)):
+            return False
+    return file_asset.created_by_id == user.id or has_workspace_permission(
+        user, workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT
+    )
+
+
 class FileAssetEndpoint(BaseAPIView):
     parser_classes = (MultiPartParser, FormParser, JSONParser)
 
-    """
-    A viewset for viewing and editing task instances.
-    """
+    """旧版 FileAsset 接口：仅保留带权限校验的 DELETE 供历史编辑器兜底，下线无调用的 GET/POST。"""
 
     def get(self, request, workspace_id, asset_key):
-        asset_key = str(workspace_id) + "/" + asset_key
-        files = _resolve_asset_by_key(asset_key, workspace_id=workspace_id)
-        if files:
-            serializer = FileAssetSerializer(files, context={"request": request}, many=True)
-            return Response({"data": serializer.data, "status": True}, status=status.HTTP_200_OK)
-        else:
-            return Response(
-                {"error": "Asset key does not exist", "status": False},
-                status=status.HTTP_200_OK,
-            )
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def post(self, request, slug):
-        serializer = FileAssetSerializer(data=request.data)
-        if serializer.is_valid():
-            # Get the workspace
-            workspace = Workspace.objects.get(slug=slug)
-            serializer.save(workspace_id=workspace.id)
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def delete(self, request, workspace_id, asset_key):
         asset_key = str(workspace_id) + "/" + asset_key
@@ -66,6 +76,8 @@ class FileAssetEndpoint(BaseAPIView):
         if not files:
             return Response(status=status.HTTP_404_NOT_FOUND)
         file_asset = files[0]
+        if not _can_mutate_legacy_workspace_asset(request.user, file_asset):
+            return Response({"error": "You do not have permission to delete this asset."}, status=status.HTTP_403_FORBIDDEN)
         file_asset.is_deleted = True
         file_asset.save(update_fields=["is_deleted"])
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -78,6 +90,8 @@ class FileAssetViewSet(BaseViewSet):
         if not files:
             return Response(status=status.HTTP_404_NOT_FOUND)
         file_asset = files[0]
+        if not _can_mutate_legacy_workspace_asset(request.user, file_asset):
+            return Response({"error": "You do not have permission to restore this asset."}, status=status.HTTP_403_FORBIDDEN)
         file_asset.is_deleted = False
         file_asset.save(update_fields=["is_deleted"])
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -87,22 +101,10 @@ class UserAssetsEndpoint(BaseAPIView):
     parser_classes = (MultiPartParser, FormParser)
 
     def get(self, request, asset_key):
-        files = _resolve_asset_by_key(asset_key, created_by=request.user)
-        if files:
-            serializer = FileAssetSerializer(files, context={"request": request})
-            return Response({"data": serializer.data, "status": True}, status=status.HTTP_200_OK)
-        else:
-            return Response(
-                {"error": "Asset key does not exist", "status": False},
-                status=status.HTTP_200_OK,
-            )
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def post(self, request):
-        serializer = FileAssetSerializer(data=request.data)
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def delete(self, request, asset_key):
         files = _resolve_asset_by_key(asset_key, created_by=request.user)
@@ -115,40 +117,10 @@ class UserAssetsEndpoint(BaseAPIView):
 
 
 class FileAPIView(BaseAPIView):
-    """遗留 File 下载/删除接口。
-
-    新数据已经迁移到 ``FileAsset`` 体系下的统一 ``uploads`` 桶；该接口仅用于
-    兼容尚未迁移的旧 File 记录，桶名由 ``LEGACY_FILE_BUCKET`` 环境变量控制
-    （默认 ``file``）。完成 ``migrate_asset_paths`` 命令后可考虑下线此 API。
-    """
-
-    def _legacy_bucket(self) -> str:
-        import os
-
-        return os.environ.get("LEGACY_FILE_BUCKET", "file")
+    """遗留 File 接口已全仓下线（0 调用），拒绝所有请求。"""
 
     def post(self, request):
-        minio = get_minio_utils()
-        file_id = request.data.get("file_id") or request.query_params.get("file_id")
-        if not file_id:
-            return Response({"error": "file_id is required"}, status=status.HTTP_400_BAD_REQUEST)
-        file = File.objects.filter(id=file_id).first()
-        if not file:
-            return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
-        if legacy_file_restricted(request):
-            return Response({"error": ZONE_DOWNLOAD_DENIED}, status=status.HTTP_403_FORBIDDEN)
-        response_obj = minio.get_object(object_name=file.path + file.name, bucket_name=self._legacy_bucket())
-        if not response_obj:
-            return Response({"error": "获取文件失败"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        encoded_filename = urllib.parse.quote(file.name)
-        resp = StreamingHttpResponse(response_obj, content_type="application/octet-stream")
-        resp["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_filename}"
-        return resp
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def delete(self, request):
-        minio = get_minio_utils()
-        file_id = request.query_params.get('file_id')
-        file = File.objects.get(id=file_id)
-        file.delete(soft=False)
-        minio.remove_object(object_name=file.path + file.name, bucket_name=self._legacy_bucket())
-        return Response(status=status.HTTP_200_OK)
+        return Response({"error": "Endpoint deprecated."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)

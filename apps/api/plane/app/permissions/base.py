@@ -121,13 +121,21 @@ def _inactive_keys(user) -> frozenset:
 class Grant:
     """一组 key 加每个 key 的类型排除清单。"""
 
-    __slots__ = ("keys", "excluded", "is_member", "passthrough")
+    __slots__ = ("keys", "excluded", "is_member", "passthrough", "is_real_member")
 
-    def __init__(self, keys=frozenset(), excluded=None, is_member=False, passthrough=False):
+    def __init__(
+        self,
+        keys=frozenset(),
+        excluded=None,
+        is_member=False,
+        passthrough=False,
+        is_real_member=False,
+    ):
         self.keys = frozenset(keys)
         self.excluded = excluded or {}
         self.is_member = is_member
         self.passthrough = passthrough
+        self.is_real_member = is_real_member
 
     def allows(self, key, type_ids: Iterable = ()) -> bool:
         key = key.value if isinstance(key, Enum) else str(key)
@@ -449,16 +457,17 @@ def resolve_project_grant(user, workspace_slug, project_id, *, project=None) -> 
     if cache_key in cache:
         return cache[cache_key]
 
-    inactive = _inactive_keys(user)
-    if is_project_passthrough(user, project):
-        grant = Grant(PROJECT_KEYS - inactive, is_member=True, passthrough=True)
-        cache[cache_key] = grant
-        return grant
-
     context = workspace_context(user, project.workspace)
     if not context.is_member:
         cache[cache_key] = EMPTY_GRANT
         return EMPTY_GRANT
+
+    inactive = _inactive_keys(user)
+    if is_project_passthrough(user, project):
+        grant = Grant(PROJECT_KEYS - inactive, is_member=True, passthrough=True, is_real_member=True)
+        cache[cache_key] = grant
+        return grant
+
     from plane.utils.data_scope import template_references_project
     from plane.utils.visibility import can_access_project
 
@@ -485,7 +494,7 @@ def resolve_project_grant(user, workspace_slug, project_id, *, project=None) -> 
                 payloads.append(role_payload(template.permissions, PROJECT_KEYS))
 
     keys, excluded = combine_payloads(payloads)
-    grant = Grant(keys - inactive, excluded, is_member=True)
+    grant = Grant(keys - inactive, excluded, is_member=True, is_real_member=project_member is not None)
     cache[cache_key] = grant
     return grant
 
@@ -612,8 +621,13 @@ def _get_user_project_permission_keys(user, workspace_slug, project_id, *, proje
 
 def is_project_member(user, workspace_slug, project_id, *, project=None) -> bool:
     """能进这个项目：活跃成员、直通身份，或项目在他某个数据权限的白名单里（白名单访客）。
-    名字沿用，语义是「可进」而不是「成员表里有他」；真成员看 ProjectMember。"""
+    名字沿用，语义是「可进」而不是「成员表里有他」；真成员看 is_real_project_member。"""
     return resolve_project_grant(user, workspace_slug, project_id, project=project).is_member
+
+
+def is_real_project_member(user, workspace_slug, project_id, *, project=None) -> bool:
+    """真实项目成员或项目直通身份（不含纯只读白名单访客）。"""
+    return resolve_project_grant(user, workspace_slug, project_id, project=project).is_real_member
 
 
 def get_project_from_qa(request):
@@ -671,8 +685,6 @@ def issue_type_permission_info(user, issue_type_id):
 def issue_permission_key(module: str, action: str) -> str:
     if action == "unarchive":
         action = "archive"
-    if action == "archive":
-        return PermissionKey.PROJECT_ISSUE_ARCHIVE.value
     return f"{module}.{action}"
 
 
@@ -685,13 +697,20 @@ def has_project_issue_permission(
     issue_assignee_ids: Optional[Iterable] = None,
 ) -> bool:
     """工作项的写动作：按类型选 project.issue / project.defect，再看类型限定。
-    负责人改自己负责的工作项不看 key（``issue_assignee_ids`` 为 None 时不走这条）。"""
+    活跃项目成员修改自己负责的工作项不看 key（``issue_assignee_ids`` 为 None 时不走这条）。"""
     if action not in _ISSUE_ACTIONS:
         raise ValueError(f"Unsupported issue permission action: {action}")
-    if action == "edit" and issue_assignee_ids is not None and user.pk in issue_assignee_ids:
+    grant = resolve_project_grant(user, workspace_slug, project_id)
+    if not grant.is_member:
+        return False
+    if (
+        action == "edit"
+        and grant.is_real_member
+        and issue_assignee_ids is not None
+        and user.pk in issue_assignee_ids
+    ):
         return True
     module, type_ids = issue_type_permission_info(user, issue_type_id)
-    grant = resolve_project_grant(user, workspace_slug, project_id)
     return grant.allows(issue_permission_key(module, action), type_ids)
 
 
@@ -856,7 +875,14 @@ def check_issue_scheme_route_permission(request, kwargs):
         return Response({"error": "Issue scheme not found."}, status=status.HTTP_404_NOT_FOUND)
     needed = {PermissionKey.WORKSPACE_ISSUE_SCHEME_MANAGE.value}
     if request.method in SAFE_METHODS:
-        needed.add(PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW.value)
+        needed.update(
+            {
+                PermissionKey.WORKSPACE_ISSUE_SCHEME_VIEW.value,
+                # 研发模式配置「关联工作项类型」弹窗需要读取方案下的类型列表
+                PermissionKey.WORKSPACE_DEV_MODE_VIEW.value,
+                PermissionKey.WORKSPACE_DEV_MODE_MANAGE.value,
+            }
+        )
     if workspace_context(request.user, slug).keys & needed:
         return None
     return Response(
@@ -927,6 +953,159 @@ def allow_project_member(view_func):
         return Response({"error": "You must be a member of this project."}, status=status.HTTP_403_FORBIDDEN)
 
     return _wrapped_view
+
+
+def allow_real_project_member(view_func):
+    """要求真实项目成员或直通身份（拒绝纯只读白名单访客）。"""
+
+    @wraps(view_func)
+    def _wrapped_view(instance, request, *args, **kwargs):
+        if is_issue_scheme_route(kwargs):
+            denied = check_issue_scheme_route_permission(request, kwargs)
+            return denied or view_func(instance, request, *args, **kwargs)
+        if is_real_project_member(request.user, kwargs.get("slug", ""), _project_id_from_request(request, kwargs)):
+            return view_func(instance, request, *args, **kwargs)
+        return Response({"error": "You must be a member of this project."}, status=status.HTTP_403_FORBIDDEN)
+
+    return _wrapped_view
+
+
+def _payload_exceeds_grant(role_keys, role_excluded, actor_keys, actor_excluded) -> bool:
+    """目标权限组是否超出操作者的权限范围（含工作项类型限定不能更宽松）。"""
+    if not (set(role_keys) <= set(actor_keys)):
+        return True
+    for key in set(role_keys) & TYPE_LIMITABLE_KEYS:
+        actor_limit = set(actor_excluded.get(key, ()))
+        if actor_limit and not (actor_limit <= set(role_excluded.get(key, ()))):
+            return True
+    return False
+
+
+def _scope_exceeds(actor_scope, target_scope) -> bool:
+    if actor_scope.all:
+        return False
+    return target_scope.all or not (target_scope.ids <= actor_scope.ids)
+
+
+def validate_workspace_role_grant(
+    actor,
+    workspace,
+    target_user_id,
+    *,
+    added_roles=(),
+    added_job_role_ids=(),
+) -> Optional[str]:
+    """非工作区直通身份给成员授予权限组 / 角色时的防自我提权与超权校验。返回 None 表示通过。"""
+    context = workspace_context(actor, workspace)
+    if context.passthrough:
+        return None
+    if target_user_id is not None:
+        if str(target_user_id) == str(actor.id):
+            return "不能修改自己的权限组或角色。"
+        if workspace.owner_id and str(target_user_id) == str(workspace.owner_id):
+            return "不能修改工作区所有者的权限组或角色。"
+        instance = Instance.objects.first()
+        if instance and InstanceAdmin.objects.filter(instance=instance, user_id=target_user_id).exists():
+            return "不能修改实例管理员的权限组或角色。"
+
+    candidate_roles = {role.id: role for role in added_roles}
+    if added_job_role_ids:
+        linked_role_ids = WorkspaceRoleJobRole.objects.filter(
+            workspace=workspace,
+            role__kind__in=(WorkspaceRole.KIND_WORKSPACE, WorkspaceRole.KIND_DATA),
+            job_role_id__in=list(added_job_role_ids),
+        ).values_list("role_id", flat=True)
+        for role in WorkspaceRole.objects.filter(
+            workspace=workspace, id__in=linked_role_ids, deleted_at__isnull=True
+        ):
+            candidate_roles.setdefault(role.id, role)
+
+    if not candidate_roles:
+        return None
+
+    actor_proj_keys, actor_proj_excluded = combine_payloads(context.project_payloads)
+    actor_proj_keys = actor_proj_keys - _inactive_keys(actor)
+    from plane.utils.data_scope import role_scope
+    from plane.utils.visibility import visible_product_scope, visible_project_scope
+
+    actor_project_scope = None
+    actor_product_scope = None
+    for role in candidate_roles.values():
+        if role.kind == WorkspaceRole.KIND_WORKSPACE:
+            ws_keys, _ = role_payload(role.permissions, WORKSPACE_KEYS)
+            proj_keys, proj_excluded = role_payload(role.permissions, PROJECT_KEYS)
+            if not (ws_keys <= context.keys) or _payload_exceeds_grant(
+                proj_keys, proj_excluded, actor_proj_keys, actor_proj_excluded
+            ):
+                return f"不能授予超出您自身权限范围的权限组（{role.name}）。"
+        elif role.kind == WorkspaceRole.KIND_DATA:
+            if actor_project_scope is None:
+                actor_project_scope = visible_project_scope(actor, workspace)
+                actor_product_scope = visible_product_scope(actor, workspace)
+            if _scope_exceeds(actor_project_scope, role_scope(role, "projects", workspace)) or _scope_exceeds(
+                actor_product_scope, role_scope(role, "products", workspace)
+            ):
+                return f"不能授予超出您自身数据可见范围的数据权限组（{role.name}）。"
+    return None
+
+
+def validate_project_role_grant(
+    actor,
+    project,
+    target_user_id,
+    *,
+    added_project_roles=(),
+    added_job_role_ids=(),
+) -> Optional[str]:
+    """非项目直通身份给项目成员授予项目组 / 角色时的防自我提权与超权校验。返回 None 表示通过。"""
+    actor_grant = resolve_project_grant(actor, None, str(project.id), project=project)
+    if actor_grant.passthrough:
+        return None
+    if str(target_user_id) == str(actor.id):
+        return "不能修改自己的项目权限组或角色。"
+    # 禁止非直通操作者修改项目直通目标（项目负责人 / 工作区 owner / 实例管理员）
+    target_is_passthrough = (
+        (project.workspace.owner_id and str(target_user_id) == str(project.workspace.owner_id))
+        or (project.project_lead_id and str(target_user_id) == str(project.project_lead_id))
+        or (not project.project_lead_id and project.created_by_id and str(target_user_id) == str(project.created_by_id))
+    )
+    if not target_is_passthrough:
+        instance = Instance.objects.first()
+        target_is_passthrough = bool(
+            instance and InstanceAdmin.objects.filter(instance=instance, user_id=target_user_id).exists()
+        )
+    if target_is_passthrough:
+        return "不能修改项目负责人或管理员的权限组或角色。"
+
+    from plane.utils.data_scope import template_references_project
+
+    for role in added_project_roles:
+        if role.source_template_id and not template_references_project(role.source_template, project.id, actor):
+            continue
+        role_keys, role_excluded = project_role_payload(role)
+        if _payload_exceeds_grant(role_keys, role_excluded, actor_grant.keys, actor_grant.excluded):
+            return f"不能授予超出您自身权限范围的项目权限组（{role.name}）。"
+
+    if added_job_role_ids:
+        linked_custom_roles = ProjectRole.objects.filter(
+            project=project,
+            deleted_at__isnull=True,
+            job_role_links__job_role_id__in=list(added_job_role_ids),
+            job_role_links__deleted_at__isnull=True,
+        ).select_related("source_template").distinct()
+        for role in linked_custom_roles:
+            if role.source_template_id and not template_references_project(role.source_template, project.id, actor):
+                continue
+            role_keys, role_excluded = project_role_payload(role)
+            if _payload_exceeds_grant(role_keys, role_excluded, actor_grant.keys, actor_grant.excluded):
+                return f"该角色关联了超出您自身权限范围的项目权限组（{role.name}），无法授予。"
+        for template in job_role_templates(project.workspace_id, added_job_role_ids):
+            if not template_references_project(template, project.id, actor):
+                continue
+            role_keys, role_excluded = role_payload(template.permissions, PROJECT_KEYS)
+            if _payload_exceeds_grant(role_keys, role_excluded, actor_grant.keys, actor_grant.excluded):
+                return f"该角色关联了超出您自身权限范围的项目标准权限组（{template.name}），无法授予。"
+    return None
 
 
 def allow_workspace_member(view_func):

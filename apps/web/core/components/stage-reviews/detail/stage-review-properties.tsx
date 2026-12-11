@@ -169,15 +169,18 @@ export const StageReviewProperties = ({
   projectId,
   detail,
   editable,
+  canManage,
   onUpdate,
 }: {
   workspaceSlug: string;
   projectId: string;
   detail: TStageReviewDetail;
   editable: boolean;
+  canManage?: boolean;
   onUpdate: (payload: TUpdateStageReviewPayload) => void;
 }) => {
   const { t, currentLocale } = useTranslation();
+  const manageable = canManage ?? editable;
   const isOStage = STAGE_REVIEW_O_STAGE_KINDS.includes(detail.kind);
   // 通知对象：评审是流程单据，不设订阅人；邮件发给审核人、负责人，结果知会阶段负责人和阶段订阅人。没有名单时整行不出
   const { scope: notifyScope } = useNotifyScope(workspaceSlug, projectId, "stage_review", detail.id, detail.updated_at);
@@ -200,7 +203,7 @@ export const StageReviewProperties = ({
             projectId={projectId}
             value={detail.stage_id}
             label={detail.stage_detail?.name ?? ""}
-            editable={editable}
+            editable={manageable}
             lockReason={
               detail.template_id ? "tailoring" : STAGE_REVIEW_ACTIVITY_KINDS.includes(detail.kind) ? null : "summary"
             }
@@ -218,7 +221,7 @@ export const StageReviewProperties = ({
               role="leader"
               value={detail.leader_ids}
               valueDetail={detail.leader_details}
-              disabled={!editable}
+              disabled={!manageable}
               hint={detail.leader_ids.length === 0 && detail.leader_role && <RoleHint role={detail.leader_role} />}
               onChange={(userIds) => onUpdate({ leader_ids: userIds })}
             />
@@ -233,7 +236,7 @@ export const StageReviewProperties = ({
               role="auditor"
               value={detail.auditor_ids}
               valueDetail={detail.auditor_details}
-              disabled={!editable}
+              disabled={!manageable}
               hint={detail.auditor_ids.length === 0 && detail.auditor_role && <RoleHint role={detail.auditor_role} />}
               onChange={(userIds) => onUpdate({ auditor_ids: userIds })}
             />

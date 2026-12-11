@@ -16,7 +16,7 @@ from plane.app.permissions.base import _get_user_product_permission_keys
 from plane.app.serializers.qa import ReviewModuleCreateUpdateSerializer, ReviewModuleDetailSerializer, \
     ReviewModuleListSerializer, ReviewListSerializer, ReviewCreateUpdateSerializer, \
     ReviewCaseRecordsSerializer, ReviewSerializer
-from plane.app.views import BaseAPIView, BaseViewSet
+from plane.app.views import ActionOnlyViewSet, BaseAPIView
 from plane.app.views.qa.case_scope import (
     CASE_VIEW,
     as_id_list,
@@ -287,7 +287,7 @@ class ReviewListAPIView(BaseAPIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-class CaseReviewView(BaseViewSet):
+class CaseReviewView(ActionOnlyViewSet):
     pagination_class = CustomPaginator
     ordering_fields = ["case__updated_at", "case__code"]
 
@@ -649,12 +649,29 @@ class CaseReviewView(BaseViewSet):
     def confirm_record(self, request, slug):
         record_id = request.query_params.get('record_id')
         instance = get_object_or_404(
-            CaseReviewRecord.objects.select_related('crt').filter(_review_workspace_q(slug, "crt__review__")),
+            CaseReviewRecord.objects.select_related('crt', 'crt__review', 'crt__case').filter(
+                _review_workspace_q(slug, "crt__review__")
+            ),
             id=record_id,
         )
         error = review_scope_error(request, slug, [instance.crt.review_id], keys=REVIEW_VIEW)
         if error is not None:
             return error
+        # 仅允许评审编辑者，或当前评审用例指派评审人 / 评审负责人 / 用例维护人确认建议
+        has_edit = review_scope_error(request, slug, [instance.crt.review_id], keys=REVIEW_EDIT) is None
+        if not has_edit:
+            user_id = str(request.user.id)
+            is_participant = (
+                instance.crt.assignees.filter(id=request.user.id).exists()
+                or str(instance.crt.review.created_by_id or "") == user_id
+                or str(instance.crt.case.assignee_id or "") == user_id
+                or str(instance.crt.case.created_by_id or "") == user_id
+            )
+            if not is_participant:
+                return Response(
+                    {"error": "仅评审编辑者、评审指派人或用例负责人可确认评审建议。"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         instance.confirmed = True
         instance.save(update_fields=['confirmed'])
         return Response(status=status.HTTP_200_OK)

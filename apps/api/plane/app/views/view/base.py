@@ -28,6 +28,7 @@ from plane.app.permissions import (
     allow_fine_permission,
     allow_workspace_member,
     has_workspace_permission,
+    is_workspace_member,
     PermissionKey,
 )
 from plane.app.serializers import IssueViewSerializer, ViewIssueListSerializer
@@ -86,6 +87,8 @@ class WorkspaceViewViewSet(BaseViewSet):
         serializer.save(workspace_id=workspace.id, owned_by=self.request.user)
 
     def get_queryset(self):
+        if not is_workspace_member(self.request.user, self.kwargs.get("slug", "")):
+            return IssueView.objects.none()
         return self.filter_queryset(
             super()
             .get_queryset()

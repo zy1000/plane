@@ -21,7 +21,7 @@ import { ProductCategoryList } from "./product-category-list";
  * 模板中心「产品模板库」：统一页头（搜索分类 + 新建分类）、左贴边分类列、右分类详情
  * （「需求一级模块 | 用例一级模块」两个页签，各有在用的库 + 一级模块表）。
  *
- * 读写口径：需求库或用例模板任一（requirement_library / case_template 的 view / manage）；无管理权限时只读。
+ * 读写口径：产品模板独立权限（workspace.product_template.view / manage）；无管理权限时只读。
  * 新建 / 编辑走弹窗表单，排序走显式的「调整顺序」模式（保存才提交），排序时锁住另一侧。
  * 选中分类走 `?category=`，库详情页的分类标签会带着它跳过来。
  */
@@ -31,8 +31,8 @@ export const ProductCategoriesPage = observer(function ProductCategoriesPage({
   workspaceSlug: string;
 }) {
   const { t } = useTranslation();
-  const { canManageLibraries, canManageCaseTemplates } = useTemplatePermissions(workspaceSlug);
-  const canManage = canManageLibraries || canManageCaseTemplates;
+  const { canManageProductTemplates } = useTemplatePermissions(workspaceSlug);
+  const canManage = canManageProductTemplates;
   const store = useProductCategories(workspaceSlug);
   const { categories, isLoading, error, fetchCategories } = store;
   const [searchParams, setSearchParams] = useSearchParams();

@@ -11,8 +11,12 @@ from plane.app.serializers.timesheet import (
     TimeSheetSerializer,
     TimesheetCategorySerializer,
 )
-from plane.app.permissions import PermissionKey, allow_project_member, allow_workspace_member
-from plane.app.permissions.base import workspace_context
+from plane.app.permissions import (
+    PermissionKey,
+    allow_project_member,
+    allow_workspace_member,
+)
+from plane.app.permissions.base import is_real_project_member, workspace_context
 from plane.app.views import BaseViewSet
 from plane.app.views.base import BaseAPIView
 from plane.db.models import TimeSheet, TimesheetCategory
@@ -77,33 +81,46 @@ class TimeSheetViewSet(BaseViewSet):
 
         return qs.order_by("-date", "-start_time")
 
-    def _own_or_manageable(self, request, slug, instance):
-        if instance.member_id == request.user.id or can_manage_others_timesheets(request.user, slug):
+    def _require_write_access(self, request, slug, project_id):
+        if can_manage_others_timesheets(request.user, slug):
+            return None
+        if project_id and is_real_project_member(request.user, slug, str(project_id)):
+            return None
+        return Response({"error": "您不是该项目的活跃成员，无法操作工时。"}, status=status.HTTP_403_FORBIDDEN)
+
+    def _own_or_manageable(self, request, slug, project_id, instance):
+        if can_manage_others_timesheets(request.user, slug):
+            return None
+        if instance.member_id == request.user.id and is_real_project_member(request.user, slug, str(project_id)):
             return None
         return Response({"error": "只能修改自己的工时。"}, status=status.HTTP_403_FORBIDDEN)
 
     @allow_project_member
     def list(self, request, slug, project_id=None):
         queryset = self.filter_queryset(self.get_queryset())
+        # 查具体工作项 / 用例的协作工时记录时保留项目内可读；普通项目工时列表按 view_all 限制为本人
+        has_entity_filter = bool(request.query_params.get("issue_id") or request.query_params.get("test_case_id"))
+        if not has_entity_filter and not can_view_all_timesheets(request.user, slug):
+            queryset = queryset.filter(member=request.user)
         serializer = TimeSheetSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_project_member
     def retrieve(self, request, slug, project_id, pk):
-        return Response(TimeSheetSerializer(self.get_object()).data, status=status.HTTP_200_OK)
+        instance = self.get_object()
+        if instance.member_id != request.user.id and not can_view_all_timesheets(request.user, slug):
+            return Response({"error": "只能查看自己的工时。"}, status=status.HTTP_403_FORBIDDEN)
+        return Response(TimeSheetSerializer(instance).data, status=status.HTTP_200_OK)
 
     @allow_project_member
     def create(self, request, slug, project_id):
-        serializer = TimeSheetSerializer(
-            data={
-                **request.data,
-                "member": str(request.user.id),
-                "project": str(project_id),
-            }
-        )
+        denied = self._require_write_access(request, slug, project_id)
+        if denied:
+            return denied
+        serializer = TimeSheetSerializer(data=request.data)
         if serializer.is_valid():
             try:
-                serializer.save()
+                serializer.save(member=request.user, project_id=project_id)
             except DjangoValidationError as exc:
                 return Response(
                     self._format_validation_error(exc),
@@ -119,7 +136,7 @@ class TimeSheetViewSet(BaseViewSet):
     @allow_project_member
     def partial_update(self, request, slug, project_id, pk):
         instance = self.get_object()
-        denied = self._own_or_manageable(request, slug, instance)
+        denied = self._own_or_manageable(request, slug, project_id, instance)
         if denied:
             return denied
         serializer = TimeSheetSerializer(instance, data=request.data, partial=True)
@@ -141,7 +158,7 @@ class TimeSheetViewSet(BaseViewSet):
     @allow_project_member
     def destroy(self, request, slug, project_id, pk):
         instance = self.get_object()
-        denied = self._own_or_manageable(request, slug, instance)
+        denied = self._own_or_manageable(request, slug, project_id, instance)
         if denied:
             return denied
         instance.delete(soft=False)
@@ -201,6 +218,9 @@ class TimeSheetViewSet(BaseViewSet):
     @action(detail=False, methods=["post"], url_path="copy-previous-week")
     @allow_project_member
     def copy_previous_week(self, request, slug, project_id=None):
+        denied = self._require_write_access(request, slug, project_id)
+        if denied:
+            return denied
         serializer = TimeSheetCopyPreviousWeekSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 

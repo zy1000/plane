@@ -23,7 +23,9 @@ import {
 } from "@/components/qa/module-tree";
 import { getEnums, globalEnums } from "@/components/qa/shared/testhub/util";
 import * as LucideIcons from "lucide-react";
+import { PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useMember } from "@/hooks/store/use-member";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useUser } from "@/hooks/store/user";
 import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
 import {
@@ -139,6 +141,11 @@ export default function CaseReview() {
     workspace: { fetchWorkspaceMembers },
   } = useMember();
   const { data: currentUser } = useUser();
+  const { fetched: productPermsFetched, hasPermission: hasProductPermission } = useProductPermissions(
+    workspaceSlug ? String(workspaceSlug) : undefined,
+    productId ? String(productId) : undefined
+  );
+  const canEditCase = productPermsFetched && hasProductPermission(PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY);
 
   const [reviewEnums, setReviewEnums] = React.useState<
     Record<string, Record<string, { label: string; color: string }>>
@@ -1236,6 +1243,7 @@ export default function CaseReview() {
         </Modal>
         <UpdateModal
           open={isCaseModalOpen}
+          canEdit={canEditCase}
           onClose={() => {
             setIsCaseModalOpen(false);
             fetchCases(keyword, selectedModuleId, false, selectedRepositoryId, true);

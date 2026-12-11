@@ -18,6 +18,8 @@ export const PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY = "project.requirement.cr
 export const PRODUCT_REQUIREMENT_EDIT_PERMISSION_KEY = "project.requirement.edit" as const;
 /** 删除需求（单删 / 批量删） */
 export const PRODUCT_REQUIREMENT_DELETE_PERMISSION_KEY = "project.requirement.delete" as const;
+/** 导出需求 */
+export const PRODUCT_REQUIREMENT_EXPORT_PERMISSION_KEY = "project.requirement.export" as const;
 /** 需求模块树增删改 */
 export const PRODUCT_REQUIREMENT_MODULE_MANAGE_PERMISSION_KEY = "project.requirement_module.manage" as const;
 /** 提交需求评审 */
@@ -30,3 +32,18 @@ export const PRODUCT_PROJECT_LINK_MANAGE_PERMISSION_KEY = "workspace.product.edi
 export const PRODUCT_SET_PROJECT_LINK_MANAGE_PERMISSION_KEY = "workspace.product_set.edit" as const;
 /** 产品侧的需求 ↔ 用例关联 */
 export const PRODUCT_TEST_CASE_LINK_MANAGE_PERMISSION_KEY = "project.requirement.edit" as const;
+/** 产品侧测试用例权限（导入并入新建） */
+export const PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY = "project.test_case.view" as const;
+export const PRODUCT_TEST_CASE_CREATE_PERMISSION_KEY = "project.test_case.create" as const;
+export const PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY = "project.test_case.edit" as const;
+export const PRODUCT_TEST_CASE_DELETE_PERMISSION_KEY = "project.test_case.delete" as const;
+export const PRODUCT_TEST_CASE_EXPORT_PERMISSION_KEY = "project.test_case.export" as const;
+/** 产品侧用例库 / 用例库模块树管理 */
+export const PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY = "project.test_case_repository.manage" as const;
+/** 产品侧库内用例模块树管理 */
+export const PRODUCT_TEST_CASE_MODULE_MANAGE_PERMISSION_KEY = "project.test_case_module.manage" as const;
+/** 产品侧用例评审权限 */
+export const PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY = "project.case_review.view" as const;
+export const PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY = "project.case_review.create" as const;
+export const PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY = "project.case_review.edit" as const;
+export const PRODUCT_CASE_REVIEW_DELETE_PERMISSION_KEY = "project.case_review.delete" as const;

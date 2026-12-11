@@ -424,7 +424,14 @@ class RequirementExcelMixin:
             chosen, creates, updates, parent_by_client_id = xl.build_batch_payload(
                 results, selected_keys=row_keys
             )
-            error = self._batch_permission_error(owner, creates=creates, updates=updates)
+            # 纯改状态或纯移动模块的更新行不会进入 updates（内容批次），但仍属于修改既有需求，
+            # 必须同样校验「编辑需求」权限。
+            has_updates = bool(updates) or any(
+                result.action == "update" for result in chosen
+            )
+            error = self._batch_permission_error(
+                owner, creates=creates, updates=updates or has_updates
+            )
             if error is not None:
                 transaction.set_rollback(True)
                 return error
@@ -443,7 +450,22 @@ class RequirementExcelMixin:
                 )
 
             # 模块先于内容落库：新增行的 module_id 要过创建序列化器的存在性校验，
-            # 所以不存在的模块必须在这里（owner 行锁内）逐级建好。只为选中且通过的行建
+            # 所以不存在的模块必须在这里（owner 行锁内）逐级建好。只为选中且通过的行建；
+            # 若存在需要新建的模块路径，必须校验「管理需求模块」权限。
+            module_paths = xl.collect_module_paths(chosen)
+            if module_paths:
+                _, existing_modules = self._excel_module_index(owner)
+                if any(path not in existing_modules for path in module_paths):
+                    if not self.can_write(
+                        owner, PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE
+                    ):
+                        transaction.set_rollback(True)
+                        return Response(
+                            {
+                                "error": "您没有维护需求模块的权限，无法在导入时新建模块。"
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
             ensure_module = make_module_path_ensurer(
                 scope_filter=module_scope_filter(owner),
                 workspace_id=owner.workspace_id,
@@ -451,7 +473,7 @@ class RequirementExcelMixin:
             )
             module_id_by_path = {
                 path: str(ensure_module(path).id)
-                for path in xl.collect_module_paths(chosen)
+                for path in module_paths
             }
             xl.assign_create_modules(creates, chosen, module_id_by_path)
 

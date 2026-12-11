@@ -230,9 +230,9 @@ export const IssueTypeFieldList = observer(function IssueTypeFieldList({
   // 显式传了作用域、或本来就不能改时不去拉类型库
   const { scopeKey: libraryScopeKey } = useIssueTypeLibrary(scopeKeyProp || !canEdit ? undefined : workspaceSlug);
   const scopeKey = scopeKeyProp ?? libraryScopeKey;
-  const { canViewDevModes } = useTemplatePermissions(workspaceSlug);
-  // 字段库读接口要研发模式 view 权限，没有就不给入口
-  const canAddFromLibrary = canEdit && canViewDevModes && Boolean(workspaceSlug && scopeKey);
+  const { canViewIssueSchemes } = useTemplatePermissions(workspaceSlug);
+  // 字段库读接口要工作项方案 view 权限，没有就不给入口
+  const canAddFromLibrary = canEdit && canViewIssueSchemes && Boolean(workspaceSlug && scopeKey);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [editingField, setEditingField] = useState<TTypeExtraField | undefined>();

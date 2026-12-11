@@ -301,6 +301,7 @@ export type TRequirementConfiguration = {
   /** 以下按动作拆开，来自产品角色的权限；项目侧恒为 false */
   can_create: boolean;
   can_delete: boolean;
+  can_export?: boolean;
   can_manage_modules: boolean;
   can_submit_review: boolean;
   can_manage_baselines: boolean;

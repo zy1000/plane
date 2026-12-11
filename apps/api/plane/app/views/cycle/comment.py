@@ -34,6 +34,14 @@ class CycleCommentViewSet(BaseViewSet):
         )
 
     @allow_fine_permission(PermissionKey.PROJECT_CYCLE_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_CYCLE_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_CYCLE_VIEW)
     def create(self, request, slug, project_id, cycle_id):
         serializer = CycleCommentSerializer(data=request.data)
         if serializer.is_valid():
@@ -58,6 +66,7 @@ class CycleCommentViewSet(BaseViewSet):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @allow_fine_permission(PermissionKey.PROJECT_CYCLE_VIEW)
     def destroy(self, request, slug, project_id, cycle_id, pk):
         cycle_comment = CycleComment.objects.filter(
             workspace__slug=slug,

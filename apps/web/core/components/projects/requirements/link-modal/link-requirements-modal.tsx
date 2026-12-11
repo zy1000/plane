@@ -42,8 +42,8 @@ type TProps = {
   handleClose: () => void;
   /** 返回后由调用方负责刷新列表与产品关联 */
   onSubmit: (requirementIds: string[]) => Promise<void>;
-  /** 页脚「没找到想要的需求？创建需求」 */
-  onCreate: () => void;
+  /** 页脚「没找到想要的需求？创建需求」（无 project.requirement.create 权限时不传，隐藏入口） */
+  onCreate?: () => void;
 };
 
 export const LinkRequirementsModal = (props: TProps) => {
@@ -302,17 +302,19 @@ export const LinkRequirementsModal = (props: TProps) => {
           <p className="mt-2 max-w-md text-14 leading-6 text-tertiary">
             {t("project_requirements.linkable.empty_description")}
           </p>
-          <Button
-            variant="primary"
-            size="lg"
-            className="mt-5"
-            onClick={() => {
-              handleClose();
-              onCreate();
-            }}
-          >
-            {t("project_requirements.create")}
-          </Button>
+          {onCreate && (
+            <Button
+              variant="primary"
+              size="lg"
+              className="mt-5"
+              onClick={() => {
+                handleClose();
+                onCreate();
+              }}
+            >
+              {t("project_requirements.create")}
+            </Button>
+          )}
         </div>
       );
     }
@@ -429,19 +431,21 @@ export const LinkRequirementsModal = (props: TProps) => {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-subtle px-6 py-3.5">
-          <div className="flex min-w-0 items-center gap-2 text-13 text-tertiary">
-            <span>{t("project_requirements.linkable.not_found")}</span>
-            <button
-              type="button"
-              onClick={() => {
-                handleClose();
-                onCreate();
-              }}
-              className="font-medium text-accent-primary hover:text-accent-secondary"
-            >
-              {t("project_requirements.create")}
-            </button>
-          </div>
+          {onCreate && (
+            <div className="flex min-w-0 items-center gap-2 text-13 text-tertiary">
+              <span>{t("project_requirements.linkable.not_found")}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  onCreate();
+                }}
+                className="font-medium text-accent-primary hover:text-accent-secondary"
+              >
+                {t("project_requirements.create")}
+              </button>
+            </div>
+          )}
           <div className="ml-auto flex min-w-0 items-center gap-2.5">
             {selected.length > 0 && (
               <span className="truncate text-13 text-secondary">

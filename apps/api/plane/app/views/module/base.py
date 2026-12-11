@@ -760,8 +760,6 @@ class ModuleViewSet(BaseViewSet):
 
 
 class ModuleLinkViewSet(BaseViewSet):
-    permission_classes = [ProjectEntityPermission]
-
     model = ModuleLink
     serializer_class = ModuleLinkSerializer
 
@@ -785,6 +783,26 @@ class ModuleLinkViewSet(BaseViewSet):
             .order_by("-created_at")
             .distinct()
         )
+
+    @allow_fine_permission(PermissionKey.PROJECT_MODULE_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MODULE_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MODULE_EDIT)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MODULE_EDIT)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_MODULE_EDIT)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
 
 class ModuleFavoriteViewSet(BaseViewSet):

@@ -16,6 +16,7 @@ from plane.app.views.qa.product_scope import allow_product_scope
 from plane.app.views.base import BaseAPIView
 from plane.db.models import Product, RequirementTestCase, TestCase
 from plane.utils.case_product_scope import referenced_cases
+from plane.utils.product import has_product_permission
 from plane.utils.requirement import requirement_display_id
 from plane.utils.requirement_project import RequirementLinkError
 from plane.utils.requirement_test_case import (
@@ -155,8 +156,15 @@ class CaseLinkableRequirementAPIView(CaseScopedMixin, BaseAPIView):
 
     model = RequirementTestCase
 
-    @allow_product_scope(PermissionKey.PROJECT_TEST_CASE_VIEW)
+    @allow_product_scope(PermissionKey.PROJECT_TEST_CASE_EDIT)
     def get(self, request, slug, product_id, case_id):
+        product = Product.objects.filter(id=product_id, workspace__slug=slug).select_related("workspace").first()
+        if product is None or not has_product_permission(
+            request.user, product, PermissionKey.PROJECT_REQUIREMENT_VIEW
+        ):
+            return Response(
+                {"error": "您没有查看产品需求的权限。"}, status=status.HTTP_403_FORBIDDEN
+            )
         case = self._get_case(slug, product_id, case_id)
         if case is None:
             return Response(

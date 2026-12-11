@@ -11,6 +11,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions.base import validate_workspace_role_grant
 from plane.app.serializers.data_dictionary import DataDictionaryItemSerializer
 from plane.app.views import BaseAPIView
 from plane.db.models import Workspace
@@ -33,8 +34,8 @@ from plane.utils.job_role_settings import (
     workflow_references,
 )
 
-JOB_ROLE_READ_KEYS = (PermissionKey.WORKSPACE_DATA_DICTIONARY_VIEW, PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE)
-JOB_ROLE_MANAGE_KEY = PermissionKey.WORKSPACE_DATA_DICTIONARY_MANAGE
+JOB_ROLE_READ_KEYS = (PermissionKey.WORKSPACE_JOB_ROLE_VIEW, PermissionKey.WORKSPACE_JOB_ROLE_MANAGE)
+JOB_ROLE_MANAGE_KEY = PermissionKey.WORKSPACE_JOB_ROLE_MANAGE
 #: 新建 / 编辑只收这两个字段；排序走 reorder 接口
 EDITABLE_FIELDS = ("label", "color")
 
@@ -191,6 +192,12 @@ class JobRoleWorkspaceMembersAPIView(BaseAPIView):
             member_ids = field.run_validation(request.data.get("member_ids"))
         except drf_serializers.ValidationError as exc:
             return Response({"member_ids": exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+        for member_id in member_ids:
+            err = validate_workspace_role_grant(
+                request.user, workspace, member_id, added_job_role_ids=[item.id]
+            )
+            if err:
+                return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
         added = add_workspace_members(workspace.id, item, member_ids)
         return Response({"member_ids": added}, status=status.HTTP_200_OK)
 
@@ -201,5 +208,8 @@ class JobRoleWorkspaceMemberDetailAPIView(BaseAPIView):
         workspace, item = _resolve(slug, pk)
         if item is None:
             return _not_found()
+        err = validate_workspace_role_grant(request.user, workspace, user_id)
+        if err:
+            return Response({"error": err}, status=status.HTTP_403_FORBIDDEN)
         remove_workspace_member(workspace.id, item, user_id)
         return Response(status=status.HTTP_204_NO_CONTENT)

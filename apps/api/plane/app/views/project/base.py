@@ -34,7 +34,6 @@ from rest_framework.response import Response
 from plane.app.permissions import (
     allow_workspace_member,
     allow_project_member,
-    ProjectMemberPermission,
     allow_fine_permission,
     PermissionKey,
 )
@@ -47,7 +46,7 @@ from plane.app.serializers import (
     IssueActivitySerializer,
 )
 from plane.app.serializers.data_dictionary import DataDictionaryItemLiteSerializer
-from plane.app.views.base import BaseAPIView, BaseViewSet
+from plane.app.views.base import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.bgtasks.webhook_task import model_activity, webhook_activity
 from plane.db.models import (
@@ -114,6 +113,7 @@ PROJECT_LIST_PERMISSION_KEYS = frozenset(
         PermissionKey.PROJECT_DEFECT_CREATE.value,
         PermissionKey.PROJECT_DEFECT_EDIT.value,
         PermissionKey.PROJECT_DEFECT_DELETE.value,
+        PermissionKey.PROJECT_DEFECT_ARCHIVE.value,
         PermissionKey.PROJECT_PAGE_VIEW.value,
         PermissionKey.PROJECT_PAGE_CREATE.value,
         PermissionKey.PROJECT_CYCLE_VIEW.value,
@@ -770,7 +770,7 @@ class ProjectCloseReopenEndpoint(BaseAPIView):
         )
         return Response(self._payload(project), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
+    @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_ARCHIVE)
     def post(self, request, slug, project_id):
         project = Project.objects.select_related("status__dictionary").get(pk=project_id, workspace__slug=slug)
         if project.archived_at:
@@ -789,7 +789,7 @@ class ProjectCloseReopenEndpoint(BaseAPIView):
             )
         return self._apply(request, slug, project, status_item, data["actual_end_date"], data["close_note"])
 
-    @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
+    @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_ARCHIVE)
     def delete(self, request, slug, project_id):
         project = Project.objects.select_related("status__dictionary").get(pk=project_id, workspace__slug=slug)
         if project.archived_at:
@@ -803,7 +803,7 @@ class ProjectCloseReopenEndpoint(BaseAPIView):
 
 
 class ProjectIdentifierEndpoint(BaseAPIView):
-    @allow_fine_permission(PermissionKey.WORKSPACE_PROJECT_CREATE, level="WORKSPACE")
+    @allow_workspace_member
     def get(self, request, slug):
         name = request.GET.get("name", "").strip().upper()
 
@@ -906,10 +906,21 @@ class ProjectFavoritesViewSet(BaseViewSet):
 
 
 class DeployBoardViewSet(BaseViewSet):
-    permission_classes = [ProjectMemberPermission]
     serializer_class = DeployBoardSerializer
     model = DeployBoard
 
+    def get_queryset(self):
+        return (
+            super()
+            .get_queryset()
+            .filter(
+                workspace__slug=self.kwargs.get("slug"),
+                entity_name="project",
+                entity_identifier=self.kwargs.get("project_id"),
+            )
+        )
+
+    @allow_project_member
     def list(self, request, slug, project_id):
         project_deploy_board = DeployBoard.objects.filter(
             entity_name="project", entity_identifier=project_id, workspace__slug=slug
@@ -917,6 +928,10 @@ class DeployBoardViewSet(BaseViewSet):
 
         serializer = DeployBoardSerializer(project_deploy_board)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @allow_project_member
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
     def create(self, request, slug, project_id):
@@ -950,15 +965,15 @@ class DeployBoardViewSet(BaseViewSet):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
-    def destroy(self, request, slug, project_id, pk):
-        return super().destroy(request, slug, project_id)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     @allow_fine_permission(PermissionKey.PROJECT_SETTINGS_EDIT)
-    def partial_update(self, request, slug, project_id, pk):
-        return super().partial_update(request, slug, project_id)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
 
 
-class ProjectAPI(BaseViewSet):
+class ProjectAPI(ActionOnlyViewSet):
     model = Project
     # ProjectListSerializer 现在带 5 个 *_detail，不 select_related 会 N+1
     queryset = Project.objects.select_related(

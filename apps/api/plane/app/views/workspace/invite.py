@@ -74,7 +74,7 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         for email in emails:
             role_serializer = WorkspaceMemberCustomRolesSerializer(
                 data={"custom_role_ids": email.get("custom_role_ids", [])},
-                context={"workspace": workspace},
+                context={"workspace": workspace, "actor": request.user},
             )
             if not role_serializer.is_valid():
                 return Response(
@@ -178,7 +178,7 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         if "custom_role_ids" in data:
             role_serializer = WorkspaceMemberCustomRolesSerializer(
                 data={"custom_role_ids": data.get("custom_role_ids", [])},
-                context={"workspace": workspace_invite.workspace},
+                context={"workspace": workspace_invite.workspace, "actor": request.user},
             )
             if not role_serializer.is_valid():
                 return Response(role_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -296,6 +296,7 @@ class WorkspaceJoinEndpoint(BaseAPIView):
                             "workspace": workspace_invite.workspace,
                             "member": workspace_member,
                             "actor": request.user if request.user.is_authenticated else user,
+                            "skip_grant_check": True,
                         },
                     )
                     if role_serializer.is_valid():
@@ -423,6 +424,7 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
                     "workspace": workspace_member.workspace,
                     "member": workspace_member,
                     "actor": request.user,
+                    "skip_grant_check": True,
                 },
             )
             if role_serializer.is_valid():

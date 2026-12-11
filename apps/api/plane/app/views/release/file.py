@@ -10,7 +10,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from plane.app.permissions import allow_fine_permission, PermissionKey
-from plane.app.views.base import BaseViewSet
+from plane.app.views.base import ActionOnlyViewSet
 from plane.bgtasks.release_activities_task import release_activity as release_activity_task
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import Release, FileAsset, Workspace, ReleaseStatus
@@ -44,7 +44,7 @@ def _serialize_asset(asset: FileAsset, request=None) -> dict:
     }
 
 
-class ReleaseFileAPI(BaseViewSet):
+class ReleaseFileAPI(ActionOnlyViewSet):
     model = FileAsset
     pagination_class = CustomPaginator
 
@@ -118,6 +118,7 @@ class ReleaseFileAPI(BaseViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"], url_path="list")
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_VIEW)
     def file_list(self, request, slug, project_id):
         release_id = request.query_params.get("release_id")
         if not release_id:

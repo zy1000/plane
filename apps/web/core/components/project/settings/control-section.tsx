@@ -11,12 +11,13 @@ import { Archive, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useParams } from "react-router";
 // plane imports
-import { PROJECT_TRACKER_ELEMENTS } from "@plane/constants";
+import { PERMISSION_KEYS, PROJECT_TRACKER_ELEMENTS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { cn } from "@plane/utils";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
+import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { ArchiveRestoreProjectModal } from "../archive-restore-modal";
 import { DeleteProjectModal } from "../delete-project-modal";
@@ -56,7 +57,7 @@ function DangerRow(props: TDangerRowProps) {
   );
 }
 
-/** 项目设置常规页最后的「危险操作」：归档 / 删除两行；只给管理员看，页面在非管理员时不渲染 */
+/** 项目设置常规页最后的「危险操作」：归档与删除分别按 PROJECT_SETTINGS_ARCHIVE / PROJECT_SETTINGS_DELETE 控制显隐 */
 export const GeneralProjectSettingsControlSection = observer(function GeneralProjectSettingsControlSection(
   props: Props
 ) {
@@ -68,14 +69,21 @@ export const GeneralProjectSettingsControlSection = observer(function GeneralPro
   const { workspaceSlug } = useParams();
   // store hooks
   const { currentProjectDetails } = useProject();
+  const { allowProjectPermissionKeys } = useUserPermissions();
   // translation
   const { t } = useTranslation();
 
   if (!currentProjectDetails) return null;
 
+  const slug = workspaceSlug?.toString() ?? "";
+  const canArchive = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_SETTINGS_ARCHIVE], slug, projectId);
+  const canDelete = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_SETTINGS_DELETE], slug, projectId);
+
+  if (!canArchive && !canDelete) return null;
+
   return (
     <ProjectSettingsGroup title={t("project_settings.general.groups.danger")}>
-      {workspaceSlug && (
+      {canArchive && workspaceSlug && (
         <ArchiveRestoreProjectModal
           workspaceSlug={workspaceSlug}
           projectId={projectId}
@@ -84,39 +92,45 @@ export const GeneralProjectSettingsControlSection = observer(function GeneralPro
           archive
         />
       )}
-      <DeleteProjectModal
-        project={currentProjectDetails}
-        isOpen={Boolean(selectProject)}
-        onClose={() => setSelectedProject(null)}
-      />
+      {canDelete && (
+        <DeleteProjectModal
+          project={currentProjectDetails}
+          isOpen={Boolean(selectProject)}
+          onClose={() => setSelectedProject(null)}
+        />
+      )}
       <div className="divide-y divide-subtle rounded-xl border border-subtle bg-surface-1">
-        <DangerRow
-          icon={Archive}
-          title={t("project_settings.general.archive_project.title")}
-          description={t("project_settings.general.archive_project.description")}
-          action={
-            <Button variant="secondary" size="xl" className="h-9.5 px-4 text-14" onClick={() => setArchiveProject(true)}>
-              {t("project_settings.general.archive_project.button")}
-            </Button>
-          }
-        />
-        <DangerRow
-          icon={Trash2}
-          danger
-          title={t("project_settings.general.delete_project.title")}
-          description={t("project_settings.general.delete_project.description")}
-          action={
-            <Button
-              variant="error-outline"
-              size="xl"
-              className="h-9.5 px-4 text-14"
-              onClick={() => setSelectedProject(currentProjectDetails.id ?? null)}
-              data-ph-element={PROJECT_TRACKER_ELEMENTS.DELETE_PROJECT_BUTTON}
-            >
-              {t("project_settings.general.delete_project.button")}
-            </Button>
-          }
-        />
+        {canArchive && (
+          <DangerRow
+            icon={Archive}
+            title={t("project_settings.general.archive_project.title")}
+            description={t("project_settings.general.archive_project.description")}
+            action={
+              <Button variant="secondary" size="xl" className="h-9.5 px-4 text-14" onClick={() => setArchiveProject(true)}>
+                {t("project_settings.general.archive_project.button")}
+              </Button>
+            }
+          />
+        )}
+        {canDelete && (
+          <DangerRow
+            icon={Trash2}
+            danger
+            title={t("project_settings.general.delete_project.title")}
+            description={t("project_settings.general.delete_project.description")}
+            action={
+              <Button
+                variant="error-outline"
+                size="xl"
+                className="h-9.5 px-4 text-14"
+                onClick={() => setSelectedProject(currentProjectDetails.id ?? null)}
+                data-ph-element={PROJECT_TRACKER_ELEMENTS.DELETE_PROJECT_BUTTON}
+              >
+                {t("project_settings.general.delete_project.button")}
+              </Button>
+            }
+          />
+        )}
       </div>
     </ProjectSettingsGroup>
   );

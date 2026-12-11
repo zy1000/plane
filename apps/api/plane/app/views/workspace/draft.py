@@ -19,7 +19,13 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.app.permissions import allow_workspace_member, allow_creator_or
+from plane.app.permissions import (
+    PermissionKey,
+    allow_creator_or,
+    allow_workspace_member,
+    has_project_issue_permission,
+    resolve_project_grant,
+)
 from plane.app.serializers import (
     IssueCreateSerializer,
     DraftIssueCreateSerializer,
@@ -191,12 +197,27 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
     @allow_workspace_member
     def create_draft_to_issue(self, request, slug, draft_id):
         draft_issue = self.get_queryset().filter(pk=draft_id).first()
+        if draft_issue is None:
+            return Response({"error": "Draft issue not found."}, status=status.HTTP_404_NOT_FOUND)
+        if draft_issue.created_by_id != request.user.id:
+            return Response({"error": "只能转换自己创建的工作项草稿。"}, status=status.HTTP_403_FORBIDDEN)
 
         if not draft_issue.project_id:
             return Response(
                 {"error": "Project is required to create an issue."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        issue_type_id = request.data.get("type_id") or draft_issue.type_id
+        if not has_project_issue_permission(
+            request.user, slug, str(draft_issue.project_id), "create", str(issue_type_id) if issue_type_id else None
+        ):
+            return Response({"error": "您没有在该项目创建该类型工作项的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        project_grant = resolve_project_grant(request.user, slug, str(draft_issue.project_id))
+        if request.data.get("cycle_id") and PermissionKey.PROJECT_CYCLE_EDIT.value not in project_grant.keys:
+            return Response({"error": "您没有编辑迭代的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        if request.data.get("module_ids") and PermissionKey.PROJECT_MODULE_EDIT.value not in project_grant.keys:
+            return Response({"error": "您没有编辑模块的权限。"}, status=status.HTTP_403_FORBIDDEN)
 
         serializer = IssueCreateSerializer(
             data=request.data,

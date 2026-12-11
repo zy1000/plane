@@ -492,6 +492,17 @@ class _RowResolver:
                 result.errors.append(f"类型「{type_value}」在项目中不存在")
             elif not issue_type.is_active:
                 result.errors.append(f"类型「{type_value}」已停用，不能用来新建工作项")
+            else:
+                from plane.app.permissions import has_project_issue_permission
+
+                if not has_project_issue_permission(
+                    self.user,
+                    self.project.workspace.slug,
+                    str(self.project_id),
+                    "create",
+                    str(issue_type.id),
+                ):
+                    result.errors.append(f"您没有创建「{issue_type.name}」类型的权限")
         result.resolved[FIELD_TYPE] = issue_type
 
         # state（强制 backlog） ----------------------------------------------

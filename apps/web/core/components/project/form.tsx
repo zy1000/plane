@@ -39,7 +39,6 @@ import {
   ProjectSettingsSaveBar,
   useProjectSettingsForm,
 } from "./settings/general";
-import { GeneralProjectSettingsControlSection } from "./settings/control-section";
 
 export interface IProjectDetailsForm {
   project: IProject;
@@ -270,9 +269,6 @@ export function ProjectDetailsForm(props: IProjectDetailsForm) {
           </ProjectSettingsGroup>
         </div>
       </form>
-
-      {/* 归档 / 删除带各自的弹窗，放在 <form> 外面，免得弹窗里的按钮触发提交 */}
-      <GeneralProjectSettingsControlSection projectId={projectId} />
 
       {dirtyCount > 0 && <ProjectSettingsSaveBar count={dirtyCount} isSaving={isSaving} onDiscard={discard} />}
     </div>

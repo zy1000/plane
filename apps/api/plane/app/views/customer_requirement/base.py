@@ -1,4 +1,4 @@
-"""客户需求的接口。权限沿用项目的「需求」那组 key（``project.requirement.*``），不另加：
+"""客户需求的接口。使用独立权限组 ``project.customer_requirement.*``：
 
 看 = view，新建 = create，改内容 / 模块 / 状态 / 附件 = edit，删除 = delete，提交与撤回评审 = submit 或 edit；
 给评审结论只认「这一轮指定的评审人」，持有 view 即可。只有新建权限的人只能给自己建的需求传附件
@@ -64,11 +64,11 @@ FILE_ENTITY_TYPE = FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE
 #: 这些错误是「你不该做这件事」，其余都是 400
 FORBIDDEN_CODES = {"CUSTOMER_REQUIREMENT_NOT_REVIEWER", "CUSTOMER_REQUIREMENT_NOT_SUBMITTER"}
 
-VIEW = PermissionKey.PROJECT_REQUIREMENT_VIEW
-CREATE = PermissionKey.PROJECT_REQUIREMENT_CREATE
-EDIT = PermissionKey.PROJECT_REQUIREMENT_EDIT
-DELETE = PermissionKey.PROJECT_REQUIREMENT_DELETE
-SUBMIT = PermissionKey.PROJECT_REQUIREMENT_SUBMIT
+VIEW = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW
+CREATE = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE
+EDIT = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT
+DELETE = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_DELETE
+SUBMIT = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_SUBMIT
 
 
 def error_response(exc: CustomerRequirementError):

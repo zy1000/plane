@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams, useSearchParams } from "react-router";
 import {
+  PERMISSION_KEYS,
+  PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY,
   PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY,
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
@@ -229,10 +231,21 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
   }, [selectedModuleId, setModuleId]);
 
   const canView = allowProjectPermissionKeys([PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY], slug ?? "", project ?? "");
+  const canCreate = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_CREATE], slug ?? "", project ?? "");
   const canManage = allowProjectPermissionKeys(
     [PROJECT_REQUIREMENT_LINK_MANAGE_PERMISSION_KEY],
     slug ?? "",
     project ?? ""
+  );
+  const canManageProducts = allowProjectPermissionKeys(
+    [PROJECT_PRODUCT_LINK_MANAGE_PERMISSION_KEY],
+    slug ?? "",
+    project ?? ""
+  );
+  // 未持「研发产品管理」权时，提研发需求仅允许选已关联本项目的产品（与后端 create_requirement 口径一致）
+  const creatableProducts = useMemo(
+    () => (canManageProducts ? visibleProducts : visibleProducts.filter((item) => linkedProductIds.has(item.id))),
+    [canManageProducts, linkedProductIds, visibleProducts]
   );
 
   /**
@@ -579,7 +592,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
               onPerPageChange={store.setPerPage}
               onOpenDetail={setPeekRequirement}
               onLink={() => setIsLinkModalOpen(true)}
-              onCreate={() => setIsCreateOpen(true)}
+              onCreate={canCreate ? () => setIsCreateOpen(true) : undefined}
               onUnlink={setIdsToUnlink}
               onStatusChange={(requirementId, status) => void handleStatusChange(requirementId, status)}
               toolbarPortalEl={dataToolbarHost}
@@ -651,15 +664,15 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
         linkedProductIds={linkedProductIds}
         handleClose={() => setIsLinkModalOpen(false)}
         onSubmit={handleLink}
-        onCreate={() => setIsCreateOpen(true)}
+        onCreate={canCreate ? () => setIsCreateOpen(true) : undefined}
       />
 
-      {isCreateOpen && (
+      {canCreate && isCreateOpen && (
         <ProjectRequirementCreateModal
           workspaceSlug={slug}
           projectId={project}
           projectName={projectDetail?.name}
-          products={visibleProducts}
+          products={creatableProducts}
           isProductsLoading={isVisibleProductsLoading}
           linkedProductIds={linkedProductIds}
           /* 左栏选中了哪个产品就预选它；本项目只关联了一个产品时预选那一个，否则让用户自己选 */

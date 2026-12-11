@@ -436,9 +436,17 @@ const DetailBody = (props: DetailBodyProps) => {
 
   const isCompleted = detail.status === EStageReviewStatus.COMPLETED;
   const previousStatus = previousStatusOf(detail);
+  // 阶段评审指派人直通（与后端 views/stage_review/review.py 同口径）：
+  // - 负责人可编辑正文 / 属性 / 成品组件表与上传附件，并推进/回退自身步骤；
+  // - 审核人可上传附件并推进/回退自身审核步骤（不放开正文修改）。
+  const isAssignedLeader = Boolean(currentUserId && detail.leader_ids.includes(currentUserId));
+  const isAssignedAuditor = Boolean(currentUserId && detail.auditor_ids.includes(currentUserId));
+  const isAssignedParticipant = isAssignedLeader || isAssignedAuditor;
   // 已评审即定稿：字段与附件都改不了也退不回，要重做去裁剪表取消勾选后重新生成
-  const editable = canManage && !isCompleted;
-  const hasActions = canManage && !isCompleted;
+  const editable = (canManage || isAssignedLeader) && !isCompleted;
+  const canManageFields = canManage && !isCompleted;
+  const canUploadAttachments = (canManage || isAssignedParticipant) && !isCompleted;
+  const hasActions = (canManage || isAssignedParticipant) && !isCompleted;
   const titlePrefix = titlePrefixOf(detail);
   const shownTitle = detail.title.slice(titlePrefix.length);
   const isOStageReview = detail.kind === EStageReviewKind.O_STAGE_REVIEW;
@@ -458,37 +466,43 @@ const DetailBody = (props: DetailBodyProps) => {
     []
   );
   const { focusRowId, addRow } = useStageReviewRowAdd(detail, onCreateRow);
-  const attachmentDrop = useStageReviewAttachmentDrop({ editable, isMutating, onUpload });
+  const attachmentDrop = useStageReviewAttachmentDrop({ editable: canUploadAttachments, isMutating, onUpload });
   const hasAttachments = attachments.length > 0 || Boolean(attachmentDrop.upload);
 
-  const supplements = editable
-    ? [
-        {
-          key: "description" as const,
-          label: t(`${I18N}.fields.description`),
-          isEmpty: isBlankRichText(detail.description_html) && !requested.has("description"),
-          onClick: () => request("description"),
-        },
-        {
-          key: "finished_goods" as const,
-          label: t(`${I18N}.detail.finished_goods`),
-          isEmpty: isOStageReview && detail.finished_goods.length === 0,
-          onClick: () => addRow("finished_goods"),
-        },
-        {
-          key: "component_versions" as const,
-          label: t(`${I18N}.detail.component_versions`),
-          isEmpty: isOStageReview && detail.component_versions.length === 0,
-          onClick: () => addRow("component_versions"),
-        },
-        {
-          key: "attachments" as const,
-          label: t(`${I18N}.detail.attachments_title`),
-          isEmpty: !hasAttachments,
-          onClick: attachmentDrop.open,
-        },
-      ].filter((item) => item.isEmpty)
-    : [];
+  const supplements = [
+    ...(editable
+      ? [
+          {
+            key: "description" as const,
+            label: t(`${I18N}.fields.description`),
+            isEmpty: isBlankRichText(detail.description_html) && !requested.has("description"),
+            onClick: () => request("description"),
+          },
+          {
+            key: "finished_goods" as const,
+            label: t(`${I18N}.detail.finished_goods`),
+            isEmpty: isOStageReview && detail.finished_goods.length === 0,
+            onClick: () => addRow("finished_goods"),
+          },
+          {
+            key: "component_versions" as const,
+            label: t(`${I18N}.detail.component_versions`),
+            isEmpty: isOStageReview && detail.component_versions.length === 0,
+            onClick: () => addRow("component_versions"),
+          },
+        ]
+      : []),
+    ...(canUploadAttachments
+      ? [
+          {
+            key: "attachments" as const,
+            label: t(`${I18N}.detail.attachments_title`),
+            isEmpty: !hasAttachments,
+            onClick: attachmentDrop.open,
+          },
+        ]
+      : []),
+  ].filter((item) => item.isEmpty);
   const getReviewPath = (reviewId: string) => getStageReviewDetailPath(workspaceSlug, detail.project_id, reviewId);
   const detailPath = getReviewPath(detail.id);
   /** 抽屉里就地换内容；带修饰键的点击留给浏览器开新标签 */
@@ -649,6 +663,7 @@ const DetailBody = (props: DetailBodyProps) => {
           projectId={projectId}
           detail={detail}
           editable={editable}
+          canManage={canManageFields}
           onUpdate={onUpdate}
         />
 
@@ -682,7 +697,11 @@ const DetailBody = (props: DetailBodyProps) => {
             workspaceSlug={workspaceSlug}
             projectId={projectId}
             attachments={attachments}
-            editable={editable}
+            editable={canUploadAttachments}
+            canDeleteAsset={(asset) =>
+              !isCompleted &&
+              (canManage || (isAssignedParticipant && Boolean(currentUserId) && asset.created_by_id === currentUserId))
+            }
             isMutating={isMutating}
             drop={attachmentDrop}
             onDownload={onDownload}

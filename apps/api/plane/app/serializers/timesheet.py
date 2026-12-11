@@ -67,10 +67,9 @@ class TimesheetCategorySerializer(BaseSerializer):
 class TimeSheetSerializer(BaseSerializer):
     member_detail = UserLiteSerializer(source="member", read_only=True)
     end_time = EndTimeField()
-    # project 由视图层从 URL project_id 注入，调用方通常无需手动传入
-    project = serializers.PrimaryKeyRelatedField(
-        queryset=Project.objects.all()
-    )
+    # member / project 统一由视图层注入，禁止客户端在 PATCH 时篡改归属
+    member = serializers.PrimaryKeyRelatedField(read_only=True)
+    project = serializers.PrimaryKeyRelatedField(read_only=True)
     issue = serializers.PrimaryKeyRelatedField(
         queryset=Issue.objects.all(),
         required=False,
@@ -116,6 +115,8 @@ class TimeSheetSerializer(BaseSerializer):
         ]
         read_only_fields = [
             "id",
+            "member",
+            "project",
             "member_detail",
             "issue_detail",
             "test_case_detail",

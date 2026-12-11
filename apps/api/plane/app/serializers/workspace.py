@@ -382,6 +382,50 @@ class WorkspaceMemberCustomRolesSerializer(serializers.Serializer):
             raise serializers.ValidationError(f"无效的角色 ID：{', '.join(invalid)}")
         return valid
 
+    def validate(self, attrs):
+        if self.context.get("skip_grant_check"):
+            return attrs
+        actor = self.context.get("actor")
+        workspace = self.context.get("workspace")
+        member = self.context.get("member")
+        if actor is not None and workspace is not None:
+            from rest_framework.exceptions import PermissionDenied
+
+            from plane.app.permissions.base import validate_workspace_role_grant
+
+            added_roles = ()
+            if "custom_role_ids" in attrs:
+                existing_role_ids = (
+                    set(
+                        WorkspaceMemberRole.objects.filter(
+                            member=member, deleted_at__isnull=True
+                        ).values_list("role_id", flat=True)
+                    )
+                    if member is not None
+                    else set()
+                )
+                added_roles = [role for role in getattr(self, "_roles", []) if role.id not in existing_role_ids]
+
+            added_job_role_ids = ()
+            if "job_role_ids" in attrs:
+                existing_job_ids = (
+                    {str(v) for v in member.job_role_links.values_list("job_role_id", flat=True)}
+                    if member is not None
+                    else set()
+                )
+                added_job_role_ids = [jid for jid in attrs["job_role_ids"] if str(jid) not in existing_job_ids]
+
+            error = validate_workspace_role_grant(
+                actor,
+                workspace,
+                member.member_id if member is not None else None,
+                added_roles=added_roles,
+                added_job_role_ids=added_job_role_ids,
+            )
+            if error:
+                raise PermissionDenied(error)
+        return attrs
+
     def _save_roles(self, member, actor):
         valid_role_ids = {role.id for role in self._roles}
         WorkspaceMemberRole.objects.filter(member=member, deleted_at__isnull=True).exclude(

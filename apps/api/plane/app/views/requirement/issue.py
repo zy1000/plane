@@ -221,6 +221,12 @@ class IssueRequirementViewSet(BaseRequirementContainerViewSet):
     container_model = Issue
     link_model = RequirementIssue
     container_attr = "issue"
+    read_permission_keys = (
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        PermissionKey.PROJECT_ISSUE_VIEW,
+        PermissionKey.PROJECT_DEFECT_VIEW,
+    )
 
     def _after_link(self, container, requirement_ids):
         # 首次关联：产品为空的工作项带出需求的产品 / 模块（之后可手改，不回写）

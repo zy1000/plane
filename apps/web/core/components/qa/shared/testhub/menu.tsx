@@ -3,8 +3,17 @@
 import { usePathname, useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import React from "react";
-import { PROJECT_QA_PLAN_VIEW_PERMISSION_KEY, PROJECT_QA_REPORT_VIEW_PERMISSION_KEY } from "@plane/constants";
+import { observer } from "mobx-react";
+import {
+  PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY,
+  PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY,
+  PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY,
+  PROJECT_QA_PLAN_VIEW_PERMISSION_KEY,
+  PROJECT_QA_REPORT_VIEW_PERMISSION_KEY,
+} from "@plane/constants";
 import { cn } from "@plane/utils";
+import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useUserPermissions } from "@/hooks/store/user";
 import { CasesSearchInput } from "@/components/qa/cases/cases-search";
 import { TESTHUB_HEADER_ACTIONS_ID } from "@/components/qa/shared/testhub-header-actions";
@@ -33,7 +42,7 @@ type TMenuItem = {
   label: string;
   sub: string;
   isActive: (pathname: string, base: string) => boolean;
-  /** 项目侧页签按项目权限显示；产品侧暂不细分权限（等权限重构） */
+  /** 页签查看权限 key（产品侧按产品权限并集判，项目侧按项目权限判） */
   permissionKey?: string;
   /** 项目侧的用例 / 评审：内容是关联产品的，路径里要带产品 id（权限也按产品，不设项目权限键） */
   productScoped?: boolean;
@@ -42,8 +51,20 @@ type TMenuItem = {
 // 产品下：用例 / 评审；项目下：关联产品的用例 / 评审 + 本项目的计划 / 报告
 const MENU_ITEMS: Record<TTestHubScopeKind, TMenuItem[]> = {
   product: [
-    { key: "overview", label: "测试用例", sub: "", isActive: isTMOverviewMenuActive },
-    { key: "reviews", label: "用例评审", sub: "/reviews", isActive: isTMReviewsMenuActive },
+    {
+      key: "overview",
+      label: "测试用例",
+      sub: "",
+      isActive: isTMOverviewMenuActive,
+      permissionKey: PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY,
+    },
+    {
+      key: "reviews",
+      label: "用例评审",
+      sub: "/reviews",
+      isActive: isTMReviewsMenuActive,
+      permissionKey: PRODUCT_CASE_REVIEW_VIEW_PERMISSION_KEY,
+    },
   ],
   project: [
     { key: "cases", label: "测试用例", sub: "/cases", isActive: isTMProjectCasesMenuActive, productScoped: true },
@@ -65,7 +86,7 @@ const MENU_ITEMS: Record<TTestHubScopeKind, TMenuItem[]> = {
   ],
 };
 
-export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) => {
+export const TestManagementMenuBar = observer(({ scope }: { scope: TTestHubScopeKind }) => {
   const pathname = usePathname();
   const { workspaceSlug, projectId, productId } = useParams();
   const searchParams = useSearchParams();
@@ -89,9 +110,11 @@ export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) =
 
   const ws = workspaceSlug?.toString() || "";
   const pid = projectId?.toString() || "";
+  const prodId = productId?.toString() || "";
   const scopeId = (scope === "product" ? productId : projectId)?.toString() || "";
   const base = ws && scopeId ? tmBasePath(ws, scope, scopeId) : "";
   const isProduct = scope === "product";
+  const productPerms = useProductPermissions(ws, prodId);
 
   const isOverviewActive = isProduct && !!pathname && !!base && isTMOverviewActive(pathname, base);
   const isReviewsActive =
@@ -101,9 +124,15 @@ export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) =
   const canCreatePlan = !!ws && !!pid && allowProjectPermissionKeys([PROJECT_QA_PLAN_CREATE_PERMISSION_KEY], ws, pid);
   const canCreateReport =
     !!ws && !!pid && allowProjectPermissionKeys([PROJECT_QA_REPORT_CREATE_PERMISSION_KEY], ws, pid);
-  const visibleMenuItems = MENU_ITEMS[scope].filter(
-    (item) => !item.permissionKey || (!!ws && !!pid && allowProjectPermissionKeys([item.permissionKey], ws, pid))
-  );
+  const canManageRepositories =
+    productPerms.fetched && productPerms.hasPermission(PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY);
+  const canCreateReview =
+    productPerms.fetched && productPerms.hasPermission(PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY);
+  const visibleMenuItems = MENU_ITEMS[scope].filter((item) => {
+    if (!item.permissionKey) return true;
+    if (isProduct) return !productPerms.fetched || productPerms.hasPermission(item.permissionKey);
+    return !!ws && !!pid && allowProjectPermissionKeys([item.permissionKey], ws, pid);
+  });
 
   React.useEffect(() => {
     setIsClient(true);
@@ -161,7 +190,11 @@ export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) =
             />
             <button
               type="button"
-              onClick={triggerOpenNewModal}
+              disabled={!canManageRepositories}
+              onClick={() => {
+                if (!canManageRepositories) return;
+                triggerOpenNewModal();
+              }}
               className="flex shrink-0 items-center justify-center gap-1.5 rounded bg-accent-primary px-3 py-1.5 text-xs font-medium whitespace-nowrap text-on-color transition-all hover:bg-accent-primary-hover focus:bg-accent-primary-hover focus:text-on-color disabled:cursor-not-allowed disabled:opacity-50"
             >
               新建用例库
@@ -223,7 +256,11 @@ export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) =
             />
             <button
               type="button"
-              onClick={triggerOpenNewReviewModal}
+              disabled={!canCreateReview}
+              onClick={() => {
+                if (!canCreateReview) return;
+                triggerOpenNewReviewModal();
+              }}
               className="flex shrink-0 items-center justify-center gap-1.5 rounded bg-accent-primary px-3 py-1.5 text-xs font-medium whitespace-nowrap text-on-color transition-all hover:bg-accent-primary-hover focus:bg-accent-primary-hover focus:text-on-color disabled:cursor-not-allowed disabled:opacity-50"
             >
               新建评审
@@ -237,4 +274,4 @@ export const TestManagementMenuBar = ({ scope }: { scope: TTestHubScopeKind }) =
       </div>
     </div>
   );
-};
+});

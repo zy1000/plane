@@ -37,7 +37,8 @@ export const CustomerRequirementProperty = observer(function CustomerRequirement
   const [labels, setLabels] = useState<Record<string, TLinkSelectionItem>>({});
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
-  if (!allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_EDIT], workspaceSlug, projectId)) return null;
+  if (!allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_CUSTOMER_REQUIREMENT_EDIT], workspaceSlug, projectId))
+    return null;
 
   const selected = value.map((id) => labels[id] ?? { id, code: "", title: "" });
   const [first] = selected;

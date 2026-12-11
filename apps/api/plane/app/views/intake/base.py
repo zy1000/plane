@@ -88,6 +88,10 @@ class IntakeViewSet(BaseViewSet):
         serializer.save(project_id=self.kwargs.get("project_id"))
 
     @allow_fine_permission(PermissionKey.PROJECT_INTAKE_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @allow_fine_permission(PermissionKey.PROJECT_INTAKE_MANAGE)
     def destroy(self, request, slug, project_id, pk):
         intake = Intake.objects.filter(workspace__slug=slug, project_id=project_id, pk=pk).first()
         # Handle default intake delete
