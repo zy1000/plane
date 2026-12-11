@@ -647,6 +647,19 @@ def compute_storage_key_for_path(leaf, filename: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+ACTIVE_FILENAME_CONSTRAINT = "fileasset_uniq_active_filename_per_path"
+MAX_FILENAME_DEDUP_RETRIES = 8
+
+
+def is_active_filename_conflict(exc: IntegrityError) -> bool:
+    """判断 IntegrityError 是否来自同 path 下未删除 filename 唯一约束冲突。"""
+    cause = getattr(exc, "__cause__", None)
+    diag = getattr(cause, "diag", None)
+    if getattr(diag, "constraint_name", None) == ACTIVE_FILENAME_CONSTRAINT:
+        return True
+    return ACTIVE_FILENAME_CONSTRAINT in str(exc)
+
+
 def dedup_filename(
     path_id, original_name: str, *, exclude_asset_id=None, extra_taken: Optional[set] = None
 ) -> str:
@@ -739,10 +752,13 @@ def rebind_asset_to_path(
         return False
 
     old_leaf = asset.path
+    old_filename = asset.filename
     old_key = compute_storage_key(asset)
+    base_filename = old_filename or "file"
 
+    tried_filenames: set[str] = set()
     new_filename = dedup_filename(
-        new_leaf.pk, asset.filename or "file", exclude_asset_id=asset.pk
+        new_leaf.pk, base_filename, exclude_asset_id=asset.pk
     )
     new_key = compute_storage_key_for_path(new_leaf, new_filename)
     if not new_key or new_key == old_key:
@@ -753,10 +769,29 @@ def rebind_asset_to_path(
             asset.save(update_fields=["path", "filename"])
         return False
 
-    # 把 asset.path/filename 先切到 new_leaf，让 build_asset_metadata 能算新 display-path
-    asset.path = new_leaf
-    asset.filename = new_filename
-    asset.save(update_fields=["path", "filename"])
+    # 把 asset.path/filename 先切到 new_leaf，让 build_asset_metadata 能算新 display-path；
+    # 并发 rebind 到同一目标 path 撞唯一约束时在 savepoint 内递增后缀重试。
+    for attempt in range(MAX_FILENAME_DEDUP_RETRIES):
+        asset.path = new_leaf
+        asset.filename = new_filename
+        try:
+            with transaction.atomic():
+                asset.save(update_fields=["path", "filename"])
+            break
+        except IntegrityError as exc:
+            if (
+                not is_active_filename_conflict(exc)
+                or attempt + 1 >= MAX_FILENAME_DEDUP_RETRIES
+            ):
+                raise
+            tried_filenames.add(new_filename)
+            new_filename = dedup_filename(
+                new_leaf.pk,
+                base_filename,
+                exclude_asset_id=asset.pk,
+                extra_taken=tried_filenames,
+            )
+            new_key = compute_storage_key_for_path(new_leaf, new_filename)
 
     from plane.utils.asset_upload import build_asset_metadata
 
@@ -770,12 +805,10 @@ def rebind_asset_to_path(
     )
     if copy_resp is None:
         # copy 失败，回滚 DB 防止脏数据
-        asset.path = old_leaf
-        asset.filename = asset.filename  # filename 在我们这里没变，无需回滚
-        # 回滚 path 必须显式 save，否则 in-memory 与 DB 不一致
         if old_leaf is not None:
             asset.path = old_leaf
-            asset.save(update_fields=["path"])
+            asset.filename = old_filename
+            asset.save(update_fields=["path", "filename"])
         return False
 
     try:

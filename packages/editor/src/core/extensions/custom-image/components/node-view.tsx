@@ -6,7 +6,7 @@
 
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // local imports
 import type { CustomImageExtensionType, TCustomImageAttributes } from "../types";
 import { ECustomImageAttributeNames, ECustomImageStatus } from "../types";
@@ -132,6 +132,11 @@ export function CustomImageNodeView(props: CustomImageNodeViewProps) {
     }
   }, [status]);
 
+  const handleUploadError = useCallback(() => {
+    setImageFromFileSystem(undefined);
+    setFailedToLoadImage(true);
+  }, []);
+
   const hasDuplicationFailed = hasImageDuplicationFailed(status);
   const hasValidImageSource = imageFromFileSystem || (isUploaded && resolvedSrc);
   const shouldShowBlock = hasValidImageSource && !failedToLoadImage && !hasDuplicationFailed;
@@ -155,6 +160,7 @@ export function CustomImageNodeView(props: CustomImageNodeViewProps) {
             hasDuplicationFailed={hasDuplicationFailed}
             loadImageFromFileSystem={setImageFromFileSystem}
             maxFileSize={(editor.storage.imageComponent as { maxFileSize?: number } | undefined)?.maxFileSize ?? 0}
+            onUploadError={handleUploadError}
             setIsUploaded={setIsUploaded}
             {...props}
           />

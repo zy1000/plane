@@ -102,7 +102,8 @@ export function CustomImageExtension(props: Props) {
 
             const attributes = {
               [ECustomImageAttributeNames.ID]: fileId,
-              [ECustomImageAttributeNames.STATUS]: ECustomImageStatus.PENDING,
+              [ECustomImageAttributeNames.STATUS]:
+                props.event === "drop" && props.file ? ECustomImageStatus.UPLOADING : ECustomImageStatus.PENDING,
             };
 
             if (props.pos) {

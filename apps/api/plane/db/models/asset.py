@@ -5,7 +5,7 @@
 # Django import
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from mptt.models import MPTTModel, TreeForeignKey
 
 # Module import
@@ -337,6 +337,7 @@ class FileAsset(BaseModel):
                 self.path = leaf
                 added_fields.append("path")
 
+        auto_filename_cleaned = None
         if not self.filename and self.path_id is not None:
             try:
                 from plane.utils.asset_path import _sanitize_filename
@@ -352,6 +353,7 @@ class FileAsset(BaseModel):
                 self.filename = dedup_filename(
                     self.path_id, cleaned, exclude_asset_id=self.pk
                 )
+                auto_filename_cleaned = cleaned
                 added_fields.append("filename")
             except Exception:
                 # 任何异常都不应该阻塞 save；保持 filename 为空并等后续手动修复
@@ -362,7 +364,37 @@ class FileAsset(BaseModel):
             if extras:
                 kwargs["update_fields"] = list(update_fields) + extras
 
-        super().save(*args, **kwargs)
+        if auto_filename_cleaned is None or self.path_id is None:
+            super().save(*args, **kwargs)
+            return
+
+        from plane.utils.file_path import (
+            MAX_FILENAME_DEDUP_RETRIES,
+            dedup_filename,
+            is_active_filename_conflict,
+        )
+
+        using = kwargs.get("using")
+        tried_filenames: set[str] = set()
+        for attempt in range(MAX_FILENAME_DEDUP_RETRIES):
+            try:
+                with transaction.atomic(using=using):
+                    super().save(*args, **kwargs)
+                return
+            except IntegrityError as exc:
+                if (
+                    not is_active_filename_conflict(exc)
+                    or attempt + 1 >= MAX_FILENAME_DEDUP_RETRIES
+                ):
+                    raise
+                if self.filename:
+                    tried_filenames.add(self.filename)
+                self.filename = dedup_filename(
+                    self.path_id,
+                    auto_filename_cleaned,
+                    exclude_asset_id=self.pk,
+                    extra_taken=tried_filenames,
+                )
 
     @property
     def asset_url(self):

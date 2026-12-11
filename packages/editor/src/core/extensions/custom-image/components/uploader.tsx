@@ -26,6 +26,7 @@ type CustomImageUploaderProps = CustomImageNodeViewProps & {
   hasDuplicationFailed: boolean;
   loadImageFromFileSystem: (file: string) => void;
   maxFileSize: number;
+  onUploadError?: () => void;
   setIsUploaded: (isUploaded: boolean) => void;
 };
 
@@ -38,6 +39,7 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
     loadImageFromFileSystem,
     maxFileSize,
     node,
+    onUploadError,
     selected,
     setIsUploaded,
     updateAttributes,
@@ -96,11 +98,20 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
 
   const uploadImageEditorCommand = useCallback(
     async (file: File) => {
-      updateAttributes({ status: ECustomImageStatus.UPLOADING });
+      if (node.attrs.status !== ECustomImageStatus.UPLOADING) {
+        updateAttributes({ status: ECustomImageStatus.UPLOADING });
+      }
       return await extension.options.uploadImage?.(imageEntityId ?? "", file);
     },
-    [extension.options, imageEntityId, updateAttributes]
+    [extension.options, imageEntityId, node.attrs.status, updateAttributes]
   );
+
+  const handleUploadError = useCallback(() => {
+    if (node.attrs.status === ECustomImageStatus.UPLOADING) {
+      updateAttributes({ status: ECustomImageStatus.PENDING });
+    }
+    onUploadError?.();
+  }, [node.attrs.status, onUploadError, updateAttributes]);
 
   const handleProgressStatus = useCallback(
     (isUploading: boolean) => {
@@ -122,6 +133,7 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
     maxFileSize,
     onInvalidFile: handleInvalidFile,
     onUpload,
+    onUploadError: handleUploadError,
   });
 
   const { draggedInside, onDrop, onDragEnter, onDragLeave } = useDropZone({
@@ -141,6 +153,7 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
     if (meta) {
       if (meta.event === "drop" && "file" in meta) {
         hasTriedUploadingOnMountRef.current = true;
+        imageComponentImageFileMap?.delete(imageEntityId ?? "");
         uploadFile(meta.file);
       } else if (meta.event === "insert" && fileInputRef.current && !hasTriggeredFilePickerRef.current) {
         if (meta.hasOpenedFileInputOnce) return;
