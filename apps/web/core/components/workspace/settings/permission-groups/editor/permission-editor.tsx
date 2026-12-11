@@ -13,7 +13,6 @@ import { cn } from "@plane/utils";
 import { PermissionGroupSearch } from "../ui";
 import {
   SCOPE_LABELS,
-  filterGroups,
   getActionKeys,
   getActionsInGroups,
   getGroupKeys,
@@ -22,7 +21,7 @@ import {
   getScopeKeys,
 } from "./catalog";
 import { PermissionRail, useGroupScrollSpy } from "./permission-rail";
-import type { TRailSection } from "./permission-rail";
+import type { TRailItem } from "./permission-rail";
 import { BulkActionMenu, CopyFromMenu } from "./toolbar-menus";
 import type { TCopySource } from "./toolbar-menus";
 import { TypeLimitPopover } from "./type-limit-popover";
@@ -47,13 +46,44 @@ type Props = {
   loadCopySource?: (sourceId: string) => Promise<TPermissionEditorValue>;
 };
 
+const SEGMENT_TRACK = "inline-flex shrink-0 items-center gap-0.5 rounded-[9px] bg-layer-3 p-0.5";
+const SEGMENT_ACTIVE = "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle";
+const SEGMENT_IDLE = "font-medium text-secondary hover:text-primary";
+
 const groupId = (group: TPermissionCatalogGroup) => `${group.scope}:${group.label}`;
 
+const filterEditorGroups = (
+  groups: TPermissionCatalogGroup[],
+  keySet: Set<string>,
+  query: string,
+  onlyChecked: boolean
+): TPermissionCatalogGroup[] => {
+  const keyword = query.trim().toLowerCase();
+  return groups
+    .map((group) => {
+      const groupHit = Boolean(keyword) && group.label.toLowerCase().includes(keyword);
+      const modules = group.modules
+        .map((module) => {
+          const moduleHit =
+            !keyword ||
+            groupHit ||
+            module.label.toLowerCase().includes(keyword) ||
+            module.actions.some((action) => action.label.toLowerCase().includes(keyword));
+          if (!moduleHit) return null;
+          const actions = onlyChecked ? module.actions.filter((action) => keySet.has(action.key)) : module.actions;
+          if (actions.length === 0) return null;
+          return { ...module, actions };
+        })
+        .filter((item): item is TPermissionCatalogModule => item !== null);
+      return { ...group, modules };
+    })
+    .filter((group) => group.modules.length > 0);
+};
+
 /**
- * 权限组编辑器（效果图「详情 · 权限」）：左侧分组导航，右侧每个分组一张卡片，模块一行，
- * 行内只列这个模块自己有的动作（勾选块）；分组 / 模块两级三态勾选，「批量勾选」管全选、清空和按动作勾。
- * 工作项 / 缺陷的新建、编辑、删除可按类型限定（挂在勾选块右半截）。
- * 目录全部来自 PERMISSION_CATALOG，加模块、加动作不用改这里。工作区组、模板、项目组共用。
+ * 权限组编辑器：顶部吸顶控制栏（多段时分段 Tab 切换 + 全部/仅已勾选 + 搜索 + 复制自… + 批量勾选），
+ * 下方左侧粘性分组导航 + 右侧卡片流；工作项 / 缺陷的新建、编辑、删除可按类型限定。
+ * 目录全部来自 PERMISSION_CATALOG，工作区组、标准模板组、项目自定义组共用。
  */
 export function PermissionGroupEditor(props: Props) {
   const {
@@ -67,6 +97,8 @@ export function PermissionGroupEditor(props: Props) {
     copySources = [],
     loadCopySource,
   } = props;
+  const [activeScope, setActiveScope] = useState<TPermissionScope>(() => scopes[0] ?? "project");
+  const [onlyChecked, setOnlyChecked] = useState(false);
   const [query, setQuery] = useState("");
   const [isCopying, setIsCopying] = useState(false);
   const { keySet, stateOf, toggleKeys, setKeys, setTypeExclusions, replaceKeys } = usePermissionEditor(
@@ -74,13 +106,21 @@ export function PermissionGroupEditor(props: Props) {
     onChange
   );
 
-  const sections = useMemo(
-    () => scopes.map((scope) => ({ scope, groups: filterGroups(getScopeGroups(scope), query) })),
-    [scopes, query]
+  const effectiveScope: TPermissionScope = scopes.includes(activeScope) ? activeScope : (scopes[0] ?? "project");
+  const isMultiScope = scopes.length > 1;
+
+  const currentScopeGroups = useMemo(() => getScopeGroups(effectiveScope), [effectiveScope]);
+  const visibleGroups = useMemo(
+    () => filterEditorGroups(currentScopeGroups, keySet, query, onlyChecked),
+    [currentScopeGroups, keySet, query, onlyChecked]
   );
-  const visibleGroups = useMemo(() => sections.flatMap((section) => section.groups), [sections]);
   const visibleKeys = useMemo(() => visibleGroups.flatMap(getGroupKeys), [visibleGroups]);
   const allScopeKeys = useMemo(() => scopes.flatMap(getScopeKeys), [scopes]);
+  const originalKeysByLabel = useMemo(
+    () => new Map(currentScopeGroups.map((group) => [group.label, getGroupKeys(group)])),
+    [currentScopeGroups]
+  );
+
   const bulkItems = useMemo(
     () =>
       getActionsInGroups(visibleGroups).map((action) => {
@@ -102,18 +142,18 @@ export function PermissionGroupEditor(props: Props) {
 
   const countOf = (keys: string[]) => ({ checked: keys.filter((key) => keySet.has(key)).length, total: keys.length });
 
-  const railSections = useMemo<TRailSection[]>(
+  const railItems = useMemo<TRailItem[]>(
     () =>
-      sections.map(({ scope, groups }) => ({
-        label: SCOPE_LABELS[scope],
-        ...countOf(getScopeKeys(scope)),
-        items: groups.map((group) => ({ id: groupId(group), label: group.label, ...countOf(getGroupKeys(group)) })),
-      })),
+      visibleGroups.map((group) => {
+        const origKeys = originalKeysByLabel.get(group.label) ?? getGroupKeys(group);
+        return { id: groupId(group), label: group.label, ...countOf(origKeys) };
+      }),
     // countOf 只读 keySet
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sections, keySet]
+    [visibleGroups, originalKeysByLabel, keySet]
   );
-  const { activeId, register, scrollTo } = useGroupScrollSpy(visibleGroups.map(groupId));
+  const visibleGroupIds = useMemo(() => visibleGroups.map(groupId), [visibleGroups]);
+  const { activeId, register, scrollTo } = useGroupScrollSpy(visibleGroupIds);
 
   const handleCopy = async (source: TCopySource) => {
     if (!loadCopySource) return;
@@ -137,8 +177,10 @@ export function PermissionGroupEditor(props: Props) {
         key={action.key}
         className={cn(
           "inline-flex h-8 items-center gap-2 rounded-lg border pr-3 pl-2.5 text-14 whitespace-nowrap transition-colors",
-          checked ? "border-accent-subtle bg-accent-subtle text-primary" : "border-subtle bg-surface-1 text-tertiary",
-          !readOnly && !checked && "hover:border-strong"
+          checked
+            ? "border-accent-subtle bg-accent-subtle font-medium text-primary"
+            : "border-transparent bg-layer-1 text-secondary",
+          !readOnly && !checked && "hover:border-subtle hover:bg-surface-1 hover:text-primary"
         )}
       >
         <label className={cn("inline-flex items-center gap-2", !readOnly && "cursor-pointer")}>
@@ -169,7 +211,7 @@ export function PermissionGroupEditor(props: Props) {
     return (
       <div
         key={module.key}
-        className="grid grid-cols-[132px_minmax(0,1fr)] items-start gap-x-4 border-b border-subtle px-5 py-3 last:border-b-0"
+        className="grid grid-cols-[136px_minmax(0,1fr)] items-start gap-x-4 border-b border-subtle px-5 py-3 last:border-b-0"
       >
         <label
           className={cn(
@@ -200,12 +242,12 @@ export function PermissionGroupEditor(props: Props) {
         key={id}
         ref={register(id)}
         data-group-id={id}
-        className="scroll-mt-4 rounded-xl border border-subtle bg-surface-1"
+        className="scroll-mt-[76px] rounded-xl border border-subtle bg-surface-1"
       >
         <label
           className={cn(
-            "flex h-[52px] items-center gap-3 rounded-t-xl border-b border-subtle bg-layer-1 px-5",
-            !readOnly && "cursor-pointer"
+            "flex h-12 items-center gap-2.5 rounded-t-xl border-b border-subtle bg-layer-1 px-5",
+            !readOnly && "cursor-pointer hover:bg-layer-1-hover"
           )}
         >
           <Checkbox
@@ -224,17 +266,77 @@ export function PermissionGroupEditor(props: Props) {
     );
   };
 
-  return (
-    <div className="grid grid-cols-1 gap-x-7 gap-y-4 md:grid-cols-[184px_minmax(0,1fr)]">
-      <div className="hidden md:block">
-        <PermissionRail sections={railSections} activeId={activeId} onSelect={scrollTo} />
-      </div>
+  const singleScopeCount = countOf(getScopeKeys(effectiveScope));
 
-      <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PermissionGroupSearch value={query} onChange={setQuery} placeholder="搜索模块或动作" className="w-60" />
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="sticky top-0 z-20 -mt-1 flex flex-wrap items-center justify-between gap-3 border-b border-subtle bg-surface-1/95 py-3 backdrop-blur-sm">
+        {isMultiScope ? (
+          <div className={SEGMENT_TRACK} role="tablist" aria-label="权限作用域">
+            {scopes.map((scope) => {
+              const isActive = scope === effectiveScope;
+              const { checked, total } = countOf(getScopeKeys(scope));
+              return (
+                <button
+                  key={scope}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveScope(scope)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-[7px] px-3.5 text-14 whitespace-nowrap transition-colors",
+                    isActive ? SEGMENT_ACTIVE : SEGMENT_IDLE
+                  )}
+                >
+                  <span>{SCOPE_LABELS[scope]}</span>
+                  <span className={cn("text-12 tabular-nums", isActive ? "text-accent-primary/80" : "text-tertiary")}>
+                    {checked} / {total}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-[15px] font-semibold text-primary">{SCOPE_LABELS[effectiveScope]}</h2>
+            <span className="text-13 text-tertiary tabular-nums">
+              {singleScopeCount.checked} / {singleScopeCount.total}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={SEGMENT_TRACK} role="tablist" aria-label="权限显示范围">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!onlyChecked}
+              onClick={() => setOnlyChecked(false)}
+              className={cn(
+                "inline-flex h-8 items-center rounded-[7px] px-3 text-13 whitespace-nowrap transition-colors",
+                !onlyChecked ? SEGMENT_ACTIVE : SEGMENT_IDLE
+              )}
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={onlyChecked}
+              onClick={() => setOnlyChecked(true)}
+              className={cn(
+                "inline-flex h-8 items-center rounded-[7px] px-3 text-13 whitespace-nowrap transition-colors",
+                onlyChecked ? SEGMENT_ACTIVE : SEGMENT_IDLE
+              )}
+            >
+              仅已勾选
+            </button>
+          </div>
+
+          <PermissionGroupSearch value={query} onChange={setQuery} placeholder="搜索模块或动作" className="w-52" />
+
           {!readOnly && (
-            <div className="flex items-center gap-2">
+            <>
               {loadCopySource && <CopyFromMenu sources={copySources} isLoading={isCopying} onSelect={handleCopy} />}
               <BulkActionMenu
                 items={bulkItems}
@@ -242,33 +344,23 @@ export function PermissionGroupEditor(props: Props) {
                 onSelectAll={() => setKeys(visibleKeys, [])}
                 onClearAll={() => setKeys([], visibleKeys)}
               />
-            </div>
+            </>
           )}
         </div>
-
-        {notice}
-
-        {visibleGroups.length === 0 ? (
-          <p className="rounded-xl border border-subtle py-12 text-center text-14 text-placeholder">没有匹配的模块</p>
-        ) : (
-          sections
-            .filter((section) => section.groups.length > 0)
-            .map(({ scope, groups }) => {
-              const { checked, total } = countOf(getScopeKeys(scope));
-              return (
-                <div key={scope} className="flex flex-col gap-4">
-                  <div className="mt-1 flex items-baseline gap-2.5">
-                    <h2 className="text-16 font-semibold text-primary">{SCOPE_LABELS[scope]}</h2>
-                    <span className="text-13 text-tertiary tabular-nums">
-                      {checked} / {total}
-                    </span>
-                  </div>
-                  {groups.map(renderGroup)}
-                </div>
-              );
-            })
-        )}
       </div>
+
+      {notice}
+
+      {visibleGroups.length === 0 ? (
+        <p className="rounded-xl border border-subtle bg-surface-1 py-12 text-center text-14 text-placeholder">
+          {onlyChecked && !query.trim() ? "当前范围下未勾选任何权限" : "没有匹配的模块或动作"}
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-x-7 gap-y-4 md:grid-cols-[188px_minmax(0,1fr)]">
+          <PermissionRail items={railItems} activeId={activeId} onSelect={scrollTo} countLabel="已勾选" />
+          <div className="flex min-w-0 flex-col gap-3.5">{visibleGroups.map(renderGroup)}</div>
+        </div>
+      )}
     </div>
   );
 }

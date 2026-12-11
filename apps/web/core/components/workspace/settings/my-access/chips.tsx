@@ -60,14 +60,16 @@ export function VisibleSourceChip({ source }: { source: TMyAccessVisibleSource }
   );
 }
 
-/** 只读权限 chip：已授予 = 淡蓝底 + 勾，未授予 = 白底灰字；已授予时悬停出来源 */
+/** 只读权限 chip：已授予 = 淡蓝底 + 蓝勾，未授予 = 无框浅灰底弱化显示；已授予时悬停出来源 */
 export function PermissionChip(props: { label: string; granted: boolean; tooltip?: string; tag?: TGrantTag }) {
   const { label, granted, tooltip, tag } = props;
   const chip = (
     <span
       className={cn(
         "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-14 whitespace-nowrap",
-        granted ? "border-accent-subtle bg-accent-subtle text-primary" : "border-subtle bg-surface-1 text-tertiary"
+        granted
+          ? "border-accent-subtle bg-accent-subtle font-medium text-primary"
+          : "border-transparent bg-layer-1 text-placeholder"
       )}
     >
       {granted && <Check className="size-3.5 shrink-0 text-accent-primary" strokeWidth={2.5} aria-hidden="true" />}
