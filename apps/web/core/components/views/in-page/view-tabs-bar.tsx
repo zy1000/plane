@@ -2,13 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, ChevronDown, Copy, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { Button } from "@plane/propel/button";
-import type { IProjectView } from "@plane/types";
 import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { isModeView } from "./mode-view";
 import { ModeViewUpdateButton } from "./mode-view-update-button";
 import { MoreViewsPopover } from "./more-views-popover";
-import type { TViewSummaryRow } from "./types";
+import type { TInPageView, TViewSummaryRow } from "./types";
 import { DEFAULT_VIEW_ALL } from "./use-view-tab-preferences";
 import {
   VIEW_MENU_ITEM_CLASS,
@@ -23,48 +22,55 @@ export type TViewBuiltinTab = {
   /** 偏好里「默认视图」记的值（"all" / kind:<key>） */
   tabId: string;
   label: string;
+  count?: number;
   icon?: ReactNode;
   isActive: boolean;
+  /** 仅作切换目录的固定页签（如产品集），选中时不弹出「设为默认 / 管理视图」菜单 */
+  disableMenu?: boolean;
   onSelect: () => void;
 };
 
 type TViewTabsBarProps = {
   allLabel: string;
+  allCount?: number;
   /** 分了类的页面传：取代单个「全部」页签 */
   builtins?: TViewBuiltinTab[];
   /** 分了类的页面传：视图前用它所属分类的图标 */
-  getViewIcon?: (view: IProjectView) => ReactNode;
-  views: IProjectView[];
-  hiddenViews: IProjectView[];
+  getViewIcon?: (view: TInPageView) => ReactNode;
+  views: TInPageView[];
+  hiddenViews: TInPageView[];
   activeViewId: string | null;
-  activeView: IProjectView | null;
+  activeView: TInPageView | null;
   isDirty: boolean;
   defaultViewId: string | null;
   canCreate: boolean;
+  canPublish?: boolean;
   canSaveActive: boolean;
-  canEditView: (view: IProjectView) => boolean;
-  canDeleteView: (view: IProjectView) => boolean;
-  isViewInBar: (view: IProjectView) => boolean;
+  shareLabel?: string;
+  publicHint?: string;
+  canEditView: (view: TInPageView) => boolean;
+  canDeleteView: (view: TInPageView) => boolean;
+  isViewInBar: (view: TInPageView) => boolean;
   getOwnerName: (userId: string) => string;
   onSelect: (viewId: string | null) => void;
   onCreate: () => void;
   onSaveActive: () => void;
   onDiscard: () => void;
-  onRename: (view: IProjectView) => void;
-  onDuplicate: (view: IProjectView) => void;
-  onToggleAccess: (view: IProjectView) => void;
+  onRename: (view: TInPageView) => void;
+  onDuplicate: (view: TInPageView) => void;
+  onToggleAccess: (view: TInPageView) => void;
   onSetDefault: (viewId: string | null) => void;
-  onToggleInBar: (view: IProjectView, inBar: boolean) => void;
-  onDelete: (view: IProjectView) => void;
+  onToggleInBar: (view: TInPageView, inBar: boolean) => void;
+  onDelete: (view: TInPageView) => void;
   onManage: () => void;
   /** 研发模式视图 */
   modeName: string;
   modeFollowingCount?: number;
   /** 当前研发模式视图改过的部分 */
   modeChanges: TViewSummaryRow[];
-  canUpdateModeView: (view: IProjectView) => boolean;
+  canUpdateModeView: (view: TInPageView) => boolean;
   onUpdateModeView: () => Promise<void> | void;
-  onSaveAsProjectView: (view: IProjectView) => void;
+  onSaveAsProjectView: (view: TInPageView) => void;
   /** 项目「视图」功能关着：只剩固定页签，固定页签不再点开「设为默认 / 管理视图」菜单 */
   viewsDisabled?: boolean;
   /** 栏最右侧的页面自有控件（如需求页的类型切换），排在「保存 / 放弃」之后 */
@@ -123,6 +129,7 @@ const SaveSplitButton = ({ viewName, canCreate, onSave, onSaveAs }: TSaveSplitBu
 export const ViewTabsBar = (props: TViewTabsBarProps) => {
   const {
     allLabel,
+    allCount,
     builtins,
     getViewIcon,
     views,
@@ -132,7 +139,10 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
     isDirty,
     defaultViewId,
     canCreate,
+    canPublish,
     canSaveActive,
+    shareLabel,
+    publicHint,
     canEditView,
     canDeleteView,
     isViewInBar,
@@ -166,10 +176,10 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
   const isAllActive = activeViewId === null;
   /** 固定页签：分了类的页面每类一个，否则就是「全部」 */
   const builtinTabs: TViewBuiltinTab[] = builtins ?? [
-    { tabId: DEFAULT_VIEW_ALL, label: allLabel, isActive: isAllActive, onSelect: () => onSelect(null) },
+    { tabId: DEFAULT_VIEW_ALL, label: allLabel, count: allCount, isActive: isAllActive, onSelect: () => onSelect(null) },
   ];
   const builtinCount = builtinTabs.length;
-  const builtinKey = builtinTabs.map((tab) => `${tab.tabId}:${tab.label}:${tab.isActive}`).join("|");
+  const builtinKey = builtinTabs.map((tab) => `${tab.tabId}:${tab.label}:${tab.count ?? ""}:${tab.isActive}`).join("|");
   const activeBarIndex = views.findIndex((view) => view.id === activeViewId);
   /** 当前视图收在「更多」里（不在页签栏的名单上），量宽行要多量它一份 */
   const activeOutsideBar = activeView && activeBarIndex === -1 ? activeView : null;
@@ -226,7 +236,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
   );
 
   /** 当前页签（没改动时）点开就是它的菜单 */
-  const renderViewTab = (view: IProjectView) => {
+  const renderViewTab = (view: TInPageView) => {
     const isActive = view.id === activeViewId;
     if (isActive && !isDirty)
       return (
@@ -239,6 +249,8 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
           canEdit={canEditView(view)}
           canDelete={canDeleteView(view)}
           canCreate={canCreate}
+          canPublish={canPublish}
+          shareLabel={shareLabel}
           className="shrink-0"
           customButton={
             <ViewTabContent label={view.name} isModeView={isModeView(view)} icon={getViewIcon?.(view)} withChevron />
@@ -275,12 +287,12 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
   /** 固定页签：当前的（没改动时）点开是小菜单，其余点了切过去 */
   const renderBuiltinTab = (tab: TViewBuiltinTab) => {
     const isDefault = defaultViewId === tab.tabId;
-    if (tab.isActive && !isDirty && !viewsDisabled)
+    if (tab.isActive && !isDirty && !viewsDisabled && !tab.disableMenu)
       return (
         <CustomMenu
           key={tab.tabId}
           className="shrink-0"
-          customButton={<ViewTabContent label={tab.label} icon={tab.icon} withChevron />}
+          customButton={<ViewTabContent label={tab.label} count={tab.count} icon={tab.icon} withChevron />}
           customButtonClassName={getViewUnderlineTabClassName(true)}
           placement="bottom-start"
           optionsClassName={VIEW_MENU_OPTIONS_CLASS}
@@ -304,23 +316,24 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
       <button
         key={tab.tabId}
         type="button"
-        // 视图功能关着时当前固定页签只是个标题，点它不清筛选
-        onClick={viewsDisabled && tab.isActive ? undefined : tab.onSelect}
+        // 视图功能关着或无菜单固定页签时当前固定页签只是个标题，点它不清筛选
+        onClick={(viewsDisabled || tab.disableMenu) && tab.isActive ? undefined : tab.onSelect}
         className={getViewUnderlineTabClassName(tab.isActive)}
       >
-        <ViewTabContent label={tab.label} icon={tab.icon} isDirty={tab.isActive && isDirty} />
+        <ViewTabContent label={tab.label} count={tab.count} icon={tab.icon} isDirty={tab.isActive && isDirty} />
       </button>
     );
   };
 
   /** 量宽行里的副本：样式与真页签一致（当前页签带 ▾ 或改动点） */
-  const renderGhost = (key: string, label: string, isActive: boolean, isMode = false) => (
+  const renderGhost = (key: string, label: string, isActive: boolean, isMode = false, count?: number, noMenu = false) => (
     <span key={key} className={getViewUnderlineTabClassName(isActive)}>
       <ViewTabContent
         label={label}
+        count={count}
         isModeView={isMode}
         isDirty={isActive && isDirty}
-        withChevron={isActive && !isDirty}
+        withChevron={isActive && !isDirty && !noMenu}
       />
     </span>
   );
@@ -337,7 +350,9 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
         aria-hidden
         className="pointer-events-none absolute top-0 left-0 flex h-0 items-center gap-1 overflow-hidden opacity-0"
       >
-        {builtinTabs.map((tab) => renderGhost(`builtin-${tab.tabId}`, tab.label, tab.isActive))}
+        {builtinTabs.map((tab) =>
+          renderGhost(`builtin-${tab.tabId}`, tab.label, tab.isActive, false, tab.count, tab.disableMenu)
+        )}
         {views.map((view) => renderGhost(view.id, view.name, view.id === activeViewId, isModeView(view)))}
         {activeOutsideBar && renderGhost("extra", activeOutsideBar.name, true, isModeView(activeOutsideBar))}
       </div>
@@ -357,6 +372,7 @@ export const ViewTabsBar = (props: TViewTabsBarProps) => {
           <MoreViewsPopover
             views={moreViews}
             canCreate={canCreate}
+            publicHint={publicHint}
             isViewInBar={isViewInBar}
             getOwnerName={getOwnerName}
             onSelect={onSelect}

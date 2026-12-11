@@ -65,6 +65,8 @@ export type TProjectFilterProperty =
   | "lead"
   | "product_manager"
   | "members"
+  | "is_overdue"
+  | "is_archived"
   | "start_date"
   | "end_date"
   | "created_at";

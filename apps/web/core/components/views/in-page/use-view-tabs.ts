@@ -4,37 +4,37 @@ import useSWR from "swr";
 import { PERMISSION_KEYS, PROJECT_VIEWS_CREATE_PERMISSION_KEY } from "@plane/constants";
 import { setToast, TOAST_TYPE } from "@plane/propel/toast";
 import { EViewAccess } from "@plane/types";
-import type { IProjectView } from "@plane/types";
 import { isProjectFeatureEnabled } from "@plane/utils";
+import { useGlobalView } from "@/hooks/store/use-global-view";
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { isModeView, useModeViewContext } from "./mode-view";
-import type { TSaveViewInput, TViewKind, TViewSnapshot, TViewSnapshotKey, TViewTabsParams } from "./types";
+import type { TInPageView, TSaveViewInput, TViewKind, TViewSnapshot, TViewSnapshotKey, TViewTabsParams } from "./types";
 import { useViewTabPreferences } from "./use-view-tab-preferences";
 
 const ACTIVE_ALL = "all";
 /** 分了类的页面里，第一类之外的固定页签在偏好 / 本地存储里的值：kind:<key> */
 const KIND_PREFIX = "kind:";
 const DEFAULT_COMPARE_KEYS: TViewSnapshotKey[] = ["rich_filters", "display_filters", "display_properties"];
-const NO_VIEWS: IProjectView[] = [];
+const NO_VIEWS: TInPageView[] = [];
 
-const getStorageKey = (projectId: string, scope: string) => `plane:view-tabs:${projectId}:${scope}:active`;
+const getStorageKey = (scopeOwnerKey: string, scope: string) => `plane:view-tabs:${scopeOwnerKey}:${scope}:active`;
 
-const readStoredActive = (projectId: string, scope: string): string | null => {
+const readStoredActive = (scopeOwnerKey: string, scope: string): string | null => {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(getStorageKey(projectId, scope));
+    return window.localStorage.getItem(getStorageKey(scopeOwnerKey, scope));
   } catch {
     return null;
   }
 };
 
 /** `tabId`：视图 id，或固定页签的存储值（"all" / kind:<key>） */
-const writeStoredActive = (projectId: string, scope: string, tabId: string) => {
+const writeStoredActive = (scopeOwnerKey: string, scope: string, tabId: string) => {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(getStorageKey(projectId, scope), tabId);
+    window.localStorage.setItem(getStorageKey(scopeOwnerKey, scope), tabId);
   } catch {
     // 隐私模式等场景写不进去就算了，只影响下次进页停在哪个页签
   }
@@ -48,10 +48,10 @@ export const builtinTabId = (kinds: TViewKind[] | undefined, key: string | undef
   !kinds || !key || kinds[0]?.key === key ? ACTIVE_ALL : `${KIND_PREFIX}${key}`;
 
 /**
- * 换分类时页面会把内容整块换掉（页签栏跟着重挂）。要应用哪个页签先记在这里，
+ * 换分类时页面会把内容整块换掉（页签栏跟着重挂）。要应用哪个页签及是否需要触发 apply 先记在这里，
  * 换上来的页签栏初始化时取走：否则它会按「默认视图 > 上次停留」重新算，不一定是用户刚点的那个。
  */
-const pendingHandoffs = new Map<string, string>();
+const pendingHandoffs = new Map<string, { tabId: string; shouldApply: boolean }>();
 
 /** 浅去掉 null / undefined，group_by: null 与缺省视为同一回事 */
 const normalizePart = (value: unknown): Record<string, unknown> => {
@@ -63,8 +63,8 @@ const normalizePart = (value: unknown): Record<string, unknown> => {
   return result;
 };
 
-export const snapshotOfView = (view: IProjectView): TViewSnapshot => ({
-  rich_filters: view.rich_filters ?? ({} as IProjectView["rich_filters"]),
+export const snapshotOfView = (view: TInPageView): TViewSnapshot => ({
+  rich_filters: view.rich_filters ?? ({} as TInPageView["rich_filters"]),
   display_filters: view.display_filters,
   display_properties: view.display_properties,
 });
@@ -93,11 +93,20 @@ export const useViewTabs = (params: TViewTabsParams) => {
     ready = true,
     kinds: kindsParams,
   } = params;
+  const isWorkspaceLevel = !projectId;
+  const scopeOwnerKey = projectId ?? `ws:${workspaceSlug}`;
   // store hooks
   const { getScopedProjectViews, fetchViews, createView, updateView, deleteView } = useProjectView();
+  const {
+    getScopedWorkspaceViews,
+    fetchScopedGlobalViews,
+    createGlobalView,
+    updateGlobalView,
+    deleteGlobalView,
+  } = useGlobalView();
   const { getPartialProjectById } = useProject();
   const { data: currentUser } = useUser();
-  const { allowProjectPermissionKeys } = useUserPermissions();
+  const { allowProjectPermissionKeys, allowWorkspacePermissionKeys } = useUserPermissions();
   const preferences = useViewTabPreferences(workspaceSlug, projectId, scope);
   const mode = useModeViewContext(workspaceSlug, projectId);
   // state
@@ -108,25 +117,32 @@ export const useViewTabs = (params: TViewTabsParams) => {
   applyRef.current = apply;
 
   // 项目「视图」功能关着（模式位 AND 项目位）：页签栏只剩固定页签，不拉视图、不套用默认视图、不给保存 / 新建 / 管理。
-  // 视图本身不删，功能重新打开后照旧。项目信息还没到时先不定，等它到了再初始化。
-  const project = getPartialProjectById(projectId);
-  const isViewsFeatureOff = !!project && !isProjectFeatureEnabled(project, "issue_views_view");
+  // 工作区级页面（项目列表 / 产品列表）没有项目开关，默认启用。
+  const project = projectId ? getPartialProjectById(projectId) : undefined;
+  const isViewsFeatureOff = !isWorkspaceLevel && !!project && !isProjectFeatureEnabled(project, "issue_views_view");
 
   useSWR(
-    workspaceSlug && projectId && !isViewsFeatureOff ? `VIEW_TABS_${workspaceSlug}_${projectId}_${scope}` : null,
-    () => fetchViews(workspaceSlug, projectId, scope),
+    workspaceSlug && (isWorkspaceLevel || (projectId && !isViewsFeatureOff))
+      ? `VIEW_TABS_${scopeOwnerKey}_${scope}`
+      : null,
+    () => (isWorkspaceLevel ? fetchScopedGlobalViews(workspaceSlug, scope) : fetchViews(workspaceSlug, projectId, scope)),
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
 
-  const scopedViews = getScopedProjectViews(projectId, scope);
-  const views = !project ? undefined : isViewsFeatureOff ? NO_VIEWS : scopedViews;
+  const views: TInPageView[] | undefined = isWorkspaceLevel
+    ? getScopedWorkspaceViews(workspaceSlug, scope)
+    : !project
+      ? undefined
+      : isViewsFeatureOff
+        ? NO_VIEWS
+        : getScopedProjectViews(projectId, scope);
   const isReady = !!views && preferences.isLoaded;
 
   const kindsRef = useRef(kindsParams);
   kindsRef.current = kindsParams;
   /** 这个页面实例自己的固定页签（没分类的页面就是「全部」）在存储里的值 */
   const ownBuiltinId = builtinTabId(kindsParams?.kinds, kindsParams?.current);
-  const instanceKey = `${projectId}__${scope}`;
+  const instanceKey = `${scopeOwnerKey}__${scope}`;
 
   /** 页签（视图 id 或固定页签的存储值）属于哪一类；没分类的页面、认不出来的页签返回 null */
   const kindOfTab = useCallback(
@@ -144,14 +160,14 @@ export const useViewTabs = (params: TViewTabsParams) => {
     [views]
   );
 
-  /** 去另一类：记下要应用的页签，让页面把内容换过去（换上来的页签栏接着应用它） */
+  /** 去另一类：记下要停靠的页签及是否触发 apply，让页面把内容换过去（换上来的页签栏接着接管） */
   const switchKind = useCallback(
-    (kind: string, tabId: string) => {
-      pendingHandoffs.set(instanceKey, tabId);
-      writeStoredActive(projectId, scope, tabId);
+    (kind: string, tabId: string, shouldApply = true) => {
+      pendingHandoffs.set(instanceKey, { tabId, shouldApply });
+      writeStoredActive(scopeOwnerKey, scope, tabId);
       kindsRef.current?.onSwitch(kind);
     },
-    [instanceKey, projectId, scope]
+    [instanceKey, scope, scopeOwnerKey]
   );
 
   // 进页：换分类时交接过来的页签 > URL 指定的视图 > 自己设的默认视图（设了就每次都开它）> 上次停留的页签 > 固定页签
@@ -165,7 +181,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
       !!id && (id === ACTIVE_ALL || (!!config && kindOfTab(id) !== null && id.startsWith(KIND_PREFIX)));
     const isTab = (id: string | null | undefined): id is string => isView(id) || isBuiltin(id);
 
-    const stored = readStoredActive(projectId, scope);
+    const stored = readStoredActive(scopeOwnerKey, scope);
     const handoff = pendingHandoffs.get(instanceKey);
     pendingHandoffs.delete(instanceKey);
     const requested = readRequestedViewId();
@@ -173,7 +189,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
 
     /** 候选页签，靠前的优先：[页签, 进页要不要把它应用到页面] */
     const candidates: [string, boolean][] = [];
-    if (isTab(handoff)) candidates.push([handoff, true]);
+    if (handoff && isTab(handoff.tabId)) candidates.push([handoff.tabId, handoff.shouldApply]);
     if (isView(requested)) candidates.push([requested, true]);
     if (isTab(defaultId)) {
       // 默认是固定页签：上次停在别的页签，它的筛选还留在页面上，清掉才真是固定页签；本来就在它上面则保留手动筛的条件
@@ -189,19 +205,19 @@ export const useViewTabs = (params: TViewTabsParams) => {
     const [tabId, shouldApply] = chosen;
     const targetKind = kindOfTab(tabId);
     if (config && targetKind && targetKind !== config.current) {
-      // 要停的页签属于另一类：先把页面换过去，由那边的页签栏应用
+      // 要停的页签属于另一类：先把页面换过去，由那边的页签栏接管（保留原 shouldApply，避免误清手动筛选）
       initializedKeyRef.current = undefined;
-      switchKind(targetKind, tabId);
+      switchKind(targetKind, tabId, shouldApply);
       return;
     }
-    if (tabId === requested) writeStoredActive(projectId, scope, tabId);
+    if (tabId === requested) writeStoredActive(scopeOwnerKey, scope, tabId);
     setActiveViewId(isView(tabId) ? tabId : null);
     pendingApplyRef.current = shouldApply ? (isView(tabId) ? tabId : ACTIVE_ALL) : null;
   }, [
     views,
     preferences.isLoaded,
     preferences.defaultViewId,
-    projectId,
+    scopeOwnerKey,
     scope,
     applyOnMount,
     instanceKey,
@@ -220,7 +236,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
     }
     const view = views.find((item) => item.id === pending);
     if (view) applyRef.current(snapshotOfView(view));
-  }, [ready, views, activeViewId]);
+  }, [ready, isReady, instanceKey, views, activeViewId]);
 
   // derived
   const activeView = useMemo(() => views?.find((view) => view.id === activeViewId) ?? null, [views, activeViewId]);
@@ -252,12 +268,12 @@ export const useViewTabs = (params: TViewTabsParams) => {
 
   /** 默认就在页签栏的：自己的视图、研发模式视图；别人建的公共视图默认收在「更多」 */
   const isInBarByDefault = useCallback(
-    (view: IProjectView) => view.owned_by === currentUser?.id || isModeView(view),
+    (view: TInPageView) => view.owned_by === currentUser?.id || isModeView(view),
     [currentUser?.id]
   );
 
   const isViewInBar = useCallback(
-    (view: IProjectView) =>
+    (view: TInPageView) =>
       isInBarByDefault(view)
         ? !preferences.hiddenViewIds.includes(view.id)
         : preferences.pinnedViewIds.includes(view.id),
@@ -273,32 +289,38 @@ export const useViewTabs = (params: TViewTabsParams) => {
   );
 
   const setViewInBar = useCallback(
-    (view: IProjectView, inBar: boolean) => preferences.setViewInBar(view.id, inBar, isInBarByDefault(view)),
+    (view: TInPageView, inBar: boolean) => preferences.setViewInBar(view.id, inBar, isInBarByDefault(view)),
     [isInBarByDefault, preferences]
   );
 
   // permissions
-  // 管理别人建的公共视图：project.view.manage（同后端 IssueViewViewSet._is_project_admin）
-  const isProjectAdmin = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_VIEW_MANAGE], workspaceSlug, projectId);
-  const canCreate =
-    !isViewsFeatureOff && allowProjectPermissionKeys([PROJECT_VIEWS_CREATE_PERMISSION_KEY], workspaceSlug, projectId);
+  // 项目级公共视图管理：project.view.manage；工作区级公共视图管理：workspace.view.manage
+  const canManagePublic = isWorkspaceLevel
+    ? allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_VIEW_MANAGE], workspaceSlug)
+    : allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_VIEW_MANAGE], workspaceSlug, projectId);
+  const canCreate = isWorkspaceLevel
+    ? true
+    : !isViewsFeatureOff && allowProjectPermissionKeys([PROJECT_VIEWS_CREATE_PERMISSION_KEY], workspaceSlug, projectId);
   // 研发模式视图在项目里不能改名、改可见范围、删除（去模板中心），只有研发模式维护人能把改动更新上去
   const canEditView = useCallback(
-    (view: IProjectView) =>
+    (view: TInPageView) =>
       !isModeView(view) &&
-      (view.owned_by === currentUser?.id || (view.access === EViewAccess.PUBLIC && isProjectAdmin)),
-    [currentUser?.id, isProjectAdmin]
+      (view.owned_by === currentUser?.id || (view.access === EViewAccess.PUBLIC && canManagePublic)),
+    [currentUser?.id, canManagePublic]
   );
   const canDeleteView = useCallback(
-    (view: IProjectView) => !isModeView(view) && (view.owned_by === currentUser?.id || isProjectAdmin),
-    [currentUser?.id, isProjectAdmin]
+    (view: TInPageView) =>
+      !isModeView(view) &&
+      (view.owned_by === currentUser?.id ||
+        (isWorkspaceLevel ? view.access === EViewAccess.PUBLIC && canManagePublic : canManagePublic)),
+    [currentUser?.id, canManagePublic, isWorkspaceLevel]
   );
   const canUpdateModeView = useCallback(
-    (view: IProjectView) => isModeView(view) && mode.isFollowing && mode.canManage,
-    [mode.canManage, mode.isFollowing]
+    (view: TInPageView) => !isWorkspaceLevel && isModeView(view) && mode.isFollowing && mode.canManage,
+    [isWorkspaceLevel, mode.canManage, mode.isFollowing]
   );
-  /** 「谁能看到」里出现「研发模式全部项目」 */
-  const canShareToMode = canCreate && mode.isFollowing && mode.canManage;
+  /** 「谁能看到」里出现「研发模式全部项目」（仅项目级） */
+  const canShareToMode = !isWorkspaceLevel && canCreate && mode.isFollowing && mode.canManage;
 
   // actions
   const selectView = useCallback(
@@ -310,10 +332,10 @@ export const useViewTabs = (params: TViewTabsParams) => {
         return;
       }
       setActiveViewId(viewId);
-      writeStoredActive(projectId, scope, viewId ?? ownBuiltinId);
+      writeStoredActive(scopeOwnerKey, scope, viewId ?? ownBuiltinId);
       apply(view ? snapshotOfView(view) : null);
     },
-    [apply, ownBuiltinId, projectId, scope, switchKind, views]
+    [apply, ownBuiltinId, scopeOwnerKey, scope, switchKind, views]
   );
 
   /** 点某一类的固定页签：本类的就回到固定页签，别的类的换过去 */
@@ -326,20 +348,44 @@ export const useViewTabs = (params: TViewTabsParams) => {
     [selectView, switchKind]
   );
 
-  const buildPayload = useCallback((): Partial<IProjectView> => {
-    const snapshot = current ?? { rich_filters: {} as IProjectView["rich_filters"] };
+  const buildPayload = useCallback((): Partial<TInPageView> => {
+    const snapshot = current ?? { rich_filters: {} as TInPageView["rich_filters"] };
     return {
-      rich_filters: cloneDeep(snapshot.rich_filters ?? ({} as IProjectView["rich_filters"])),
+      rich_filters: cloneDeep(snapshot.rich_filters ?? ({} as TInPageView["rich_filters"])),
       display_filters: snapshot.display_filters ? cloneDeep(snapshot.display_filters) : undefined,
       display_properties: snapshot.display_properties ? cloneDeep(snapshot.display_properties) : undefined,
     };
   }, [current]);
 
+  const persistUpdate = useCallback(
+    async (viewId: string, patch: Partial<TInPageView>) => {
+      if (isWorkspaceLevel) return await updateGlobalView(workspaceSlug, viewId, patch, false);
+      return await updateView(workspaceSlug, projectId, viewId, patch);
+    },
+    [isWorkspaceLevel, projectId, updateGlobalView, updateView, workspaceSlug]
+  );
+
+  const persistCreate = useCallback(
+    async (payload: Partial<TInPageView> & { share_to_mode?: boolean }): Promise<TInPageView> => {
+      if (isWorkspaceLevel) return await createGlobalView(workspaceSlug, payload);
+      return await createView(workspaceSlug, projectId, payload);
+    },
+    [createGlobalView, createView, isWorkspaceLevel, projectId, workspaceSlug]
+  );
+
+  const persistDelete = useCallback(
+    async (viewId: string) => {
+      if (isWorkspaceLevel) return await deleteGlobalView(workspaceSlug, viewId);
+      return await deleteView(workspaceSlug, projectId, viewId);
+    },
+    [deleteGlobalView, deleteView, isWorkspaceLevel, projectId, workspaceSlug]
+  );
+
   const saveActiveView = useCallback(async () => {
     if (!activeView) return;
     const toMode = isModeView(activeView);
     try {
-      await updateView(workspaceSlug, projectId, activeView.id, buildPayload());
+      await persistUpdate(activeView.id, buildPayload());
       setToast({
         type: TOAST_TYPE.SUCCESS,
         title: "已保存",
@@ -350,7 +396,7 @@ export const useViewTabs = (params: TViewTabsParams) => {
     } catch (error) {
       toastError(getErrorMessage(error, "视图没有保存成功，请重试"));
     }
-  }, [activeView, buildPayload, mode.modeName, projectId, updateView, workspaceSlug]);
+  }, [activeView, buildPayload, mode.modeName, persistUpdate]);
 
   const discardChanges = useCallback(() => {
     apply(activeView ? snapshotOfView(activeView) : null);
@@ -359,16 +405,16 @@ export const useViewTabs = (params: TViewTabsParams) => {
   const createViewFromCurrent = useCallback(
     async (input: TSaveViewInput) => {
       try {
-        const created = await createView(workspaceSlug, projectId, {
+        const created = await persistCreate({
           name: input.name.trim(),
           description: "",
           access: input.shareToMode ? EViewAccess.PUBLIC : input.access,
           scope,
           ...buildPayload(),
-          ...(input.shareToMode ? { share_to_mode: true } : {}),
+          ...(input.shareToMode && !isWorkspaceLevel ? { share_to_mode: true } : {}),
         });
         setActiveViewId(created.id);
-        writeStoredActive(projectId, scope, created.id);
+        writeStoredActive(scopeOwnerKey, scope, created.id);
         if (input.isDefault) await preferences.setDefaultViewId(created.id);
         setToast({
           type: TOAST_TYPE.SUCCESS,
@@ -383,29 +429,29 @@ export const useViewTabs = (params: TViewTabsParams) => {
         return undefined;
       }
     },
-    [buildPayload, createView, mode.modeName, preferences, projectId, scope, workspaceSlug]
+    [buildPayload, isWorkspaceLevel, mode.modeName, persistCreate, preferences, scope, scopeOwnerKey]
   );
 
   const updateViewMeta = useCallback(
-    async (view: IProjectView, input: TSaveViewInput) => {
+    async (view: TInPageView, input: TSaveViewInput) => {
       try {
-        const patch: Partial<IProjectView> = {};
+        const patch: Partial<TInPageView> = {};
         if (input.name.trim() && input.name.trim() !== view.name) patch.name = input.name.trim();
         if (input.access !== view.access) patch.access = input.access;
-        if (Object.keys(patch).length > 0) await updateView(workspaceSlug, projectId, view.id, patch);
+        if (Object.keys(patch).length > 0) await persistUpdate(view.id, patch);
         const isDefaultNow = preferences.defaultViewId === view.id;
         if (input.isDefault !== isDefaultNow) await preferences.setDefaultViewId(input.isDefault ? view.id : null);
       } catch {
         toastError("视图没有更新成功，请重试");
       }
     },
-    [preferences, projectId, updateView, workspaceSlug]
+    [persistUpdate, preferences]
   );
 
   const duplicateView = useCallback(
-    async (view: IProjectView) => {
+    async (view: TInPageView) => {
       try {
-        const created = await createView(workspaceSlug, projectId, {
+        const created = await persistCreate({
           name: `${view.name} 副本`,
           description: view.description ?? "",
           access: EViewAccess.PRIVATE,
@@ -420,43 +466,44 @@ export const useViewTabs = (params: TViewTabsParams) => {
           return;
         }
         setActiveViewId(created.id);
-        writeStoredActive(projectId, scope, created.id);
+        writeStoredActive(scopeOwnerKey, scope, created.id);
         apply(snapshotOfView(created));
       } catch {
         toastError("视图没有复制成功，请重试");
       }
     },
-    [apply, createView, projectId, scope, switchKind, workspaceSlug]
+    [apply, persistCreate, scope, scopeOwnerKey, switchKind]
   );
 
   const toggleViewAccess = useCallback(
-    async (view: IProjectView) => {
+    async (view: TInPageView) => {
       try {
-        await updateView(workspaceSlug, projectId, view.id, {
+        await persistUpdate(view.id, {
           access: view.access === EViewAccess.PUBLIC ? EViewAccess.PRIVATE : EViewAccess.PUBLIC,
         });
-      } catch {
-        toastError("可见范围没有改成功，请重试");
+      } catch (error) {
+        toastError(getErrorMessage(error, "可见范围没有改成功，请重试"));
       }
     },
-    [projectId, updateView, workspaceSlug]
+    [persistUpdate]
   );
 
   const removeView = useCallback(
-    async (view: IProjectView) => {
+    async (view: TInPageView) => {
       try {
-        await deleteView(workspaceSlug, projectId, view.id);
+        await persistDelete(view.id);
         if (preferences.defaultViewId === view.id) await preferences.setDefaultViewId(null);
         if (activeViewId === view.id) selectView(null);
       } catch {
         toastError("视图没有删除成功，请重试");
       }
     },
-    [activeViewId, deleteView, preferences, projectId, selectView, workspaceSlug]
+    [activeViewId, persistDelete, preferences, selectView]
   );
 
   return {
     isReady,
+    isWorkspaceLevel,
     isViewsFeatureOff,
     views: orderedViews,
     visibleViews,
@@ -466,8 +513,8 @@ export const useViewTabs = (params: TViewTabsParams) => {
     isDirty,
     changedParts,
     canCreate,
-    /** 建公共视图 / 把个人视图改成公开要 project.view.manage，口径同后端 */
-    canPublish: isProjectAdmin,
+    /** 建公共视图 / 把个人视图改成公开需要公共视图管理权限，口径同后端 */
+    canPublish: canManagePublic,
     canEditView,
     canDeleteView,
     canUpdateModeView,

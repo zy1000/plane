@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { observer } from "mobx-react";
-import { SlidersHorizontal } from "lucide-react";
 import { PROJECT_DISPLAY_PROPERTIES, PROJECT_ORDER_BY_OPTIONS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectDisplayFilters, TProjectDisplayProperties, TProjectOrderByOptions } from "@plane/types";
+import { ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { FilterHeader, FilterOption, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 
@@ -31,27 +31,31 @@ export const parseOrderBy = (orderBy: TProjectOrderByOptions | undefined) => {
 type Props = {
   displayFilters: TProjectDisplayFilters;
   displayProperties: TProjectDisplayProperties;
+  /** 归档独立页不显示「显示已归档项目」开关 */
+  showArchivedToggle?: boolean;
   onDisplayFiltersChange: (patch: TProjectDisplayFilters) => void;
   onDisplayPropertiesChange: (patch: Partial<TProjectDisplayProperties>) => void;
 };
 
 /**
- * 项目列表页头的「显示」，照工作项的面板：显示属性 / 排序方式。
- * 「我参与的 / 已归档」的范围开关挪到了页头下方的快捷筛选条（quick-filters/）。
+ * 项目列表工具栏的「显示」面板：显示属性 / 排序方式 / 显示已归档项目开关。
+ * 不传 miniIcon：脱离 AppHeader 的 @container 后，仅传 title 才会始终渲染「显示」文字按钮。
  */
 export const ProjectDisplayDropdown = observer(function ProjectDisplayDropdown(props: Props) {
-  const { displayFilters, displayProperties, onDisplayFiltersChange, onDisplayPropertiesChange } = props;
+  const {
+    displayFilters,
+    displayProperties,
+    showArchivedToggle = true,
+    onDisplayFiltersChange,
+    onDisplayPropertiesChange,
+  } = props;
   const { t } = useTranslation();
   const [isPropertiesOpen, setIsPropertiesOpen] = useState(true);
   const [isOrderOpen, setIsOrderOpen] = useState(true);
   const { key: orderKey } = parseOrderBy(displayFilters.order_by);
 
   return (
-    <FiltersDropdown
-      miniIcon={<SlidersHorizontal className="size-3.5" />}
-      title={t(`${I18N}.display.label`)}
-      placement="bottom-end"
-    >
+    <FiltersDropdown title={t(`${I18N}.display.label`)} placement="bottom-end">
       <div className="vertical-scrollbar relative scrollbar-sm h-full w-full divide-y divide-subtle-1 overflow-hidden overflow-y-auto px-2.5">
         <div className="py-2">
           <FilterHeader
@@ -100,6 +104,17 @@ export const ProjectDisplayDropdown = observer(function ProjectDisplayDropdown(p
               />
             ))}
         </div>
+
+        {showArchivedToggle && (
+          <div className="flex items-center justify-between gap-2 py-2.5">
+            <span className="text-12 font-medium text-secondary">{t(`${I18N}.scope.show_archived_projects`)}</span>
+            <ToggleSwitch
+              value={Boolean(displayFilters.show_archived_projects)}
+              onChange={(checked) => onDisplayFiltersChange({ show_archived_projects: checked })}
+              size="sm"
+            />
+          </div>
+        )}
       </div>
     </FiltersDropdown>
   );

@@ -26,8 +26,12 @@ type TSaveViewModalProps = {
   initialAccess?: EViewAccess;
   initialIsDefault?: boolean;
   summary?: TViewSummaryRow[];
-  /** 能不能设成「项目所有成员」：没有公共视图管理权限时不给这个选项（已经公开的视图编辑时保留） */
+  /** 能不能设成「项目/工作区所有成员」：没有公共视图管理权限时不给这个选项（已经公开的视图编辑时保留） */
   canPublish?: boolean;
+  /** 公共选项文案：项目级「项目所有成员」/ 工作区级「工作区所有成员」 */
+  publicScopeLabel?: string;
+  /** 视图名称输入框占位提示 */
+  namePlaceholder?: string;
   /** 只在新建、且有研发模式编辑权限的跟随项目里传 */
   modeOption?: TSaveViewModeOption;
   /** 当前筛选里本项目自有的属性名（迭代 / 模块 / 发布 / 标签），选研发模式时不能带 */
@@ -88,6 +92,8 @@ export const SaveViewModal = (props: TSaveViewModalProps) => {
     initialIsDefault = false,
     summary,
     canPublish = true,
+    publicScopeLabel = "项目所有成员",
+    namePlaceholder = "例如：本迭代待办",
     modeOption,
     blockedFilterLabels = EMPTY_LABELS,
     onClose,
@@ -114,9 +120,9 @@ export const SaveViewModal = (props: TSaveViewModalProps) => {
   const toMode = showModeOption && visibility === "mode";
   const blockedLabels = toMode ? blockedFilterLabels : EMPTY_LABELS;
   const allowPublic = canPublish || initialAccess === EViewAccess.PUBLIC;
-  const options = (showModeOption ? VISIBILITY_OPTIONS : VISIBILITY_OPTIONS.slice(0, 2)).filter(
-    (option) => option.value !== "public" || allowPublic
-  );
+  const options = (showModeOption ? VISIBILITY_OPTIONS : VISIBILITY_OPTIONS.slice(0, 2))
+    .map((option) => (option.value === "public" ? { ...option, label: publicScopeLabel } : option))
+    .filter((option) => option.value !== "public" || allowPublic);
   const canSubmit = name.trim().length > 0 && !isSubmitting && blockedLabels.length === 0;
 
   const handleSubmit = async () => {
@@ -166,13 +172,14 @@ export const SaveViewModal = (props: TSaveViewModalProps) => {
           <div>
             <label htmlFor="in-page-view-name" className="mb-2 block text-13 font-semibold text-primary">
               视图名称
+              <span className="ml-0.5 text-danger-primary">*</span>
             </label>
             <Input
               id="in-page-view-name"
               ref={inputRef}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：本迭代待办"
+              placeholder={namePlaceholder}
               inputSize="md"
               className="h-10 w-full rounded-lg text-14"
               maxLength={255}

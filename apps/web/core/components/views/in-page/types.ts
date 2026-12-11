@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
-import type { EViewAccess, IProjectView, TViewScope } from "@plane/types";
+import type { EViewAccess, IProjectView, IWorkspaceView, TViewScope } from "@plane/types";
 
-/** 一个视图记住的内容；需求页把列显隐塞进 display_properties */
+/** 页内视图同时服务项目级（IProjectView）和工作区级（IWorkspaceView） */
+export type TInPageView = IProjectView | IWorkspaceView;
+
+/** 一个视图记住的内容；需求 / 项目 / 产品列表将各自的筛选、排序与列显隐放进对应槽位 */
 export type TViewSnapshot = {
-  rich_filters: IProjectView["rich_filters"];
-  display_filters?: IProjectView["display_filters"];
-  display_properties?: IProjectView["display_properties"];
+  rich_filters: TInPageView["rich_filters"];
+  display_filters?: TInPageView["display_filters"];
+  display_properties?: TInPageView["display_properties"];
 };
 
 export type TViewSnapshotKey = keyof TViewSnapshot;
@@ -27,13 +30,17 @@ export type TViewSummaryRow = {
   chips?: string[];
 };
 
-/** 一页里并存的一类数据（需求页：研发需求 / 客户需求）。每类在页签栏里有一个固定页签，视图各属一类 */
+/** 一页里并存的一类数据（如需求页的研发/客户需求、产品页的产品集/全部产品）。每类在页签栏里有一个固定页签 */
 export type TViewKind = {
   key: string;
   /** 固定页签的名字 */
   label: string;
+  /** 固定页签右侧的灰字计数 */
+  count?: number;
   /** 这一类的图标：固定页签和属于这一类的视图前面都用它 */
   icon?: ReactNode;
+  /** 仅作切换目录的固定页签（如产品集），选中时不弹出「设为默认 / 管理视图」菜单 */
+  disableMenu?: boolean;
 };
 
 export type TViewKindsParams = {
@@ -42,7 +49,7 @@ export type TViewKindsParams = {
   /** 这个页面实例显示的是哪一类 */
   current: string;
   /** 视图属于哪一类（一般从它记住的显示设置里读） */
-  kindOf: (view: IProjectView) => string;
+  kindOf: (view: TInPageView) => string;
   /**
    * 用户点了另一类的页签：页面换成那一类的内容。要应用哪个页签已经记下了，
    * 换上来的那个页面实例里的页签栏会接着把它应用上去。
@@ -54,7 +61,8 @@ export type TViewKindsParams = {
 
 export type TViewTabsParams = {
   workspaceSlug: string;
-  projectId: string;
+  /** 项目级页面传 projectId；工作区级页面（项目列表 / 产品列表）不传 */
+  projectId?: string;
   scope: TViewScope;
   /** 页面当前的筛选 / 显示状态，用来判断「有没有未保存的更改」和保存 */
   current: TViewSnapshot | undefined;

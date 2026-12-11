@@ -343,6 +343,8 @@ class WorkspaceUserProperties(BaseModel):
         choices=NavigationControlPreference.choices,
         default=NavigationControlPreference.ACCORDION,
     )
+    # 工作区级页内视图页签等个人偏好（如 preferences.views[scope]）
+    preferences = models.JSONField(default=dict)
 
     class Meta:
         unique_together = ["workspace", "user", "deleted_at"]

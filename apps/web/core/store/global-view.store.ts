@@ -8,22 +8,29 @@ import { set, cloneDeep, isEqual } from "lodash-es";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 // plane imports
-import type { IWorkspaceView } from "@plane/types";
+import type { IWorkspaceView, TViewScope } from "@plane/types";
 // services
 import { WorkspaceService } from "@/services/workspace.service";
 // store
 import type { CoreRootStore } from "./root.store";
 
+/** 没有 scope 的历史工作区视图都是跨项目工作项视图 */
+const getWorkspaceViewScope = (view: IWorkspaceView): TViewScope => view.scope ?? "issues";
+const getScopedWorkspaceKey = (workspaceSlug: string, scope: TViewScope) => `${workspaceSlug}__${scope}`;
+
 export interface IGlobalViewStore {
   // observables
   globalViewMap: Record<string, IWorkspaceView>;
+  fetchedScopeMap: Record<string, boolean>;
   // computed
   currentWorkspaceViews: string[] | null;
   // computed actions
   getSearchedViews: (searchQuery: string) => string[] | null;
+  getScopedWorkspaceViews: (workspaceSlug: string, scope: TViewScope) => IWorkspaceView[] | undefined;
   getViewDetailsById: (viewId: string) => IWorkspaceView | null;
   // fetch actions
   fetchAllGlobalViews: (workspaceSlug: string) => Promise<IWorkspaceView[]>;
+  fetchScopedGlobalViews: (workspaceSlug: string, scope: TViewScope) => Promise<IWorkspaceView[]>;
   fetchGlobalViewDetails: (workspaceSlug: string, viewId: string) => Promise<IWorkspaceView>;
   // crud actions
   createGlobalView: (workspaceSlug: string, data: Partial<IWorkspaceView>) => Promise<IWorkspaceView>;
@@ -39,6 +46,7 @@ export interface IGlobalViewStore {
 export class GlobalViewStore implements IGlobalViewStore {
   // observables
   globalViewMap: Record<string, IWorkspaceView> = {};
+  fetchedScopeMap: Record<string, boolean> = {};
   // root store
   rootStore;
   // services
@@ -48,10 +56,12 @@ export class GlobalViewStore implements IGlobalViewStore {
     makeObservable(this, {
       // observables
       globalViewMap: observable,
+      fetchedScopeMap: observable,
       // computed
       currentWorkspaceViews: computed,
       // actions
       fetchAllGlobalViews: action,
+      fetchScopedGlobalViews: action,
       fetchGlobalViewDetails: action,
       deleteGlobalView: action,
       updateGlobalView: action,
@@ -68,16 +78,17 @@ export class GlobalViewStore implements IGlobalViewStore {
   }
 
   /**
-   * @description returns list of views for current workspace
+   * @description returns list of views for current workspace（仅工作区工作项视图，不含项目列表 / 产品列表页内视图）
    */
   get currentWorkspaceViews() {
     const currentWorkspaceDetails = this.rootStore.workspaceRoot.currentWorkspace;
     if (!currentWorkspaceDetails) return null;
 
     return (
-      Object.keys(this.globalViewMap ?? {})?.filter(
-        (viewId) => this.globalViewMap[viewId]?.workspace === currentWorkspaceDetails.id
-      ) ?? null
+      Object.keys(this.globalViewMap ?? {})?.filter((viewId) => {
+        const view = this.globalViewMap[viewId];
+        return view?.workspace === currentWorkspaceDetails.id && getWorkspaceViewScope(view) === "issues";
+      }) ?? null
     );
   }
 
@@ -91,12 +102,28 @@ export class GlobalViewStore implements IGlobalViewStore {
     if (!currentWorkspaceDetails) return null;
 
     return (
-      Object.keys(this.globalViewMap ?? {})?.filter(
-        (viewId) =>
-          this.globalViewMap[viewId]?.workspace === currentWorkspaceDetails.id &&
-          this.globalViewMap[viewId]?.name?.toLowerCase().includes(searchQuery.toLowerCase())
-      ) ?? null
+      Object.keys(this.globalViewMap ?? {})?.filter((viewId) => {
+        const view = this.globalViewMap[viewId];
+        return (
+          view?.workspace === currentWorkspaceDetails.id &&
+          getWorkspaceViewScope(view) === "issues" &&
+          view?.name?.toLowerCase().includes(searchQuery.toLowerCase())
+        );
+      }) ?? null
     );
+  });
+
+  /**
+   * 工作区级页内视图页签用：某页面范围（projects / products）下的全部视图
+   */
+  getScopedWorkspaceViews = computedFn((workspaceSlug: string, scope: TViewScope) => {
+    if (!this.fetchedScopeMap[getScopedWorkspaceKey(workspaceSlug, scope)]) return undefined;
+    const workspace = this.rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug);
+    if (!workspace) return undefined;
+
+    return Object.values(this.globalViewMap ?? {})
+      .filter((view) => view?.workspace === workspace.id && getWorkspaceViewScope(view) === scope)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name));
   });
 
   /**
@@ -110,11 +137,40 @@ export class GlobalViewStore implements IGlobalViewStore {
    * @param workspaceSlug
    */
   fetchAllGlobalViews = async (workspaceSlug: string): Promise<IWorkspaceView[]> =>
-    await this.workspaceService.getAllViews(workspaceSlug).then((response) => {
+    await this.workspaceService.getAllViews(workspaceSlug, "issues").then((response) => {
       runInAction(() => {
         response.forEach((view) => {
           set(this.globalViewMap, view.id, view);
         });
+        this.fetchedScopeMap[getScopedWorkspaceKey(workspaceSlug, "issues")] = true;
+      });
+      return response;
+    });
+
+  /**
+   * @description 拉取工作区指定页面的页内视图（如 projects / products）
+   */
+  fetchScopedGlobalViews = async (workspaceSlug: string, scope: TViewScope): Promise<IWorkspaceView[]> =>
+    await this.workspaceService.getAllViews(workspaceSlug, scope).then((response) => {
+      const workspaceId = this.rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug)?.id;
+      const incomingIds = new Set(response.map((view) => view.id));
+      runInAction(() => {
+        if (workspaceId) {
+          Object.keys(this.globalViewMap).forEach((viewId) => {
+            const existing = this.globalViewMap[viewId];
+            if (
+              existing?.workspace === workspaceId &&
+              getWorkspaceViewScope(existing) === scope &&
+              !incomingIds.has(viewId)
+            ) {
+              delete this.globalViewMap[viewId];
+            }
+          });
+        }
+        response.forEach((view) => {
+          set(this.globalViewMap, view.id, view);
+        });
+        this.fetchedScopeMap[getScopedWorkspaceKey(workspaceSlug, scope)] = true;
       });
       return response;
     });
@@ -170,6 +226,9 @@ export class GlobalViewStore implements IGlobalViewStore {
       });
 
       const currentView = await this.workspaceService.updateView(workspaceSlug, viewId, data);
+      runInAction(() => {
+        set(this.globalViewMap, viewId, currentView);
+      });
 
       // applying the filters in the global view
       if (shouldSyncFilters && !isEqual(currentViewData?.rich_filters || {}, currentView?.rich_filters || {})) {
@@ -181,11 +240,14 @@ export class GlobalViewStore implements IGlobalViewStore {
         this.rootStore.issue.workspaceIssues.fetchIssuesWithExistingPagination(workspaceSlug, viewId, "mutation");
       }
       return currentView;
-    } catch {
-      Object.keys(data).forEach((key) => {
-        const currentKey = key as keyof IWorkspaceView;
-        if (currentViewData) set(this.globalViewMap, [viewId, currentKey], currentViewData[currentKey]);
+    } catch (error) {
+      runInAction(() => {
+        Object.keys(data).forEach((key) => {
+          const currentKey = key as keyof IWorkspaceView;
+          if (currentViewData) set(this.globalViewMap, [viewId, currentKey], currentViewData[currentKey]);
+        });
       });
+      if (!shouldSyncFilters) throw error;
     }
   }
 

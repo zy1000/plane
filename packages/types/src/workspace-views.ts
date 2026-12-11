@@ -4,17 +4,20 @@
  * See the LICENSE file for details.
  */
 
+import type { TLogoProps } from "./common";
 import type {
   IWorkspaceViewProps,
   IIssueDisplayFilterOptions,
   IIssueDisplayProperties,
   TWorkItemFilterExpression,
 } from "./view-props";
-import type { EViewAccess } from "./views";
+import type { EViewAccess, TViewScope } from "./views";
 
 export interface IWorkspaceView {
   id: string;
   access: EViewAccess;
+  scope?: TViewScope;
+  sort_order?: number;
   created_at: Date;
   updated_at: Date;
   is_favorite: boolean;
@@ -27,10 +30,13 @@ export interface IWorkspaceView {
   display_properties: IIssueDisplayProperties;
   query: any;
   query_data: IWorkspaceViewProps;
-  project: string;
+  project: string | null;
   workspace: string;
+  logo_props?: TLogoProps | undefined;
   is_locked: boolean;
   owned_by: string;
+  dev_mode?: string | null;
+  source_project?: string | null;
   workspace_detail?: {
     id: string;
     name: string;

@@ -1,6 +1,5 @@
-import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
-import { ProductsHeader, ProductsRoot } from "@/components/products";
+import { ProductsRoot, ProductsViewHeader } from "@/components/products";
 import { ProductSetsRoot } from "@/components/products/sets/product-sets-root";
 import { useIsProductSetsTab } from "@/components/products/sets/use-products-list-tab";
 
@@ -9,7 +8,7 @@ export default function ProductsPage() {
 
   return (
     <>
-      <AppHeader header={<ProductsHeader />} />
+      <ProductsViewHeader />
       <ContentWrapper className="!overflow-hidden">{isSetsTab ? <ProductSetsRoot /> : <ProductsRoot />}</ContentWrapper>
     </>
   );

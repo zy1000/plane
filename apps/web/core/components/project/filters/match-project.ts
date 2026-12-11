@@ -14,9 +14,14 @@ import {
   EXTENDED_EQUALITY_OPERATOR,
 } from "@plane/types";
 import { renderFormattedPayloadDate, toFilterArray } from "@plane/utils";
-import { PROJECT_FILTER_ME, PROJECT_FILTER_NONE } from "./types";
+import { PROJECT_FILTER_FALSE, PROJECT_FILTER_ME, PROJECT_FILTER_NONE, PROJECT_FILTER_TRUE } from "./types";
 
 export type TProjectFilterCondition = TFilterConditionNodeForDisplay<TProjectFilterProperty, TFilterValue>;
+
+export type TProjectMatchContext = {
+  closedStatusIds?: Set<string>;
+  today?: string;
+};
 
 const asStrings = (value: unknown): string[] => {
   const values = toFilterArray(value as never) ?? [];
@@ -58,7 +63,25 @@ const matchDate = (value: string | Date | null | undefined, operator: TSupported
   }
 };
 
-const matchCondition = (project: TProject, condition: TProjectFilterCondition, currentUserId: string | undefined) => {
+const matchBoolean = (flag: boolean, operator: TSupportedOperators, selected: string[]) => {
+  const token = flag ? PROJECT_FILTER_TRUE : PROJECT_FILTER_FALSE;
+  const hit = new Set(selected).has(token);
+  return isNegated(operator) ? !hit : hit;
+};
+
+const isProjectOverdueForFilter = (project: TProject, ctx: TProjectMatchContext | undefined) => {
+  if (!project.end_date || project.archived_at) return false;
+  if (project.status && ctx?.closedStatusIds?.has(project.status)) return false;
+  const today = ctx?.today || (renderFormattedPayloadDate(new Date()) ?? "");
+  return Boolean(today) && project.end_date.slice(0, 10) < today;
+};
+
+const matchCondition = (
+  project: TProject,
+  condition: TProjectFilterCondition,
+  currentUserId: string | undefined,
+  ctx?: TProjectMatchContext
+) => {
   const selected = asStrings(condition.value);
   // 刚加上、还没选值的条件不参与筛选
   if (selected.length === 0) return true;
@@ -90,6 +113,10 @@ const matchCondition = (project: TProject, condition: TProjectFilterCondition, c
       return people([project.product_manager]);
     case "members":
       return people(project.members ?? []);
+    case "is_overdue":
+      return matchBoolean(isProjectOverdueForFilter(project, ctx), condition.operator, selected);
+    case "is_archived":
+      return matchBoolean(Boolean(project.archived_at), condition.operator, selected);
     case "start_date":
       return matchDate(project.start_date, condition.operator, selected);
     case "end_date":
@@ -105,8 +132,13 @@ const matchCondition = (project: TProject, condition: TProjectFilterCondition, c
 export const projectMatchesConditions = (
   project: TProject,
   conditions: TProjectFilterCondition[],
-  currentUserId: string | undefined
-) => conditions.every((condition) => matchCondition(project, condition, currentUserId));
+  currentUserId: string | undefined,
+  ctx?: TProjectMatchContext
+) => conditions.every((condition) => matchCondition(project, condition, currentUserId, ctx));
+
+/** 富筛选里是否显式指定了「归档状态」条件；指定了则不再被默认隐藏已归档规则截断 */
+export const hasArchivedFilterCondition = (conditions: TProjectFilterCondition[]) =>
+  conditions.some((condition) => condition.property === "is_archived" && asStrings(condition.value).length > 0);
 
 /** 条件里有没有用到只在 details 接口才返回的字段（目前只有成员名单） */
 export const projectConditionsNeedDetails = (conditions: TProjectFilterCondition[]) =>

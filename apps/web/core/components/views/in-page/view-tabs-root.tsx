@@ -1,34 +1,45 @@
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
-import type { IProjectView, TViewScope } from "@plane/types";
+import type { TViewScope } from "@plane/types";
 import { AlertModalCore } from "@plane/ui";
 import { useMember } from "@/hooks/store/use-member";
 import { ManageViewsModal } from "./manage-views-modal";
 import { getProjectLocalFilterLabels } from "./mode-view";
 import { SaveViewModal } from "./save-view-modal";
-import type { TSaveViewInput, TViewSnapshot, TViewSnapshotKey, TViewSummaryRow, TViewTabsParams } from "./types";
+import type { TInPageView, TSaveViewInput, TViewSnapshot, TViewSnapshotKey, TViewSummaryRow, TViewTabsParams } from "./types";
 import { builtinTabId, useViewTabs } from "./use-view-tabs";
 import { ViewKindIconContext } from "./view-tab-parts";
 import { ViewTabsBar } from "./view-tabs-bar";
 import type { TViewBuiltinTab } from "./view-tabs-bar";
 
 type TViewTabsRootProps = TViewTabsParams & {
-  /** 系统页签的名字，如「全部工作项」 */
+  /** 系统页签的名字，如「全部工作项」「全部项目」 */
   allLabel: string;
+  /** 系统页签右侧的灰字计数 */
+  allCount?: number;
+  /** 当前分类下隐藏新建视图「+」（如产品集页签不建产品视图） */
+  disableCreate?: boolean;
   /** 「存为新视图」弹窗里的摘要行 */
   getSummary?: (snapshot: TViewSnapshot) => TViewSummaryRow[];
   /** 页签栏最右侧的页面自有控件 */
   trailing?: ReactNode;
 };
 
-type TSaveModalState = { mode: "create"; initialName?: string } | { mode: "edit"; view: IProjectView } | null;
+type TSaveModalState = { mode: "create"; initialName?: string } | { mode: "edit"; view: TInPageView } | null;
 
 /** 「存到研发模式」提示里的页面名 */
 const PAGE_LABELS: Record<TViewScope, string> = {
   issues: "工作项页",
   defects: "缺陷页",
   requirements: "需求页",
+  projects: "项目列表",
+  products: "产品列表",
+};
+
+const NAME_PLACEHOLDERS: Partial<Record<TViewScope, string>> = {
+  projects: "例如：进行中项目",
+  products: "例如：在研主线产品",
 };
 
 /** 视图记住的三部分各对应摘要里的哪一行 */
@@ -43,14 +54,14 @@ const SUMMARY_KIND_OF_PART: Record<TViewSnapshotKey, TViewSummaryRow["kind"]> = 
  * 页面只负责提供当前状态（current）和如何应用一个视图（apply）。
  */
 export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootProps) {
-  const { allLabel, getSummary, trailing, ...params } = props;
+  const { allLabel, allCount, disableCreate = false, getSummary, trailing, ...params } = props;
   // store hooks
   const { getUserDetails } = useMember();
   const tabs = useViewTabs(params);
   // state
   const [saveModal, setSaveModal] = useState<TSaveModalState>(null);
   const [isManageOpen, setIsManageOpen] = useState(false);
-  const [viewToDelete, setViewToDelete] = useState<IProjectView | null>(null);
+  const [viewToDelete, setViewToDelete] = useState<TInPageView | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const getOwnerName = useCallback(
@@ -86,21 +97,31 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
   const builtins: TViewBuiltinTab[] | undefined = kinds?.kinds.map((kind) => ({
     tabId: builtinTabId(kinds.kinds, kind.key),
     label: kind.label,
+    count: kind.count,
     icon: kind.icon,
+    disableMenu: kind.disableMenu,
     isActive: tabs.activeViewId === null && kind.key === kinds.current,
     onSelect: () => tabs.selectKind(kind.key),
   }));
   const getViewIcon = kinds
-    ? (view: IProjectView) => kinds.kinds.find((kind) => kind.key === kinds.kindOf(view))?.icon
+    ? (view: TInPageView) => kinds.kinds.find((kind) => kind.key === kinds.kindOf(view))?.icon
     : null;
   /** 管理面板里那一行「系统页签」的名字 */
-  const builtinLabel = kinds ? kinds.kinds.map((kind) => kind.label).join("、") : allLabel;
+  const builtinLabel = kinds ? kinds.kinds.filter((kind) => !kind.disableMenu).map((kind) => kind.label).join("、") || allLabel : allLabel;
   const canShareToMode = tabs.canShareToMode && !params.disableShareToMode;
+  const canCreate = tabs.canCreate && !disableCreate;
+
+  const publicScopeLabel = tabs.isWorkspaceLevel ? "工作区所有成员" : "项目所有成员";
+  const shareLabel = tabs.isWorkspaceLevel ? "共享给工作区成员" : "共享给项目成员";
+  const publicHint = tabs.isWorkspaceLevel ? "工作区成员可见" : "项目成员可见";
+  const deletePublicNotice = tabs.isWorkspaceLevel
+    ? "工作区里其他人的页签栏也会少掉它。"
+    : "项目里其他人的页签栏也会少掉它。";
 
   const openCreate = () => setSaveModal({ mode: "create" });
-  const openEdit = (view: IProjectView) => setSaveModal({ mode: "edit", view });
+  const openEdit = (view: TInPageView) => setSaveModal({ mode: "edit", view });
   /** 研发模式视图「另存为本项目视图」：先切到它，再按它现在的设置新建一个本项目视图 */
-  const openSaveAsProjectView = (view: IProjectView) => {
+  const openSaveAsProjectView = (view: TInPageView) => {
     if (tabs.activeViewId !== view.id) tabs.selectView(view.id);
     setIsManageOpen(false);
     setSaveModal({ mode: "create", initialName: view.name });
@@ -110,6 +131,7 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
     <ViewKindIconContext.Provider value={getViewIcon}>
       <ViewTabsBar
         allLabel={allLabel}
+        allCount={allCount}
         builtins={builtins}
         getViewIcon={getViewIcon ?? undefined}
         views={tabs.visibleViews}
@@ -118,8 +140,11 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         activeView={tabs.activeView}
         isDirty={tabs.isDirty}
         defaultViewId={tabs.defaultViewId}
-        canCreate={tabs.canCreate}
+        canCreate={canCreate}
+        canPublish={tabs.canPublish}
         canSaveActive={!!tabs.activeView && tabs.canEditView(tabs.activeView)}
+        shareLabel={shareLabel}
+        publicHint={publicHint}
         canEditView={tabs.canEditView}
         canDeleteView={tabs.canDeleteView}
         isViewInBar={tabs.isViewInBar}
@@ -153,6 +178,8 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         initialIsDefault={saveModal?.mode === "edit" ? tabs.defaultViewId === saveModal.view.id : false}
         summary={summary}
         canPublish={tabs.canPublish}
+        publicScopeLabel={publicScopeLabel}
+        namePlaceholder={NAME_PLACEHOLDERS[params.scope]}
         modeOption={
           canShareToMode
             ? {
@@ -172,7 +199,9 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         allLabel={builtinLabel}
         views={tabs.views}
         defaultViewId={tabs.defaultViewId}
-        canCreate={tabs.canCreate}
+        canCreate={canCreate}
+        canPublish={tabs.canPublish}
+        shareLabel={shareLabel}
         canEditView={tabs.canEditView}
         canDeleteView={tabs.canDeleteView}
         isViewInBar={tabs.isViewInBar}
@@ -202,7 +231,7 @@ export const ViewTabsRoot = observer(function ViewTabsRoot(props: TViewTabsRootP
         content={
           <>
             确定删除视图「<span className="font-semibold text-primary">{viewToDelete?.name}</span>」？
-            {viewToDelete?.access === 1 ? "项目里其他人的页签栏也会少掉它。" : ""}
+            {viewToDelete?.access === 1 ? deletePublicNotice : ""}
           </>
         }
         primaryButtonText={{ loading: "删除中", default: "删除" }}

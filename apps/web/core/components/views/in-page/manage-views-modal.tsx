@@ -15,35 +15,37 @@ import {
 } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { EViewAccess } from "@plane/types";
-import type { IProjectView } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore, Sortable } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { isModeView, ModeViewBadge } from "./mode-view";
+import type { TInPageView } from "./types";
 import { ViewActionsMenu } from "./view-actions-menu";
 import { ViewLayoutIcon } from "./view-tab-parts";
 
 type TManageViewsModalProps = {
   isOpen: boolean;
   allLabel: string;
-  views: IProjectView[];
+  views: TInPageView[];
   defaultViewId: string | null;
   canCreate: boolean;
-  canEditView: (view: IProjectView) => boolean;
-  canDeleteView: (view: IProjectView) => boolean;
-  isViewInBar: (view: IProjectView) => boolean;
+  canPublish?: boolean;
+  shareLabel?: string;
+  canEditView: (view: TInPageView) => boolean;
+  canDeleteView: (view: TInPageView) => boolean;
+  isViewInBar: (view: TInPageView) => boolean;
   getOwnerName: (userId: string) => string;
   onClose: () => void;
   onReorder: (viewIds: string[]) => void;
-  onToggleInBar: (view: IProjectView, inBar: boolean) => void;
+  onToggleInBar: (view: TInPageView, inBar: boolean) => void;
   onSetDefault: (viewId: string | null) => void;
-  onRename: (view: IProjectView) => void;
-  onDuplicate: (view: IProjectView) => void;
-  onToggleAccess: (view: IProjectView) => void;
-  onDelete: (view: IProjectView) => void;
+  onRename: (view: TInPageView) => void;
+  onDuplicate: (view: TInPageView) => void;
+  onToggleAccess: (view: TInPageView) => void;
+  onDelete: (view: TInPageView) => void;
   onCreate: () => void;
   modeName: string;
-  onSaveAsProjectView: (view: IProjectView) => void;
+  onSaveAsProjectView: (view: TInPageView) => void;
 };
 
 const SectionTitle = ({ title, count, hint }: { title: string; count: number; hint: string }) => (
@@ -76,7 +78,7 @@ const AccessChip = ({ isPublic }: { isPublic: boolean }) => (
 );
 
 /** 一组内拖完后，把这组成员按新顺序填回它们原来占的位置，不打乱与另一组的穿插 */
-const applyGroupOrder = (all: IProjectView[], groupOrder: IProjectView[]): string[] => {
+const applyGroupOrder = (all: TInPageView[], groupOrder: TInPageView[]): string[] => {
   const groupIds = new Set(groupOrder.map((view) => view.id));
   let cursor = 0;
   return all.map((view) => (groupIds.has(view.id) ? groupOrder[cursor++] : view)).map((view) => view.id);
@@ -89,6 +91,8 @@ export const ManageViewsModal = (props: TManageViewsModalProps) => {
     views,
     defaultViewId,
     canCreate,
+    canPublish,
+    shareLabel,
     canEditView,
     canDeleteView,
     isViewInBar,
@@ -129,7 +133,7 @@ export const ManageViewsModal = (props: TManageViewsModalProps) => {
     };
   }, [views, query, getOwnerName, isViewInBar]);
 
-  const renderRow = (view: IProjectView) => {
+  const renderRow = (view: TInPageView) => {
     const isInBar = isViewInBar(view);
     const isPublic = view.access === EViewAccess.PUBLIC;
     return (
@@ -184,6 +188,8 @@ export const ManageViewsModal = (props: TManageViewsModalProps) => {
           canEdit={canEditView(view)}
           canDelete={canDeleteView(view)}
           canCreate={canCreate}
+          canPublish={canPublish}
+          shareLabel={shareLabel}
           placement="bottom-end"
           ariaLabel="更多操作"
           customButton={<MoreHorizontal className="size-4" />}

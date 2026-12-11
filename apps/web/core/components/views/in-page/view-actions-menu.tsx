@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { Blend, Check, Copy, CopyPlus, Pencil, Pin, PinOff, SlidersHorizontal, Star, Trash2, User, Users } from "lucide-react";
 import { EViewAccess } from "@plane/types";
-import type { IProjectView } from "@plane/types";
 import { CustomMenu } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { isModeView } from "./mode-view";
+import type { TInPageView } from "./types";
 
 type TViewActionsMenuProps = {
-  view: IProjectView;
+  view: TInPageView;
   ownerName: string;
   isDefault: boolean;
   /** 在页签栏里还是收在「更多」里 */
@@ -15,23 +15,27 @@ type TViewActionsMenuProps = {
   canEdit: boolean;
   canDelete: boolean;
   canCreate: boolean;
+  /** 是否有管理公共视图权限；无权限时个人视图菜单不显示「共享给…」选项 */
+  canPublish?: boolean;
+  /** 转为公共视图时的菜单文案（项目级「共享给项目成员」/ 工作区级「共享给工作区成员」） */
+  shareLabel?: string;
   customButton: ReactNode;
   customButtonClassName?: string;
   className?: string;
   ariaLabel?: string;
   placement?: "bottom-start" | "bottom-end";
-  onRename: (view: IProjectView) => void;
-  onDuplicate: (view: IProjectView) => void;
-  onToggleAccess: (view: IProjectView) => void;
+  onRename: (view: TInPageView) => void;
+  onDuplicate: (view: TInPageView) => void;
+  onToggleAccess: (view: TInPageView) => void;
   onSetDefault: (viewId: string | null) => void;
-  onToggleInBar: (view: IProjectView, inBar: boolean) => void;
-  onDelete: (view: IProjectView) => void;
+  onToggleInBar: (view: TInPageView, inBar: boolean) => void;
+  onDelete: (view: TInPageView) => void;
   /** 管理面板里的行菜单不传 */
   onManage?: () => void;
   /** 研发模式视图所属模式的名字 */
   modeName?: string;
   /** 研发模式视图：另存一份成本项目的视图 */
-  onSaveAsProjectView?: (view: IProjectView) => void;
+  onSaveAsProjectView?: (view: TInPageView) => void;
 };
 
 // CustomMenu 的 maxHeight 最高只到 max-h-60（240px），视图菜单有八九项，底部的「删除视图」会被裁掉，这里放宽
@@ -51,6 +55,8 @@ export const ViewActionsMenu = (props: TViewActionsMenuProps) => {
     canEdit,
     canDelete,
     canCreate,
+    canPublish = true,
+    shareLabel = "共享给项目成员",
     customButton,
     customButtonClassName,
     className,
@@ -115,10 +121,10 @@ export const ViewActionsMenu = (props: TViewActionsMenuProps) => {
           复制为新视图
         </CustomMenu.MenuItem>
       )}
-      {canEdit && (
+      {canEdit && (isPublic || canPublish) && (
         <CustomMenu.MenuItem className={VIEW_MENU_ITEM_CLASS} onClick={() => onToggleAccess(view)}>
           {isPublic ? <User className={iconClass} /> : <Users className={iconClass} />}
-          {isPublic ? "转为个人视图" : "共享给项目成员"}
+          {isPublic ? "转为个人视图" : shareLabel}
         </CustomMenu.MenuItem>
       )}
       {hasEditGroup && <ViewMenuSeparator />}

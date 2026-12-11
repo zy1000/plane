@@ -110,36 +110,47 @@ class WorkspaceViewViewSet(BaseViewSet):
 
     @allow_workspace_member
     def list(self, request, slug):
+        # 工作区页内视图按 scope 分隔：不传 scope 默认 issues（兼容原工作区全局工作项视图页）；all = 不限
         queryset = self.get_queryset()
+        scope = request.GET.get("scope") or "issues"
+        if scope != "all":
+            queryset = queryset.filter(scope=scope)
         fields = [field for field in request.GET.get("fields", "").split(",") if field]
         views = IssueViewSerializer(queryset, many=True, fields=fields if fields else None).data
         return Response(views, status=status.HTTP_200_OK)
 
+    def update(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
+
     @allow_workspace_member
     def partial_update(self, request, slug, pk):
         with transaction.atomic():
-            workspace_view = IssueView.objects.select_for_update().get(
-                pk=pk, workspace__slug=slug, project__isnull=True, dev_mode__isnull=True
+            workspace_view = (
+                IssueView.objects.select_for_update()
+                .filter(pk=pk, workspace__slug=slug, project__isnull=True, dev_mode__isnull=True)
+                .first()
             )
+            if not workspace_view:
+                return Response({"error": "View not found"}, status=status.HTTP_404_NOT_FOUND)
 
             if workspace_view.is_locked:
                 return Response({"error": "view is locked"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Only update the view if owner is updating
-            if workspace_view.owned_by_id != request.user.id:
+            can_manage_public = has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_VIEW_MANAGE)
+            # 个人视图只有创建人能改；工作区公共视图创建人和具备 workspace.view.manage 的成员都能改
+            is_owner = workspace_view.owned_by_id == request.user.id
+            if not is_owner and not (workspace_view.access == 1 and can_manage_public):
                 return Response(
-                    {"error": "Only the owner of the view can update the view"},
+                    {"error": "Only the owner or workspace view manager can update the view"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
             # 个人视图改成公共视图，和新建公共视图同一道门（否则先建私有再改公开就绕过了）
-            if (
-                _becomes_public(workspace_view, request.data)
-                and not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_VIEW_MANAGE)
-            ):
+            if _becomes_public(workspace_view, request.data) and not can_manage_public:
                 return Response({"error": "没有管理公共视图的权限。"}, status=status.HTTP_403_FORBIDDEN)
 
-            serializer = IssueViewSerializer(workspace_view, data=request.data, partial=True)
+            data = {key: value for key, value in request.data.items() if key != "scope"}
+            serializer = IssueViewSerializer(workspace_view, data=data, partial=True)
 
             if serializer.is_valid():
                 serializer.save()
@@ -149,6 +160,8 @@ class WorkspaceViewViewSet(BaseViewSet):
     @allow_workspace_member
     def retrieve(self, request, slug, pk):
         issue_view = self.get_queryset().filter(pk=pk).first()
+        if not issue_view:
+            return Response({"error": "View not found"}, status=status.HTTP_404_NOT_FOUND)
         serializer = IssueViewSerializer(issue_view)
         recent_visited_task.delay(
             slug=slug,
@@ -161,11 +174,14 @@ class WorkspaceViewViewSet(BaseViewSet):
 
     @allow_workspace_member
     def destroy(self, request, slug, pk):
-        workspace_view = IssueView.objects.get(
+        workspace_view = IssueView.objects.filter(
             pk=pk, workspace__slug=slug, project__isnull=True, dev_mode__isnull=True
-        )
+        ).first()
+        if not workspace_view:
+            return Response({"error": "View not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        if workspace_view.owned_by == request.user:
+        can_manage_public = has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_VIEW_MANAGE)
+        if workspace_view.owned_by_id == request.user.id or (workspace_view.access == 1 and can_manage_public):
             workspace_view.delete()
             # Delete the user favorite view
             UserFavorite.objects.filter(
@@ -176,7 +192,7 @@ class WorkspaceViewViewSet(BaseViewSet):
             ).delete()
         else:
             return Response(
-                {"error": "Only the owner can delete the view"},
+                {"error": "Only the owner or workspace view manager can delete the view"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(status=status.HTTP_204_NO_CONTENT)

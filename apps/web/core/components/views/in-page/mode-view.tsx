@@ -1,12 +1,12 @@
 import { Blend } from "lucide-react";
 import { WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY } from "@plane/constants";
-import type { IProjectView } from "@plane/types";
 import { cn } from "@plane/utils";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
+import type { TInPageView } from "./types";
 
 /** 研发模式视图：挂在研发模式上，跟随该模式的项目共用 */
-export const isModeView = (view: IProjectView | null | undefined) => !!view?.dev_mode;
+export const isModeView = (view: TInPageView | null | undefined) => !!view?.dev_mode;
 
 /** 迭代 / 模块 / 发布 / 标签是各项目自己的数据，带这些条件的视图不能存到研发模式（与后端 scheme_views 一致） */
 const PROJECT_LOCAL_FILTER_FIELDS: Record<string, string> = {
@@ -63,12 +63,12 @@ export type TModeViewContext = {
 };
 
 /** 页内视图页签里和研发模式有关的信息，给「存到研发模式」和「更新到研发模式」写影响范围 */
-export const useModeViewContext = (workspaceSlug: string, projectId: string): TModeViewContext => {
+export const useModeViewContext = (workspaceSlug: string, projectId?: string): TModeViewContext => {
   const { getProjectById } = useProject();
   const { allowWorkspacePermissionKeys } = useUserPermissions();
-  const project = getProjectById(projectId);
-  const isFollowing = project?.issue_scheme_detail?.is_project_owned === false;
-  const canManage = allowWorkspacePermissionKeys([WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY], workspaceSlug);
+  const project = projectId ? getProjectById(projectId) : undefined;
+  const isFollowing = !!projectId && project?.issue_scheme_detail?.is_project_owned === false;
+  const canManage = !!projectId && allowWorkspacePermissionKeys([WORKSPACE_DEV_MODE_MANAGE_PERMISSION_KEY], workspaceSlug);
 
   return {
     isFollowing,

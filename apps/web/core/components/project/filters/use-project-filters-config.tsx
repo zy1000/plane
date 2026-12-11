@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
-import { Building2, Calendar, CircleDot, Hash, Package, Route, Tag, UserCheck, Users } from "lucide-react";
+import { AlertCircle, Archive, Building2, Calendar, CircleDot, Hash, Package, Route, Tag, UserCheck, Users } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { DueDatePropertyIcon, MembersPropertyIcon, StartDatePropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TFilterConfig, TProject, TProjectFilterProperty, TSupportedOperators } from "@plane/types";
@@ -23,7 +23,7 @@ import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/dat
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import { resolveProjectStatusColor } from "../status-color";
 import type { TProjectDictionaryField, TProjectListLookups } from "./use-project-list-lookups";
-import { PROJECT_FILTER_ME, PROJECT_FILTER_NONE } from "./types";
+import { PROJECT_FILTER_FALSE, PROJECT_FILTER_ME, PROJECT_FILTER_NONE, PROJECT_FILTER_TRUE } from "./types";
 
 const I18N = "workspace_projects";
 
@@ -267,6 +267,34 @@ export const useProjectFiltersConfig = ({
         icon: Users,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(memberOptions, params, isLabel),
+      }),
+      createFilterConfig<TProjectFilterProperty>({
+        id: "is_overdue",
+        label: t(`${I18N}.filters.is_overdue`),
+        icon: AlertCircle,
+        isEnabled: true,
+        supportedOperatorConfigsMap: multiSelect(
+          [
+            { id: PROJECT_FILTER_TRUE, value: PROJECT_FILTER_TRUE, label: t(`${I18N}.filters.overdue_yes`) },
+            { id: PROJECT_FILTER_FALSE, value: PROJECT_FILTER_FALSE, label: t(`${I18N}.filters.overdue_no`) },
+          ],
+          params,
+          isLabel
+        ),
+      }),
+      createFilterConfig<TProjectFilterProperty>({
+        id: "is_archived",
+        label: t(`${I18N}.filters.is_archived`),
+        icon: Archive,
+        isEnabled: true,
+        supportedOperatorConfigsMap: multiSelect(
+          [
+            { id: PROJECT_FILTER_FALSE, value: PROJECT_FILTER_FALSE, label: t(`${I18N}.filters.archived_no`) },
+            { id: PROJECT_FILTER_TRUE, value: PROJECT_FILTER_TRUE, label: t(`${I18N}.filters.archived_yes`) },
+          ],
+          params,
+          isLabel
+        ),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "start_date",

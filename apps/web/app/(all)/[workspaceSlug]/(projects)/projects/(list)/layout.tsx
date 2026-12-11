@@ -11,14 +11,16 @@ import { Outlet } from "react-router";
 import { WORKSPACE_PROJECT_VIEW_PERMISSION_KEY } from "@plane/constants";
 // components
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
-import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
 // local components
-import { ProjectsListHeader } from "@/plane-web/components/projects/header";
 import { ProjectsListMobileHeader } from "@/plane-web/components/projects/mobile-header";
 
+/**
+ * 桌面端页头已并进项目列表的页内视图页签栏（ProjectRoot 把工具栏放在 ViewTabsRoot 的 trailing 里），
+ * 这里只保留移动端工具条。
+ */
 const ProjectListLayout = observer(function ProjectListLayout() {
   const { workspaceSlug } = useParams();
   const { workspaceInfoBySlug, allowWorkspacePermissionKeys } = useUserPermissions();
@@ -35,7 +37,7 @@ const ProjectListLayout = observer(function ProjectListLayout() {
 
   return (
     <>
-      <AppHeader header={<ProjectsListHeader />} mobileHeader={<ProjectsListMobileHeader />} />
+      <ProjectsListMobileHeader />
       <ContentWrapper>
         <Outlet />
       </ContentWrapper>

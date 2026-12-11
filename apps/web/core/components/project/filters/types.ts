@@ -11,6 +11,8 @@ export const PROJECT_FILTER_PROPERTY_KEYS = [
   "lead",
   "product_manager",
   "members",
+  "is_overdue",
+  "is_archived",
   "start_date",
   "end_date",
   "created_at",
@@ -20,6 +22,9 @@ export const PROJECT_FILTER_PROPERTY_KEYS = [
 export const PROJECT_FILTER_ME = "__me__";
 /** 「未设置」：字段为空的那一类（存量项目的状态 / 类型 / BU 多数是空的） */
 export const PROJECT_FILTER_NONE = "__none__";
+/** 布尔类筛选项（是否逾期 / 归档状态）的值 */
+export const PROJECT_FILTER_TRUE = "true";
+export const PROJECT_FILTER_FALSE = "false";
 
 export type TProjectFilterConditionKey = `${TProjectFilterProperty}__${TSupportedOperators}`;
 

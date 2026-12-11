@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { ViewsIcon } from "@plane/propel/icons";
 import { EIssueLayoutTypes } from "@plane/types";
-import type { IProjectView } from "@plane/types";
 import { cn } from "@plane/utils";
 import { IssueLayoutIcon } from "@/components/issues/issue-layouts/layout-icon";
 import { ModeViewBadge } from "./mode-view";
+import type { TInPageView } from "./types";
 
 const LAYOUTS = new Set<string>(Object.values(EIssueLayoutTypes));
 
@@ -30,13 +30,13 @@ export const getViewUnderlineTabClassName = (isActive: boolean) =>
   );
 
 /**
- * 一页里并存几类数据时（需求页），视图前的图标改用它所属分类的图标 —— 由 ViewTabsRoot 提供，
+ * 一页里并存几类数据时（需求页 / 产品页），视图前的图标改用它所属分类的图标 —— 由 ViewTabsRoot 提供，
  * 「更多」浮层、管理面板里的列表不用各自传一遍。
  */
-export const ViewKindIconContext = createContext<((view: IProjectView) => ReactNode) | null>(null);
+export const ViewKindIconContext = createContext<((view: TInPageView) => ReactNode) | null>(null);
 
-/** 视图前的图标取它记住的布局；没有布局的（需求页）用列表图标；分了类的页面用分类图标 */
-export const ViewLayoutIcon = ({ view, className }: { view: IProjectView; className?: string }) => {
+/** 视图前的图标取它记住的布局；没有布局的（需求 / 项目 / 产品列表）用列表图标；分了类的页面用分类图标 */
+export const ViewLayoutIcon = ({ view, className }: { view: TInPageView; className?: string }) => {
   const kindIcon = useContext(ViewKindIconContext)?.(view);
   const layout = view.display_filters?.layout;
   if (kindIcon)
@@ -53,6 +53,7 @@ export const ViewLayoutIcon = ({ view, className }: { view: IProjectView; classN
 
 type TViewTabContentProps = {
   label: string;
+  count?: number;
   isDirty?: boolean;
   withChevron?: boolean;
   /** 研发模式视图：名字后面带模式小方块 */
@@ -64,6 +65,7 @@ type TViewTabContentProps = {
 /** 名字前统一放「视图」图标（不按布局区分），颜色跟文字走 */
 export const ViewTabContent = ({
   label,
+  count,
   isDirty = false,
   withChevron = false,
   isModeView = false,
@@ -76,6 +78,7 @@ export const ViewTabContent = ({
       <ViewsIcon className="size-3.5 shrink-0" />
     )}
     <span className="max-w-[180px] truncate">{label}</span>
+    {count !== undefined && <span className="text-12 font-normal text-tertiary tabular-nums">{count}</span>}
     {isModeView && <ModeViewBadge />}
     {isDirty && <span className="size-[7px] shrink-0 rounded-full bg-warning-primary" aria-label="有未保存的更改" />}
     {withChevron && <ChevronDown className="-ml-0.5 size-3.5 shrink-0 text-tertiary" />}

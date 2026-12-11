@@ -80,10 +80,7 @@ class IssueViewSerializer(DynamicBaseSerializer):
         return IssueView.objects.create(**validated_data)
 
     def update(self, instance, validated_data):
-        query_params = validated_data.get("filters", {})
-        if bool(query_params):
-            validated_data["query"] = issue_filters(query_params, "POST")
-        else:
-            validated_data["query"] = {}
-        validated_data["query"] = issue_filters(query_params, "PATCH")
+        if "filters" in validated_data:
+            query_params = validated_data.get("filters") or {}
+            validated_data["query"] = issue_filters(query_params, "PATCH") if bool(query_params) else {}
         return super().update(instance, validated_data)

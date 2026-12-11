@@ -11,7 +11,12 @@ import { computedFn } from "mobx-utils";
 import { DEFAULT_PROJECT_DISPLAY_PROPERTIES } from "@plane/constants";
 import { FilterInstance } from "@plane/shared-state";
 import type { IFilterInstance } from "@plane/shared-state";
-import type { TProjectDisplayFilters, TProjectDisplayProperties, TProjectFilterProperty } from "@plane/types";
+import type {
+  TProjectDisplayFilters,
+  TProjectDisplayProperties,
+  TProjectFilterProperty,
+  TProjectOrderByOptions,
+} from "@plane/types";
 // components
 import { projectFiltersAdapter } from "@/components/project/filters/adapter";
 import type { TProjectFilterExpression } from "@/components/project/filters/types";
@@ -38,6 +43,16 @@ type TStoredDisplayFilters = Pick<
   "order_by" | "display_properties" | "my_projects" | "show_archived_projects" | "quick_scope"
 >;
 
+export type TProjectViewSnapshotInput = {
+  rich_filters?: TProjectFilterExpression;
+  display_filters?: {
+    order_by?: TProjectOrderByOptions;
+    show_archived_projects?: boolean;
+    layout?: TProjectViewMode;
+  };
+  display_properties?: Partial<TProjectDisplayProperties>;
+};
+
 export interface IProjectFilterStore {
   // observables
   displayFilters: Record<string, TProjectDisplayFilters>;
@@ -56,6 +71,7 @@ export interface IProjectFilterStore {
   getOrCreateRichFilter: (workspaceSlug: string) => TProjectRichFilter;
   updateDisplayFilters: (workspaceSlug: string, displayFilters: TProjectDisplayFilters) => void;
   updateDisplayProperties: (workspaceSlug: string, properties: Partial<TProjectDisplayProperties>) => void;
+  applyViewSnapshot: (workspaceSlug: string, snapshot: TProjectViewSnapshotInput | null) => void;
   setClosedStatusIds: (workspaceSlug: string, statusIds: string[]) => void;
   updateSearchQuery: (query: string) => void;
   updateViewMode: (mode: TProjectViewMode) => void;
@@ -86,6 +102,7 @@ export class ProjectFilterStore implements IProjectFilterStore {
       getOrCreateRichFilter: action,
       updateDisplayFilters: action,
       updateDisplayProperties: action,
+      applyViewSnapshot: action,
       setClosedStatusIds: action,
       updateSearchQuery: action,
       updateViewMode: action,
@@ -155,6 +172,8 @@ export class ProjectFilterStore implements IProjectFilterStore {
       this.displayFilters[workspaceSlug] = {
         ...stored,
         ...displayFilters,
+        // 状态快捷条已合并进自定义视图（「我参与的」走富筛选成员=我），清掉旧本地存储的 my_projects 避免锁死列表
+        my_projects: false,
         order_by: displayFilters?.order_by || stored.order_by || "-created_at",
         quick_scope: displayFilters?.quick_scope ?? stored.quick_scope ?? "all",
       };
@@ -202,6 +221,35 @@ export class ProjectFilterStore implements IProjectFilterStore {
   };
 
   /**
+   * @description 切视图页签时一次应用筛选、显示设置（排序 / 显示归档 / 布局）与列显隐；
+   * snapshot 为 null 代表回到「全部项目」（清空筛选并收起筛选条，显示设置不动）。
+   */
+  applyViewSnapshot = (workspaceSlug: string, snapshot: TProjectViewSnapshotInput | null) => {
+    const filter = this.getOrCreateRichFilter(workspaceSlug);
+    const nextExpression = (snapshot?.rich_filters ?? {}) as TProjectFilterExpression;
+    filter.resetExpression(nextExpression);
+    filter.toggleVisibility(filter.hasActiveFilters);
+    setValueIntoLocalStorage(getFilterStorageKey(workspaceSlug), nextExpression);
+
+    if (!snapshot) return;
+
+    const patch: TProjectDisplayFilters = {};
+    if (snapshot.display_filters) {
+      if (snapshot.display_filters.order_by) patch.order_by = snapshot.display_filters.order_by;
+      if (typeof snapshot.display_filters.show_archived_projects === "boolean") {
+        patch.show_archived_projects = snapshot.display_filters.show_archived_projects;
+      }
+      if (snapshot.display_filters.layout === "list" || snapshot.display_filters.layout === "card") {
+        this.viewMode = snapshot.display_filters.layout;
+      }
+    }
+    if (snapshot.display_properties && Object.keys(snapshot.display_properties).length > 0) {
+      patch.display_properties = { ...DEFAULT_PROJECT_DISPLAY_PROPERTIES, ...snapshot.display_properties };
+    }
+    if (Object.keys(patch).length > 0) this.updateDisplayFilters(workspaceSlug, patch);
+  };
+
+  /**
    * @description 列表页从字典推出终态值 id 后登记进来；内容没变就不动，免得触发整表重算
    */
   setClosedStatusIds = (workspaceSlug: string, statusIds: string[]) => {
@@ -224,9 +272,7 @@ export class ProjectFilterStore implements IProjectFilterStore {
     const stored: TStoredDisplayFilters = {
       order_by: current.order_by,
       display_properties: current.display_properties,
-      my_projects: current.my_projects,
       show_archived_projects: current.show_archived_projects,
-      quick_scope: current.quick_scope,
     };
     setValueIntoLocalStorage(getDisplayStorageKey(workspaceSlug), stored);
   };

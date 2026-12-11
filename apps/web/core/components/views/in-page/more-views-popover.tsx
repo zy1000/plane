@@ -2,21 +2,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Pin, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Popover } from "@plane/propel/popover";
 import { EViewAccess } from "@plane/types";
-import type { IProjectView } from "@plane/types";
 import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { isModeView, ModeViewBadge } from "./mode-view";
+import type { TInPageView } from "./types";
 import { getViewUnderlineTabClassName, ViewLayoutIcon } from "./view-tab-parts";
 
 type TMoreViewsPopoverProps = {
   /** 没放进页签栏的视图：放不下的 + 收起的 */
-  views: IProjectView[];
+  views: TInPageView[];
   canCreate: boolean;
-  isViewInBar: (view: IProjectView) => boolean;
+  publicHint?: string;
+  isViewInBar: (view: TInPageView) => boolean;
   getOwnerName: (userId: string) => string;
   onSelect: (viewId: string) => void;
-  onToggleInBar: (view: IProjectView, inBar: boolean) => void;
+  onToggleInBar: (view: TInPageView, inBar: boolean) => void;
   onManage: () => void;
   onCreate: () => void;
 };
@@ -30,7 +31,17 @@ const GroupTitle = ({ title, hint }: { title: string; hint: string }) => (
 
 /** 页签栏的「更多 N」：带搜索的浮层，列表滚动，底部「管理视图 / 新建视图」固定 */
 export const MoreViewsPopover = (props: TMoreViewsPopoverProps) => {
-  const { views, canCreate, isViewInBar, getOwnerName, onSelect, onToggleInBar, onManage, onCreate } = props;
+  const {
+    views,
+    canCreate,
+    publicHint = "项目成员可见",
+    isViewInBar,
+    getOwnerName,
+    onSelect,
+    onToggleInBar,
+    onManage,
+    onCreate,
+  } = props;
   // state
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -70,7 +81,7 @@ export const MoreViewsPopover = (props: TMoreViewsPopoverProps) => {
     action();
   };
 
-  const renderRow = (view: IProjectView) => (
+  const renderRow = (view: TInPageView) => (
     <div key={view.id} className="group flex items-center rounded-md hover:bg-layer-transparent-hover">
       <button
         type="button"
@@ -143,7 +154,7 @@ export const MoreViewsPopover = (props: TMoreViewsPopoverProps) => {
             <p className="px-2.5 py-3 text-12 text-placeholder">没有匹配的视图</p>
           ) : (
             <>
-              {publicViews.length > 0 && <GroupTitle title="公共视图" hint="项目成员可见" />}
+              {publicViews.length > 0 && <GroupTitle title="公共视图" hint={publicHint} />}
               {publicViews.map(renderRow)}
               {myViews.length > 0 && <GroupTitle title="我的视图" hint="只有你可见" />}
               {myViews.map(renderRow)}

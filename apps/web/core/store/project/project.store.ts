@@ -12,8 +12,8 @@ import type { TFetchStatus, TLoader, TProjectAnalyticsCount, TProjectAnalyticsCo
 // helpers
 import { orderProjects, renderFormattedPayloadDate, shouldFilterProject } from "@plane/utils";
 // components
-import { projectMatchesConditions } from "@/components/project/filters/match-project";
-import { countProjectQuickScopes, projectMatchesQuickScope } from "@/components/project/quick-filters/match-quick-scope";
+import { hasArchivedFilterCondition, projectMatchesConditions } from "@/components/project/filters/match-project";
+import { countProjectQuickScopes } from "@/components/project/quick-filters/match-quick-scope";
 import type { TProjectQuickScopeContext, TProjectQuickScopeCounts } from "@/components/project/quick-filters/match-quick-scope";
 // services
 import type { TProject, TPartialProject } from "@/plane-web/types/projects";
@@ -175,8 +175,8 @@ export class ProjectStore implements IProjectStore {
   }
 
   /**
-   * @description 快捷页签之前的候选集：工作区 ∧ 搜索 ∧ 我参与的 ∧ 富筛选条件。
-   * 归档与否在这一层不区分（页签「已归档」要用到归档的项目），归档页例外 —— 它只看归档的。
+   * @description 列表过滤结果：工作区 ∧ 搜索 ∧ 范围（归档开关）∧ 富筛选条件。
+   * 当富筛选显式选了「归档状态」时，不再被默认隐藏已归档截断，交由富筛选精确匹配。
    */
   get quickScopeCandidates(): TProject[] | undefined {
     const workspaceDetails = this.rootStore.workspaceRoot.currentWorkspace;
@@ -188,7 +188,11 @@ export class ProjectStore implements IProjectStore {
     const conditions = workspaceSlug ? (getRichFilter(workspaceSlug)?.allConditionsForDisplay ?? []) : [];
     const currentUserId = this.rootStore.user.data?.id;
     const query = searchQuery.toLowerCase();
-    const scopeFilters = displayFilters.archived_projects ? displayFilters : { ...displayFilters, show_archived_projects: true };
+    const ctx = this.getQuickScopeContext();
+    const scopeFilters =
+      !displayFilters.archived_projects && hasArchivedFilterCondition(conditions)
+        ? { ...displayFilters, show_archived_projects: true }
+        : displayFilters;
     return Object.values(this.projectMap).filter(
       (p) =>
         p.workspace === workspaceDetails.id &&
@@ -197,7 +201,7 @@ export class ProjectStore implements IProjectStore {
           (p.code ?? "").toLowerCase().includes(query) ||
           (p.rd_project_no ?? "").toLowerCase().includes(query)) &&
         shouldFilterProject(p, scopeFilters) &&
-        projectMatchesConditions(p, conditions, currentUserId)
+        projectMatchesConditions(p, conditions, currentUserId, ctx)
     );
   }
 
@@ -214,14 +218,7 @@ export class ProjectStore implements IProjectStore {
     const candidates = this.quickScopeCandidates;
     const displayFilters = this.rootStore.projectRoot.projectFilter.currentWorkspaceDisplayFilters;
     if (!candidates || !displayFilters) return;
-    let workspaceProjects = candidates;
-    // 归档页没有页签条；列表页按选中的页签再筛一层
-    if (!displayFilters.archived_projects) {
-      const ctx = this.getQuickScopeContext();
-      const scope = displayFilters.quick_scope ?? "all";
-      workspaceProjects = workspaceProjects.filter((p) => projectMatchesQuickScope(p, scope, ctx));
-    }
-    workspaceProjects = orderProjects(workspaceProjects, displayFilters.order_by);
+    const workspaceProjects = orderProjects(candidates, displayFilters.order_by);
     return workspaceProjects.map((p) => p.id);
   }
 

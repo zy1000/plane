@@ -3,7 +3,7 @@ import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { Link } from "react-router";
 import { Pagination } from "antd";
-import { AlertCircle, Eye, PackageOpen, Pencil, Settings, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Eye, PackageOpen, Pencil, Settings, Trash2 } from "lucide-react";
 import {
   PERMISSION_KEYS,
   PRODUCT_SETTINGS_DELETE_PERMISSION_KEY,
@@ -35,6 +35,14 @@ import {
   PRODUCT_NAME_KEY,
   PRODUCT_NAME_MIN_WIDTH,
 } from "./product-list-columns";
+import {
+  getDefaultProductOrderDirection,
+  orderProducts,
+  parseProductOrderBy,
+  PRODUCT_SORTABLE_COLUMN_KEYS,
+  toProductOrderBy,
+} from "./product-sort";
+import type { TProductOrderByKey } from "./product-sort";
 
 /** 列之间的竖线（表头 + 表体，与行分隔线同色，同产品集页签），操作列在最右不画 */
 const COL_DIVIDER = "border-r border-subtle";
@@ -60,6 +68,8 @@ export const ProductsRoot = observer(function ProductsRoot() {
     openProductModal,
     setProductToDelete,
     productDisplay,
+    productOrderBy,
+    setProductOrderBy,
   } = useProductsContext();
   // 产品集也是产品对象：进过它的详情页后会留在 context 的 products 里，产品列表不列
   const products = useMemo(() => allProducts.filter((product) => !product.is_set), [allProducts]);
@@ -72,18 +82,34 @@ export const ProductsRoot = observer(function ProductsRoot() {
   const canEditProduct = (product: TProduct) => hasProductPermission(product, PRODUCT_SETTINGS_EDIT_PERMISSION_KEY);
   const canDeleteProduct = (product: TProduct) => hasProductPermission(product, PRODUCT_SETTINGS_DELETE_PERMISSION_KEY);
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
-  const filteredProducts = useMemo(
-    () =>
-      products.filter(
-        (product) =>
-          (!normalizedSearch ||
-            [product.name, product.short_name, product.code, product.identifier].some((text) =>
-              (text ?? "").toLocaleLowerCase().includes(normalizedSearch)
-            )) &&
-          productMatchesConditions(product, conditions, currentUserId)
-      ),
-    [normalizedSearch, products, conditions, currentUserId]
+  const filteredProducts = useMemo(() => {
+    const matched = products.filter(
+      (product) =>
+        (!normalizedSearch ||
+          [product.name, product.short_name, product.code, product.identifier].some((text) =>
+            (text ?? "").toLocaleLowerCase().includes(normalizedSearch)
+          )) &&
+        productMatchesConditions(product, conditions, currentUserId)
+    );
+    return orderProducts(matched, productOrderBy);
+  }, [normalizedSearch, products, conditions, currentUserId, productOrderBy]);
+  const { key: sortKey, direction: sortDirection } = parseProductOrderBy(productOrderBy);
+  const handleSortClick = useCallback(
+    (key: TProductOrderByKey) => {
+      const nextDirection =
+        sortKey === key ? (sortDirection === "asc" ? "desc" : "asc") : getDefaultProductOrderDirection(key);
+      setProductOrderBy(toProductOrderBy(key, nextDirection));
+    },
+    [setProductOrderBy, sortDirection, sortKey]
   );
+  const renderSortIcon = (key: TProductOrderByKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="size-3 shrink-0 opacity-40" />;
+    return sortDirection === "asc" ? (
+      <ArrowUp className="size-3 shrink-0 text-accent-primary" />
+    ) : (
+      <ArrowDown className="size-3 shrink-0 text-accent-primary" />
+    );
+  };
   const hasActiveQuery = Boolean(normalizedSearch) || hasConditions;
 
   // 名称、操作两列常驻，中间的列按「显示属性」开关；拖过的列宽按工作区记在本地
@@ -99,7 +125,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [filteredProducts.length, normalizedSearch, conditions]);
+  }, [filteredProducts.length, normalizedSearch, conditions, productOrderBy]);
 
   const total = filteredProducts.length;
   const startIndex = (currentPage - 1) * pageSize;
@@ -189,21 +215,42 @@ export const ProductsRoot = observer(function ProductsRoot() {
                       <th
                         className={`${TABLE_HEADER_CELL_CLASS} ${TABLE_STICKY_CELL_CLASS} ${STICKY_COL_DIVIDER} group/header truncate bg-layer-1`}
                       >
-                        {t("workspace_products.fields.name")}
+                        <button
+                          type="button"
+                          onClick={() => handleSortClick("name")}
+                          className="inline-flex max-w-full items-center gap-1 hover:text-primary"
+                        >
+                          <span className="truncate">{t("workspace_products.fields.name")}</span>
+                          {renderSortIcon("name")}
+                        </button>
                         <ColumnResizeHandle
                           minWidth={PRODUCT_NAME_MIN_WIDTH}
                           onResize={(width) => setWidth(PRODUCT_NAME_KEY, width)}
                         />
                       </th>
-                      {visibleColumns.map((column) => (
-                        <th key={column.key} className={RESIZABLE_TH}>
-                          {t(column.label)}
-                          <ColumnResizeHandle
-                            minWidth={PRODUCT_COLUMN_MIN_WIDTH}
-                            onResize={(width) => setWidth(column.key, width)}
-                          />
-                        </th>
-                      ))}
+                      {visibleColumns.map((column) => {
+                        const sortable = PRODUCT_SORTABLE_COLUMN_KEYS.has(column.key);
+                        return (
+                          <th key={column.key} className={RESIZABLE_TH}>
+                            {sortable ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSortClick(column.key as TProductOrderByKey)}
+                                className="inline-flex max-w-full items-center gap-1 hover:text-primary"
+                              >
+                                <span className="truncate">{t(column.label)}</span>
+                                {renderSortIcon(column.key as TProductOrderByKey)}
+                              </button>
+                            ) : (
+                              t(column.label)
+                            )}
+                            <ColumnResizeHandle
+                              minWidth={PRODUCT_COLUMN_MIN_WIDTH}
+                              onResize={(width) => setWidth(column.key, width)}
+                            />
+                          </th>
+                        );
+                      })}
                       <th className={TABLE_HEADER_CELL_CLASS}>{t("workspace_products.fields.actions")}</th>
                     </tr>
                   </thead>

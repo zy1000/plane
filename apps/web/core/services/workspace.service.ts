@@ -18,6 +18,7 @@ import type {
   IWorkspaceViewProps,
   IUserProjectsRole,
   IWorkspaceView,
+  TViewScope,
   TIssuesResponse,
   TLink,
   TSearchResponse,
@@ -359,8 +360,10 @@ export class WorkspaceService extends APIService {
       });
   }
 
-  async getAllViews(workspaceSlug: string): Promise<IWorkspaceView[]> {
-    return this.get(`/api/workspaces/${workspaceSlug}/views/`)
+  async getAllViews(workspaceSlug: string, scope?: TViewScope): Promise<IWorkspaceView[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/views/`, {
+      params: scope ? { scope } : undefined,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

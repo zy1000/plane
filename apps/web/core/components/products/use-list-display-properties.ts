@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getValueFromLocalStorage, setValueIntoLocalStorage } from "@/hooks/use-local-storage";
 
 export type TListDisplay<K extends string> = {
   displayProperties: Record<K, boolean>;
   toggleDisplayProperty: (key: K) => void;
+  setDisplayProperties: (next: Partial<Record<K, boolean>>) => void;
 };
 
 const readStored = <K extends string>(storageKey: string): Partial<Record<K, boolean>> =>
@@ -25,11 +26,23 @@ export const useListDisplayProperties = <K extends string>(
 
   const displayProperties = useMemo(() => ({ ...defaults, ...stored }), [defaults, stored]);
 
-  const toggleDisplayProperty = (key: K) => {
-    const next = { ...displayProperties, [key]: !displayProperties[key] };
-    setStored(next);
-    setValueIntoLocalStorage(storageKey, next);
-  };
+  const toggleDisplayProperty = useCallback(
+    (key: K) => {
+      const next = { ...displayProperties, [key]: !displayProperties[key] };
+      setStored(next);
+      setValueIntoLocalStorage(storageKey, next);
+    },
+    [displayProperties, storageKey]
+  );
 
-  return { displayProperties, toggleDisplayProperty };
+  const setDisplayProperties = useCallback(
+    (patch: Partial<Record<K, boolean>>) => {
+      const next = { ...defaults, ...patch };
+      setStored(next);
+      setValueIntoLocalStorage(storageKey, next);
+    },
+    [defaults, storageKey]
+  );
+
+  return { displayProperties, toggleDisplayProperty, setDisplayProperties };
 };

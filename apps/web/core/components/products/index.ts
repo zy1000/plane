@@ -6,3 +6,4 @@ export * from "./product-details-layout";
 export * from "./product-feature-page";
 export * from "./product-top-navigation";
 export * from "./root";
+export * from "./views/products-view-header";

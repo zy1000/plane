@@ -64,12 +64,18 @@ class IssueView(WorkspaceBaseModel):
     display_properties = models.JSONField(default=get_default_display_properties)
     rich_filters = models.JSONField(default=dict)
     access = models.PositiveSmallIntegerField(default=1, choices=((0, "Private"), (1, "Public")))
-    # 页内视图页签所属页面：工作项 / 缺陷 / 项目研发需求，公共视图即原「视图」页签里的项目视图
+    # 页内视图页签所属页面：项目内（工作项 / 缺陷 / 需求）与工作区级（项目列表 / 产品列表）
     scope = models.CharField(
         max_length=32,
         default="issues",
         db_index=True,
-        choices=(("issues", "Issues"), ("defects", "Defects"), ("requirements", "Requirements")),
+        choices=(
+            ("issues", "Issues"),
+            ("defects", "Defects"),
+            ("requirements", "Requirements"),
+            ("projects", "Projects"),
+            ("products", "Products"),
+        ),
     )
     # 研发模式视图：挂在研发模式上（project 为空），跟随该模式的项目共用；项目视图、工作区视图为空
     dev_mode = models.ForeignKey(
