@@ -26,6 +26,7 @@ from plane.utils.requirement import (
 )
 from plane.utils.requirement_module import module_scope_filter
 from plane.utils.requirement_rule import (
+    canonical_rule_expr,
     check_rule_value,
     describe_rule_error,
     describe_value_error,
@@ -284,7 +285,7 @@ def _canonical_rule(field, value):
         )
     has_options = rule_has_options(parsed)
     return {
-        "expr": expr,
+        "expr": canonical_rule_expr(expr, parsed),
         "multiple": (multiple or bool(value.get("multiple"))) and has_options,
         "allow_custom": (allow_custom or bool(value.get("allow_custom")))
         and rule_accepts_custom(parsed),

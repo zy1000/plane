@@ -16,9 +16,12 @@ import { Button } from "@plane/propel/button";
 import type { TRequirementRuleValue, TRequirementValue } from "@plane/types";
 import { cn } from "@plane/utils";
 import {
+  RULE_HINT_MAX_LENGTH,
   RULE_SYNTAX_EXAMPLES,
   allowCustomLabel,
   asRuleValue,
+  canonicalRuleExpr,
+  extractRuleHintDraft,
   formatRuleText,
   intervalNotation,
   intervalSummary,
@@ -114,6 +117,12 @@ const RecognizedRule = ({ rule }: { rule: TRuleDefinition }) => {
           <span className="font-medium text-success-primary">自由填写</span>
         </span>
       )}
+      {rule.hint && (
+        <span className={cn(chipClass, "max-w-full")} title={rule.hint}>
+          <span className={cn(kindClass, "shrink-0")}>输入提示</span>
+          <span className="min-w-0 truncate font-medium text-success-primary">{rule.hint}</span>
+        </span>
+      )}
       {rule.image && (
         <span className={chipClass}>
           <span className={kindClass}>图片</span>
@@ -181,6 +190,8 @@ export const RequirementRuleEditor = ({
   const recognized = parsed && parsed.ok && !parsed.empty ? parsed : null;
   const hasOptions = Boolean(recognized && recognized.options.length > 0);
   const canAllowCustom = Boolean(recognized && ruleAcceptsCustom(recognized));
+  const hintDraft = isOpen ? extractRuleHintDraft(draft) : null;
+  const hintLength = hintDraft ? Array.from(hintDraft.hint.trim()).length : 0;
   const allowCustomText = hasOptions
     ? "允许填写选项以外的值"
     : recognized?.intervals.every((interval) => interval.type === "date")
@@ -192,9 +203,10 @@ export const RequirementRuleEditor = ({
   /** 写错的规则不提交也不关：留在原地让人改，想放弃就点「取消」或点外面 */
   const commit = () => {
     if (!parsed || !parsed.ok) return;
-    const next: TRequirementRuleValue | null = flags.expr
+    const nextExpr = flags.expr ? canonicalRuleExpr(flags.expr, parsed) : "";
+    const next: TRequirementRuleValue | null = nextExpr
       ? {
-          expr: flags.expr,
+          expr: nextExpr,
           multiple: hasOptions && flags.multiple,
           allow_custom: canAllowCustom && flags.allowCustom,
         }
@@ -261,6 +273,48 @@ export const RequirementRuleEditor = ({
             <div className="border-b border-subtle px-3 py-2.5">
               <p className="mb-1.5 text-12 text-tertiary">识别结果</p>
               <RecognizedRule rule={recognized} />
+            </div>
+          )}
+          {hintDraft && (
+            <div className="border-b border-subtle px-3 py-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-13 text-primary">
+                  输入提示
+                  <code className={FLAG_SYMBOL_CLASS}>{hintDraft.keyword}：提示内容</code>
+                </span>
+                {hintLength > 0 && (
+                  <span
+                    className={cn(
+                      "text-11 tabular-nums",
+                      hintLength > RULE_HINT_MAX_LENGTH ? "text-danger-primary" : "text-tertiary"
+                    )}
+                  >
+                    {hintLength}/{RULE_HINT_MAX_LENGTH}
+                  </span>
+                )}
+              </div>
+              <input
+                value={hintDraft.hint}
+                onChange={(event) => {
+                  const next = event.target.value.replace(/[\r\n]+/g, " ");
+                  setDraft(next ? `${hintDraft.keyword}：${next}` : hintDraft.keyword);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commit();
+                  }
+                  if (event.key === "Escape") {
+                    event.stopPropagation();
+                    setDraft(null);
+                  }
+                }}
+                placeholder="填写后将显示在联动字段输入框内"
+                className={cn(
+                  "h-8 w-full rounded-md border bg-surface-1 px-2.5 text-13 text-primary outline-none placeholder:text-placeholder",
+                  errorText ? "border-danger-strong" : "border-subtle focus:border-accent-strong"
+                )}
+              />
             </div>
           )}
           {canAllowCustom && (

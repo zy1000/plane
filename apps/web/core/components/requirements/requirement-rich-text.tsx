@@ -308,11 +308,11 @@ export const RequirementRichTextCell = observer(function RequirementRichTextCell
           <button
             type="button"
             onClick={openModal}
-            title={t("requirement_grid.data.expand_rich_text")}
+            title={!preview && placeholder ? placeholder : t("requirement_grid.data.expand_rich_text")}
             className="min-w-0 flex-1 text-left outline-none"
           >
             <span className={cn("block leading-5", preview ? "line-clamp-3 text-primary" : "truncate text-placeholder")}>
-              {preview}
+              {preview || placeholder}
             </span>
           </button>
         ) : deferCommit ? (
@@ -320,12 +320,16 @@ export const RequirementRichTextCell = observer(function RequirementRichTextCell
             value={inlineText}
             onCommit={(next) => onChange(fromInlineText(next))}
             className={EXPANDABLE_CELL_INPUT_CLASS}
+            placeholder={placeholder}
+            title={!inlineText && placeholder ? placeholder : undefined}
           />
         ) : (
           <input
             value={inlineText}
             onChange={(event) => onChange(fromInlineText(event.target.value))}
             className={EXPANDABLE_CELL_INPUT_CLASS}
+            placeholder={placeholder}
+            title={!inlineText && placeholder ? placeholder : undefined}
           />
         )}
       </ExpandableCell>

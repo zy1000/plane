@@ -11,7 +11,9 @@
     [0,100]/5             按步长取值
     [2026-01-01,2026-12-31]  日期区间
     文本                   普通文本（与留空相同）
+    文本：提示内容         带输入提示的普通文本（兼容半角 :，冒号后皆为提示）
     富文本                 自由填写
+    富文本：提示内容       带输入提示的富文本（兼容半角 :，冒号后皆为提示）
     图片                   上传图片
     留空                   按普通文本填写
 
@@ -40,6 +42,10 @@ from decimal import Decimal
 TEXT_KEYWORD = "文本"
 RICH_KEYWORD = "富文本"
 IMAGE_KEYWORD = "图片"
+RULE_HINT_MAX_LENGTH = 200
+
+_HINT_KEYWORD_RE = re.compile(rf"^({TEXT_KEYWORD}|{RICH_KEYWORD})\s*[:：](.*)$", re.S)
+_HINT_LINEBREAK_RE = re.compile(r"[ \t]*[\r\n]+[ \t]*")
 
 _MULTIPLE_FLAGS = "+＋"
 _ALLOW_CUSTOM_FLAGS = "*＊"
@@ -259,7 +265,7 @@ def split_rule_flags(text):
     suffix = text[end:]
     if not suffix or end == 0:
         return text, False, False
-    if text[end - 1] in _CLOSE_BRACES:
+    if text[0] in _OPEN_BRACES and text[end - 1] in _CLOSE_BRACES:
         return (
             text[:end],
             any(char in _MULTIPLE_FLAGS for char in suffix),
@@ -281,7 +287,7 @@ def format_rule_text(expr, multiple, allow_custom):
 def parse_rule(expr):
     """解析一条规则表达式（不带标志符号，见 split_rule_flags）。
 
-    成功：{"ok": True, "text": bool, "rich": bool, "image": bool, "options": [...], "intervals": [...]}
+    成功：{"ok": True, "text": bool, "rich": bool, "image": bool, "hint": str, "options": [...], "intervals": [...]}
     空串：{"ok": True, "empty": True}
     失败：{"ok": False, "error": "<错误码>"}
     """
@@ -299,11 +305,26 @@ def parse_rule(expr):
             "text": False,
             "rich": False,
             "image": False,
+            "hint": "",
             "options": [],
             "intervals": [],
         }
         result[keyword] = True
         return result
+    hint_match = _HINT_KEYWORD_RE.match(text)
+    if hint_match:
+        hint = _HINT_LINEBREAK_RE.sub(" ", hint_match.group(2)).strip()
+        if len(hint) > RULE_HINT_MAX_LENGTH:
+            return {"ok": False, "error": "hint_too_long"}
+        return {
+            "ok": True,
+            "text": hint_match.group(1) == TEXT_KEYWORD,
+            "rich": hint_match.group(1) == RICH_KEYWORD,
+            "image": False,
+            "hint": hint,
+            "options": [],
+            "intervals": [],
+        }
     try:
         if text[0] in _OPEN_BRACES:
             options, intervals = _parse_set(text)
@@ -318,9 +339,29 @@ def parse_rule(expr):
         "text": False,
         "rich": False,
         "image": False,
+        "hint": "",
         "options": options,
         "intervals": intervals,
     }
+
+
+def canonical_rule_expr(expr, parsed=None):
+    """把合法规则表达式收成统一落库写法。
+
+    目前只规范带提示的文本 / 富文本：统一为全角冒号、去首尾空白、折行，冒号后留空收回纯关键字，
+    避免半角/全角冒号差异在变更单 diff 或 Excel 往返导入里产生误变更。
+    """
+    text = expr.strip() if isinstance(expr, str) else ""
+    if not text:
+        return ""
+    parsed = parse_rule(text) if parsed is None else parsed
+    if parsed.get("ok") and not parsed.get("empty"):
+        hint = parsed.get("hint") or ""
+        if parsed.get("text"):
+            return f"{TEXT_KEYWORD}：{hint}" if hint else TEXT_KEYWORD
+        if parsed.get("rich"):
+            return f"{RICH_KEYWORD}：{hint}" if hint else RICH_KEYWORD
+    return text
 
 
 def rule_has_options(parsed):
@@ -496,6 +537,7 @@ _RULE_ERROR_MESSAGES = {
     "empty_range": "区间内没有可取的值",
     "bad_step": "步长必须是大于 0 的数",
     "step_on_date": "日期区间不支持步长",
+    "hint_too_long": f"提示信息不能超过 {RULE_HINT_MAX_LENGTH} 个字符",
 }
 
 _VALUE_ERROR_MESSAGES = {

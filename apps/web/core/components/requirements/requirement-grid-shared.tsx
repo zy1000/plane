@@ -1405,17 +1405,19 @@ export const LeafEditor = ({
     );
   }
   if (isRichText) {
+    const ruleHint = rule?.state === "ready" ? rule.rule.hint : "";
     const richTextProps = {
       workspaceSlug,
       entityId,
       editorId: `requirement-field-${field.id}`,
       value: typeof value === "string" ? value : "",
       onChange,
-      placeholder: field.config.placeholder,
+      placeholder: ruleHint || field.config.placeholder,
       onAssetUpload,
     };
     return variant === "detail" ? (
       <RequirementRichTextEditor
+        key={richTextProps.placeholder ?? ""}
         {...richTextProps}
         containerClassName="-ml-3 min-h-8 border-none pt-1"
       />

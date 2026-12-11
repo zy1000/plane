@@ -11,7 +11,9 @@
  *   [0,100]/5                 步长
  *   [2026-01-01,2026-12-31]   日期
  *   文本                      普通文本（与留空相同）
+ *   文本：提示内容            带输入提示的普通文本（兼容半角 :，冒号后皆为提示）
  *   富文本                    自由填写
+ *   富文本：提示内容          带输入提示的富文本（兼容半角 :，冒号后皆为提示）
  *   图片                      上传图片
  *   留空                      按普通文本填写
  *
@@ -49,12 +51,15 @@ export type TRuleParseError =
   | "lo_gt_hi"
   | "empty_range"
   | "bad_step"
-  | "step_on_date";
+  | "step_on_date"
+  | "hint_too_long";
 
 export type TRuleDefinition = {
   text: boolean;
   rich: boolean;
   image: boolean;
+  /** 文本 / 富文本规则附带的输入提示；其余规则为空串 */
+  hint: string;
   options: string[];
   intervals: TRuleInterval[];
 };
@@ -88,6 +93,10 @@ const COMMA = ",，";
 const TEXT_KEYWORD = "文本";
 const RICH_KEYWORD = "富文本";
 const IMAGE_KEYWORD = "图片";
+export const RULE_HINT_MAX_LENGTH = 200;
+const HINT_KEYWORD_RE = new RegExp(`^(${TEXT_KEYWORD}|${RICH_KEYWORD})\\s*[:：]([\\s\\S]*)$`);
+const HINT_DRAFT_RE = new RegExp(`^\\s*(${TEXT_KEYWORD}|${RICH_KEYWORD})(?:\\s*[:：]([\\s\\S]*)|\\s*)$`);
+const HINT_LINEBREAK_RE = /[ \t]*[\r\n]+[ \t]*/g;
 const MULTIPLE_FLAGS = "+＋";
 const ALLOW_CUSTOM_FLAGS = "*＊";
 const FLAG_CHARS = `${MULTIPLE_FLAGS}${ALLOW_CUSTOM_FLAGS} \t\u3000`;
@@ -292,7 +301,7 @@ export const splitRuleFlags = (raw: string | null | undefined) => {
   while (end > 0 && FLAG_CHARS.includes(text[end - 1])) end -= 1;
   const suffix = Array.from(text.slice(end));
   if (!suffix.length || end === 0) return { expr: text, multiple: false, allowCustom: false };
-  if (CLOSE_BRACE.includes(text[end - 1])) {
+  if (OPEN_BRACE.includes(text[0]) && CLOSE_BRACE.includes(text[end - 1])) {
     return {
       expr: text.slice(0, end),
       multiple: suffix.some((char) => MULTIPLE_FLAGS.includes(char)),
@@ -325,13 +334,29 @@ export const parseRule = (raw: string | null | undefined): TParsedRule => {
   const expr = (raw ?? "").trim();
   if (!expr) return { ok: true, empty: true };
   const keyword = { text: expr === TEXT_KEYWORD, rich: expr === RICH_KEYWORD, image: expr === IMAGE_KEYWORD };
-  if (keyword.text || keyword.rich || keyword.image) return { ok: true, ...keyword, options: [], intervals: [] };
+  if (keyword.text || keyword.rich || keyword.image) {
+    return { ok: true, ...keyword, hint: "", options: [], intervals: [] };
+  }
+  const hintMatch = HINT_KEYWORD_RE.exec(expr);
+  if (hintMatch) {
+    const hint = hintMatch[2].replace(HINT_LINEBREAK_RE, " ").trim();
+    if (Array.from(hint).length > RULE_HINT_MAX_LENGTH) return { ok: false, error: "hint_too_long" };
+    return {
+      ok: true,
+      text: hintMatch[1] === TEXT_KEYWORD,
+      rich: hintMatch[1] === RICH_KEYWORD,
+      image: false,
+      hint,
+      options: [],
+      intervals: [],
+    };
+  }
 
   const first = Array.from(expr)[0];
   if (OPEN_BRACKET.includes(first)) {
     const result = parseInterval(expr);
     return result.ok
-      ? { ok: true, text: false, rich: false, image: false, options: [], intervals: [result.interval] }
+      ? { ok: true, text: false, rich: false, image: false, hint: "", options: [], intervals: [result.interval] }
       : result;
   }
   if (!OPEN_BRACE.includes(first)) return { ok: false, error: "unrecognized" };
@@ -354,7 +379,32 @@ export const parseRule = (raw: string | null | undefined): TParsedRule => {
     if (options.includes(option)) return { ok: false, error: "duplicate_option" };
     options.push(option);
   }
-  return { ok: true, text: false, rich: false, image: false, options, intervals };
+  return { ok: true, text: false, rich: false, image: false, hint: "", options, intervals };
+};
+
+/** 把合法规则表达式收成与后端一致的落库写法（带提示的文本 / 富文本统一全角冒号、去首尾空白） */
+export const canonicalRuleExpr = (raw: string | null | undefined, parsed?: TParsedRule): string => {
+  const expr = (raw ?? "").trim();
+  if (!expr) return "";
+  const resolved = parsed ?? parseRule(expr);
+  if (resolved.ok && !resolved.empty) {
+    if (resolved.text) return resolved.hint ? `${TEXT_KEYWORD}：${resolved.hint}` : TEXT_KEYWORD;
+    if (resolved.rich) return resolved.hint ? `${RICH_KEYWORD}：${resolved.hint}` : RICH_KEYWORD;
+  }
+  return expr;
+};
+
+/** 浮层编辑草稿是否为「文本 / 富文本」（含超长态），保留尾部空格以免打字时吃掉空格 */
+export const extractRuleHintDraft = (
+  raw: string | null | undefined
+): { keyword: typeof TEXT_KEYWORD | typeof RICH_KEYWORD; hint: string } | null => {
+  if (!raw) return null;
+  const match = HINT_DRAFT_RE.exec(raw);
+  if (!match) return null;
+  return {
+    keyword: match[1] as typeof TEXT_KEYWORD | typeof RICH_KEYWORD,
+    hint: (match[2] ?? "").replace(/^[ \t]+/, ""),
+  };
 };
 
 type TSingleCheck = { ok: true; value: string } | { ok: false; error: TRuleValueError };
@@ -510,6 +560,7 @@ export const resolveRule = (value: TRequirementValue | undefined): TResolvedRule
       text: parsed.text,
       rich: parsed.rich,
       image: parsed.image,
+      hint: parsed.hint,
       options: parsed.options,
       intervals: parsed.intervals,
     },
@@ -552,6 +603,7 @@ const PARSE_ERROR_TEXT: Record<TRuleParseError, string> = {
   empty_range: "区间内没有可取的值",
   bad_step: "步长必须是大于 0 的数",
   step_on_date: "日期区间不支持步长",
+  hint_too_long: `提示信息不能超过 ${RULE_HINT_MAX_LENGTH} 个字符`,
 };
 
 export const ruleParseErrorText = (error: TRuleParseError) => PARSE_ERROR_TEXT[error];
@@ -646,6 +698,8 @@ export const RULE_SYNTAX_EXAMPLES: Array<{ expr: string; meaning: string }> = [
   { expr: "[0,100]/5", meaning: "按步长取值" },
   { expr: "[2026-01-01,2026-12-31]", meaning: "日期" },
   { expr: "文本", meaning: "普通文本" },
+  { expr: "文本：提示内容", meaning: "带提示的文本" },
   { expr: "富文本", meaning: "自由填写" },
+  { expr: "富文本：提示内容", meaning: "带提示的富文本" },
   { expr: "图片", meaning: "上传图片" },
 ];

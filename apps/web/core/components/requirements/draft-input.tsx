@@ -18,6 +18,7 @@ type TProps = {
   onCommit: (next: string) => void;
   className?: string;
   placeholder?: string;
+  title?: string;
   maxLength?: number;
   disabled?: boolean;
   /** 段落型文本要能换行，就把回车提交关掉 */
@@ -38,6 +39,7 @@ export const DraftInput = ({
   onCommit,
   className,
   placeholder,
+  title,
   maxLength,
   disabled,
   commitOnEnter = true,
@@ -118,6 +120,7 @@ export const DraftInput = ({
       }}
       className={className}
       placeholder={placeholder}
+      title={title}
       maxLength={maxLength}
       disabled={disabled}
     />

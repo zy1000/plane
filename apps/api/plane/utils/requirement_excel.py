@@ -62,6 +62,7 @@ from plane.utils.requirement import (
 )
 from plane.utils.requirement_rule import (
     TEXT_KEYWORD,
+    canonical_rule_expr,
     check_rule_value,
     describe_rule_error,
     describe_value_error,
@@ -132,8 +133,8 @@ RULE_HEADER_COMMENT = "\n".join(
         "{[1,15],Yes}　区间或选项",
         "[0.1%,2%]　带单位；[0,100]/5 按步长取值",
         "[2026-01-01,2026-12-31]　日期",
-        "文本　普通文本",
-        "富文本　自由填写",
+        "文本　普通文本；文本：提示内容　带输入提示",
+        "富文本　自由填写；富文本：提示内容　带输入提示",
         "图片　上传图片（在系统里上传，表格里不填）",
         "留空　按「文本」导入",
     )
@@ -702,7 +703,7 @@ def _comment_rule_header(cell, column):
         column.kind == "field"
         and field_attr(column.spec, "field_type") == RequirementFieldType.RULE
     ):
-        cell.comment = Comment(RULE_HEADER_COMMENT, "PMS", height=280, width=340)
+        cell.comment = Comment(RULE_HEADER_COMMENT, "PMS", height=290, width=380)
 
 
 def _write_header(worksheet, sheet_spec):
@@ -1443,7 +1444,7 @@ def parse_rule_cell(raw):
         return None, f"取值规则无法识别（{describe_rule_error(parsed['error'])}）。"
     has_options = rule_has_options(parsed)
     return {
-        "expr": text,
+        "expr": canonical_rule_expr(text, parsed),
         "multiple": multiple and has_options,
         "allow_custom": allow_custom and rule_accepts_custom(parsed),
     }, None

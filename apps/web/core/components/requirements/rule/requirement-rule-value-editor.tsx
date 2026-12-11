@@ -49,7 +49,8 @@ const unitOfEntry = (rule: TReadyRule, entry: string) => {
   if (rule.rule.options.includes(entry)) return "";
   const matched = rule.rule.intervals.find(
     (interval) =>
-      checkRuleEntry({ text: false, rich: false, image: false, options: [], intervals: [interval] }, false, entry).ok
+      checkRuleEntry({ text: false, rich: false, image: false, hint: "", options: [], intervals: [interval] }, false, entry)
+        .ok
   );
   return matched?.unit ?? "";
 };
@@ -374,12 +375,14 @@ const plainEntries = (value: TRequirementValue | undefined) =>
 const RuleValueTextEditor = ({
   field,
   value,
+  rule,
   onChange,
   variant,
   deferCommit,
 }: {
   field: TRequirementField;
   value: TRequirementValue | undefined;
+  rule: TResolvedRule;
   onChange: (value: TRequirementValue) => void;
   variant: TRuleControlVariant;
   deferCommit?: boolean;
@@ -388,8 +391,10 @@ const RuleValueTextEditor = ({
   // 规则原来是多选时留下的数组，按一段文字接着改
   const text = plainEntries(value).join("、");
   const hasLink = hasRuleValueLink(text);
+  const ruleHint = rule.state === "ready" ? rule.rule.hint : "";
+  const placeholder = ruleHint || field.config.placeholder || (variant === "detail" ? field.name : undefined);
   return (
-    <div className="group/rule-text relative w-full min-w-0">
+    <div className="group/rule-text relative w-full min-w-0" title={!text && ruleHint ? ruleHint : undefined}>
       {hasLink && (
         <div
           className="cursor-text group-focus-within/rule-text:hidden"
@@ -414,7 +419,7 @@ const RuleValueTextEditor = ({
           value={text}
           onChange={onChange}
           label={field.name}
-          placeholder={field.config.placeholder || (variant === "detail" ? field.name : undefined)}
+          placeholder={placeholder}
           variant={variant}
           deferCommit={deferCommit}
         />
@@ -471,7 +476,14 @@ export const RequirementRuleValueEditor = ({
 }) => {
   if (rule.state === "none" || (rule.state === "ready" && rule.rule.text)) {
     return (
-      <RuleValueTextEditor field={field} value={value} onChange={onChange} variant={variant} deferCommit={deferCommit} />
+      <RuleValueTextEditor
+        field={field}
+        value={value}
+        rule={rule}
+        onChange={onChange}
+        variant={variant}
+        deferCommit={deferCommit}
+      />
     );
   }
   if (rule.state === "invalid") return <RuleValueUnavailable value={value} rule={rule} variant={variant} />;
