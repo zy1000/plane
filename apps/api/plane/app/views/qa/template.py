@@ -9,7 +9,7 @@ from rest_framework import status
 from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission, allow_workspace_member
 from plane.app.serializers.qa import CaseCreateUpdateSerializer, CaseListSerializer
 from plane.app.views import BaseAPIView
 from plane.app.views.qa.case import (
@@ -19,7 +19,7 @@ from plane.app.views.qa.case import (
 from plane.app.views.qa.case_import_target import default_module_for
 from plane.app.views.qa.case_scope import CASE_IMPORT, TEMPLATE_MANAGE, case_scope_error
 from plane.app.views.qa.plan import NumericSuffixCodeOrderingFilter
-from plane.app.views.qa.template_permissions import CASE_TEMPLATE_READ_KEYS
+from plane.app.views.qa.template_permissions import FORBIDDEN_MESSAGE, can_read_case_templates
 from plane.app.views.qa.utils import build_case_activity_snapshot, build_module_filter_q
 from plane.bgtasks.test_case_activities_task import test_case_activity
 from plane.db.models import CaseReviewThrough, PlanCase, TestCase, TestCaseRepository, TestCaseVersion
@@ -83,8 +83,10 @@ class TemplateCaseAPIView(BaseAPIView):
             is_template=True,
         )
 
-    @allow_fine_permission(*CASE_TEMPLATE_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def get(self, request, slug):
+        if not can_read_case_templates(request.user, slug):
+            return Response({"error": FORBIDDEN_MESSAGE}, status=status.HTTP_403_FORBIDDEN)
         repository_id = request.query_params.get("repository_id")
         if not repository_id:
             return Response(
@@ -184,8 +186,10 @@ class TemplateCaseIdsAPIView(BaseAPIView):
 
     model = TestCase
 
-    @allow_fine_permission(*CASE_TEMPLATE_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def get(self, request, slug):
+        if not can_read_case_templates(request.user, slug):
+            return Response({"error": FORBIDDEN_MESSAGE}, status=status.HTTP_403_FORBIDDEN)
         repository_id = request.query_params.get("repository_id")
         if not repository_id:
             return Response(
@@ -226,7 +230,7 @@ class TemplateCaseImportAPIView(BaseAPIView):
 
     model = TestCase
 
-    @allow_fine_permission(*CASE_TEMPLATE_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def post(self, request, slug):
         cases_id = request.data.get("cases_id") or []
         target_repository_id = request.data.get("repository_id")

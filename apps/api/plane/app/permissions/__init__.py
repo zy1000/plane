@@ -31,6 +31,7 @@ from .base import (
     is_workspace_member,
     is_project_member,
     is_real_project_member,
+    has_any_project_permission_in_workspace,
     has_workspace_permission,
     has_project_issue_permission,
     resolve_project_grant,

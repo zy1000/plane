@@ -830,6 +830,39 @@ def is_product_linked_member(user, product) -> bool:
     return False
 
 
+def has_any_project_permission_in_workspace(user, workspace_or_slug, permission_key) -> bool:
+    """判断用户在工作区内是否对至少一个可见项目（或作为任一产品负责人）持有给定项目权限 key。
+    供从工作区标准库 / 用例模板库向产品导入时放行只读查询使用。"""
+    context = workspace_context(user, workspace_or_slug)
+    workspace = context.workspace
+    if workspace is None or not context.is_member:
+        return False
+    key = permission_key.value if hasattr(permission_key, "value") else str(permission_key)
+    if key in _inactive_keys(user):
+        return False
+    cache = _cache(user)
+    cache_key = ("any_project_perm", workspace.id, key)
+    if cache_key in cache:
+        return cache[cache_key]
+    if context.passthrough:
+        cache[cache_key] = True
+        return True
+    from plane.db.models import Product
+    from plane.utils.visibility import visible_project_ids
+
+    if Product.objects.filter(workspace=workspace, owner_id=user.id).exists():
+        cache[cache_key] = True
+        return True
+    project_ids = visible_project_ids(user, workspace)
+    if not project_ids:
+        cache[cache_key] = False
+        return False
+    perm_map = bulk_project_permission_keys(user, workspace, project_ids, (key,))
+    allowed = any(bool(keys) for keys in perm_map.values())
+    cache[cache_key] = allowed
+    return allowed
+
+
 def _resolve_product_for_request(request, slug: str, kwargs: dict):
     """PRODUCT 级装饰器的产品解析：URL 的 product_id → URL 的 pk（ProductViewSet 自身路由）
     → 请求体的 product。产品必须属于 slug 工作区。"""

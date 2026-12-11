@@ -124,6 +124,16 @@ def _wanted(keys):
     return {key.value if hasattr(key, "value") else str(key) for key in keys}
 
 
+def _has_template_permission(user, slug, template_keys) -> bool:
+    if template_keys is None:
+        return False
+    if template_keys == TEMPLATE_READ:
+        from plane.app.views.qa.template_permissions import can_read_case_templates
+
+        return can_read_case_templates(user, slug)
+    return has_workspace_permission(user, slug, *template_keys)
+
+
 def repository_permission_error(request, slug, repository_ids, *, keys, template_keys):
     """逐个用例库判断（已确认属于本工作区）。template_keys=None 表示这个操作不允许落在模板库上。"""
     from plane.utils.product import can_view_product
@@ -135,7 +145,7 @@ def repository_permission_error(request, slug, repository_ids, *, keys, template
     products = {}
     for repository in repositories:
         if repository["is_template"]:
-            if template_keys is None or not has_workspace_permission(request.user, slug, *template_keys):
+            if not _has_template_permission(request.user, slug, template_keys):
                 return _forbidden("您没有所需的用例模板库权限。")
             continue
         product_id = repository["product_id"]
@@ -340,7 +350,7 @@ def readable_repository_q(request, slug, *, keys=CASE_VIEW, template_keys=TEMPLA
     repositories = list(
         TestCaseRepository.objects.filter(workspace__slug=slug).values("id", "is_template", "product_id", "project_id")
     )
-    can_template = template_keys is not None and has_workspace_permission(user, slug, *template_keys)
+    can_template = _has_template_permission(user, slug, template_keys)
     product_ok = {}
     project_keys = None
     for repository in repositories:

@@ -2,7 +2,13 @@ from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import (
+    PermissionKey,
+    allow_fine_permission,
+    allow_workspace_member,
+    has_any_project_permission_in_workspace,
+    has_workspace_permission,
+)
 from plane.app.serializers.requirement_library import RequirementLibrarySerializer
 from plane.app.views.base import BaseViewSet
 from plane.db.models import RequirementLibrary, Workspace
@@ -12,6 +18,13 @@ LIBRARY_READ_KEYS = (
     PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_VIEW,
     PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE,
 )
+
+
+def can_read_requirement_libraries(user, slug) -> bool:
+    """能进需求标准库（view/manage）或在任意产品/项目持有「需求 · 新建」时可读标准库（用于导入标准需求）。"""
+    return has_workspace_permission(user, slug, *LIBRARY_READ_KEYS) or has_any_project_permission_in_workspace(
+        user, slug, PermissionKey.PROJECT_REQUIREMENT_CREATE
+    )
 
 
 class RequirementLibraryViewSet(BaseViewSet):
@@ -66,13 +79,17 @@ class RequirementLibraryViewSet(BaseViewSet):
     def _get_library(self, pk):
         return self.get_queryset().filter(pk=pk).first()
 
-    @allow_fine_permission(*LIBRARY_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def list(self, request, slug):
+        if not can_read_requirement_libraries(request.user, slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
         serializer = self.get_serializer(self.get_queryset(), many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*LIBRARY_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def retrieve(self, request, slug, pk):
+        if not can_read_requirement_libraries(request.user, slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
         library = self._get_library(pk)
         if library is None:
             return Response(

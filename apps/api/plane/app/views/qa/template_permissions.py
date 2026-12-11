@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from plane.app.permissions import (
     PermissionKey,
+    has_any_project_permission_in_workspace,
     has_workspace_permission,
     is_workspace_member,
 )
@@ -25,6 +26,13 @@ CASE_TEMPLATE_READ_KEYS = (
 )
 
 FORBIDDEN_MESSAGE = "您没有所需的用例模板库权限。"
+
+
+def can_read_case_templates(user, slug) -> bool:
+    """能进用例模板库（view/manage）或在任意产品/项目持有「用例 · 新建」时可读模板库（用于从模板库导入用例）。"""
+    return has_workspace_permission(user, slug, *CASE_TEMPLATE_READ_KEYS) or has_any_project_permission_in_workspace(
+        user, slug, PermissionKey.PROJECT_TEST_CASE_CREATE
+    )
 
 #: 找目标用例库的取值顺序。target_module_id 排在 module_id 前面：模块复制的写入方
 #: 是目标库，不是源模块所在的库。

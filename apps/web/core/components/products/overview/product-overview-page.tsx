@@ -4,7 +4,6 @@ import { useTranslation } from "@plane/i18n";
 import { PRODUCT_REQUIREMENT_CREATE_PERMISSION_KEY } from "@plane/constants";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
-import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { useProductOverview } from "@/hooks/store/use-product-overview";
 import { useProductProjects } from "@/hooks/store/use-product-projects";
 import { useProductReleases } from "@/hooks/store/use-product-releases";
@@ -37,7 +36,6 @@ export const ProductOverviewPage = observer(function ProductOverviewPage() {
   const product = products.find((item) => item.id === id);
   // 产品集沿用这个页面：编辑走产品集弹窗，右栏换成产品集信息，没有发布卡
   const productSet = product?.is_set ? sets.productSets.find((item) => item.id === id) : undefined;
-  const { canViewLibraries } = useTemplatePermissions(slug || undefined);
 
   const scope = { workspaceSlug: slug || undefined, productId: id || undefined };
   const { overview, isLoading } = useProductOverview(scope);
@@ -75,7 +73,7 @@ export const ProductOverviewPage = observer(function ProductOverviewPage() {
                 isLoading={isLoading}
                 requirementsPath={pathOf("requirements")}
                 canCreate={canCreateRequirement}
-                canImport={canViewLibraries}
+                canImport={canCreateRequirement}
               />
               <ProductOverviewProjectsCard
                 workspaceSlug={slug}

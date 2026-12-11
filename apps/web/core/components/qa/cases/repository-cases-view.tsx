@@ -225,7 +225,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     lockedRootCategoryName ?? (repositoryTemplate?.case_modules.length ? repositoryTemplate.name : undefined);
   // 模板模式走工作区级模板权限（与后端 workspace.case_template.* 口径一致）；
   // 产品模式走产品关联项目并集权限（project.test_case.* / project.test_case_module.manage），引用库只读
-  const { canViewCaseTemplates, canManageCaseTemplates, canImportExportCaseTemplates } =
+  const { canManageCaseTemplates, canImportExportCaseTemplates } =
     useTemplatePermissions(workspaceSlugString);
   const { fetched: productPermsFetched, hasPermission: hasProductPermission } = useProductPermissions(
     isTemplateMode ? undefined : workspaceSlugString,
@@ -1066,11 +1066,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           <button
             type="button"
             onClick={() => {
-              // 从模板导入还要能读模板库（后端 workspace.case_template.view）
-              if (!repositoryId || !canCreateCase || !canViewCaseTemplates) return;
+              if (!repositoryId || !canCreateCase) return;
               setIsTemplateImportOpen(true);
             }}
-            disabled={!repositoryId || !canCreateCase || !canViewCaseTemplates}
+            disabled={!repositoryId || !canCreateCase}
             className="flex items-center justify-center gap-1.5 rounded-l border border-r-0 border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
             导入

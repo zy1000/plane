@@ -24,7 +24,7 @@ from plane.app.serializers.requirement_module import (
     RequirementModuleWriteSerializer,
 )
 from plane.app.views.base import BaseAPIView
-from plane.app.views.requirement.library import LIBRARY_READ_KEYS
+from plane.app.views.requirement.library import can_read_requirement_libraries
 from plane.app.views.requirement.library_item import get_scoped_library
 from plane.app.permissions.keys import PermissionKey
 from plane.app.views.requirement.mixins import (
@@ -93,14 +93,16 @@ class _RequirementModuleScopeMixin:
                     {"error": self.NOT_FOUND_LIBRARY},
                     status=status.HTTP_404_NOT_FOUND,
                 )
-            library_keys = (
-                (PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE,)
+            allowed = (
+                has_workspace_permission(
+                    self.request.user,
+                    self.workspace_slug,
+                    PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE,
+                )
                 if require_write
-                else LIBRARY_READ_KEYS
+                else can_read_requirement_libraries(self.request.user, self.workspace_slug)
             )
-            if not has_workspace_permission(
-                self.request.user, self.workspace_slug, *library_keys
-            ):
+            if not allowed:
                 return None, None, Response(
                     {"error": self.FORBIDDEN},
                     status=status.HTTP_403_FORBIDDEN,

@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from plane.app.permissions import (
     PermissionKey,
     allow_fine_permission,
+    allow_workspace_member,
     has_workspace_permission,
 )
 from plane.app.serializers.requirement_library import RequirementLibrarySerializer
@@ -24,7 +25,7 @@ from plane.app.views.requirement.mixins import (
     RowLayer,
     get_scoped_product,
 )
-from plane.app.views.requirement.library import LIBRARY_READ_KEYS
+from plane.app.views.requirement.library import can_read_requirement_libraries
 from plane.app.views.requirement.row_base import BaseRequirementRowViewSet
 from plane.db.models import Requirement, RequirementLibrary
 from plane.utils.requirement import (
@@ -52,8 +53,10 @@ class RequirementLibraryConfigurationAPIView(BaseAPIView):
     没有 PUT —— 字段属于库所选的需求类型，改字段要去需求类型的配置接口。
     """
 
-    @allow_fine_permission(*LIBRARY_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def get(self, request, slug, library_id):
+        if not can_read_requirement_libraries(request.user, slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
         library = get_scoped_library(slug=slug, library_id=library_id)
         if library is None:
             return Response(
@@ -110,12 +113,16 @@ class RequirementLibraryItemViewSet(BaseRequirementRowViewSet):
 
     # 读路径不过 can_write（require_write=False），单独挂装饰器；
     # Excel 三个端点另挂「导入/导出标准库条目」。
-    @allow_fine_permission(*LIBRARY_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def list(self, request, *args, **kwargs):
+        if not can_read_requirement_libraries(request.user, self.workspace_slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
         return super().list(request, *args, **kwargs)
 
-    @allow_fine_permission(*LIBRARY_READ_KEYS, level="WORKSPACE")
+    @allow_workspace_member
     def batch_download_attachments(self, request, *args, **kwargs):
+        if not can_read_requirement_libraries(request.user, self.workspace_slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
         return super().batch_download_attachments(request, *args, **kwargs)
 
     @allow_fine_permission(PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE, level="WORKSPACE")

@@ -25,7 +25,6 @@ import {
 import { RequirementCreateModal } from "@/components/requirements/requirement-create-modal";
 import { RequirementGrid, type TRequirementGridHandle } from "@/components/requirements/requirement-grid";
 import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
-import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { useProductRequirements } from "@/hooks/store/use-product-requirements";
 import { useProductTemplate } from "@/hooks/store/use-product-template";
 import { useRequirementModules } from "@/hooks/store/use-requirement-modules";
@@ -78,8 +77,6 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
   const navigate = useNavigate();
   // 负责人 / 审批人候选：工作区活跃成员（产品没有成员表了，资格由后端校验）
   const { members: memberOptions } = useProductMemberCandidates(workspaceSlug, productId ? { id: productId } : null);
-  // 「从标准库导入」读的是工作区级标准库，要单独的模板权限
-  const { canViewLibraries } = useTemplatePermissions(workspaceSlug);
   const [dataToolbarHost, setDataToolbarHost] = useState<HTMLDivElement | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   /** 鼠标移到「导入」上就开始预热条目，点开时基本无等待 */
@@ -221,14 +218,14 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
   useEffect(() => {
     if (!requestedAction || !hasConfiguration) return;
     if (canCreate && requestedAction === "create") setIsCreateOpen(true);
-    if (canCreate && canViewLibraries && requestedAction === "import") {
+    if (canCreate && requestedAction === "import") {
       setShouldPrefetchImport(true);
       setIsImportOpen(true);
     }
     const next = new URLSearchParams(searchParams);
     next.delete("action");
     setSearchParams(next, { replace: true });
-  }, [requestedAction, hasConfiguration, canCreate, canViewLibraries, searchParams, setSearchParams]);
+  }, [requestedAction, hasConfiguration, canCreate, searchParams, setSearchParams]);
 
   const { setModuleId } = store;
   useEffect(() => {
@@ -504,7 +501,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                 <RequirementCreateActions
                   canCreate={canCreate}
                   canExport={canExport}
-                  canImportFromLibrary={canViewLibraries}
+                  canImportFromLibrary={canCreate}
                   onImportPrefetch={() => setShouldPrefetchImport(true)}
                   onImport={() => setIsImportOpen(true)}
                   onManualEntry={() =>
@@ -588,7 +585,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   customButton={
                     canCreate ? (
                       <RequirementCreateActions
-                        canImportFromLibrary={canViewLibraries}
+                        canImportFromLibrary={canCreate}
                         onImportPrefetch={() => setShouldPrefetchImport(true)}
                         onImport={() => setIsImportOpen(true)}
                         onManualEntry={() => setIsCreateOpen(true)}
