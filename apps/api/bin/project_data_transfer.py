@@ -838,6 +838,7 @@ class Importer:
         with_comments=False,
         add_members=False,
         case_root_module=None,
+        email_map=None,
     ):
         self.manifest = manifest
         self.data = data
@@ -854,6 +855,7 @@ class Importer:
         self.user_map = {}
         self.unmatched_users = []
         self.email_domains = email_domains or {}
+        self.email_map = email_map or {}
         # 源字段名 -> 本环境字段名（--field-map）；(源字段名, 源选项) -> 本环境选项（--value-map）
         self.field_names = field_names or {}
         self.value_map = value_map or {}
@@ -1049,14 +1051,15 @@ class Importer:
         from plane.db.models import User
 
         users = self.data.get("users", [])
-        # 每个人按顺序试：原邮箱 → 换成本环境域名后的邮箱
+        # 每个人按顺序试：显式映射邮箱（--email-map） → 原邮箱 → 换成本环境域名后的邮箱
         candidates = {}
         for row in users:
             email = (row.get("email") or "").strip().lower()
+            mapped = self.email_map.get(email)
             local, _, domain = email.rpartition("@")
             alias = self.email_domains.get(domain)
             candidates[row["id"]] = [
-                item for item in (email, f"{local}@{alias}" if local and alias else "") if item
+                item for item in (mapped, email, f"{local}@{alias}" if local and alias else "") if item
             ]
         wanted = {email for emails in candidates.values() for email in emails}
         targets = {
@@ -1066,14 +1069,15 @@ class Importer:
             .values_list("email_lower", "id", "display_name")
         }
         for row in users:
+            email = (row.get("email") or "").strip().lower()
             emails = candidates[row["id"]]
-            hit = next((email for email in emails if email in targets), None)
+            hit = next((item for item in emails if item in targets), None)
             if hit is None:
                 self.unmatched_users.append(row)
                 continue
             target_id, target_name = targets[hit]
             self.user_map[row["id"]] = self.idmap[row["id"]] = target_id
-            if hit != emails[0]:
+            if hit != email:
                 self.users_by_domain.append((row, hit, target_name))
 
         # 项目、工作区 id 也会出现在内容里（如描述里的链接），一并改写
@@ -3235,6 +3239,7 @@ def cmd_import(args):
         args.with_comments,
         args.add_members,
         args.case_root_module,
+        args.email_map,
     )
     has_work = False
     try:
@@ -3305,6 +3310,13 @@ def main():
         help="两边邮箱只差域名时用，如 security.kaifa.cn=kaifa.cn；可写多次",
     )
     load.add_argument(
+        "--email-map",
+        action="append",
+        default=[],
+        metavar="源邮箱=本环境邮箱",
+        help="个别人员的邮箱在两边不同时显式对应，如 a@security.kaifa.cn=a1@kaifa.cn；可写多次",
+    )
+    load.add_argument(
         "--field-map",
         action="append",
         default=[],
@@ -3370,6 +3382,13 @@ def main():
                 parser.error(f"--email-domain 要写成 源域名=本环境域名，收到的是：{item}")
             domains[source] = target
         args.email_domain = domains
+        email_map = {}
+        for item in args.email_map:
+            source, _, target = (part.strip().lower() for part in item.partition("="))
+            if not source or not target:
+                parser.error(f"--email-map 要写成 源邮箱=本环境邮箱，收到的是：{item}")
+            email_map[source] = target
+        args.email_map = email_map
         fields = {}
         for item in args.field_map:
             source, _, target = (part.strip() for part in item.partition("="))
