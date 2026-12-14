@@ -202,41 +202,142 @@ export const getEditorRefHelpers = (args: TArgs): EditorRefApi => {
       return item.isActive(props);
     },
     listenToRealTimeUpdate: () => provider && { on: provider.on.bind(provider), off: provider.off.bind(provider) },
-    onDocumentInfoChange: (callback) => {
-      const handleDocumentInfoChange = () => {
-        if (!editor?.storage) return;
-        callback({
-          characters: editor.storage.characterCount?.characters?.() ?? 0,
-          paragraphs: getParagraphCount(editor?.state),
-          words: editor.storage.characterCount?.words?.() ?? 0,
-        });
+    insertAttachment: () => {
+      editor?.commands.insertFileAttachment?.();
+    },
+    insertUploadedAttachmentCard: (attrs) => {
+      editor?.commands.insertUploadedAttachmentCard?.(attrs);
+    },
+    notifyAttachmentsChanged: () => {
+      const tick = Date.now();
+      provider?.awareness?.setLocalStateField("attachmentsSyncTick", tick);
+      provider?.sendStateless("attachments_update");
+    },
+    onRemoteAttachmentsChange: (callback) => {
+      if (!provider) return () => {};
+      const awareness = provider.awareness;
+      const localClientId = awareness?.clientID;
+      const seenTicks = new Map<number, number>();
+      awareness?.getStates().forEach((val: any, clientId: number) => {
+        if (clientId !== localClientId && typeof val?.attachmentsSyncTick === "number") {
+          seenTicks.set(clientId, val.attachmentsSyncTick);
+        }
+      });
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const triggerRefresh = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          callback();
+        }, 120);
       };
 
-      // Subscribe to update event emitted from character count extension
-      editor?.on("update", handleDocumentInfoChange);
-      // Return a function to unsubscribe to the continuous transactions of
-      // the editor on unmounting the component that has subscribed to this
-      // method
+      const handleAwarenessChange = () => {
+        if (!awareness) return;
+        let hasRemoteUpdate = false;
+        awareness.getStates().forEach((val: any, clientId: number) => {
+          if (clientId === localClientId) return;
+          const tick = val?.attachmentsSyncTick;
+          if (typeof tick === "number") {
+            const prev = seenTicks.get(clientId) ?? 0;
+            if (tick > prev) {
+              seenTicks.set(clientId, tick);
+              hasRemoteUpdate = true;
+            }
+          }
+        });
+        if (hasRemoteUpdate) {
+          triggerRefresh();
+        }
+      };
+
+      const handleStateless = (event: { payload: string }) => {
+        if (event?.payload === "attachments_updated") {
+          triggerRefresh();
+        }
+      };
+
+      awareness?.on("change", handleAwarenessChange);
+      provider.on("stateless", handleStateless);
+
       return () => {
-        editor?.off("update", handleDocumentInfoChange);
+        if (timer) clearTimeout(timer);
+        awareness?.off("change", handleAwarenessChange);
+        provider.off("stateless", handleStateless);
+      };
+    },
+    refreshAttachmentNodes: () => {
+      if (!editor || editor.isDestroyed || !editor.view) return;
+      editor.view.dispatch(editor.state.tr.setMeta("attachmentsRefresh", Date.now()));
+    },
+    onCollaboratorsChange: (callback) => {
+      const awareness = provider?.awareness;
+      if (!awareness) {
+        callback([]);
+        return () => {};
+      }
+      const emitUsers = () => {
+        const states = awareness.getStates();
+        const dedup = new Map<string, { clientId: number; id: string; name: string; color: string }>();
+        states.forEach((val: any, clientId: number) => {
+          const u = val?.user;
+          if (!u) return;
+          const uid = String(u.id || clientId);
+          if (!dedup.has(uid)) {
+            dedup.set(uid, {
+              clientId,
+              id: uid,
+              name: String(u.name || "协作成员"),
+              color: String(u.color || "#2563EB"),
+            });
+          }
+        });
+        callback(Array.from(dedup.values()));
+      };
+      emitUsers();
+      awareness.on("change", emitUsers);
+      return () => {
+        awareness.off("change", emitUsers);
+      };
+    },
+    onDocumentInfoChange: (callback) => {
+      let lastCharacters = -1;
+      let lastParagraphs = -1;
+      let lastWords = -1;
+      const handleDocumentInfoChange = () => {
+        if (!editor?.storage) return;
+        const characters = editor.storage.characterCount?.characters?.() ?? 0;
+        const paragraphs = getParagraphCount(editor?.state);
+        const words = editor.storage.characterCount?.words?.() ?? 0;
+        if (characters !== lastCharacters || paragraphs !== lastParagraphs || words !== lastWords) {
+          lastCharacters = characters;
+          lastParagraphs = paragraphs;
+          lastWords = words;
+          callback({ characters, paragraphs, words });
+        }
+      };
+
+      handleDocumentInfoChange();
+      editor?.on("transaction", handleDocumentInfoChange);
+      return () => {
+        editor?.off("transaction", handleDocumentInfoChange);
       };
     },
     onHeadingChange: (callback) => {
+      let lastHeadingsRef: unknown = undefined;
       const handleHeadingChange = () => {
         if (!editor) return;
-        const headings = editor.storage.headingsList?.headings;
-        if (headings) {
+        const headings = editor.storage[CORE_EXTENSIONS.HEADINGS_LIST]?.headings ?? [];
+        if (headings !== lastHeadingsRef) {
+          lastHeadingsRef = headings;
           callback(headings);
         }
       };
 
-      // Subscribe to update event emitted from headers extension
-      editor?.on("update", handleHeadingChange);
-      // Return a function to unsubscribe to the continuous transactions of
-      // the editor on unmounting the component that has subscribed to this
-      // method
+      handleHeadingChange();
+      editor?.on("transaction", handleHeadingChange);
       return () => {
-        editor?.off("update", handleHeadingChange);
+        editor?.off("transaction", handleHeadingChange);
       };
     },
     onStateChange: (callback) => {

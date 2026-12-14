@@ -76,9 +76,10 @@ export const shouldFilterPage = (page: TPage, filters: TPageFilterProps | undefi
       fallsInFilters = fallsInFilters && filters.created_by.includes(`${page.owned_by}`);
     if (filterKey === "created_at" && filters?.created_at && filters.created_at.length > 0) {
       const createdDate = getDate(page.created_at);
-      filters?.created_at.forEach((dateFilter) => {
-        fallsInFilters = fallsInFilters && !!createdDate && satisfiesDateFilter(createdDate, dateFilter);
-      });
+      fallsInFilters =
+        fallsInFilters &&
+        !!createdDate &&
+        filters.created_at.some((dateFilter) => satisfiesDateFilter(createdDate, dateFilter));
     }
   });
   if (filters?.favorites && !page.is_favorite) fallsInFilters = false;
@@ -87,12 +88,12 @@ export const shouldFilterPage = (page: TPage, filters: TPageFilterProps | undefi
 };
 
 /**
- * @description returns the name of the project after checking for untitled page
+ * @description returns the name of the page after checking for untitled page
  * @param {string | undefined} name
  * @returns {string}
  */
 export const getPageName = (name: string | undefined) => {
   if (name === undefined) return "";
-  if (!name || name.trim() === "") return "Untitled";
+  if (!name || name.trim() === "") return "无标题文档";
   return name;
 };

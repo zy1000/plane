@@ -22,7 +22,7 @@ export const CustomPlaceholderExtension = (args: TArgs) => {
     placeholder: ({ editor, node }) => {
       if (!editor.isEditable) return "";
 
-      if (node.type.name === CORE_EXTENSIONS.HEADING) return `Heading ${node.attrs.level}`;
+      if (node.type.name === CORE_EXTENSIONS.HEADING) return `${node.attrs.level} 级标题`;
 
       const isUploadInProgress = editor.storage.utility?.uploadInProgress;
 
@@ -48,7 +48,7 @@ export const CustomPlaceholderExtension = (args: TArgs) => {
         else return placeholder(editor.isFocused, editor.getHTML());
       }
 
-      return "Press '/' for commands...";
+      return "输入 '/' 插入内容块，或直接开始编写...";
     },
     includeChildren: true,
   });

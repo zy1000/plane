@@ -27,8 +27,10 @@ type Props = {
   disabledExtensions: IEditorProps["disabledExtensions"];
   displayConfig: TDisplayConfig;
   documentLoaderClassName?: string;
+  editable?: boolean;
   editor: Editor;
   titleEditor?: Editor;
+  titleFooter?: React.ReactNode;
   editorContainerClassName: string;
   extendedDocumentEditorProps?: ICollaborativeDocumentEditorPropsExtended;
   extendedEditorProps: IEditorPropsExtended;
@@ -47,6 +49,7 @@ export function PageRenderer(props: Props) {
     disabledExtensions,
     displayConfig,
     documentLoaderClassName,
+    editable,
     editor,
     editorContainerClassName,
     extendedEditorProps,
@@ -56,6 +59,7 @@ export function PageRenderer(props: Props) {
     isTouchDevice,
     tabIndex,
     titleEditor,
+    titleFooter,
     provider,
     state,
   } = props;
@@ -70,21 +74,22 @@ export function PageRenderer(props: Props) {
       ) : (
         <>
           {titleEditor && (
-            <div className="relative w-full py-3">
+            <div className="relative w-full">
               <EditorContainer
                 editor={titleEditor}
                 id={id + "-title"}
                 isTouchDevice={isTouchDevice}
-                editorContainerClassName="page-title-editor bg-transparent py-3 border-none"
+                editorContainerClassName="page-title-editor bg-transparent py-1 border-none"
                 displayConfig={displayConfig}
               >
                 <EditorContentWrapper
                   editor={titleEditor}
                   id={id + "-title"}
                   tabIndex={tabIndex}
-                  className="no-scrollbar placeholder-placeholder w-full resize-none rounded-none border-none bg-transparent p-0 text-[2rem] leading-[2.375rem] font-bold tracking-[-2%] outline-none"
+                  className="no-scrollbar placeholder-placeholder w-full resize-none rounded-none border-none bg-transparent p-0 text-[2.125rem] leading-[1.32] font-bold tracking-[-0.015em] outline-none"
                 />
               </EditorContainer>
+              {titleFooter}
             </div>
           )}
           <EditorContainer
@@ -97,7 +102,7 @@ export function PageRenderer(props: Props) {
             state={state}
           >
             <EditorContentWrapper editor={editor} id={id} tabIndex={tabIndex} />
-            {editor.isEditable && !isTouchDevice && (
+            {(editable ?? editor.isEditable) && !isTouchDevice && (
               <div>
                 {bubbleMenuEnabled && (
                   <EditorBubbleMenu

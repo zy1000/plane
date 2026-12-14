@@ -220,7 +220,7 @@ _PROJECT = [
     (
         "协作",
         [
-            ("project.page", "页面", _actions("view", "create", "edit", "delete")),
+            ("project.page", "文档", _actions("view", "create", "edit", "delete")),
             ("project.view", "视图", _actions(("manage", "管理公共视图"))),
             ("project.filestore", "文件库", _actions("view", "edit", "delete")),
         ],

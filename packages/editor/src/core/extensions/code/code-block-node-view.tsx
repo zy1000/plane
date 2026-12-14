@@ -5,67 +5,114 @@
  */
 
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Editor } from "@tiptap/core";
 import { NodeViewWrapper, NodeViewContent } from "@tiptap/react";
-import ts from "highlight.js/lib/languages/typescript";
-import { common, createLowlight } from "lowlight";
-import { CheckIcon } from "lucide-react";
-import { useState } from "react";
-import { CopyIcon } from "@plane/propel/icons";
-// ui
-import { Tooltip } from "@plane/propel/tooltip";
-// plane utils
-import { cn } from "@plane/utils";
-// types
+import { useEffect, useState } from "react";
+import { cn, copyTextToClipboard } from "@plane/utils";
 import type { TCodeBlockAttributes } from "./types";
 import { ECodeBlockAttributeNames } from "./types";
 
-// we just have ts support for now
-const lowlight = createLowlight(common);
-lowlight.register("ts", ts);
+const CODE_LANGUAGES = [
+  { value: "plaintext", label: "纯文本" },
+  { value: "c", label: "C" },
+  { value: "cpp", label: "C++" },
+  { value: "python", label: "Python" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "java", label: "Java" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "sql", label: "SQL" },
+  { value: "bash", label: "Shell / Bash" },
+  { value: "json", label: "JSON" },
+  { value: "yaml", label: "YAML" },
+  { value: "html", label: "HTML" },
+  { value: "css", label: "CSS" },
+  { value: "markdown", label: "Markdown" },
+];
 
 type Props = {
   node: ProseMirrorNode;
+  updateAttributes?: (attrs: Record<string, any>) => void;
+  editor?: Editor;
 };
 
-export function CodeBlockComponent({ node }: Props) {
+export function CodeBlockComponent({ node, updateAttributes, editor }: Props) {
   const [copied, setCopied] = useState(false);
-  // derived values
-  const attrs = node.attrs as TCodeBlockAttributes;
+  const [, setEditableTick] = useState(0);
+  const attrs = node.attrs as TCodeBlockAttributes & { language?: string };
+  const currentLang = attrs.language || "plaintext";
+  const isEditable = editor?.isEditable ?? true;
+
+  useEffect(() => {
+    if (!editor) return;
+    const onTr = ({ transaction }: { transaction: any }) => {
+      if (transaction?.getMeta?.("editableChange") !== undefined) {
+        setEditableTick((n) => n + 1);
+      }
+    };
+    editor.on("transaction", onTr);
+    return () => {
+      editor.off("transaction", onTr);
+    };
+  }, [editor]);
 
   const copyToClipboard = async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
+    e.preventDefault();
+    e.stopPropagation();
     try {
-      await navigator.clipboard.writeText(node.textContent);
+      await copyTextToClipboard(node.textContent);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1000);
+      setTimeout(() => setCopied(false), 1200);
     } catch {
       setCopied(false);
     }
-    e.preventDefault();
-    e.stopPropagation();
   };
 
   return (
-    <NodeViewWrapper key={attrs[ECodeBlockAttributeNames.ID]} className="code-block group/code relative">
-      <Tooltip tooltipContent="Copy code">
+    <NodeViewWrapper
+      key={attrs[ECodeBlockAttributeNames.ID]}
+      className="code-block group/code relative my-3 overflow-hidden rounded-lg border border-subtle bg-layer-2"
+    >
+      <div
+        contentEditable={false}
+        className="flex h-8 select-none items-center justify-between border-b border-subtle bg-layer-3/60 px-3"
+      >
+        {isEditable && updateAttributes ? (
+          <select
+            aria-label="代码语言"
+            value={currentLang}
+            onChange={(e) => {
+              if (!editor?.isEditable) return;
+              updateAttributes({ language: e.target.value });
+            }}
+            className="h-6 rounded border border-subtle bg-surface-1 px-1.5 text-12 text-secondary outline-none focus:border-accent-strong"
+          >
+            {CODE_LANGUAGES.map((lang) => (
+              <option key={lang.value} value={lang.value}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-12 font-medium text-tertiary">
+            {CODE_LANGUAGES.find((l) => l.value === currentLang)?.label || currentLang}
+          </span>
+        )}
+
         <button
           type="button"
-          className={cn(
-            "group/button absolute top-2 right-2 z-10 hidden size-8 items-center justify-center rounded-md border border-subtle bg-layer-1 backdrop-blur-sm transition duration-150 ease-in-out group-hover/code:flex",
-            {
-              "bg-success-subtle hover:bg-success-subtle-1 active:bg-success-subtle-1": copied,
-            }
-          )}
           onClick={(e) => void copyToClipboard(e)}
-        >
-          {copied ? (
-            <CheckIcon className="h-3 w-3 text-success-primary" strokeWidth={3} />
-          ) : (
-            <CopyIcon className="h-3 w-3 text-tertiary group-hover/button:text-primary" />
+          className={cn(
+            "text-12 font-medium transition-colors",
+            copied ? "text-success-primary" : "text-accent-primary hover:underline"
           )}
+        >
+          {copied ? "已复制" : "复制代码"}
         </button>
-      </Tooltip>
+      </div>
 
-      <pre className="my-2 rounded-lg bg-layer-3 p-4 text-primary">
+      <pre className="!my-0 !rounded-none bg-surface-2 p-3.5 text-primary">
         <NodeViewContent as="code" className="whitespace-pre-wrap" />
       </pre>
     </NodeViewWrapper>

@@ -51,6 +51,7 @@ function DocumentEditor(props: IDocumentEditorProps) {
       SideMenuExtension({
         aiEnabled: !disabledExtensions?.includes("ai"),
         dragDropEnabled: true,
+        addBlockEnabled: !disabledExtensions?.includes("slash-commands"),
       }),
       HeadingListExtension,
       ...DocumentEditorAdditionalExtensions({
@@ -97,6 +98,7 @@ function DocumentEditor(props: IDocumentEditorProps) {
     <PageRenderer
       bubbleMenuEnabled={bubbleMenuEnabled}
       displayConfig={displayConfig}
+      editable={editable}
       editor={editor}
       editorContainerClassName={cn(editorContainerClassName, "document-editor")}
       extendedEditorProps={extendedEditorProps}

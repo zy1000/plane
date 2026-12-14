@@ -228,13 +228,13 @@ export const EDITOR_FONT_STYLES: {
 
 const EDITOR_PDF_FONT_FAMILY_STYLES: Styles = {
   "*:not(.courier, .courier-bold)": {
-    fontFamily: "Inter",
+    fontFamily: "WQYZenHei",
   },
   ".courier": {
-    fontFamily: "Courier",
+    fontFamily: "WQYZenHei",
   },
   ".courier-bold": {
-    fontFamily: "Courier-Bold",
+    fontFamily: "WQYZenHei",
   },
 };
 

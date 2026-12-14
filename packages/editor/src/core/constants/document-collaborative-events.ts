@@ -89,6 +89,11 @@ export const DocumentCollaborativeEvents = {
     server: "restore",
     payloadType: {} as RestoredPayload,
   },
+  attachments_update: {
+    client: "attachments_updated",
+    server: "attachments_update",
+    payloadType: {} as BaseActionPayload,
+  },
   error: {
     client: "error",
     server: "error",

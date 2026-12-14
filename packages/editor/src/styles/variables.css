@@ -113,10 +113,10 @@
   /* end font sizes and line heights */
 
   /* font styles */
-  --font-style: "Inter Variable", sans-serif;
+  --font-style: "Inter Variable", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 
   &.sans-serif {
-    --font-style: "Inter Variable", sans-serif;
+    --font-style: "Inter Variable", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   &.serif {
     --font-style: serif;
@@ -252,10 +252,39 @@
 }
 
 /* keep a static padding of 96px for wide layouts for container width <912px */
-@container page-toolbar-container (max-width: 912) {
+@container page-toolbar-container (max-width: 912px) {
   .page-toolbar-content.wide-layout {
     padding-left: var(--wide-content-margin) !important;
   }
+}
+
+/* 实时协同多人彩色光标与姓名浮标 */
+.collaboration-cursor__caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid #2563eb;
+  border-right: none;
+  word-break: normal;
+  pointer-events: none;
+}
+
+.collaboration-cursor__label {
+  position: absolute;
+  top: -1.35em;
+  left: -2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 16px;
+  user-select: none;
+  color: #ffffff;
+  padding: 1px 6px;
+  border-radius: 4px 4px 4px 0;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  z-index: 20;
 }
 /* end layout config */
 

@@ -98,14 +98,14 @@ export default {
       cta_primary: "添加工作项",
     },
     pages: {
-      title: "记录一切 — 从笔记到 PRD",
+      title: "沉淀与组织项目文档",
       description:
-        "笔记让您在一个地方捕获和组织信息。编写会议笔记、项目文档和 PRD,嵌入工作项,并使用现成的组件进行结构化。",
-      cta_primary: "创建您的第一个笔记",
+        "按文件夹分类与子文档树管理项目方案、技术规范和会议纪要，支持挂载附件与多人实时协同。",
+      cta_primary: "新建文档",
     },
     archive_pages: {
-      title: "暂无已归档笔记",
-      description: "归档不在您关注范围内的笔记。需要时在此处访问它们。",
+      title: "暂无已归档文档",
+      description: "归档后的文档与文件夹将在此处集中留存。",
     },
     intake_sidebar: {
       title: "记录接收请求",

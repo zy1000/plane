@@ -79,11 +79,11 @@ export class TitleSyncExtension implements Extension {
     context: HocusPocusServerContext;
     instance: Hocuspocus;
   }) {
-    // Create a title update manager for this document
-    const updateManager = new TitleUpdateManager(documentName, context);
-
-    // Store the manager
-    this.titleUpdateManagers.set(documentName, updateManager);
+    // 仅当加载者具备写权限时创建标题回写管理器，避免只读连接复用他人 cookie 写回标题
+    if (!context.isReadOnly) {
+      const updateManager = new TitleUpdateManager(documentName, context);
+      this.titleUpdateManagers.set(documentName, updateManager);
+    }
 
     // Store minimal data needed for the observer (prevents closure memory leak)
     this.titleObserverData.set(documentName, {
@@ -98,6 +98,25 @@ export class TitleSyncExtension implements Extension {
     // Observe the title field
     document.getXmlFragment("title").observeDeep(titleObserver);
     this.titleObservers.set(documentName, titleObserver);
+  }
+
+  /**
+   * Refresh or lazily create TitleUpdateManager after a writable collaborator authenticates and connects
+   */
+  async connected({
+    documentName,
+    context,
+  }: {
+    documentName: string;
+    context: HocusPocusServerContext;
+  }) {
+    if (!context?.cookie || context.isReadOnly) return;
+    const existing = this.titleUpdateManagers.get(documentName);
+    if (existing) {
+      existing.updateContext(context);
+    } else {
+      this.titleUpdateManagers.set(documentName, new TitleUpdateManager(documentName, context));
+    }
   }
 
   /**

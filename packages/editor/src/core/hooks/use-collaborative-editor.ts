@@ -76,6 +76,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
       SideMenuExtension({
         aiEnabled: !disabledExtensions?.includes("ai"),
         dragDropEnabled,
+        addBlockEnabled: dragDropEnabled && !disabledExtensions?.includes("slash-commands"),
       }),
       HeadingListExtension,
       Collaboration.configure({

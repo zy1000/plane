@@ -5,7 +5,7 @@
  */
 
 import type { Editor } from "@tiptap/react";
-import { ALargeSmall, Ban } from "lucide-react";
+import { Ban } from "lucide-react";
 import { useMemo } from "react";
 import type { FC } from "react";
 // plane utils
@@ -36,29 +36,32 @@ export function BubbleMenuColorSelector(props: Props) {
       classNames={{
         buttonContainer: "h-full",
         button:
-          "flex items-center gap-1 h-full whitespace-nowrap px-3 text-13 font-medium text-tertiary hover:bg-layer-1 active:bg-layer-1 rounded-sm transition-colors",
+          "flex items-center justify-center h-full whitespace-nowrap px-2.5 text-13 font-medium text-tertiary hover:bg-layer-1 active:bg-layer-1 rounded-sm transition-colors",
       }}
       menuButton={
-        <>
-          <span>Color</span>
+        <span
+          className="inline-flex h-6 w-6 flex-col items-center justify-center rounded-sm"
+          style={{
+            backgroundColor: activeBackgroundColor ? activeBackgroundColor.backgroundColor : "transparent",
+          }}
+        >
           <span
-            className={cn("grid size-6 flex-shrink-0 place-items-center rounded-sm border-[0.5px] border-strong", {
-              "bg-surface-1": !activeBackgroundColor,
+            className={cn("text-13 leading-none font-semibold", {
+              "text-primary": !activeTextColor,
             })}
             style={{
-              backgroundColor: activeBackgroundColor ? activeBackgroundColor.backgroundColor : "transparent",
+              color: activeTextColor ? activeTextColor.textColor : undefined,
             }}
           >
-            <ALargeSmall
-              className={cn("size-3.5", {
-                "text-primary": !activeTextColor,
-              })}
-              style={{
-                color: activeTextColor ? activeTextColor.textColor : "inherit",
-              }}
-            />
+            A
           </span>
-        </>
+          <span
+            className="mt-0.5 h-[2.5px] w-3.5 rounded-full"
+            style={{
+              backgroundColor: activeTextColor ? activeTextColor.textColor : "#3370FF",
+            }}
+          />
+        </span>
       }
       options={options}
       getFloatingProps={getFloatingProps}
@@ -66,7 +69,7 @@ export function BubbleMenuColorSelector(props: Props) {
     >
       <section className="mt-1 space-y-2 rounded-md border-[0.5px] border-strong bg-surface-1 p-2 shadow-raised-200">
         <div className="space-y-1.5">
-          <p className="text-11 font-semibold text-tertiary">Text colors</p>
+          <p className="text-11 font-semibold text-tertiary">文字颜色</p>
           <div className="flex items-center gap-2">
             {COLORS_LIST.map((color) => (
               <button
@@ -89,7 +92,7 @@ export function BubbleMenuColorSelector(props: Props) {
           </div>
         </div>
         <div className="space-y-1.5">
-          <p className="text-11 font-semibold text-tertiary">Background colors</p>
+          <p className="text-11 font-semibold text-tertiary">背景颜色</p>
           <div className="flex items-center gap-2">
             {COLORS_LIST.map((color) => (
               <button

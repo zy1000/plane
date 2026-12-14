@@ -8,7 +8,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Extensions } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { useEditor } from "@tiptap/react";
-import { useImperativeHandle } from "react";
+import { useEffect, useImperativeHandle } from "react";
 // constants
 import { CORE_EDITOR_META } from "@/constants/meta";
 // extensions
@@ -54,7 +54,9 @@ export const useTitleEditor = (props: TUseTitleEditorProps) => {
 
   const editor = useEditor(
     {
-      onUpdate: ({ editor }) => {
+      onUpdate: ({ editor, transaction }) => {
+        // 仅在本地用户主动编辑标题时通知外层更新属性，远端 y-sync$ 协同同步不重复回推
+        if (transaction?.getMeta("y-sync$")) return;
         updatePageProperties?.(id, "property_updated", { name: editor?.getText() });
       },
       editable,
@@ -64,15 +66,25 @@ export const useTitleEditor = (props: TUseTitleEditorProps) => {
         ...TitleExtensions,
         ...(extensions ?? []),
         Placeholder.configure({
-          placeholder: () => "Untitled",
+          placeholder: () => props.placeholder || "无标题文档",
           includeChildren: true,
           showOnlyWhenEditable: false,
         }),
       ],
-      content: typeof initialValue === "string" && initialValue.trim() !== "" ? initialValue : "<h1></h1>",
+      ...(provider
+        ? {}
+        : {
+            content: typeof initialValue === "string" && initialValue.trim() !== "" ? initialValue : "<h1></h1>",
+          }),
     },
-    [editable, initialValue, docKey]
+    [docKey]
   );
+
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.isEditable !== editable) {
+      editor.setEditable(editable, false);
+    }
+  }, [editor, editable]);
 
   useImperativeHandle(titleRef, () => ({
     ...getEditorRefHelpers({

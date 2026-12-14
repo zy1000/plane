@@ -28,7 +28,8 @@ bulk 绑定接口会通过 :func:`rebind_asset_to_path` 把对象 copy 到正式
 - ``PROJECT_FILESTORE``             → ``Workspace -> Project -> filestore``（固定根目录）
 - ``ISSUE_ATTACHMENT`` / ``ISSUE_DESCRIPTION`` / ``COMMENT_DESCRIPTION``
                                     → ``Workspace -> Project -> 工作项 -> Issue``
-- ``PAGE_DESCRIPTION``              → ``Workspace -> Project -> 页面 -> Page``
+- ``PAGE_DESCRIPTION`` / ``PAGE_ATTACHMENT``
+                                    → ``Workspace -> Project -> 文档 -> Page``
 - ``DRAFT_ISSUE_*``                 → ``Workspace -> Project -> 草稿 -> DraftIssue``
 - ``CASE_ATTACHMENT`` / ``TEST_CASE_COMMENT_DESCRIPTION``
                                     → ``Workspace -> Project -> 测试用例 -> TestCase``
@@ -296,7 +297,7 @@ class _Resolver:
                 return self._temp_node(parent_for_category=proj_node, asset=asset)
             return leaf
 
-        if et == "PAGE_DESCRIPTION":
+        if et in ("PAGE_DESCRIPTION", "PAGE_ATTACHMENT"):
             page = self._get_related(asset, "page")
             if page is None:
                 return self._temp_node(parent_for_category=proj_node, asset=asset)

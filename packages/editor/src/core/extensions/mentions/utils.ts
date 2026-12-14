@@ -60,6 +60,9 @@ export const renderMentionsDropdown =
         cleanup = updateFloatingUIFloaterPosition(props.editor, component.element as HTMLElement).cleanup;
       },
       onKeyDown: ({ event }) => {
+        if (event.isComposing || event.keyCode === 229) {
+          return false;
+        }
         if ([...DROPDOWN_NAVIGATION_KEYS, "Escape"].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();

@@ -7,10 +7,16 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 from plane.app.permissions.base import resolve_project_grant
 from plane.app.permissions.keys import PermissionKey
 from plane.db.models import Page
+from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
 
 class ProjectPagePermission(BasePermission):
-    """项目页面：先要是项目成员，再按动作要一个 project.page.* key；私有页面只有所有者能动。"""
+    """项目文档权限校验：
+    1. 项目必须开启「文档」功能开关（研发模式开关 AND 项目开关）；
+    2. 读请求要求可访问本项目（is_member），写请求要求项目真实成员（is_real_member）——收藏接口除外；
+    3. 必须具备动作对应的 project.page.* 细粒度权限；
+    4. 私有文档/文件夹仅所有者本人可访问与操作。
+    """
 
     def has_permission(self, request, view):
         if request.user.is_anonymous:
@@ -19,37 +25,44 @@ class ProjectPagePermission(BasePermission):
         project_id = view.kwargs.get("project_id")
         page_id = view.kwargs.get("page_id")
 
+        if not is_project_id_page_enabled(slug, project_id):
+            return False
+
         grant = resolve_project_grant(request.user, slug, str(project_id or ""))
         if not grant.is_member:
             return False
+
+        name = view.__class__.__name__
+        if request.method not in SAFE_METHODS and name != "PageFavoriteViewSet":
+            if not grant.is_real_member:
+                return False
+
         if self._required_key(request, view) not in grant.keys:
             return False
 
         if page_id:
-            page = (
-                Page.objects.filter(
-                    id=page_id,
-                    workspace__slug=slug,
-                    projects__id=project_id,
-                    project_pages__deleted_at__isnull=True,
-                )
-                .distinct()
-                .first()
-            )
+            page = get_scoped_page(slug, project_id, page_id)
             if not page:
                 return False
             if page.access == Page.PRIVATE_ACCESS and page.owned_by_id != request.user.id:
                 return False
+            request._target_page = page
         return True
 
     def _required_key(self, request, view) -> str:
         action = getattr(view, "action", None)
         name = view.__class__.__name__
-        if name == "PageVersionEndpoint":
+        if name == "PageFavoriteViewSet":
             return PermissionKey.PROJECT_PAGE_VIEW.value
-        if name == "PageDuplicateEndpoint" or action == "create":
+        if name == "PageVersionEndpoint":
+            if request.method in SAFE_METHODS:
+                return PermissionKey.PROJECT_PAGE_VIEW.value
+            return PermissionKey.PROJECT_PAGE_EDIT.value
+        if name == "PageAttachmentEndpoint":
+            return PermissionKey.PROJECT_PAGE_VIEW.value
+        if name in {"PageDuplicateEndpoint", "PageVersionCopyEndpoint"} or action == "create":
             return PermissionKey.PROJECT_PAGE_CREATE.value
-        if action in {"list", "retrieve", "summary"}:
+        if action in {"list", "retrieve", "summary", "archived", "attachments"}:
             return PermissionKey.PROJECT_PAGE_VIEW.value
         if action == "destroy":
             return PermissionKey.PROJECT_PAGE_DELETE.value

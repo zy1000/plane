@@ -33,7 +33,11 @@ import { env } from "@/env";
  */
 // TODO - Move to hmac
 export const requireSecretKey = (req: Request, res: Response, next: NextFunction): void => {
-  const secretKey = req.headers["live-server-secret-key"];
+  if (!env.LIVE_SERVER_SECRET_KEY) {
+    next();
+    return;
+  }
+  const secretKey = req.headers["live-server-secret-key"] || req.headers["x-live-secret-key"];
 
   if (!secretKey || secretKey !== env.LIVE_SERVER_SECRET_KEY) {
     logger.warn(`

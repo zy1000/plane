@@ -96,8 +96,19 @@ export const useEditor = (props: TEditorHookProps) => {
       onDestroy: () => handleEditorReady?.(false),
       onFocus: onEditorFocus,
     },
-    [editable]
+    // 协同编辑器按 Y.Doc guid 保活避免锁定/解锁断连重建；非协同编辑器（如工作项描述）维持按 editable 重建以刷新权限闭包
+    [provider ? provider.document?.guid : editable]
   );
+
+  // 动态切换只读/可编辑状态，关闭 emitUpdate 防误触发 onChange，并派发 meta 通知 NodeView 同步刷新
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.isEditable !== editable) {
+      editor.setEditable(editable, false);
+      if (editor.view) {
+        editor.view.dispatch(editor.state.tr.setMeta("editableChange", editable));
+      }
+    }
+  }, [editor, editable]);
 
   // Effect for syncing SWR data
   useEffect(() => {

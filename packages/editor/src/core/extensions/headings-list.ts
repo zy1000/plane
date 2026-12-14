@@ -31,35 +31,40 @@ export const HeadingListExtension = Extension.create<unknown, HeadingExtensionSt
   },
 
   addProseMirrorPlugins() {
+    let initialized = false;
+    const collectHeadings = (doc: any): IMarking[] => {
+      const headings: IMarking[] = [];
+      const seqMap: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+
+      doc.descendants((node: any) => {
+        if (node.type.name === "heading") {
+          const level = Number(node.attrs.level) || 1;
+          const text = node.textContent;
+          seqMap[level] = (seqMap[level] || 0) + 1;
+          headings.push({
+            type: "heading",
+            level,
+            text,
+            sequence: seqMap[level],
+          });
+        }
+      });
+      return headings;
+    };
+
     const plugin = new Plugin({
       key: new PluginKey("heading-list"),
-      appendTransaction: (_, __, newState) => {
-        const headings: IMarking[] = [];
-        let h1Sequence = 0;
-        let h2Sequence = 0;
-        let h3Sequence = 0;
-
-        newState.doc.descendants((node) => {
-          if (node.type.name === "heading") {
-            const level = node.attrs.level;
-            const text = node.textContent;
-
-            headings.push({
-              type: "heading",
-              level: level,
-              text: text,
-              sequence: level === 1 ? ++h1Sequence : level === 2 ? ++h2Sequence : ++h3Sequence,
-            });
-          }
-        });
-
-        this.storage.headings = headings;
-
-        this.editor.emit("update", {
-          editor: this.editor,
-          transaction: newState.tr,
-        });
-
+      view: (editorView) => {
+        this.storage.headings = collectHeadings(editorView.state.doc);
+        initialized = true;
+        return {};
+      },
+      appendTransaction: (transactions, _, newState) => {
+        if (initialized && !transactions.some((tr) => tr.docChanged)) {
+          return null;
+        }
+        initialized = true;
+        this.storage.headings = collectHeadings(newState.doc);
         return null;
       },
     });

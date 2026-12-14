@@ -10,7 +10,7 @@ export default {
   administration: "管理",
   sidebar: {
     projects: "项目",
-    pages: "笔记",
+    pages: "文档",
     new_work_item: "新工作项",
     home: "主页",
     your_work: "我的工作",
@@ -429,7 +429,7 @@ export default {
   issues: "工作项",
   cycles: "迭代",
   modules: "模块",
-  pages: "笔记",
+  pages: "文档",
   intake: "收集",
   time_tracking: "时间跟踪",
   work_management: "工作管理",
@@ -438,7 +438,7 @@ export default {
   cycles_description: "为每个项目设置时间框，并根据需要调整迭代。一个迭代可以是两周，下一个迭代是一周。",
   modules_description: "将工作组织为子项目，并指定专门的负责人和受理人。",
   views_description: "保存自定义排序、筛选和显示选项，或与团队共享。",
-  pages_description: "创建和编辑自由格式的内容：笔记、文档，任何内容。",
+  pages_description: "通过目录树沉淀项目方案、技术规范与会议纪要，支持附件挂载与多人实时协同。",
   intake_description: "允许非成员提交 Bug、反馈和建议，且不会干扰您的工作流程。",
   time_tracking_description: "记录在工作项和项目上花费的时间。",
   work_management_description: "轻松管理您的工作和项目。",
@@ -3897,7 +3897,7 @@ export default {
         module_view: "模块",
         release_view: "发布",
         issue_views_view: "视图",
-        page_view: "笔记",
+        page_view: "文档",
         intake_view: "收集",
         is_time_tracking_enabled: "工时",
         is_issue_type_enabled: "工作项类型",
@@ -3954,7 +3954,7 @@ export default {
         module_view: "把工作按子系统分组，各有负责人。",
         release_view: "规划版本发布与随版工作项。",
         issue_views_view: "保存筛选与排序，团队共用。",
-        page_view: "项目内的文档与笔记。",
+        page_view: "项目内的结构化文档库与实时协同文档。",
         intake_view: "非成员提交的反馈先在这里筛一遍。",
         is_time_tracking_enabled: "在工作项上记录耗时。",
         is_issue_type_enabled: "需求、缺陷、任务等按类型区分字段与流程。",
@@ -7616,11 +7616,11 @@ export default {
         toggle_description: "项目成员将能够创建和编辑视图。",
       },
       pages: {
-        title: "页面",
-        short_title: "页面",
-        description: "创建和编辑自由格式的内容：笔记、文档、任何内容。",
-        toggle_title: "启用页面",
-        toggle_description: "项目成员将能够创建和编辑页面。",
+        title: "文档",
+        short_title: "文档",
+        description: "通过目录树组织项目方案、技术规范与会议纪要，支持附件与多人实时协同编辑。",
+        toggle_title: "启用文档",
+        toggle_description: "允许项目成员查看、新建与协同编辑项目文档。",
       },
       intake: {
         title: "接收",
@@ -7948,30 +7948,30 @@ export default {
   project_page: {
     empty_state: {
       general: {
-        title: "写笔记、文档或完整的知识库。让 PMS 的 AI 助手 Galileo 帮助您开始",
+        title: "沉淀与管理项目文档",
         description:
-          "页面是 PMS 中的思维记录空间。记录会议笔记，轻松格式化，嵌入工作项，使用组件库进行布局，并将它们全部保存在项目上下文中。要快速完成任何文档，可以通过快捷键或点击按钮调用 PMS 的 AI Galileo。",
+          "按文件夹分类与子文档层级组织项目技术方案、接口规范和评审纪要，支持挂载附件、版本恢复与多人实时协同编辑。",
         primary_button: {
-          text: "创建您的第一个页面",
+          text: "新建文档",
         },
       },
       private: {
-        title: "尚无私人页面",
-        description: "在这里保存您的私人想法。准备好分享时，团队就在一键之遥。",
+        title: "暂无私有文档",
+        description: "私有文档仅创建人本人可见，确认定稿后可移入公开文档分区共享给项目成员。",
         primary_button: {
-          text: "创建您的第一个页面",
+          text: "新建私有文档",
         },
       },
       public: {
-        title: "尚无公共页面",
-        description: "在这里查看与项目中所有人共享的页面。",
+        title: "暂无公开文档",
+        description: "公开文档对具有查看权限的项目成员可见，支持多人实时协同编写。",
         primary_button: {
-          text: "创建您的第一个页面",
+          text: "新建文档",
         },
       },
       archived: {
-        title: "尚无已归档的页面",
-        description: "归档不在您关注范围内的页面。需要时可以在这里访问它们。",
+        title: "暂无已归档文档",
+        description: "归档后的文档与文件夹集中在此留存，可按需恢复或永久删除。",
       },
     },
   },
@@ -8101,8 +8101,8 @@ export default {
         },
       },
       page: {
-        title: "项目未启用页面功能。",
-        description: "页面是项目的基本构建块。从项目设置启用页面以开始使用它们。",
+        title: "项目未启用文档功能",
+        description: "从项目设置中启用文档功能后，即可使用项目文档目录树与实时协同编辑。",
         primary_button: {
           text: "管理功能",
         },

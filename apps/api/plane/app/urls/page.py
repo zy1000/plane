@@ -4,13 +4,13 @@
 
 from django.urls import path
 
-
 from plane.app.views import (
-    PageViewSet,
+    PageDuplicateEndpoint,
     PageFavoriteViewSet,
     PagesDescriptionViewSet,
+    PageVersionCopyEndpoint,
     PageVersionEndpoint,
-    PageDuplicateEndpoint,
+    PageViewSet,
 )
 
 urlpatterns = [
@@ -25,9 +25,29 @@ urlpatterns = [
         name="project-pages",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/archived/",
+        PageViewSet.as_view({"get": "archived"}),
+        name="project-pages-archived",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/",
         PageViewSet.as_view({"get": "retrieve", "patch": "partial_update", "delete": "destroy"}),
-        name="project-pages",
+        name="project-page-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/move/",
+        PageViewSet.as_view({"post": "move"}),
+        name="project-page-move",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/attachments/",
+        PageViewSet.as_view({"get": "attachments"}),
+        name="project-page-attachments",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/mentions/",
+        PageViewSet.as_view({"get": "mentions"}),
+        name="project-page-mentions",
     ),
     # favorite pages
     path(
@@ -66,7 +86,17 @@ urlpatterns = [
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/versions/<uuid:pk>/",
         PageVersionEndpoint.as_view(),
-        name="page-versions",
+        name="page-version-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/versions/<uuid:pk>/restore/",
+        PageVersionEndpoint.as_view(),
+        name="page-version-restore",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/versions/<uuid:pk>/copy/",
+        PageVersionCopyEndpoint.as_view(),
+        name="page-version-copy",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/duplicate/",

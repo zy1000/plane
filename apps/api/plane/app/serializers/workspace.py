@@ -858,6 +858,19 @@ class WorkspaceRecentVisitSerializer(BaseSerializer):
                     entity = entity_model.objects.select_related("type", "project").get(
                         pk=entity_identifier
                     )
+                elif entity_model is Page:
+                    entity = (
+                        Page.objects.prefetch_related("projects")
+                        .defer(
+                            "description_binary",
+                            "description_json",
+                            "description_html",
+                            "description_stripped",
+                        )
+                        .get(pk=entity_identifier, workspace_id=obj.workspace_id)
+                    )
+                    if entity.access == Page.PRIVATE_ACCESS and entity.owned_by_id != obj.user_id:
+                        return None
                 else:
                     entity = entity_model.objects.get(pk=entity_identifier)
 

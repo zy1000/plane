@@ -47,6 +47,8 @@ export enum CORE_EXTENSIONS {
   UNDERLINE = "underline",
   UTILITY = "utility",
   WORK_ITEM_EMBED = "issue-embed-component",
+  FILE_ATTACHMENT = "fileAttachmentComponent",
+  COLLABORATION_CURSOR = "collaborationCursor",
   EMOJI = "emoji",
   UNIQUE_ID = "uniqueID",
 }
@@ -72,6 +74,7 @@ export const BLOCK_NODE_TYPES = [
   // Media and embed nodes
   CORE_EXTENSIONS.IMAGE,
   CORE_EXTENSIONS.CUSTOM_IMAGE,
+  CORE_EXTENSIONS.FILE_ATTACHMENT,
   CORE_EXTENSIONS.CALLOUT,
   CORE_EXTENSIONS.WORK_ITEM_EMBED,
 ];

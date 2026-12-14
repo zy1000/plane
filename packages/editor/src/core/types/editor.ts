@@ -33,6 +33,7 @@ import type {
   TRealtimeConfig,
   TServerHandler,
   TUserDetails,
+  TCollaboratorUser,
   TExtendedEditorRefApi,
   EventToPayloadMap,
 } from "@/types";
@@ -133,6 +134,17 @@ export type CoreEditorRefApi = {
   isEditorReadyToDiscard: () => boolean;
   isMenuItemActive: <T extends TEditorCommands>(props: TCommandWithPropsWithItemKey<T>) => boolean;
   listenToRealTimeUpdate: () => TDocumentEventEmitter | undefined;
+  onCollaboratorsChange?: (callback: (users: TCollaboratorUser[]) => void) => () => void;
+  insertAttachment?: () => void;
+  insertUploadedAttachmentCard?: (attrs: {
+    assetId: string;
+    name: string;
+    size: number;
+    mimeType: string;
+  }) => void;
+  notifyAttachmentsChanged?: () => void;
+  onRemoteAttachmentsChange?: (callback: () => void) => () => void;
+  refreshAttachmentNodes?: () => void;
   onDocumentInfoChange: (callback: (documentInfo: TDocumentInfo) => void) => () => void;
   onHeadingChange: (callback: (headings: IMarking[]) => void) => () => void;
   onStateChange: (callback: () => void) => () => void;
@@ -207,6 +219,7 @@ export type ICollaborativeDocumentEditorProps = Omit<IEditorProps, "initialValue
   ) => void;
   pageRestorationInProgress?: boolean;
   titleRef?: React.MutableRefObject<EditorTitleRefApi | null>;
+  titleFooter?: React.ReactNode;
   isFetchingFallbackBinary?: boolean;
 };
 

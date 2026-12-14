@@ -7,7 +7,7 @@
 import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 // constants
-import { ACCEPTED_ATTACHMENT_MIME_TYPES, ACCEPTED_IMAGE_MIME_TYPES } from "@/constants/config";
+import { ACCEPTED_IMAGE_MIME_TYPES } from "@/constants/config";
 // types
 import type { TEditorCommands, TExtensions } from "@/types";
 
@@ -46,9 +46,10 @@ export const DropHandlerPlugin = (props: Props): Plugin => {
           if (hasNonImageContent(event.clipboardData.getData("text/html"))) return false;
           event.preventDefault();
           const files = Array.from(event.clipboardData.files);
-          const acceptedFiles = files.filter(
-            (f) => ACCEPTED_IMAGE_MIME_TYPES.includes(f.type) || ACCEPTED_ATTACHMENT_MIME_TYPES.includes(f.type)
-          );
+          const allowAttachments = !disabledExtensions?.includes("attachment");
+          const acceptedFiles = allowAttachments
+            ? files
+            : files.filter((f) => ACCEPTED_IMAGE_MIME_TYPES.includes(f.type));
 
           if (acceptedFiles.length) {
             const pos = view.state.selection.from;
@@ -75,9 +76,10 @@ export const DropHandlerPlugin = (props: Props): Plugin => {
         ) {
           event.preventDefault();
           const files = Array.from(event.dataTransfer.files);
-          const acceptedFiles = files.filter(
-            (f) => ACCEPTED_IMAGE_MIME_TYPES.includes(f.type) || ACCEPTED_ATTACHMENT_MIME_TYPES.includes(f.type)
-          );
+          const allowAttachments = !disabledExtensions?.includes("attachment");
+          const acceptedFiles = allowAttachments
+            ? files
+            : files.filter((f) => ACCEPTED_IMAGE_MIME_TYPES.includes(f.type));
 
           if (acceptedFiles.length) {
             const coordinates = view.posAtCoords({
@@ -131,7 +133,7 @@ export const insertFilesSafely = async (args: InsertFilesSafelyArgs) => {
         else throw new Error("Wrong file type passed");
       } else {
         if (ACCEPTED_IMAGE_MIME_TYPES.includes(file.type)) fileType = "image";
-        else if (ACCEPTED_ATTACHMENT_MIME_TYPES.includes(file.type)) fileType = "attachment";
+        else fileType = "attachment";
       }
       // insert file depending on the type at the current position
       if (fileType === "image" && !disabledExtensions?.includes("image")) {
@@ -140,7 +142,11 @@ export const insertFilesSafely = async (args: InsertFilesSafelyArgs) => {
           pos,
           event,
         });
-      } else if (fileType === "attachment") {
+      } else if (fileType === "attachment" && !disabledExtensions?.includes("attachment")) {
+        editor.commands.insertFileAttachment?.({
+          file,
+          pos,
+        });
       }
     } catch (error) {
       console.error(`Error while ${event}ing file:`, error);

@@ -41,7 +41,7 @@ _INVALID_FILENAME_CHARS = re.compile(r"[\x00-\x1f/\\]")
 CATEGORY_SLUG_MAP: dict[str, Tuple[str, str]] = {
     "ISSUES_CATEGORY":            ("工作项",   "issues"),
     "DRAFTS_CATEGORY":            ("草稿",     "drafts"),
-    "PAGES_CATEGORY":             ("页面",     "pages"),
+    "PAGES_CATEGORY":             ("文档",     "pages"),
     "CYCLES_CATEGORY":            ("迭代",     "cycles"),
     "RELEASES_CATEGORY":          ("发布",     "releases"),
     "CASES_CATEGORY":             ("测试用例", "cases"),
@@ -67,6 +67,7 @@ ENTITY_TO_CATEGORY: dict[str, str] = {
     "DRAFT_ISSUE_ATTACHMENT":   "DRAFTS_CATEGORY",
     "DRAFT_ISSUE_DESCRIPTION":  "DRAFTS_CATEGORY",
     "PAGE_DESCRIPTION":         "PAGES_CATEGORY",
+    "PAGE_ATTACHMENT":          "PAGES_CATEGORY",
     "CYCLE_FILE":               "CYCLES_CATEGORY",
     "RELEASE_FILE":             "RELEASES_CATEGORY",
     "CASE_ATTACHMENT":          "CASES_CATEGORY",
@@ -145,6 +146,7 @@ ENTITY_IDENTIFIER_FIELD = {
     "COMMENT_DESCRIPTION": "comment_id",
     "REQUIREMENT_ATTACHMENT": "requirement_id",
     "PAGE_DESCRIPTION": "page_id",
+    "PAGE_ATTACHMENT": "page_id",
     "CASE_ATTACHMENT": "case_id",
 }
 

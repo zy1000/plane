@@ -63,7 +63,7 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
     logger.error("Error in fetching document", appError);
 
     // Broadcast error to frontend for user document types
-    await broadcastError(instance, pageId, "Unable to load the page. Please try refreshing.", "fetch", context);
+    await broadcastError(instance, pageId, "无法加载文档内容，请刷新页面重试。", "fetch", context);
 
     throw appError;
   }
@@ -93,8 +93,11 @@ const storeDocument = async ({
     const appError = new AppError(error, { context: { pageId } });
     logger.error("Error in updating document:", appError);
 
-    // Check error types
-    const isContentTooLarge = appError.statusCode === 413;
+    const rawDetail = `${JSON.stringify((error as any)?.response?.data || "")} ${appError.responseDetail || ""} ${appError.message || ""}`;
+    const isContentTooLarge =
+      appError.statusCode === 413 || rawDetail.includes("exceeds maximum size limit");
+    const isPageLocked = rawDetail.includes("PAGE_LOCKED");
+    const isPageArchived = rawDetail.includes("PAGE_ARCHIVED");
 
     // Determine if we should disconnect and unload
     const shouldDisconnect = isContentTooLarge;
@@ -104,10 +107,16 @@ const storeDocument = async ({
     let errorCode: "content_too_large" | "page_locked" | "page_archived" | undefined;
 
     if (isContentTooLarge) {
-      errorMessage = "Document is too large to save. Please reduce the content size.";
+      errorMessage = "文档内容超过大小上限（10MB），请精简内容或拆分子文档。";
       errorCode = "content_too_large";
+    } else if (isPageLocked) {
+      errorMessage = "当前文档已被锁定，最新修改未写入。";
+      errorCode = "page_locked";
+    } else if (isPageArchived) {
+      errorMessage = "当前文档已归档，不可继续编辑。";
+      errorCode = "page_archived";
     } else {
-      errorMessage = "Unable to save the page. Please try again.";
+      errorMessage = "文档自动保存失败，请检查网络连接。";
     }
 
     // Broadcast error to frontend for user document types

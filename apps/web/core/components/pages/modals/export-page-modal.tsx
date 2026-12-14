@@ -133,7 +133,12 @@ export function ExportPageModal(props: Props) {
   // handle export as a PDF
   const handleExportAsPDF = async () => {
     try {
-      const pageContent = `<h1 class="page-title">${pageTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
+      const escapedTitle = (pageTitle ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+      const pageContent = `<h1 class="page-title">${escapedTitle}</h1>${editorRef?.getDocument().html ?? "<p></p>"}`;
       const parsedPageContent = await replaceCustomComponentsFromHTMLContent({
         htmlContent: pageContent,
         noAssets: selectedContentVariety === "no-assets",
@@ -161,7 +166,7 @@ export function ExportPageModal(props: Props) {
         noAssets: selectedContentVariety === "no-assets",
       });
 
-      const blob = new Blob([parsedMarkdownContent], { type: "text/markdown" });
+      const blob = new Blob([parsedMarkdownContent], { type: "text/markdown;charset=utf-8" });
       downloadPageBlob(
         blob,
         getPageDownloadFileName({
@@ -185,16 +190,14 @@ export function ExportPageModal(props: Props) {
       }
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: "成功！",
-        message: "笔记导出成功。",
+        title: "文档导出成功",
       });
       handleClose();
     } catch (error) {
       console.error("Error in exporting page:", error);
       setToast({
         type: TOAST_TYPE.ERROR,
-        title: "错误！",
-        message: "笔记导出失败，请稍后重试。",
+        title: "文档导出失败，请稍后重试",
       });
     } finally {
       setIsExporting(false);
@@ -205,7 +208,7 @@ export function ExportPageModal(props: Props) {
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.SM}>
       <div>
         <div className="space-y-5 p-5">
-          <h3 className="text-18 font-medium text-secondary">导出笔记</h3>
+          <h3 className="text-18 font-semibold text-primary">导出文档</h3>
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h6 className="flex-shrink-0 text-13 text-secondary">导出格式</h6>

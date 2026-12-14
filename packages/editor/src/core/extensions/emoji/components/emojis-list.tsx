@@ -50,6 +50,9 @@ export const EmojisListDropdown = forwardRef(function EmojisListDropdown(
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent): boolean => {
+      if (event.isComposing || event.keyCode === 229) {
+        return false;
+      }
       // Allow keyboard navigation if we have items to show
       if (items.length === 0) {
         return false;

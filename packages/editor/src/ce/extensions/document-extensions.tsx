@@ -6,7 +6,8 @@
 
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { AnyExtension } from "@tiptap/core";
-import { SlashCommands } from "@/extensions";
+import { CollaborationCursorExtension, SlashCommands } from "@/extensions";
+import { Paperclip } from "lucide-react";
 // types
 import type { IEditorProps, TExtensions, TUserDetails } from "@/types";
 
@@ -27,8 +28,37 @@ export type TDocumentEditorAdditionalExtensionsRegistry = {
 const extensionRegistry: TDocumentEditorAdditionalExtensionsRegistry[] = [
   {
     isEnabled: (disabledExtensions) => !disabledExtensions.includes("slash-commands"),
-    getExtension: ({ disabledExtensions, flaggedExtensions }) =>
-      SlashCommands({ disabledExtensions, flaggedExtensions }),
+    getExtension: ({ disabledExtensions, flaggedExtensions, fileHandler }) =>
+      SlashCommands({
+        disabledExtensions,
+        flaggedExtensions,
+        additionalOptions: fileHandler?.uploadAttachment
+          ? [
+              {
+                commandKey: "attachment",
+                key: "attachment",
+                title: "文件附件",
+                description: "上传文件并在正文插入可预览附件卡片",
+                searchTerms: ["file", "attachment", "upload", "pdf", "doc", "xlsx", "附件", "文件", "上传"],
+                icon: <Paperclip className="size-3.5" />,
+                command: ({ editor, range }) => {
+                  if (range) editor.chain().focus().deleteRange(range).run();
+                  editor.commands.insertFileAttachment?.();
+                },
+                section: "general",
+                pushAfter: "image",
+              },
+            ]
+          : [],
+      }),
+  },
+  {
+    isEnabled: (disabledExtensions) => !disabledExtensions.includes("collaboration-cursor"),
+    getExtension: ({ provider, userDetails }) =>
+      CollaborationCursorExtension.configure({
+        provider,
+        user: userDetails,
+      }),
   },
 ];
 

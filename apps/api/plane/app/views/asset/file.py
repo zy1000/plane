@@ -84,6 +84,7 @@ FILESTORE_ENTITY_TYPE = FileAsset.EntityTypeContext.PROJECT_FILESTORE
 ONLYOFFICE_ENTITY_TYPES = (
     FILESTORE_ENTITY_TYPE,
     FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+    FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
     FileAsset.EntityTypeContext.STAGE_REVIEW_FILE,
     FileAsset.EntityTypeContext.RISK_FILE,
     FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE,
@@ -999,7 +1000,7 @@ class FilestoreAssetVersionRestoreAPIView(BaseAPIView):
 
 
 class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
-    @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_VIEW)
+    @allow_project_member
     def get(self, request, slug, project_id, pk):
         asset = _get_onlyoffice_asset(pk, slug, project_id)
         # 大网 / 小网：在线预览 / 编辑会把整个文件送到浏览器，受限文件直接拒
@@ -1043,14 +1044,54 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
         is_issue_attachment = (
             asset.entity_type == FileAsset.EntityTypeContext.ISSUE_ATTACHMENT
         )
+        is_page_attachment = (
+            asset.entity_type == FileAsset.EntityTypeContext.PAGE_ATTACHMENT
+        )
+        if is_page_attachment:
+            from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+            if (
+                not is_project_id_page_enabled(slug, project_id)
+                or PermissionKey.PROJECT_PAGE_VIEW.value not in user_permission_keys
+            ):
+                return Response({"error": "无权预览该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+            if asset.page_id:
+                target_page = get_scoped_page(slug, project_id, asset.page_id)
+                if target_page is None or (
+                    target_page.access == target_page.PRIVATE_ACCESS
+                    and target_page.owned_by_id != request.user.id
+                ):
+                    return Response({"error": "无权预览他人私有文档附件"}, status=status.HTTP_403_FORBIDDEN)
         is_stage_review_file = (
             asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
         )
-        # 工作项 / 评审附件、PDF、或显式请求预览：本质只读，与编辑权限无关。
+        if is_issue_attachment:
+            if not (
+                {
+                    PermissionKey.PROJECT_ISSUE_VIEW.value,
+                    PermissionKey.PROJECT_DEFECT_VIEW.value,
+                }
+                & set(user_permission_keys)
+            ):
+                return Response({"error": "无权预览该工作项附件"}, status=status.HTTP_403_FORBIDDEN)
+        elif is_stage_review_file:
+            if not (
+                {
+                    PermissionKey.PROJECT_STAGE_REVIEW_VIEW.value,
+                    PermissionKey.PROJECT_STAGE_REVIEW_EDIT.value,
+                }
+                & set(user_permission_keys)
+            ):
+                return Response({"error": "无权预览该评审附件"}, status=status.HTTP_403_FORBIDDEN)
+        elif not is_page_attachment:
+            if PermissionKey.PROJECT_FILESTORE_VIEW.value not in user_permission_keys:
+                return Response({"error": "无权预览该文件库文件"}, status=status.HTTP_403_FORBIDDEN)
+        # 工作项 / 文档 / 评审附件、PDF、或显式请求预览：本质只读，与编辑权限无关。
         view_only = (
             requested_mode == "view"
             or source_version is not None
             or is_issue_attachment
+            or is_page_attachment
             or is_stage_review_file
             or document_type == "pdf"
         )

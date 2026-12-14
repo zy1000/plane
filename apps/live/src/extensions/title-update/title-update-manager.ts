@@ -35,6 +35,13 @@ export class TitleUpdateManager {
   }
 
   /**
+   * Update the writer context when a writable collaborator connects
+   */
+  updateContext(context: HocusPocusServerContext): void {
+    this.context = context;
+  }
+
+  /**
    * Schedule a debounced title update
    */
   scheduleUpdate(title: string): void {

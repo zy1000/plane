@@ -26,3 +26,5 @@ export * from "./quote";
 export * from "./side-menu";
 export * from "./text-align";
 export * from "./utility";
+export * from "./file-attachment";
+export * from "./collaboration-cursor";

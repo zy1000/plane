@@ -97,6 +97,34 @@ export const useParseEditorContent = (args: TArgs) => {
           codeElement.replaceWith(span);
         }
       });
+      const resolveFullAssetUrl = (rawSrc: string): string => {
+        if (!rawSrc) return "";
+        if (rawSrc.startsWith("http://") || rawSrc.startsWith("https://") || rawSrc.startsWith("data:")) {
+          return rawSrc;
+        }
+        const origin = typeof window !== "undefined" ? window.location.origin : "";
+        if (rawSrc.startsWith("/")) {
+          return `${origin}${rawSrc}`;
+        }
+        const editorPath =
+          getEditorAssetSrc({
+            assetId: rawSrc,
+            projectId,
+            workspaceSlug,
+          }) || "";
+        if (!editorPath) return "";
+        return editorPath.startsWith("http") ? editorPath : `${origin}${editorPath}`;
+      };
+
+      // handle file-attachment-component elements
+      const attachmentComponents = doc.querySelectorAll("file-attachment-component");
+      attachmentComponents.forEach((component) => {
+        const fileName = component.getAttribute("name") || "附件";
+        const p = doc.createElement("p");
+        p.textContent = `[文档附件] ${fileName}`;
+        component.replaceWith(p);
+      });
+
       // handle image-component elements
       const imageComponents = doc.querySelectorAll("image-component");
       if (noAssets) {
@@ -108,16 +136,18 @@ export const useParseEditorContent = (args: TArgs) => {
       } else {
         // if no assets is not enabled, replace the image component elements with img elements
         imageComponents.forEach((component) => {
-          // get the image src from the component
           const src = component.getAttribute("src") ?? "";
           const height = component.getAttribute("height") ?? "";
           const width = component.getAttribute("width") ?? "";
-          // create an img element to replace the image-component
+          const resolvedUrl = resolveFullAssetUrl(src);
+          if (!resolvedUrl) {
+            component.remove();
+            return;
+          }
           const img = doc.createElement("img");
-          img.src = src;
-          img.style.height = height;
-          img.style.width = width;
-          // replace the image-component with the img element
+          img.src = resolvedUrl;
+          if (height) img.style.height = height;
+          if (width) img.style.width = width;
           component.replaceWith(img);
         });
       }
@@ -125,15 +155,19 @@ export const useParseEditorContent = (args: TArgs) => {
       const imgElements = doc.querySelectorAll("img");
       await Promise.all(
         Array.from(imgElements).map(async (img) => {
-          // get the image src from the img element
           const src = img.getAttribute("src");
           if (src) {
+            const fullUrl = resolveFullAssetUrl(src);
+            if (!fullUrl) {
+              img.remove();
+              return;
+            }
             try {
-              const base64Image = await getBase64Image(src);
+              const base64Image = await getBase64Image(fullUrl);
               img.src = base64Image;
             } catch (error) {
-              // log the error if the image conversion fails
               console.error("Failed to convert image to base64:", error);
+              img.remove();
             }
           }
         })
@@ -160,7 +194,7 @@ export const useParseEditorContent = (args: TArgs) => {
       serializedDoc = serializedDoc.replace(/background-color: null/g, "").replace(/color: null/g, "");
       return serializedDoc;
     },
-    [getUserDetails, parseAdditionalEditorContent]
+    [getUserDetails, parseAdditionalEditorContent, projectId, workspaceSlug]
   );
 
   /**
@@ -196,25 +230,51 @@ export const useParseEditorContent = (args: TArgs) => {
           }
         }
       });
-      // replace the matched image components with <img src={src} >
-      const imageComponentRegex = /<image-component[^>]*src="([^"]+)"[^>]*>[^]*<\/image-component>/g;
+      const resolveMarkdownAssetUrl = (rawSrc: string): string => {
+        if (!rawSrc) return "";
+        if (rawSrc.startsWith("http://") || rawSrc.startsWith("https://") || rawSrc.startsWith("data:")) {
+          return rawSrc;
+        }
+        const origin = originUrl || "";
+        if (rawSrc.startsWith("/")) return `${origin}${rawSrc}`;
+        const path =
+          getEditorAssetSrc({
+            assetId: rawSrc,
+            projectId,
+            workspaceSlug,
+          }) || rawSrc;
+        return path.startsWith("http") ? path : `${origin}${path}`;
+      };
+
+      // replace file-attachment-component tags if present
+      const fileAttachmentRegex =
+        /<file-attachment-component[^>]*name="([^"]*)"[^>]*>[\s\S]*?<\/file-attachment-component>/g;
+      parsedMarkdownContent = parsedMarkdownContent.replace(
+        fileAttachmentRegex,
+        (_m, fileName) => `\n> [文档附件] ${fileName || "附件"}\n`
+      );
+
+      // non-greedy regex to avoid swallowing content between multiple images
+      const imageComponentRegex = /<image-component[^>]*src="([^"]+)"[^>]*>[\s\S]*?<\/image-component>/g;
       const imgTagRegex = /<img[^>]*src="([^"]+)"[^>]*\/?>/g;
+      const markdownImageRegex = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
       if (noAssets) {
-        // remove all image components
-        parsedMarkdownContent = parsedMarkdownContent.replace(imageComponentRegex, "").replace(imgTagRegex, "");
+        parsedMarkdownContent = parsedMarkdownContent
+          .replace(imageComponentRegex, "")
+          .replace(imgTagRegex, "")
+          .replace(markdownImageRegex, "");
       } else {
-        // replace the matched image components with <img src={src} >
-        parsedMarkdownContent = parsedMarkdownContent.replace(
-          imageComponentRegex,
-          (_match, src) => `<img src="${src}" >`
-        );
+        parsedMarkdownContent = parsedMarkdownContent
+          .replace(imageComponentRegex, (_match, src) => `![图片](${resolveMarkdownAssetUrl(src)})`)
+          .replace(markdownImageRegex, (_match, alt, src) => `![${alt || "图片"}](${resolveMarkdownAssetUrl(src)})`);
       }
-      // remove all issue-embed components
-      const issueEmbedRegex = /<issue-embed-component[^>]*>[^]*<\/issue-embed-component>/g;
+      // remove all issue-embed components (non-greedy)
+      const issueEmbedRegex = /<issue-embed-component[^>]*>[\s\S]*?<\/issue-embed-component>/g;
       parsedMarkdownContent = parsedMarkdownContent.replace(issueEmbedRegex, "");
       return parsedMarkdownContent;
     },
-    [getUserDetails, parseAdditionalEditorContent, workspaceSlug]
+    [getUserDetails, parseAdditionalEditorContent, projectId, workspaceSlug]
   );
 
   const getEditorMetaData = useCallback(

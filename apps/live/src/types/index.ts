@@ -32,4 +32,5 @@ export type HocusPocusServerContext = {
   documentType: TDocumentTypes;
   workspaceSlug: string | null;
   userId: string;
+  isReadOnly?: boolean;
 };

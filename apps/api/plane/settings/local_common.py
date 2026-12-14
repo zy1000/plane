@@ -418,6 +418,7 @@ if LIVE_BASE_URL and not is_valid_url(LIVE_BASE_URL):
 LIVE_BASE_PATH = os.environ.get("LIVE_BASE_PATH", "/live/")
 
 LIVE_URL = urljoin(LIVE_BASE_URL, LIVE_BASE_PATH) if LIVE_BASE_URL else None
+LIVE_SERVER_SECRET_KEY = os.environ.get("LIVE_SERVER_SECRET_KEY", "")
 
 # WEB URL：不填就取 CORS_ALLOWED_ORIGINS 里的第一个地址（单入口部署时对外地址只需登记这一处）
 WEB_URL = os.environ.get("WEB_URL") or (

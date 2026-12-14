@@ -145,6 +145,7 @@ class FileAsset(BaseModel):
         ISSUE_DESCRIPTION = "ISSUE_DESCRIPTION"
         COMMENT_DESCRIPTION = "COMMENT_DESCRIPTION"
         PAGE_DESCRIPTION = "PAGE_DESCRIPTION"
+        PAGE_ATTACHMENT = "PAGE_ATTACHMENT"
         PROJECT_DESCRIPTION = "PROJECT_DESCRIPTION"
         PRODUCT_DESCRIPTION = "PRODUCT_DESCRIPTION"
         USER_COVER = "USER_COVER"
@@ -417,6 +418,7 @@ class FileAsset(BaseModel):
             self.EntityTypeContext.ISSUE_DESCRIPTION,
             self.EntityTypeContext.COMMENT_DESCRIPTION,
             self.EntityTypeContext.PAGE_DESCRIPTION,
+            self.EntityTypeContext.PAGE_ATTACHMENT,
             self.EntityTypeContext.PROJECT_DESCRIPTION,
             self.EntityTypeContext.DRAFT_ISSUE_DESCRIPTION,
             self.EntityTypeContext.CYCLE_COMMENT_DESCRIPTION,

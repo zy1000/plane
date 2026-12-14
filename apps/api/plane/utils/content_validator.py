@@ -75,6 +75,7 @@ CUSTOM_TAGS = {
     "label",
     "input",
     "image-component",
+    "file-attachment-component",
 }
 ALLOWED_TAGS = nh3.ALLOWED_TAGS | CUSTOM_TAGS
 
@@ -134,6 +135,13 @@ ATTRIBUTES = {
         "title",
     },
     "mention-component": {"id", "entity_identifier", "entity_name"},
+    "file-attachment-component": {
+        "id",
+        "asset-id",
+        "name",
+        "size",
+        "mime-type",
+    },
     "th": {
         "colspan",
         "rowspan",

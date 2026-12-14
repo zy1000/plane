@@ -41,6 +41,7 @@ export const SlashCommandsMenu = forwardRef(function SlashCommandsMenu(props: Sl
   // handle arrow key navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (DROPDOWN_NAVIGATION_KEYS.includes(e.key)) {
         e.preventDefault();
         const currentSection = selectedIndex.section;

@@ -4,21 +4,32 @@
  * See the LICENSE file for details.
  */
 
-// types
 import { API_BASE_URL } from "@plane/constants";
-import type { TDocumentPayload, TPage } from "@plane/types";
-// helpers
-// services
+import { EFileAssetType } from "@plane/types";
+import type { TDocumentPayload, TPage, TPageAttachment, TPaginatedArchivedPages } from "@plane/types";
 import { APIService } from "@/services/api.service";
-import { FileUploadService } from "@/services/file-upload.service";
+import { FileService } from "@/services/file.service";
+
+export type TProjectPagesSummary = {
+  public_pages: number;
+  private_pages: number;
+  archived_pages: number;
+};
 
 export class ProjectPageService extends APIService {
-  private fileUploadService: FileUploadService;
+  private fileService: FileService;
 
   constructor() {
     super(API_BASE_URL);
-    // upload service
-    this.fileUploadService = new FileUploadService();
+    this.fileService = new FileService();
+  }
+
+  async fetchSummary(workspaceSlug: string, projectId: string): Promise<TProjectPagesSummary> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages-summary/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
   }
 
   async fetchAll(workspaceSlug: string, projectId: string): Promise<TPage[]> {
@@ -29,7 +40,21 @@ export class ProjectPageService extends APIService {
       });
   }
 
-  async fetchById(workspaceSlug: string, projectId: string, pageId: string, trackVisit: boolean): Promise<TPage> {
+  async fetchArchivedPaginated(
+    workspaceSlug: string,
+    projectId: string,
+    params?: { search?: string; page?: number; per_page?: number }
+  ): Promise<TPaginatedArchivedPages> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/archived/`, {
+      params,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async fetchById(workspaceSlug: string, projectId: string, pageId: string, trackVisit = true): Promise<TPage> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/`, {
       params: {
         track_visit: trackVisit,
@@ -57,12 +82,25 @@ export class ProjectPageService extends APIService {
       });
   }
 
+  async moveNode(
+    workspaceSlug: string,
+    projectId: string,
+    pageId: string,
+    data: { parent?: string | null; sort_order?: number }
+  ): Promise<TPage> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/move/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async updateAccess(
     workspaceSlug: string,
     projectId: string,
     pageId: string,
     data: Pick<TPage, "access">
-  ): Promise<void> {
+  ): Promise<{ access: number; affected_ids?: string[] }> {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/access/`, data)
       .then((response) => response?.data)
       .catch((error) => {
@@ -103,11 +141,9 @@ export class ProjectPageService extends APIService {
   }
 
   async fetchArchived(workspaceSlug: string, projectId: string): Promise<TPage[]> {
-    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/archived-pages/`)
-      .then((response) => response?.data)
-      .catch((error) => {
-        throw error?.response?.data;
-      });
+    return this.fetchArchivedPaginated(workspaceSlug, projectId, { page: 1, per_page: 100 }).then(
+      (res) => res?.results ?? []
+    );
   }
 
   async archive(
@@ -116,6 +152,7 @@ export class ProjectPageService extends APIService {
     pageId: string
   ): Promise<{
     archived_at: string;
+    affected_ids?: string[];
   }> {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/archive/`)
       .then((response) => response?.data)
@@ -124,7 +161,11 @@ export class ProjectPageService extends APIService {
       });
   }
 
-  async restore(workspaceSlug: string, projectId: string, pageId: string): Promise<void> {
+  async restore(
+    workspaceSlug: string,
+    projectId: string,
+    pageId: string
+  ): Promise<{ unarchived_ids?: string[]; parent?: string | null }> {
     return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/archive/`)
       .then((response) => response?.data)
       .catch((error) => {
@@ -148,7 +189,7 @@ export class ProjectPageService extends APIService {
       });
   }
 
-  async fetchDescriptionBinary(workspaceSlug: string, projectId: string, pageId: string): Promise<any> {
+  async fetchDescriptionBinary(workspaceSlug: string, projectId: string, pageId: string): Promise<ArrayBuffer> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/description/`, {
       headers: {
         "Content-Type": "application/octet-stream",
@@ -182,13 +223,54 @@ export class ProjectPageService extends APIService {
       });
   }
 
-  async move(workspaceSlug: string, projectId: string, pageId: string, newProjectId: string): Promise<void> {
-    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/move/`, {
-      new_project_id: newProjectId,
-    })
+  async move(workspaceSlug: string, projectId: string, pageId: string, _newProjectId: string): Promise<void> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/move/`, {})
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
       });
+  }
+
+  async fetchAttachments(workspaceSlug: string, projectId: string, pageId: string): Promise<TPageAttachment[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/attachments/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async uploadAttachment(
+    workspaceSlug: string,
+    projectId: string,
+    pageId: string,
+    file: File
+  ): Promise<{ assetId: string; assetUrl: string }> {
+    const res = await this.fileService.uploadProjectAsset(
+      workspaceSlug,
+      projectId,
+      {
+        entity_type: EFileAssetType.PAGE_ATTACHMENT,
+        entity_identifier: pageId,
+      },
+      file
+    );
+    return {
+      assetId: res.asset_id,
+      assetUrl: res.asset_url,
+    };
+  }
+
+  async deleteAttachment(workspaceSlug: string, projectId: string, assetId: string): Promise<void> {
+    return this.fileService.deleteNewAsset(
+      `/api/assets/v2/workspaces/${workspaceSlug}/projects/${projectId}/${assetId}/`
+    );
+  }
+
+  getAttachmentUrl(workspaceSlug: string, projectId: string, assetId: string): string {
+    return `${API_BASE_URL}/api/assets/v2/workspaces/${workspaceSlug}/projects/${projectId}/${assetId}/`;
+  }
+
+  getAttachmentDownloadUrl(workspaceSlug: string, projectId: string, assetId: string): string {
+    return `${API_BASE_URL}/api/assets/v2/workspaces/${workspaceSlug}/projects/${projectId}/download/${assetId}/`;
   }
 }

@@ -4,15 +4,24 @@
  * See the LICENSE file for details.
  */
 
-// components
-import { Outlet } from "react-router";
-import { ContentWrapper } from "@/components/core/content-wrapper";
+import { useParams } from "react-router";
+import { ProjectDocumentsWorkbench } from "@/components/documents";
 
-// 「添加笔记」在正文「公开 / 私有 / 已归档」页签行的右端，不再单独占一行页头
-export default function ProjectPagesListLayout() {
+export default function ProjectDocumentsWorkbenchLayout() {
+  const { workspaceSlug = "", projectId = "", pageId } = useParams<{
+    workspaceSlug: string;
+    projectId: string;
+    pageId?: string;
+  }>();
+
   return (
-    <ContentWrapper>
-      <Outlet />
-    </ContentWrapper>
+    <div className="h-full w-full overflow-hidden">
+      <ProjectDocumentsWorkbench
+        key={`${workspaceSlug}:${projectId}`}
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        activePageId={pageId}
+      />
+    </div>
   );
 }

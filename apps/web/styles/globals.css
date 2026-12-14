@@ -385,3 +385,247 @@
 .dict-dot {
   background-color: var(--dict-dot);
 }
+
+/* 文档历史版本「显示更改」红删绿增 Diff 视图 */
+.doc-diff-root {
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: var(--text-color-primary);
+}
+.doc-diff-root h1 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 18px 0 10px;
+}
+.doc-diff-root h2 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 18px 0 8px;
+}
+.doc-diff-root h3 {
+  font-size: 15.5px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+}
+.doc-diff-root h4,
+.doc-diff-root h5,
+.doc-diff-root h6 {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+.doc-diff-root p {
+  margin: 8px 0;
+}
+.doc-diff-root blockquote,
+.doc-diff-callout {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--background-color-surface-2);
+}
+.doc-diff-list {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+.doc-diff-list li {
+  margin: 4px 0;
+}
+.doc-diff-embed {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--background-color-surface-2);
+  font-size: 13px;
+  color: var(--text-color-secondary);
+}
+.doc-diff-table-wrap {
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.doc-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.doc-diff-table th,
+.doc-diff-table td {
+  border: 1px solid var(--border-color-subtle);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.doc-diff-table th {
+  background: var(--background-color-surface-2);
+  font-weight: 600;
+}
+.doc-diff-pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--background-color-surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+.doc-diff-root ins.doc-diff-ins {
+  background: #dcfce7;
+  color: #166534;
+  text-decoration: none;
+  border-bottom: 1.5px solid #4ade80;
+  border-radius: 3px;
+  padding: 1px 3px;
+  margin: 0 1px;
+}
+.doc-diff-root del.doc-diff-del {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+  text-decoration-color: #dc2626;
+  border-radius: 3px;
+  padding: 1px 3px;
+  margin: 0 1px;
+}
+.doc-diff-block-ins {
+  border-left: 3px solid #22c55e !important;
+  background: #f0fdf4 !important;
+  border-radius: 0 6px 6px 0;
+  padding: 6px 12px !important;
+}
+.doc-diff-block-del {
+  border-left: 3px solid #ef4444 !important;
+  background: #fef2f2 !important;
+  border-radius: 0 6px 6px 0;
+  padding: 6px 12px !important;
+  color: #991b1b;
+  text-decoration: line-through;
+}
+.doc-diff-row-ins td,
+.doc-diff-row-ins th {
+  background: #f0fdf4 !important;
+  color: #166534;
+}
+.doc-diff-row-del td,
+.doc-diff-row-del th {
+  background: #fef2f2 !important;
+  color: #991b1b;
+  text-decoration: line-through;
+}
+.doc-diff-code-ins {
+  display: block;
+  background: #dcfce7;
+  color: #166534;
+  margin: 0 -14px;
+  padding: 0 14px;
+  border-left: 3px solid #22c55e;
+}
+.doc-diff-code-del {
+  display: block;
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+  margin: 0 -14px;
+  padding: 0 14px;
+  border-left: 3px solid #ef4444;
+}
+[data-theme*="dark"] .doc-diff-root ins.doc-diff-ins,
+[data-theme*="dark"] .doc-diff-code-ins {
+  background: rgba(34, 197, 94, 0.22);
+  color: #bbf7d0;
+  border-color: #4ade80;
+}
+[data-theme*="dark"] .doc-diff-root del.doc-diff-del,
+[data-theme*="dark"] .doc-diff-code-del {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+[data-theme*="dark"] .doc-diff-block-ins,
+[data-theme*="dark"] .doc-diff-row-ins td,
+[data-theme*="dark"] .doc-diff-row-ins th {
+  background: rgba(34, 197, 94, 0.14) !important;
+  color: #bbf7d0;
+}
+[data-theme*="dark"] .doc-diff-block-del,
+[data-theme*="dark"] .doc-diff-row-del td,
+[data-theme*="dark"] .doc-diff-row-del th {
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #fecaca;
+}
+
+/* 飞书云文档风格正文与块排版增强（仅作用于项目文档工作台画布） */
+.feishu-doc-editor .page-title-editor .ProseMirror {
+  font-size: 34px;
+  line-height: 1.32;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  padding: 0;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror {
+  font-size: 15.5px;
+  line-height: 1.82;
+  letter-spacing: 0;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror > p {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror h1 {
+  font-size: 22px;
+  line-height: 1.42;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-top: 26px;
+  margin-bottom: 8px;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror h2 {
+  font-size: 18px;
+  line-height: 1.48;
+  font-weight: 600;
+  margin-top: 22px;
+  margin-bottom: 6px;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror h3 {
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 600;
+  margin-top: 18px;
+  margin-bottom: 6px;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror blockquote {
+  border-left: 3px solid var(--border-color-strong);
+  padding: 2px 0 2px 14px;
+  color: var(--text-color-secondary);
+  margin: 12px 0;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  border-radius: 4px;
+  accent-color: #3370ff;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror table {
+  border-collapse: collapse;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror th {
+  background-color: var(--background-color-surface-2);
+  font-weight: 600;
+}
+
+.feishu-doc-editor .document-editor .ProseMirror th,
+.feishu-doc-editor .document-editor .ProseMirror td {
+  padding: 9px 12px;
+  border-color: var(--border-color-subtle);
+}

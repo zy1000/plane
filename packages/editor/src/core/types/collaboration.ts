@@ -38,6 +38,13 @@ export type CollaborationState = {
   isServerDisconnected: boolean;
 };
 
+export type TCollaboratorUser = {
+  clientId: number;
+  id: string;
+  name: string;
+  color: string;
+};
+
 export type TServerHandler = {
   onStateChange: (state: CollaborationState) => void;
 };

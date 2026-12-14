@@ -19,7 +19,7 @@ export function ContentLimitBanner({ className, onDismiss }: Props) {
         <span className="text-amber-500">
           <TriangleAlert />
         </span>
-        <span className="font-medium">内容已达到上限，实时同步已关闭。请新建笔记或使用子笔记继续同步。</span>
+        <span className="font-medium">文档内容已达到大小上限（10MB），实时同步已暂停。请精简内容或拆分子文档后继续编辑。</span>
       </div>
       {onDismiss && (
         <button

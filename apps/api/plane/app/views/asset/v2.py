@@ -183,7 +183,7 @@ def _can_access_case_asset(user, asset, *, manage=False):
 
 
 #: 项目内非专属资产按 entity_type 对应的项目权限 key（与各自业务写入接口口径一致）：
-#: 真实项目成员直接放行（PROJECT_COVER 走专属校验），
+#: 真实项目成员直接放行（PROJECT_COVER / PAGE_* 走各自专属校验），
 #: 通过工作区权限组授权的非项目成员只要持有对应模块权限即可操作，纯只读白名单访客（无对应 key）仍 403。
 _PROJECT_ASSET_WRITE_KEYS = {
     FileAsset.EntityTypeContext.ISSUE_DESCRIPTION: (
@@ -213,10 +213,6 @@ _PROJECT_ASSET_WRITE_KEYS = {
         PermissionKey.PROJECT_DEFECT_VIEW.value,
         PermissionKey.PROJECT_DEFECT_CREATE.value,
         PermissionKey.PROJECT_DEFECT_EDIT.value,
-    ),
-    FileAsset.EntityTypeContext.PAGE_DESCRIPTION: (
-        PermissionKey.PROJECT_PAGE_CREATE.value,
-        PermissionKey.PROJECT_PAGE_EDIT.value,
     ),
     FileAsset.EntityTypeContext.CYCLE_COMMENT_DESCRIPTION: (
         PermissionKey.PROJECT_CYCLE_VIEW.value,
@@ -282,6 +278,11 @@ def _can_write_project_asset(user, workspace_slug: str, project_id, entity_type:
         return False
     if entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
         return PermissionKey.PROJECT_SETTINGS_EDIT.value in grant.keys
+    if entity_type in (
+        FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+        FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+    ):
+        return grant.is_real_member and PermissionKey.PROJECT_PAGE_EDIT.value in grant.keys
     if grant.is_real_member:
         return True
     required_keys = _PROJECT_ASSET_WRITE_KEYS.get(entity_type)
@@ -322,6 +323,32 @@ def _can_access_product_asset(user, asset, *, manage=False):
         return asset.created_by_id == user.id or has_workspace_permission(
             user, asset.workspace.slug, PermissionKey.WORKSPACE_PROJECT_CREATE
         )
+    if entity_type in (
+        FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+        FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+    ):
+        from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+        if not asset.project_id or not is_project_id_page_enabled(
+            asset.workspace.slug, asset.project_id
+        ):
+            return False
+        grant = resolve_project_grant(user, asset.workspace.slug, str(asset.project_id))
+        if manage:
+            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+                return False
+        else:
+            if not grant.is_member or PermissionKey.PROJECT_PAGE_VIEW.value not in grant.keys:
+                return False
+        if asset.page_id:
+            page = get_scoped_page(asset.workspace.slug, asset.project_id, asset.page_id)
+            if page is None:
+                return False
+            if page.access == page.PRIVATE_ACCESS and page.owned_by_id != user.id:
+                return False
+            if manage and (page.is_locked or page.archived_at is not None):
+                return False
+        return True
     if asset.project_id:
         if not manage:
             return can_access_project(user, asset.workspace, asset.project_id)
@@ -499,6 +526,12 @@ class UserAssetsV2Endpoint(BaseAPIView):
     def patch(self, request, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, user_id=request.user.id)
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=True):
+                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -556,7 +589,10 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             return {"issue_id": entity_id}
 
         # Page Description
-        if entity_type == FileAsset.EntityTypeContext.PAGE_DESCRIPTION:
+        if entity_type in [
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ]:
             return {"page_id": entity_id}
         if entity_type == FileAsset.EntityTypeContext.CASE_ATTACHMENT:
             # entity_identifier 可能是 ""/False（先传后绑、模板贴图不绑 case），
@@ -748,10 +784,46 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to create product assets."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        if entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+            if not project_scope_id:
+                return Response(
+                    {"error": "文档资源上传必须指定所属项目"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not is_project_id_page_enabled(slug, project_scope_id):
+                return Response(
+                    {"error": "当前项目未启用文档功能"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if not _can_write_project_asset(request.user, slug, project_scope_id, entity_type):
+                return Response(
+                    {"error": "无权上传文档资源"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if entity_identifier:
+                target_page = get_scoped_page(slug, project_scope_id, entity_identifier)
+                if (
+                    target_page is None
+                    or target_page.is_folder
+                    or target_page.is_locked
+                    or target_page.archived_at is not None
+                    or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
+                ):
+                    return Response(
+                        {"error": "目标文档不存在或不可写入"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
         if project_scope_id and entity_type not in (
             FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION,
             FileAsset.EntityTypeContext.PROJECT_COVER,
             FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_write_project_asset(request.user, slug, project_scope_id, entity_type):
                 return Response(
@@ -799,6 +871,12 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 {"error": "This asset must be updated through its own endpoint."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=True):
+                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -887,6 +965,13 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 {"error": "The requested asset could not be found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=False):
+                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
 
         # 大网 / 小网：受限文件只有图片能看（inline 显示），其余 403
         if asset_restricted(request, asset):
@@ -1022,6 +1107,13 @@ class StaticFileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=False):
+                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
+
         # Check if the entity type is allowed
         if asset.entity_type not in [
             FileAsset.EntityTypeContext.USER_AVATAR,
@@ -1126,7 +1218,10 @@ class ProjectAssetEndpoint(BaseAPIView):
         ]:
             return {"issue_id": entity_id}
 
-        if entity_type == FileAsset.EntityTypeContext.PAGE_DESCRIPTION:
+        if entity_type in [
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ]:
             return {"page_id": entity_id}
         if entity_type == FileAsset.EntityTypeContext.CASE_ATTACHMENT:
             return {"case_id": entity_id}
@@ -1199,6 +1294,27 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to update project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+            if not is_project_id_page_enabled(slug, project_id):
+                return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
+            grant = resolve_project_grant(request.user, slug, str(project_id))
+            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+                return Response({"error": "无权上传文档附件或图片"}, status=status.HTTP_403_FORBIDDEN)
+            if entity_identifier:
+                target_page = get_scoped_page(slug, project_id, entity_identifier)
+                if (
+                    target_page is None
+                    or target_page.is_folder
+                    or target_page.is_locked
+                    or target_page.archived_at is not None
+                    or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
+                ):
+                    return Response({"error": "目标文档不可写入附件"}, status=status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, entity_type):
             return Response(
                 {"error": "You do not have permission to upload assets to this project."},
@@ -1260,6 +1376,12 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to update project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=True):
+                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
             return Response(
                 {"error": "You do not have permission to update this asset."},
@@ -1298,6 +1420,12 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to delete project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=True):
+                return Response({"error": "无权删除该文档附件"}, status=status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
             return Response(
                 {"error": "You do not have permission to delete this asset."},
@@ -1323,6 +1451,13 @@ class ProjectAssetEndpoint(BaseAPIView):
                 {"error": "The requested asset could not be found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            if not _can_access_product_asset(request.user, asset, manage=False):
+                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
 
         # 大网 / 小网：受限文件只有图片能看（inline 显示），其余 403
         if asset_restricted(request, asset):
@@ -1373,9 +1508,11 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if asset.entity_type != FileAsset.EntityTypeContext.PROJECT_COVER and not _can_write_project_asset(
-            request.user, slug, project_id, asset.entity_type
-        ):
+        if asset.entity_type not in (
+            FileAsset.EntityTypeContext.PROJECT_COVER,
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ) and not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
             return Response(
                 {"error": "You do not have permission to bind assets in this project."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1413,7 +1550,35 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
                 pass
             needs_rebind = True
 
-        if asset.entity_type == FileAsset.EntityTypeContext.PAGE_DESCRIPTION:
+        if asset.entity_type in (
+            FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+            FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+        ):
+            from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+            if not is_project_id_page_enabled(slug, project_id):
+                return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
+            grant = resolve_project_grant(request.user, slug, str(project_id))
+            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+                return Response({"error": "无权绑定文档资源"}, status=status.HTTP_403_FORBIDDEN)
+            target_page = get_scoped_page(slug, project_id, entity_id)
+            if (
+                target_page is None
+                or target_page.is_folder
+                or target_page.is_locked
+                or target_page.archived_at is not None
+                or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
+            ):
+                return Response({"error": "目标文档不存在或不可写入"}, status=status.HTTP_403_FORBIDDEN)
+            assets = assets.filter(
+                Q(page_id__isnull=True) | Q(page_id=entity_id),
+                project_id=project_id,
+                created_by=request.user,
+                entity_type__in=(
+                    FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+                    FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
+                ),
+            )
             assets.update(page_id=entity_id)
             needs_rebind = True
 
@@ -1720,6 +1885,12 @@ class ProjectAssetDownloadEndpoint(BaseAPIView):
             return Response(
                 {"error": "The requested asset could not be found."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if not _can_access_product_asset(request.user, asset, manage=False):
+            return Response(
+                {"error": "You do not have permission to download this asset."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         if not can_download_asset(request, asset):

@@ -82,7 +82,21 @@ class UserFavoriteSerializer(serializers.ModelSerializer):
         entity_model, entity_serializer = get_entity_model_and_serializer(entity_type)
         if entity_model and entity_serializer:
             try:
-                entity = entity_model.objects.get(pk=entity_identifier)
+                if entity_model is Page:
+                    entity = (
+                        Page.objects.prefetch_related("projects")
+                        .defer(
+                            "description_binary",
+                            "description_json",
+                            "description_html",
+                            "description_stripped",
+                        )
+                        .get(pk=entity_identifier, workspace_id=obj.workspace_id)
+                    )
+                    if entity.access == Page.PRIVATE_ACCESS and entity.owned_by_id != obj.user_id:
+                        return None
+                else:
+                    entity = entity_model.objects.get(pk=entity_identifier)
                 return entity_serializer(entity).data
             except entity_model.DoesNotExist:
                 return None

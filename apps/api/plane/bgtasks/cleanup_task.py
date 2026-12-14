@@ -319,16 +319,19 @@ def get_email_logs_queryset():
 
 
 def get_page_versions_queryset():
-    """Get page versions beyond the maximum allowed (20 per page)."""
+    """Get auto-saved page versions beyond the maximum allowed (excluding permanent named versions)."""
+    from plane.bgtasks.page_version_task import MAX_AUTO_PAGE_VERSIONS
+
     subq = (
-        PageVersion.all_objects.annotate(
+        PageVersion.all_objects.filter(is_named=False)
+        .annotate(
             row_num=Window(
                 expression=RowNumber(),
                 partition_by=[F("page_id")],
                 order_by=F("created_at").desc(),
             )
         )
-        .filter(row_num__gt=20)
+        .filter(row_num__gt=MAX_AUTO_PAGE_VERSIONS)
         .values("id")
     )
 

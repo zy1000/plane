@@ -28,6 +28,7 @@ export const TrackFileDeletionPlugin = (editor: Editor, deleteHandler: TFileHand
       } = {};
       if (!transactions.some((tr) => tr.docChanged)) return null;
       if (transactions.some((tr) => tr.getMeta(CORE_EDITOR_META.SKIP_FILE_DELETION))) return null;
+      if (transactions.some((tr) => Boolean(tr.getMeta("y-sync$")))) return null;
 
       newState.doc.descendants((node) => {
         const nodeType = node.type.name as keyof NodeFileMapType;

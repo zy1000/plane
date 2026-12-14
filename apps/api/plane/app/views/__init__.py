@@ -233,7 +233,7 @@ from .page.base import (
     PagesDescriptionViewSet,
     PageDuplicateEndpoint,
 )
-from .page.version import PageVersionEndpoint
+from .page.version import PageVersionCopyEndpoint, PageVersionEndpoint
 
 from .search.base import GlobalSearchEndpoint, SearchEndpoint
 from .search.issue import IssueSearchEndpoint

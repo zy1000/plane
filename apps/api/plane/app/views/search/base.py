@@ -164,22 +164,58 @@ class GlobalSearchEndpoint(BaseAPIView):
         )
 
     def filter_pages(self, query, slug, project_id, workspace_search):
+        from plane.app.permissions.base import bulk_project_permission_keys
+        from plane.app.permissions.keys import PermissionKey
+
         fields = ["name"]
         q = Q()
         if query:
             for field in fields:
                 q |= Q(**{f"{field}__icontains": query})
 
+        workspace = Workspace.objects.filter(slug=slug).first()
+        if not workspace:
+            return Page.objects.none()
+
+        candidate_projects = Project.objects.filter(
+            workspace=workspace,
+            archived_at__isnull=True,
+            page_view=True,
+            dev_mode__page_view=True,
+        )
+        if workspace_search == "false" and project_id:
+            candidate_projects = candidate_projects.filter(id=project_id)
+
+        candidate_project_ids = [str(pid) for pid in candidate_projects.values_list("id", flat=True)]
+        if not candidate_project_ids:
+            return Page.objects.none()
+
+        perm_map = bulk_project_permission_keys(
+            self.request.user,
+            workspace,
+            candidate_project_ids,
+            [PermissionKey.PROJECT_PAGE_VIEW.value],
+        )
+        allowed_project_ids = [
+            pid for pid, keys in perm_map.items() if PermissionKey.PROJECT_PAGE_VIEW.value in keys
+        ]
+        if not allowed_project_ids:
+            return Page.objects.none()
+
         pages = (
             Page.objects.filter(
                 q,
+                Q(owned_by=self.request.user) | Q(access=Page.PUBLIC_ACCESS),
                 _visible_pages_q(self.request.user, slug),
-                projects__archived_at__isnull=True,
+                project_pages__project_id__in=allowed_project_ids,
+                project_pages__deleted_at__isnull=True,
+                archived_at__isnull=True,
+                is_folder=False,
                 workspace__slug=slug,
             )
             .annotate(
                 project_ids=Coalesce(
-                    ArrayAgg("projects__id", distinct=True, filter=~Q(projects__id=True)),
+                    ArrayAgg("projects__id", distinct=True, filter=~Q(projects__id__isnull=True)),
                     Value([], output_field=ArrayField(UUIDField())),
                 )
             )
@@ -188,19 +224,12 @@ class GlobalSearchEndpoint(BaseAPIView):
                     ArrayAgg(
                         "projects__identifier",
                         distinct=True,
-                        filter=~Q(projects__id=True),
+                        filter=~Q(projects__id__isnull=True),
                     ),
                     Value([], output_field=ArrayField(CharField())),
                 )
             )
         )
-
-        if workspace_search == "false" and project_id:
-            project_subquery = ProjectPage.objects.filter(page_id=OuterRef("id"), project_id=project_id).values_list(
-                "project_id", flat=True
-            )[:1]
-
-            pages = pages.annotate(project_id=Subquery(project_subquery)).filter(project_id=project_id)
 
         return (
             pages.order_by("-created_at")
@@ -494,6 +523,18 @@ class SearchEndpoint(BaseAPIView):
                     response_data["module"] = list(modules)
 
                 elif query_type == "page":
+                    from plane.app.permissions.base import resolve_project_grant
+                    from plane.app.permissions.keys import PermissionKey
+                    from plane.utils.page_tree import is_project_id_page_enabled
+
+                    grant = resolve_project_grant(self.request.user, slug, str(project_id))
+                    if (
+                        not is_project_id_page_enabled(slug, project_id)
+                        or not (grant.passthrough or PermissionKey.PROJECT_PAGE_VIEW.value in grant.keys)
+                    ):
+                        response_data["page"] = []
+                        continue
+
                     fields = ["name"]
                     q = Q()
 
@@ -504,10 +545,13 @@ class SearchEndpoint(BaseAPIView):
                     pages = (
                         Page.objects.filter(
                             q,
+                            Q(owned_by=self.request.user) | Q(access=Page.PUBLIC_ACCESS),
                             _visible_pages_q(self.request.user, slug),
-                            projects__id=project_id,
+                            project_pages__project_id=project_id,
+                            project_pages__deleted_at__isnull=True,
+                            archived_at__isnull=True,
+                            is_folder=False,
                             workspace__slug=slug,
-                            access=0,
                         )
                         .order_by("-created_at")
                         .distinct()

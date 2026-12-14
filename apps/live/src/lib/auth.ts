@@ -10,6 +10,7 @@ import type { TUserDetails } from "@plane/editor";
 import { logger } from "@plane/logger";
 import { AppError } from "@/lib/errors";
 // services
+import { getPageService } from "@/services/page/handler";
 import { UserService } from "@/services/user.service";
 // types
 import type { HocusPocusServerContext, TDocumentTypes } from "@/types";
@@ -26,11 +27,15 @@ export const onAuthenticate = async ({
   requestParameters,
   context,
   token,
+  documentName,
+  connection,
 }: {
   requestHeaders: IncomingHttpHeaders;
   context: HocusPocusServerContext;
   requestParameters: URLSearchParams;
   token: string;
+  documentName: string;
+  connection: { readOnly: boolean; isAuthenticated?: boolean };
 }) => {
   let cookie: string | undefined = undefined;
   let userId: string | undefined = undefined;
@@ -66,10 +71,38 @@ export const onAuthenticate = async ({
   context.userId = userId;
   context.workspaceSlug = requestParameters.get("workspaceSlug");
 
-  return await handleAuthentication({
+  const authUser = await handleAuthentication({
     cookie: context.cookie,
     userId: context.userId,
   });
+
+  // 校验当前连接用户对目标文档的访问与写入权限，避免活跃协同房泄漏私有文档或被只读成员写入
+  if (context.documentType && documentName) {
+    try {
+      const pageService = getPageService(context.documentType, context);
+      const pageDetails = (await pageService.fetchDetails(documentName, {
+        trackVisit: false,
+      })) as any;
+      const isReadOnly = Boolean(
+        pageDetails?.is_locked ||
+          pageDetails?.archived_at ||
+          pageDetails?.is_folder ||
+          pageDetails?.can_edit === false
+      );
+      context.isReadOnly = isReadOnly;
+      if (connection) {
+        connection.readOnly = isReadOnly;
+      }
+    } catch (error) {
+      const appError = new AppError(error, {
+        context: { operation: "onAuthenticate:authorizeDocument", documentName },
+      });
+      logger.error("Document authorization failed during WS authentication", appError);
+      throw new AppError("无权访问该文档", { code: "AUTH_DOCUMENT_FORBIDDEN", statusCode: 403 });
+    }
+  }
+
+  return authUser;
 };
 
 export const handleAuthentication = async ({ cookie, userId }: { cookie: string; userId: string }) => {

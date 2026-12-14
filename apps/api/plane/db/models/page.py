@@ -46,6 +46,7 @@ class Page(BaseModel):
     )
     archived_at = models.DateField(null=True)
     is_locked = models.BooleanField(default=False)
+    is_folder = models.BooleanField(default=False)
     view_props = models.JSONField(default=get_view_props)
     logo_props = models.JSONField(default=dict)
     is_global = models.BooleanField(default=False)
@@ -68,12 +69,14 @@ class Page(BaseModel):
         return f"{self.owned_by.email} <{self.name}>"
 
     def save(self, *args, **kwargs):
-        # Strip the html tags using html parser
-        self.description_stripped = (
-            None
-            if (self.description_html == "" or self.description_html is None)
-            else strip_tags(self.description_html)
-        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "description_html" in update_fields:
+            if self.is_folder or not self.description_html:
+                self.description_stripped = None
+            else:
+                self.description_stripped = strip_tags(self.description_html)
+            if update_fields is not None and "description_stripped" not in update_fields:
+                kwargs["update_fields"] = [*update_fields, "description_stripped"]
         super(Page, self).save(*args, **kwargs)
 
 
@@ -160,6 +163,9 @@ class PageVersion(BaseModel):
     page = models.ForeignKey("db.Page", on_delete=models.CASCADE, related_name="page_versions")
     last_saved_at = models.DateTimeField(default=timezone.now)
     owned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="page_versions")
+    is_named = models.BooleanField(default=False)
+    version_name = models.CharField(max_length=120, blank=True, default="")
+    version_note = models.TextField(blank=True, default="")
     description_binary = models.BinaryField(null=True)
     description_html = models.TextField(blank=True, default="<p></p>")
     description_stripped = models.TextField(blank=True, null=True)

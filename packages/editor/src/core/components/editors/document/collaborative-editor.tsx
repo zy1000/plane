@@ -52,6 +52,7 @@ function CollaborativeDocumentEditorInner(props: ICollaborativeDocumentEditorPro
     user,
     extendedDocumentEditorProps,
     titleRef,
+    titleFooter,
     updatePageProperties,
     isFetchingFallbackBinary,
   } = props;
@@ -119,10 +120,12 @@ function CollaborativeDocumentEditorInner(props: ICollaborativeDocumentEditorPro
           displayConfig={displayConfig}
           documentLoaderClassName={documentLoaderClassName}
           disabledExtensions={disabledExtensions}
+          editable={editable}
           extendedDocumentEditorProps={extendedDocumentEditorProps}
           editor={editor}
           flaggedExtensions={flaggedExtensions}
           titleEditor={titleEditor}
+          titleFooter={titleFooter}
           editorContainerClassName={cn(editorContainerClassNames, "document-editor")}
           extendedEditorProps={extendedEditorProps}
           id={id}

@@ -215,8 +215,13 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
         const ws = wsProvider.webSocket;
         const isStale = ws?.readyState === WebSocket.CLOSED || ws?.readyState === WebSocket.CLOSING;
 
-        // If disconnected or stale, re-enable reconnection and force reconnect
-        if (isStale || stageRef.current.kind === "disconnected") {
+        const currentStage = stageRef.current;
+        const isPermanentStop =
+          currentStage.kind === "disconnected" &&
+          (currentStage.error.type === "auth-failed" || currentStage.error.type === "forced-close");
+
+        // If disconnected (transient) or stale, re-enable reconnection and force reconnect
+        if (!isPermanentStop && (isStale || currentStage.kind === "disconnected")) {
           lastReconnectTimeRef.current = now;
 
           // Re-enable connection on tab focus (even if manually disconnected before sleep)

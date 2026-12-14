@@ -21,14 +21,14 @@ const DROPDOWN_ITEMS: {
 }[] = [
   {
     key: "merge-cells",
-    label: "Merge cells",
+    label: "合并单元格",
     icon: TableCellsMerge,
     isDisabled: (editor) => !editor.can().mergeCells(),
     action: (editor) => editor.chain().focus().mergeCells().run(),
   },
   {
     key: "split-cell",
-    label: "Split cell",
+    label: "拆分单元格",
     icon: TableCellsSplit,
     isDisabled: (editor) => !editor.can().splitCell(),
     action: (editor) => editor.chain().focus().splitCell().run(),

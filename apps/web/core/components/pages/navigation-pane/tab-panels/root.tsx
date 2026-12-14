@@ -12,10 +12,10 @@ import { PageNavigationPaneAdditionalTabPanelsRoot } from "@/plane-web/component
 // store
 import type { TPageInstance } from "@/store/pages/base-page";
 // local imports
+import { Tab } from "@headlessui/react";
 import { PageNavigationPaneAssetsTabPanel } from "./assets";
 import { PageNavigationPaneInfoTabPanel } from "./info/root";
 import { PageNavigationPaneOutlineTabPanel } from "./outline";
-import { Tabs } from "@plane/propel/tabs";
 
 type Props = {
   page: TPageInstance;
@@ -26,15 +26,15 @@ export function PageNavigationPaneTabPanelsRoot(props: Props) {
   const { page, versionHistory } = props;
 
   return (
-    <>
+    <Tab.Panels as="div" className="flex flex-1 flex-col overflow-hidden">
       {ORDERED_PAGE_NAVIGATION_TABS_LIST.map((tab) => (
-        <Tabs.Content key={tab.key} value={tab.key} className="flex-1 overflow-hidden py-2">
+        <Tab.Panel key={tab.key} className="flex-1 overflow-hidden py-2 outline-none">
           {tab.key === "outline" && <PageNavigationPaneOutlineTabPanel page={page} />}
           {tab.key === "info" && <PageNavigationPaneInfoTabPanel page={page} versionHistory={versionHistory} />}
           {tab.key === "assets" && <PageNavigationPaneAssetsTabPanel page={page} />}
           <PageNavigationPaneAdditionalTabPanelsRoot activeTab={tab.key} page={page} />
-        </Tabs.Content>
+        </Tab.Panel>
       ))}
-    </>
+    </Tab.Panels>
   );
 }

@@ -22,6 +22,7 @@ export class AppError extends Error {
   method?: string;
   url?: string;
   code?: string;
+  responseDetail?: string;
   context?: Record<string, any>;
 
   constructor(messageOrError: string | unknown, data?: Partial<Omit<AppError, "name" | "message">>) {
@@ -47,12 +48,23 @@ export class AppError extends Error {
     if (error && typeof error === "object" && "isAxiosError" in error) {
       const axiosError = error as AxiosError;
       const responseData = axiosError.response?.data as any;
-      super(responseData?.message || axiosError.message);
+      let serializedDetail = "";
+      if (typeof responseData === "string") {
+        serializedDetail = responseData.slice(0, 1000);
+      } else if (responseData && typeof responseData === "object") {
+        try {
+          serializedDetail = JSON.stringify(responseData).slice(0, 1000);
+        } catch {
+          serializedDetail = "";
+        }
+      }
+      super(responseData?.message || responseData?.error_message || responseData?.error || axiosError.message);
       this.name = "AppError";
       this.statusCode = axiosError.response?.status;
       this.method = axiosError.config?.method?.toUpperCase();
       this.url = axiosError.config?.url;
       this.code = axiosError.code;
+      this.responseDetail = serializedDetail || undefined;
       return;
     }
 

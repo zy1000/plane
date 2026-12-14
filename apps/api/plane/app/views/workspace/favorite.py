@@ -31,13 +31,36 @@ class WorkspaceFavoriteEndpoint(BaseAPIView):
                 & visible_projects_q(request.user, slug, "project")
             )
         )
-        serializer = UserFavoriteSerializer(favorites, many=True)
+        serializer = UserFavoriteSerializer(favorites, many=True, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_workspace_member
     def post(self, request, slug):
         try:
             workspace = Workspace.objects.get(slug=slug)
+
+            if request.data.get("entity_type") == "page":
+                from plane.app.permissions.base import resolve_project_grant
+                from plane.app.permissions.keys import PermissionKey
+                from plane.db.models import Page
+                from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
+
+                target_page_id = request.data.get("entity_identifier")
+                target_project_id = request.data.get("project_id")
+                if not target_page_id or not target_project_id:
+                    return Response({"error": "缺少文档或项目标识"}, status=status.HTTP_400_BAD_REQUEST)
+                if not is_project_id_page_enabled(slug, target_project_id):
+                    return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
+                grant = resolve_project_grant(request.user, slug, str(target_project_id))
+                if not grant.is_member or PermissionKey.PROJECT_PAGE_VIEW.value not in grant.keys:
+                    return Response({"error": "无权收藏该文档"}, status=status.HTTP_403_FORBIDDEN)
+                page_obj = get_scoped_page(slug, target_project_id, target_page_id)
+                if (
+                    page_obj is None
+                    or page_obj.is_folder
+                    or (page_obj.access == Page.PRIVATE_ACCESS and page_obj.owned_by_id != request.user.id)
+                ):
+                    return Response({"error": "文档不存在或无权收藏"}, status=status.HTTP_403_FORBIDDEN)
 
             # If the favorite exists return
             if request.data.get("entity_identifier"):
@@ -50,11 +73,11 @@ class WorkspaceFavoriteEndpoint(BaseAPIView):
 
                 # If the favorite exists return
                 if user_favorites:
-                    serializer = UserFavoriteSerializer(user_favorites)
+                    serializer = UserFavoriteSerializer(user_favorites, context={"request": request})
                     return Response(serializer.data, status=status.HTTP_200_OK)
 
             # else create a new favorite
-            serializer = UserFavoriteSerializer(data=request.data)
+            serializer = UserFavoriteSerializer(data=request.data, context={"request": request})
             if serializer.is_valid():
                 serializer.save(
                     user_id=request.user.id,

@@ -100,6 +100,9 @@ const Command = Extension.create<SlashCommandOptions>({
             },
 
             onKeyDown: ({ event }) => {
+              if (event.isComposing || event.keyCode === 229) {
+                return false;
+              }
               if ([...DROPDOWN_NAVIGATION_KEYS, "Escape"].includes(event.key)) {
                 event.preventDefault();
                 event.stopPropagation();

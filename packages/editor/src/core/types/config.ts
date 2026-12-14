@@ -8,6 +8,13 @@
 import type { TWebhookConnectionQueryParams } from "@plane/types";
 import type { TExtendedFileHandler } from "@/plane-editor/types/config";
 
+export type TAttachmentCardPayload = {
+  assetId: string;
+  name: string;
+  size: number;
+  mimeType: string;
+};
+
 export type TFileHandler = {
   assetsUploadStatus: Record<string, number>; // blockId => progress percentage
   cancel: () => void;
@@ -18,6 +25,10 @@ export type TFileHandler = {
   restore: (assetSrc: string) => Promise<void>;
   upload: (blockId: string, file: File) => Promise<string>;
   duplicate: (assetId: string) => Promise<string>;
+  uploadAttachment?: (file: File) => Promise<TAttachmentCardPayload>;
+  onPreviewAttachment?: (attachment: TAttachmentCardPayload) => void;
+  onDownloadAttachment?: (attachment: TAttachmentCardPayload) => void;
+  checkAttachmentRemoved?: (assetId: string) => boolean;
   validation: {
     /**
      * @description max file size in bytes
