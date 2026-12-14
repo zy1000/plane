@@ -105,10 +105,10 @@ class IssueAttachmentEndpoint(BaseAPIView):
         ).first()
         if not issue_attachment:
             return Response(status=status.HTTP_404_NOT_FOUND)
-        if issue_attachment.created_by_id == request.user.id:
-            if not is_real_project_member(request.user, slug, str(project_id)):
-                return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
-        else:
+        if not (
+            issue_attachment.created_by_id == request.user.id
+            and is_real_project_member(request.user, slug, str(project_id))
+        ):
             denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
             if denied:
                 return denied

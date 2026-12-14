@@ -37,10 +37,8 @@ from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, ZONE_VIEW_DENIED, ass
 from plane.app.permissions import (
     PermissionKey,
     allow_project_member,
-    allow_real_project_member,
     allow_workspace_member,
     has_workspace_permission,
-    is_real_project_member,
     resolve_project_grant,
 )
 from plane.utils.visibility import can_access_project
@@ -184,6 +182,114 @@ def _can_access_case_asset(user, asset, *, manage=False):
     return user_can_access_cases(user, asset.workspace.slug, [asset.case_id], keys=keys, template_keys=template_keys)
 
 
+#: 项目内非专属资产按 entity_type 对应的项目权限 key（与各自业务写入接口口径一致）：
+#: 真实项目成员直接放行（PROJECT_COVER 走专属校验），
+#: 通过工作区权限组授权的非项目成员只要持有对应模块权限即可操作，纯只读白名单访客（无对应 key）仍 403。
+_PROJECT_ASSET_WRITE_KEYS = {
+    FileAsset.EntityTypeContext.ISSUE_DESCRIPTION: (
+        PermissionKey.PROJECT_ISSUE_CREATE.value,
+        PermissionKey.PROJECT_ISSUE_EDIT.value,
+        PermissionKey.PROJECT_DEFECT_CREATE.value,
+        PermissionKey.PROJECT_DEFECT_EDIT.value,
+        PermissionKey.PROJECT_INTAKE_VIEW.value,
+        PermissionKey.PROJECT_INTAKE_MANAGE.value,
+    ),
+    FileAsset.EntityTypeContext.DRAFT_ISSUE_DESCRIPTION: (
+        PermissionKey.PROJECT_ISSUE_CREATE.value,
+        PermissionKey.PROJECT_ISSUE_EDIT.value,
+        PermissionKey.PROJECT_DEFECT_CREATE.value,
+        PermissionKey.PROJECT_DEFECT_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.DRAFT_ISSUE_ATTACHMENT: (
+        PermissionKey.PROJECT_ISSUE_CREATE.value,
+        PermissionKey.PROJECT_ISSUE_EDIT.value,
+        PermissionKey.PROJECT_DEFECT_CREATE.value,
+        PermissionKey.PROJECT_DEFECT_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_ISSUE_VIEW.value,
+        PermissionKey.PROJECT_ISSUE_CREATE.value,
+        PermissionKey.PROJECT_ISSUE_EDIT.value,
+        PermissionKey.PROJECT_DEFECT_VIEW.value,
+        PermissionKey.PROJECT_DEFECT_CREATE.value,
+        PermissionKey.PROJECT_DEFECT_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.PAGE_DESCRIPTION: (
+        PermissionKey.PROJECT_PAGE_CREATE.value,
+        PermissionKey.PROJECT_PAGE_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.CYCLE_COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_CYCLE_VIEW.value,
+        PermissionKey.PROJECT_CYCLE_CREATE.value,
+        PermissionKey.PROJECT_CYCLE_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.RELEASE_COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_RELEASE_VIEW.value,
+        PermissionKey.PROJECT_RELEASE_CREATE.value,
+        PermissionKey.PROJECT_RELEASE_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.STAGE_REVIEW_COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_STAGE_REVIEW_VIEW.value,
+        PermissionKey.PROJECT_STAGE_REVIEW_EDIT.value,
+        PermissionKey.PROJECT_REVIEW_TAILORING_VIEW.value,
+        PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE.value,
+    ),
+    FileAsset.EntityTypeContext.RISK_COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_RISK_VIEW.value,
+        PermissionKey.PROJECT_RISK_CREATE.value,
+        PermissionKey.PROJECT_RISK_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.TEST_CASE_COMMENT_DESCRIPTION: (
+        PermissionKey.PROJECT_TEST_CASE_VIEW.value,
+        PermissionKey.PROJECT_TEST_CASE_CREATE.value,
+        PermissionKey.PROJECT_TEST_CASE_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.CASE_ATTACHMENT: (
+        PermissionKey.PROJECT_TEST_CASE_CREATE.value,
+        PermissionKey.PROJECT_TEST_CASE_EDIT.value,
+        PermissionKey.PROJECT_TEST_CASE_REPOSITORY_MANAGE.value,
+    ),
+    FileAsset.EntityTypeContext.CASE_MINDMAP: (
+        PermissionKey.PROJECT_TEST_CASE_CREATE.value,
+        PermissionKey.PROJECT_TEST_CASE_EDIT.value,
+        PermissionKey.PROJECT_TEST_CASE_REPOSITORY_MANAGE.value,
+    ),
+    FileAsset.EntityTypeContext.PROJECT_DESCRIPTION: (
+        PermissionKey.PROJECT_SETTINGS_EDIT.value,
+        PermissionKey.PROJECT_ANNOUNCEMENT_MANAGE.value,
+        PermissionKey.PROJECT_CYCLE_CREATE.value,
+        PermissionKey.PROJECT_CYCLE_EDIT.value,
+        PermissionKey.PROJECT_RELEASE_CREATE.value,
+        PermissionKey.PROJECT_RELEASE_EDIT.value,
+        PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE.value,
+        PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value,
+        PermissionKey.PROJECT_STAGE_REVIEW_EDIT.value,
+        PermissionKey.PROJECT_REVIEW_TAILORING_VIEW.value,
+        PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE.value,
+        PermissionKey.PROJECT_TEST_REPORT_CREATE.value,
+        PermissionKey.PROJECT_TEST_REPORT_EDIT.value,
+    ),
+    FileAsset.EntityTypeContext.PROJECT_COVER: (
+        PermissionKey.PROJECT_SETTINGS_EDIT.value,
+    ),
+}
+
+
+def _can_write_project_asset(user, workspace_slug: str, project_id, entity_type: str) -> bool:
+    """判断用户能否写入/修改指定项目的某类通用资产（放行真实成员或持有对应项目权限的非成员，拦截纯只读白名单访客）。"""
+    grant = resolve_project_grant(user, workspace_slug, str(project_id))
+    if not grant.is_member:
+        return False
+    if entity_type == FileAsset.EntityTypeContext.PROJECT_COVER:
+        return PermissionKey.PROJECT_SETTINGS_EDIT.value in grant.keys
+    if grant.is_real_member:
+        return True
+    required_keys = _PROJECT_ASSET_WRITE_KEYS.get(entity_type)
+    if required_keys:
+        return any(key in grant.keys for key in required_keys)
+    return False
+
+
 def _can_access_product_asset(user, asset, *, manage=False):
     entity_type = asset.entity_type
     if entity_type == FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT:
@@ -219,7 +325,9 @@ def _can_access_product_asset(user, asset, *, manage=False):
     if asset.project_id:
         if not manage:
             return can_access_project(user, asset.workspace, asset.project_id)
-        if not is_real_project_member(user, asset.workspace.slug, str(asset.project_id)):
+        if not _can_write_project_asset(
+            user, asset.workspace.slug, asset.project_id, asset.entity_type
+        ):
             return False
         if asset.entity_type in (
             FileAsset.EntityTypeContext.ISSUE_DESCRIPTION,
@@ -643,10 +751,11 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         if project_scope_id and entity_type not in (
             FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION,
             FileAsset.EntityTypeContext.PROJECT_COVER,
+            FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
         ):
-            if not is_real_project_member(request.user, slug, str(project_scope_id)):
+            if not _can_write_project_asset(request.user, slug, project_scope_id, entity_type):
                 return Response(
-                    {"error": "You must be a member of this project."},
+                    {"error": "You do not have permission to upload assets to this project."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
         if project_scope_id and entity_type != FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION:
@@ -1056,7 +1165,7 @@ class ProjectAssetEndpoint(BaseAPIView):
 
         return {}
 
-    @allow_real_project_member
+    @allow_project_member
     def post(self, request, slug, project_id):
         name = request.data.get("name")
         type = request.data.get("type", "image/jpeg")
@@ -1090,6 +1199,11 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to update project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif not _can_write_project_asset(request.user, slug, project_id, entity_type):
+            return Response(
+                {"error": "You do not have permission to upload assets to this project."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         # 注：项目作用域下接受任意 MIME；头像/Logo 等图片限制走专用 endpoint。
 
@@ -1125,7 +1239,7 @@ class ProjectAssetEndpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
-    @allow_real_project_member
+    @allow_project_member
     def patch(self, request, slug, project_id, pk):
         # get the asset id
         asset = FileAsset.objects.get(
@@ -1146,6 +1260,11 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to update project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
+            return Response(
+                {"error": "You do not have permission to update this asset."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -1158,7 +1277,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_uploaded", "attributes"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_real_project_member
+    @allow_project_member
     def delete(self, request, slug, project_id, pk):
         # Get the asset
         asset = FileAsset.objects.get(
@@ -1179,6 +1298,11 @@ class ProjectAssetEndpoint(BaseAPIView):
                     {"error": "You do not have permission to delete project cover."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
+            return Response(
+                {"error": "You do not have permission to delete this asset."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # Check deleted assets
         asset.is_deleted = True
         asset.deleted_at = timezone.now()
@@ -1227,7 +1351,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
         project.cover_image_asset_id = asset.id
         project.save()
 
-    @allow_real_project_member
+    @allow_project_member
     def post(self, request, slug, project_id, entity_id):
         asset_ids = request.data.get("asset_ids", [])
 
@@ -1247,6 +1371,14 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
             return Response(
                 {"error": "The requested asset could not be found."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if asset.entity_type != FileAsset.EntityTypeContext.PROJECT_COVER and not _can_write_project_asset(
+            request.user, slug, project_id, asset.entity_type
+        ):
+            return Response(
+                {"error": "You do not have permission to bind assets in this project."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         # Check if the asset is uploaded

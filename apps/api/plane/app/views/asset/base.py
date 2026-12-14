@@ -18,7 +18,6 @@ from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, legacy_file_restricte
 from plane.app.permissions import (
     PermissionKey,
     has_workspace_permission,
-    is_real_project_member,
     is_workspace_member,
 )
 from plane.app.views.asset.v2 import DEDICATED_DELETE_ENTITY_TYPES, _can_access_product_asset
@@ -51,9 +50,6 @@ def _can_mutate_legacy_workspace_asset(user, file_asset: FileAsset) -> bool:
         return False
     if file_asset.entity_type == FileAsset.EntityTypeContext.WORKSPACE_LOGO:
         return has_workspace_permission(user, workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT)
-    if file_asset.project_id:
-        if not is_real_project_member(user, workspace.slug, str(file_asset.project_id)):
-            return False
     return file_asset.created_by_id == user.id or has_workspace_permission(
         user, workspace.slug, PermissionKey.WORKSPACE_SETTINGS_EDIT
     )
