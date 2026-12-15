@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileText, Loader2, Pencil, X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
@@ -119,6 +120,7 @@ function MarkdownStackIllustration(props: { active: boolean }) {
 /** 飞书知识库风格：左右双栏导入工作台弹窗（左栏常驻目录树直选 + 右栏插画拖放舞台 / 批量文档队列 / 所见即所得正文预览） */
 export function ImportMarkdownModal(props: Props) {
   const { isOpen, nodes, defaultLocation, onClose, onImportOne, onBatchFinished } = props;
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef<number>(0);
 
@@ -144,8 +146,8 @@ export function ImportMarkdownModal(props: Props) {
   }, [isOpen, defaultLocation]);
 
   const selectedLocationMeta = useMemo(
-    () => resolveDocumentLocationMeta(nodes, locationValue),
-    [nodes, locationValue]
+    () => resolveDocumentLocationMeta(nodes, locationValue, t),
+    [nodes, locationValue, t]
   );
 
   // 确保预览选中项有效
@@ -276,7 +278,7 @@ export function ImportMarkdownModal(props: Props) {
     const hasEmptyName = runnableItems.some((it) => !it.docName.trim());
     if (hasEmptyName) {
       setStageTab("queue");
-      setFormError("请补全所有待导入文档的名称");
+      setFormError(t("project_page.states.import_missing_names"));
       return;
     }
 
@@ -328,9 +330,17 @@ export function ImportMarkdownModal(props: Props) {
 
       if (failedCount === 0) {
         if (createdPages.length === 1) {
-          setToast({ type: TOAST_TYPE.SUCCESS, title: `已导入文档「${createdPages[0].name || "无标题文档"}」` });
+          setToast({
+            type: TOAST_TYPE.SUCCESS,
+            title: t("project_page.toasts.imported_one", {
+              name: createdPages[0].name || t("project_page.untitled"),
+            }),
+          });
         } else {
-          setToast({ type: TOAST_TYPE.SUCCESS, title: `成功导入 ${createdPages.length} 篇文档` });
+          setToast({
+            type: TOAST_TYPE.SUCCESS,
+            title: t("project_page.toasts.imported_many", { count: createdPages.length }),
+          });
         }
         onBatchFinished?.({ createdPages, targetParentId: parent, targetNode });
         onClose();
@@ -345,7 +355,10 @@ export function ImportMarkdownModal(props: Props) {
         } else {
           setToast({
             type: TOAST_TYPE.ERROR,
-            title: failedCount === 1 ? "导入文档失败" : `${failedCount} 篇文档导入失败`,
+            title:
+              failedCount === 1
+                ? t("project_page.toasts.import_failed_one")
+                : t("project_page.toasts.import_failed_many", { count: failedCount }),
           });
           setFormError("导入失败，请检查当前项目权限后重试");
         }
@@ -422,7 +435,9 @@ export function ImportMarkdownModal(props: Props) {
         <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-1">
           {/* 右侧顶栏 */}
           <div className="flex shrink-0 items-center justify-between px-6 pt-5 pb-3.5">
-            <h2 className="text-[16.5px] font-semibold tracking-[-0.01em] text-primary">导入 Markdown 文档</h2>
+            <h2 className="text-[16.5px] font-semibold tracking-[-0.01em] text-primary">
+              {t("project_page.actions.import_markdown")}
+            </h2>
             <button
               type="button"
               className="grid size-7.5 place-items-center rounded-lg text-tertiary transition-colors hover:bg-layer-1 hover:text-primary disabled:opacity-40"
@@ -606,7 +621,7 @@ export function ImportMarkdownModal(props: Props) {
                                   maxLength={255}
                                   disabled={isSubmitting || isSuccess}
                                   value={item.docName}
-                                  placeholder="请输入文档名称"
+                                  placeholder={t("project_page.placeholders.enter_name")}
                                   onChange={(e) => handleChangeItemName(item.id, e.target.value)}
                                   className={`text-[13.5px] font-medium ${cn(
                                     "-ml-1.5 h-6.5 w-full rounded-md border border-transparent bg-transparent px-1.5 pr-6 text-primary outline-none transition-all placeholder:font-normal placeholder:text-placeholder hover:bg-layer-1/80 focus:border-[#3370FF] focus:bg-surface-1 focus:ring-2 focus:ring-[#3370FF]/10",
@@ -711,7 +726,7 @@ export function ImportMarkdownModal(props: Props) {
                         className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-6 py-5"
                       >
                         <h3 className="mb-3 border-b border-subtle pb-2.5 text-[20px] leading-snug font-bold text-primary">
-                          {activePreviewItem.docName.trim() || "无标题文档"}
+                          {activePreviewItem.docName.trim() || t("project_page.untitled")}
                         </h3>
                         <div
                           className="feishu-doc-editor pointer-events-none text-[13.5px] leading-[1.75] text-primary [&_blockquote]:my-2.5 [&_blockquote]:border-l-[3px] [&_blockquote]:border-[#3370FF]/50 [&_blockquote]:pl-3 [&_blockquote]:text-secondary [&_code]:rounded [&_code]:bg-layer-2 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[12px] [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-[18px] [&_h1]:font-bold [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-[14.5px] [&_h3]:font-semibold [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-layer-2 [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-subtle [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-subtle [&_th]:bg-surface-2 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5"

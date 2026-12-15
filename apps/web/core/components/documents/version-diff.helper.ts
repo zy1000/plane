@@ -426,12 +426,16 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
 /**
  * 计算两份文档 HTML 快照之间的结构化红删绿增 Diff 视图
  */
-export function computeDocumentHtmlDiff(prevHtml: string | null | undefined, currHtml: string | null | undefined): TDocumentDiffResult {
+export function computeDocumentHtmlDiff(
+  prevHtml: string | null | undefined,
+  currHtml: string | null | undefined,
+  emptyLabel = ""
+): TDocumentDiffResult {
   const prevBlocks = parseTopLevelBlocks(prevHtml || "");
   const currBlocks = parseTopLevelBlocks(currHtml || "");
 
   if (prevBlocks.length === 0 && currBlocks.length === 0) {
-    return { html: "<p>（空白文档）</p>", addedCount: 0, removedCount: 0, hasChanges: false };
+    return { html: emptyLabel ? `<p>${emptyLabel}</p>` : "<p></p>", addedCount: 0, removedCount: 0, hasChanges: false };
   }
 
   const prevKeys = prevBlocks.map((b) => b.key);

@@ -8,6 +8,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import { Clock } from "lucide-react";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import { Avatar, Row } from "@plane/ui";
 import { cn, calculateTimeAgo, renderFormattedDate, renderFormattedTime, getFileURL } from "@plane/utils";
 // helpers
@@ -32,6 +33,7 @@ type TNotificationItem = {
 export const NotificationItem = observer(function NotificationItem(props: TNotificationItem) {
   const { workspaceSlug, notificationId } = props;
   // hooks
+  const { t } = useTranslation();
   const { currentSelectedNotificationId, setCurrentSelectedNotificationId } = useWorkspaceNotifications();
   const { asJson: notification, markNotificationAsRead } = useNotification(notificationId);
   const { getIsIssuePeeked, setPeekIssue } = useIssueDetail();
@@ -214,7 +216,7 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
                   {customerRequirement?.code}&nbsp;{customerRequirement?.title}
                 </>
               ) : isPageNotification ? (
-                <>文档 · {pageNotification?.name}</>
+                <>{t("project_page.labels.notification_badge", { name: pageNotification?.name || "" })}</>
               ) : (
                 <>
                   {notification?.data?.issue?.identifier}-{notification?.data?.issue?.sequence_id}&nbsp;

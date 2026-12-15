@@ -49,6 +49,7 @@ from plane.db.models import (
     UserRecentVisit,
 )
 from plane.utils.error_codes import ERROR_CODES
+from plane.utils.page_errors import PAGE_UNTITLED_NAME, PageErrorCode, page_error_response
 from plane.utils.page_notification import notify_page_mentions
 from plane.utils.page_relations import (
     soft_delete_page_entity_relations_for_page,
@@ -180,7 +181,7 @@ class PageViewSet(BaseViewSet):
             owner_id=request.user.id,
         )
         if hierarchy_err:
-            return Response({"error": hierarchy_err}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(hierarchy_err, status.HTTP_400_BAD_REQUEST)
 
         payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
         if "sort_order" not in payload or payload.get("sort_order") is None:
@@ -231,13 +232,13 @@ class PageViewSet(BaseViewSet):
     def partial_update(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         if page.archived_at is not None:
-            return Response({"error": "已归档文档不可编辑"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.ARCHIVED, status.HTTP_400_BAD_REQUEST)
 
         if page.is_locked:
-            return Response({"error": "文档已锁定"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.LOCKED, status.HTTP_400_BAD_REQUEST)
 
         if "parent" in request.data:
             parent_id = request.data.get("parent") or None
@@ -286,7 +287,7 @@ class PageViewSet(BaseViewSet):
         track_visit = request.query_params.get("track_visit", "true").lower() == "true"
 
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         issue_ids = list(
             PageEntityRelation.objects.filter(
@@ -319,11 +320,11 @@ class PageViewSet(BaseViewSet):
     def move(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.archived_at is not None:
             return Response({"error": "已归档项不可移动"}, status=status.HTTP_400_BAD_REQUEST)
         if page.is_locked:
-            return Response({"error": "已锁定文档不可移动，请先解锁"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.LOCKED_MOVE_FORBIDDEN, status.HTTP_400_BAD_REQUEST)
 
         serializer = PageMoveSerializer(data=request.data)
         if not serializer.is_valid():
@@ -343,7 +344,7 @@ class PageViewSet(BaseViewSet):
             owner_id=page.owned_by_id,
         )
         if hierarchy_err:
-            return Response({"error": hierarchy_err}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(hierarchy_err, status.HTTP_400_BAD_REQUEST)
 
         update_fields = ["updated_at", "updated_by"]
         page.updated_by = request.user
@@ -361,11 +362,11 @@ class PageViewSet(BaseViewSet):
     def lock(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.is_folder:
             return Response({"error": "文件夹不支持锁定操作"}, status=status.HTTP_400_BAD_REQUEST)
         if page.archived_at is not None:
-            return Response({"error": "已归档文档不支持锁定"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.ARCHIVED_LOCK_FORBIDDEN, status.HTTP_400_BAD_REQUEST)
 
         page.is_locked = True
         page.updated_by = request.user
@@ -375,7 +376,7 @@ class PageViewSet(BaseViewSet):
     def unlock(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         page.is_locked = False
         page.updated_by = request.user
@@ -385,11 +386,11 @@ class PageViewSet(BaseViewSet):
     def access(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.archived_at is not None:
             return Response({"error": "已归档项不可变更可见范围"}, status=status.HTTP_400_BAD_REQUEST)
         if page.is_locked:
-            return Response({"error": "已锁定文档不可变更可见范围"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.LOCKED_ACCESS_FORBIDDEN, status.HTTP_400_BAD_REQUEST)
 
         if not can_manage_page_access(request.user, slug, project_id, page):
             return Response(
@@ -405,20 +406,20 @@ class PageViewSet(BaseViewSet):
         if target_access not in (Page.PUBLIC_ACCESS, Page.PRIVATE_ACCESS):
             return Response({"error": "无效的可见范围取值"}, status=status.HTTP_400_BAD_REQUEST)
         if has_locked_descendants(page.id):
-            return Response(
-                {"error": "下级包含已锁定文档，请先解锁后再变更可见范围"},
-                status=status.HTTP_400_BAD_REQUEST,
+            return page_error_response(
+                PageErrorCode.DESCENDANT_LOCKED_ACCESS,
+                status.HTTP_400_BAD_REQUEST,
             )
         if target_access == Page.PRIVATE_ACCESS:
             if page.owned_by_id != request.user.id:
-                return Response(
-                    {"error": "仅文档创建人本人可将其转为私有"},
-                    status=status.HTTP_403_FORBIDDEN,
+                return page_error_response(
+                    PageErrorCode.PRIVATE_OWNER_ONLY,
+                    status.HTTP_403_FORBIDDEN,
                 )
             if has_other_owner_in_subtree(page, page.owned_by_id):
-                return Response(
-                    {"error": "下级包含其他成员创建的文档，请先将其移出后再转为私有"},
-                    status=status.HTTP_400_BAD_REQUEST,
+                return page_error_response(
+                    PageErrorCode.SUBTREE_OTHER_OWNER,
+                    status.HTTP_400_BAD_REQUEST,
                 )
 
         affected_ids = update_page_subtree_access(
@@ -535,13 +536,13 @@ class PageViewSet(BaseViewSet):
     def archive(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.is_locked:
-            return Response({"error": "请先解锁文档再执行归档"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.LOCKED_ARCHIVE_FORBIDDEN, status.HTTP_400_BAD_REQUEST)
         if has_locked_descendants(page.id):
-            return Response(
-                {"error": "下级包含已锁定文档，请先解锁后再删除"},
-                status=status.HTTP_400_BAD_REQUEST,
+            return page_error_response(
+                PageErrorCode.DESCENDANT_LOCKED_ARCHIVE,
+                status.HTTP_400_BAD_REQUEST,
             )
 
         archived_date, affected_ids = archive_page_subtree(page=page, slug=slug)
@@ -553,7 +554,7 @@ class PageViewSet(BaseViewSet):
     def unarchive(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         restored_ids = unarchive_page_subtree(page=page)
         page.refresh_from_db(fields=["parent", "archived_at"])
@@ -568,7 +569,7 @@ class PageViewSet(BaseViewSet):
     def destroy(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         if page.archived_at is None:
             return Response(
@@ -576,9 +577,9 @@ class PageViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if page.is_locked:
-            return Response(
-                {"error": "已锁定文档不可彻底删除，请先恢复并解锁"},
-                status=status.HTTP_400_BAD_REQUEST,
+            return page_error_response(
+                PageErrorCode.LOCKED_DELETE_FORBIDDEN,
+                status.HTTP_400_BAD_REQUEST,
             )
 
         # 将直接子节点的 parent 置空，避免误级联软删仍需保留的子项
@@ -607,7 +608,7 @@ class PageViewSet(BaseViewSet):
     def attachments(self, request, slug, project_id, page_id):
         page = self._resolve_target_page(request, slug, project_id, page_id)
         if page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         assets = (
             FileAsset.objects.filter(
@@ -699,7 +700,7 @@ class PageFavoriteViewSet(BaseViewSet):
     def create(self, request, slug, project_id, page_id):
         page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在或不支持收藏"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.FAVORITE_INVALID, status.HTTP_400_BAD_REQUEST)
 
         UserFavorite.objects.get_or_create(
             workspace_id=page.workspace_id,
@@ -727,7 +728,7 @@ class PagesDescriptionViewSet(BaseViewSet):
     def retrieve(self, request, slug, project_id, page_id):
         page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         binary_data = page.description_binary
 
@@ -744,7 +745,7 @@ class PagesDescriptionViewSet(BaseViewSet):
     def partial_update(self, request, slug, project_id, page_id):
         page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         if page.is_locked:
             return Response(
@@ -807,16 +808,16 @@ class PageDuplicateEndpoint(BaseAPIView):
             slug, project_id, page_id
         )
         if source_page is None:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if source_page.is_folder:
             return Response({"error": "文件夹不支持直接创建副本"}, status=status.HTTP_400_BAD_REQUEST)
         if source_page.access == Page.PRIVATE_ACCESS and source_page.owned_by_id != request.user.id:
-            return Response({"error": "无权复制他人私有文档"}, status=status.HTTP_403_FORBIDDEN)
+            return page_error_response(PageErrorCode.DUPLICATE_PRIVATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         source_id = source_page.id
         new_page = Page.objects.create(
             workspace_id=source_page.workspace_id,
-            name=f"{source_page.name or '无标题文档'}（副本）",
+            name=f"{source_page.name or PAGE_UNTITLED_NAME}（副本）",
             description_html=source_page.description_html,
             description_json=source_page.description_json,
             description_binary=None,

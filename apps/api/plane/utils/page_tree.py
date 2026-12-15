@@ -12,6 +12,7 @@ from django.utils import timezone
 from plane.app.permissions.base import resolve_project_grant
 from plane.app.permissions.keys import PermissionKey
 from plane.db.models import Page, Project, UserFavorite
+from plane.utils.page_errors import PageErrorCode
 
 
 def is_project_page_enabled(project: Optional[Project]) -> bool:
@@ -92,10 +93,10 @@ def validate_page_hierarchy(
         return None, "不能挂载到已归档节点下"
 
     if int(parent.access) != int(access):
-        return None, "公开文档与私有文档分区隔离，不能互相挂载"
+        return None, PageErrorCode.ACCESS_ISOLATION
 
     if is_folder and not parent.is_folder:
-        return None, "文件夹不能挂载到普通文档下"
+        return None, PageErrorCode.FOLDER_UNDER_NOTE_FORBIDDEN
 
     # 若是私有节点，父节点也必须属于同一所有者
     if int(access) == Page.PRIVATE_ACCESS and owner_id is not None:

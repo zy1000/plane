@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
@@ -32,6 +33,7 @@ import {
 } from "./document-dnd.helper";
 import type { TDocumentDropPosition } from "./document-dnd.helper";
 import { formatDocRelativeTime, getDocAvatarChar, getDocAvatarColor } from "./document-ui.helper";
+import type { TTranslateFn } from "./page-errors";
 
 type TListTab = TAddressTabKey;
 type TListSort = "updated" | "created" | "name" | "manual";
@@ -77,8 +79,8 @@ const SORT_LABELS: Record<TListSort, string> = {
   manual: "按目录顺序",
 };
 
-function getNodeTitle(node: TPage): string {
-  return node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档");
+function getNodeTitle(node: TPage, t: TTranslateFn): string {
+  return node.name?.trim() || (node.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"));
 }
 
 function renderHighlightedSnippet(snippet: string, query: string) {
@@ -124,6 +126,7 @@ export function DocumentListHome(props: Props) {
     onRequestToggleAccess,
     onArchiveNode,
   } = props;
+  const { t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<TListTab>("all");
   const [sortBy, setSortBy] = useState<TListSort>("updated");
@@ -209,19 +212,21 @@ export function DocumentListHome(props: Props) {
 
   // 为每个节点预计算所在目录路径（如 公开文档 / 123 / 这是一级文档）
   const itemPathInfoMap = useMemo(() => {
+    const publicLabel = t("project_page.sections.public");
+    const privateLabel = t("project_page.sections.private");
     const map = new Map<string, { displayPath: string; parentId: string | null }>();
     nodes.forEach((n) => {
       if (!n.id) return;
-      const section = (n.access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
+      const section = (n.access ?? 0) === EPageAccess.PRIVATE ? privateLabel : publicLabel;
       const ancestors = buildAncestorChain(nodes, n);
-      const segments = [section, ...ancestors.map(getNodeTitle)];
+      const segments = [section, ...ancestors.map((a) => getNodeTitle(a, t))];
       map.set(n.id, {
         displayPath: segments.join(" / "),
         parentId: n.parent ? String(n.parent) : null,
       });
     });
     return map;
-  }, [nodes]);
+  }, [nodes, t]);
 
   // 是否处于资源管理器单层目录浏览态（非搜索且在「全部」页签或已进入某级目录）
   const isExplorerDirMode = !searchQuery.trim() && (Boolean(activeContainer) || activeTab === "all");
@@ -235,7 +240,7 @@ export function DocumentListHome(props: Props) {
         return a.is_folder ? -1 : 1;
       }
       if (sortBy === "name") {
-        return getNodeTitle(a).localeCompare(getNodeTitle(b), "zh-CN");
+        return getNodeTitle(a, t).localeCompare(getNodeTitle(b, t), "zh-CN");
       }
       if (sortBy === "created") {
         return (new Date(b.created_at || 0).getTime() || 0) - (new Date(a.created_at || 0).getTime() || 0);
@@ -270,7 +275,7 @@ export function DocumentListHome(props: Props) {
     if (q) {
       list = list.filter((item) => {
         if (item.id && contentMatchMap[item.id]) return true;
-        const title = getNodeTitle(item).toLowerCase();
+        const title = getNodeTitle(item, t).toLowerCase();
         const author = (item.owned_by_detail?.display_name || "").toLowerCase();
         const pathText = (item.id ? itemPathInfoMap.get(item.id)?.displayPath : "")?.toLowerCase() || "";
         return title.includes(q) || author.includes(q) || pathText.includes(q);
@@ -285,9 +290,9 @@ export function DocumentListHome(props: Props) {
     const docCnt = filteredItems.length - folderCnt;
     const parts: string[] = [];
     if (folderCnt > 0) parts.push(`${folderCnt} 个文件夹`);
-    if (docCnt > 0) parts.push(`${docCnt} 篇文档`);
+    if (docCnt > 0) parts.push(t("project_page.labels.count", { count: docCnt }));
     return parts.join(" · ") || "0 项";
-  }, [filteredItems]);
+  }, [filteredItems, t]);
 
   const handleOpenItem = (item: TPage) => {
     if (!item.id) return;
@@ -433,7 +438,7 @@ export function DocumentListHome(props: Props) {
       : EPageAccess.PUBLIC;
 
   const canGoUp = Boolean(activeContainer || activeTab !== "all");
-  const headerTitle = activeContainer ? getNodeTitle(activeContainer) : "全部文档";
+  const headerTitle = activeContainer ? getNodeTitle(activeContainer, t) : t("project_page.sections.all");
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-1">
@@ -489,7 +494,9 @@ export function DocumentListHome(props: Props) {
               onClick={() => onCreateDocument(createDocParent, createDocAccess)}
               className="h-8 rounded-lg bg-[#3370FF] px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(51,112,255,0.28)] transition-all hover:bg-[#245BDB] whitespace-nowrap"
             >
-              {activeContainer && !activeContainer.is_folder ? "新建子文档" : "新建文档"}
+              {activeContainer && !activeContainer.is_folder
+                ? t("project_page.actions.create_sub")
+                : t("project_page.actions.create")}
             </button>
           </div>
         )}
@@ -519,13 +526,13 @@ export function DocumentListHome(props: Props) {
 
       {/* 下划线筛选页签 + 搜索 + 排序 + 视图切换 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-subtle px-7">
-        <div className="flex items-center gap-5" role="tablist" aria-label="文档筛选">
+        <div className="flex items-center gap-5" role="tablist" aria-label={t("project_page.labels.filter_aria")}>
           {[
             { key: "all" as const, label: "全部", count: counts.all },
-            { key: "recent" as const, label: "最近修改" },
-            { key: "public" as const, label: "公开文档", count: counts.publicDocs },
-            { key: "private" as const, label: "私有文档", count: counts.privateDocs },
-            { key: "starred" as const, label: "我的收藏", count: counts.starredDocs },
+            { key: "recent" as const, label: t("project_page.sections.recent") },
+            { key: "public" as const, label: t("project_page.sections.public"), count: counts.publicDocs },
+            { key: "private" as const, label: t("project_page.sections.private"), count: counts.privateDocs },
+            { key: "starred" as const, label: t("project_page.sections.starred"), count: counts.starredDocs },
           ].map((tab) => {
             const active = activeTab === tab.key && !activeContainer;
             return (
@@ -655,7 +662,7 @@ export function DocumentListHome(props: Props) {
       {/* 资源管理器单层列表 / 网格滚动区 */}
       <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-7 pt-2.5 pb-10">
         {isLoading && nodes.length === 0 ? (
-          <div className="py-20 text-center text-[13.5px] text-tertiary">正在加载文档列表...</div>
+          <div className="py-20 text-center text-[13.5px] text-tertiary">{t("project_page.states.loading_list")}</div>
         ) : filteredItems.length === 0 ? (
           <div
             onDragOver={(e) => {
@@ -681,21 +688,19 @@ export function DocumentListHome(props: Props) {
           >
             <div className="text-[14.5px] font-medium text-secondary">
               {searchQuery
-                ? "未找到匹配的文档或文件夹"
+                ? t("project_page.states.no_match")
                 : activeContainer
                   ? activeContainer.is_folder
                     ? "该文件夹暂无内容"
-                    : "该文档暂无下级子文档"
+                    : t("project_page.states.no_sub_notes")
                   : activeTab === "starred"
-                    ? "暂无收藏的文档"
+                    ? t("project_page.states.no_starred")
                     : activeTab === "private"
-                      ? "暂无私有文档"
-                      : "暂无文档"}
+                      ? t("project_page.states.no_private")
+                      : t("project_page.states.no_notes")}
             </div>
             <p className="mt-1.5 text-[12.5px] text-tertiary">
-              {searchQuery
-                ? "可尝试更换关键词或切换其他筛选分类"
-                : "可通过右上角新建文档、文件夹，或直接从左侧目录树拖拽文件至此"}
+              {searchQuery ? "可尝试更换关键词或切换其他筛选分类" : t("project_page.states.empty_list_hint")}
             </p>
           </div>
         ) : layout === "table" ? (
@@ -713,7 +718,7 @@ export function DocumentListHome(props: Props) {
               {filteredItems.map((item) => {
                 const isFolder = Boolean(item.is_folder);
                 const isPublic = (item.access ?? 0) === EPageAccess.PUBLIC;
-                const displayTitle = getNodeTitle(item);
+                const displayTitle = getNodeTitle(item, t);
                 const childCount = item.id ? (directChildCountMap.get(item.id) ?? 0) : 0;
                 const authorName = item.owned_by_detail?.display_name || "项目成员";
                 const avatarColor = getDocAvatarColor(item.owned_by || authorName);
@@ -808,7 +813,7 @@ export function DocumentListHome(props: Props) {
                         )}
 
                         {!isFolder && childCount > 0 && item.id && (
-                          <Tooltip tooltipContent="查看下级子文档" position="top" openDelay={120}>
+                          <Tooltip tooltipContent={t("project_page.actions.view_sub")} position="top" openDelay={120}>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -817,14 +822,14 @@ export function DocumentListHome(props: Props) {
                               }}
                               className="shrink-0 rounded bg-[#3370FF]/8 px-1.5 py-0.5 text-[11.5px] font-medium text-[#3370FF] transition-colors hover:bg-[#3370FF]/16 dark:bg-[#5B8CFF]/15 dark:text-[#7BA4FF]"
                             >
-                              {childCount} 篇子文档
+                              {t("project_page.labels.sub_count", { count: childCount })}
                             </button>
                           </Tooltip>
                         )}
 
                         {rowDropPos === "inside" && (
                           <span className="ml-1 shrink-0 rounded-full bg-[#3370FF] px-2 py-0.5 text-[11px] font-medium text-white">
-                            {isFolder ? "移入此文件夹" : "设为子文档"}
+                            {isFolder ? t("project_page.actions.move_to_folder") : t("project_page.actions.set_as_sub")}
                           </span>
                         )}
                       </div>
@@ -965,7 +970,7 @@ export function DocumentListHome(props: Props) {
                 >
                   {isCardDropTarget && (
                     <span className="pointer-events-none absolute top-2.5 right-2.5 z-10 rounded-full bg-[#3370FF] px-2 py-0.5 text-[11px] font-medium text-white shadow-xs">
-                      {isFolder ? "移入此文件夹" : "设为子文档"}
+                      {isFolder ? t("project_page.actions.move_to_folder") : t("project_page.actions.set_as_sub")}
                     </span>
                   )}
                   <div className="flex h-28 flex-col justify-between border-b border-subtle/80 bg-surface-2/70 p-4">
@@ -1002,7 +1007,7 @@ export function DocumentListHome(props: Props) {
                             }}
                             className="inline-flex h-5 items-center rounded bg-surface-1 px-1.5 text-[11px] text-tertiary transition-colors hover:text-[#3370FF]"
                           >
-                            {isFolder ? `${childCount} 项` : `${childCount} 篇子文档`}
+                            {isFolder ? `${childCount} 项` : t("project_page.labels.sub_count", { count: childCount })}
                           </button>
                         )}
                       </div>
@@ -1091,7 +1096,7 @@ export function DocumentListHome(props: Props) {
               }}
               className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
             >
-              {rowMenu.node.is_folder ? "新建文档" : "新建子文档"}
+              {rowMenu.node.is_folder ? t("project_page.actions.create") : t("project_page.actions.create_sub")}
             </button>
           )}
           {canCreate && rowMenu.node.is_folder && rowMenu.node.id && (
@@ -1156,7 +1161,7 @@ export function DocumentListHome(props: Props) {
               }}
               className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
             >
-              {rowMenu.node.is_locked ? "解锁文档" : "锁定文档"}
+              {rowMenu.node.is_locked ? t("project_page.actions.unlock") : t("project_page.actions.lock")}
             </button>
           )}
           {canEdit && canManageMenuAccess && !rowMenu.node.is_locked && (
@@ -1171,11 +1176,11 @@ export function DocumentListHome(props: Props) {
             >
               {(rowMenu.node.access ?? 0) === EPageAccess.PUBLIC
                 ? rowMenu.node.is_folder
-                  ? "移入私有文档分区"
-                  : "转为私有文档"
+                  ? t("project_page.actions.move_to_private_section")
+                  : t("project_page.actions.make_private")
                 : rowMenu.node.is_folder
-                  ? "移入公开文档分区"
-                  : "转为公开文档"}
+                  ? t("project_page.actions.move_to_public_section")
+                  : t("project_page.actions.make_public")}
             </button>
           )}
           {canEdit && !rowMenu.node.is_locked && rowMenu.node.id && (

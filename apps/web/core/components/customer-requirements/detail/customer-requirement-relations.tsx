@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { FileText, Split } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { ISearchIssueResponse, TRequirementIssue } from "@plane/types";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
@@ -41,6 +42,7 @@ const errorMessage = (error: unknown) => (error as { error?: string } | null)?.e
 
 export const CustomerRequirementRelations = observer(function CustomerRequirementRelations(props: Props) {
   const { workspaceSlug, projectId, requirement, editable, onChanged, onOverlayOpenChange } = props;
+  const { t } = useTranslation();
   const { getProjectIdentifierById } = useProject();
   const { peekIssue } = useIssueDetail();
   const scope = { workspaceSlug, projectId, requirementId: requirement.id };
@@ -126,7 +128,7 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
 
   const handleLinkDocuments = async (pageIds: string[]) => {
     await linkDocuments(pageIds);
-    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+    setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.linked_count", { count: pageIds.length }) });
   };
 
   const canManageDocs = editable && docsEnabled && canViewDocs;
@@ -157,7 +159,7 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
               className="h-7 border-l border-subtle px-3 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
               onClick={() => setIsDocPickerOpen(true)}
             >
-              关联文档
+              {t("project_page.actions.link")}
             </button>
           )}
         </div>
@@ -195,7 +197,11 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
       )}
 
       {linkedDocuments.length > 0 && (
-        <RequirementRelationCollapsible title="关联文档" icon={FileText} count={linkedDocuments.length}>
+        <RequirementRelationCollapsible
+          title={t("project_page.actions.link")}
+          icon={FileText}
+          count={linkedDocuments.length}
+        >
           <EntityLinkedDocumentsList
             workspaceSlug={workspaceSlug}
             projectId={projectId}

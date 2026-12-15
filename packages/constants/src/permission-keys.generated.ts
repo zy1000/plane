@@ -1346,7 +1346,7 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
       "modules": [
         {
           "key": "project.page",
-          "label": "页面",
+          "label": "笔记",
           "actions": [
             {
               "key": "project.page.view",

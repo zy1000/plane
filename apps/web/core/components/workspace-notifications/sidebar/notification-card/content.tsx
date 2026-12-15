@@ -6,6 +6,7 @@
 
 import type { ReactNode } from "react";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import type { TNotification } from "@plane/types";
 import {
   convertMinutesToHoursMinutesString,
@@ -32,6 +33,7 @@ export type TNotificationFieldData = {
 
 export type TNotificationContentDetails = {
   action?: ReactNode;
+  actionKey?: string;
   value?: ReactNode;
   showConnector?: boolean;
 };
@@ -160,6 +162,7 @@ export function NotificationContent({
   projectId?: string;
   renderCommentBox?: boolean;
 }) {
+  const { t } = useTranslation();
   const { data, triggered_by_details: triggeredBy } = notification;
   const notificationField = data?.issue_activity.field;
   const newValue = data?.issue_activity.new_value;
@@ -186,6 +189,7 @@ export function NotificationContent({
   // Note: undefined = fall through to default, null = explicitly no action text
   const renderAction = (): ReactNode => {
     if (!notificationField) return "";
+    if (contentDetails?.actionKey) return t(contentDetails.actionKey);
     // Check if action is explicitly defined in map (including null)
     if (contentDetails && "action" in contentDetails) return contentDetails.action;
     // Fallback to default action handler for fields not in map or without action defined

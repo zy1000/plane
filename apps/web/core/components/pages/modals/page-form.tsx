@@ -71,7 +71,7 @@ export function PageForm(props: Props) {
   return (
     <form onSubmit={handlePageFormSubmit}>
       <div className="space-y-5 p-5">
-        <h3 className="text-18 font-semibold text-primary">新建文档</h3>
+        <h3 className="text-18 font-semibold text-primary">{t("project_page.actions.create")}</h3>
         <div className="flex h-9 w-full items-start gap-2">
           <EmojiPicker
             isOpen={isOpen}
@@ -156,7 +156,7 @@ export function PageForm(props: Props) {
             disabled={isSubmitDisabled || isTitleLengthMoreThan255Character}
             tabIndex={getIndex("submit")}
           >
-            {isSubmitting ? "创建中" : "新建文档"}
+            {isSubmitting ? "创建中" : t("project_page.actions.create")}
           </Button>
         </div>
       </div>

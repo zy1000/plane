@@ -13,11 +13,13 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
 import { buildAncestorChain } from "@/hooks/documents";
+import type { TTranslateFn } from "./page-errors";
 
 export type TAddressTabKey = "all" | "recent" | "public" | "private" | "starred";
 
@@ -35,16 +37,8 @@ type TPathEntry = {
   tabTarget?: TAddressTabKey;
 };
 
-const TAB_LABELS: Record<TAddressTabKey, string> = {
-  all: "全部",
-  recent: "最近修改",
-  public: "公开文档",
-  private: "私有文档",
-  starred: "我的收藏",
-};
-
-function getNodeTitle(node: TPage): string {
-  return node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档");
+function getNodeTitle(node: TPage, t: TTranslateFn): string {
+  return node.name?.trim() || (node.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"));
 }
 
 function normalizePathInput(raw: string): string {
@@ -56,9 +50,10 @@ function normalizePathInput(raw: string): string {
     .toLowerCase();
 }
 
-function stripLeadingRootPrefix(normalized: string): string {
-  if (normalized === "全部文档") return "";
-  if (normalized.startsWith("全部文档/")) return normalized.slice("全部文档/".length);
+function stripLeadingRootPrefix(normalized: string, allRootLabel: string): string {
+  const rootNorm = allRootLabel.toLowerCase();
+  if (normalized === rootNorm) return "";
+  if (normalized.startsWith(`${rootNorm}/`)) return normalized.slice(rootNorm.length + 1);
   return normalized;
 }
 
@@ -101,6 +96,20 @@ export function DocumentAddressBar(props: Props) {
     onAddressDragLeave,
     onAddressDrop,
   } = props;
+  const { t } = useTranslation();
+
+  const allLabel = t("project_page.sections.all");
+  const publicLabel = t("project_page.sections.public");
+  const privateLabel = t("project_page.sections.private");
+  const recentLabel = t("project_page.sections.recent");
+  const starredLabel = t("project_page.sections.starred");
+  const tabLabels: Record<TAddressTabKey, string> = {
+    all: "全部",
+    recent: recentLabel,
+    public: publicLabel,
+    private: privateLabel,
+    starred: starredLabel,
+  };
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -110,18 +119,17 @@ export function DocumentAddressBar(props: Props) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [pathError, setPathError] = useState<string | null>(null);
 
-  // 当前所在路径的可编辑文本（如 公开文档 / 123 / 这是一级文档）
   const currentEditablePath = useMemo(() => {
     if (containerPathChain.length > 0) {
-      const section = (containerPathChain[0].access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
-      return [section, ...containerPathChain.map(getNodeTitle)].join("/");
+      const section = (containerPathChain[0].access ?? 0) === EPageAccess.PRIVATE ? privateLabel : publicLabel;
+      return [section, ...containerPathChain.map((n) => getNodeTitle(n, t))].join("/");
     }
-    if (activeTab === "public") return "公开文档";
-    if (activeTab === "private") return "私有文档";
-    if (activeTab === "recent") return "全部文档/最近修改";
-    if (activeTab === "starred") return "全部文档/我的收藏";
-    return "全部文档";
-  }, [containerPathChain, activeTab]);
+    if (activeTab === "public") return publicLabel;
+    if (activeTab === "private") return privateLabel;
+    if (activeTab === "recent") return `${allLabel}/${recentLabel}`;
+    if (activeTab === "starred") return `${allLabel}/${starredLabel}`;
+    return allLabel;
+  }, [containerPathChain, activeTab, allLabel, publicLabel, privateLabel, recentLabel, starredLabel, t]);
 
   // 预构建全项目路径索引表（支持按完整路径、简短路径或名称精准直达）
   const pathEntries = useMemo<TPathEntry[]>(() => {
@@ -129,50 +137,50 @@ export function DocumentAddressBar(props: Props) {
       {
         key: "root:all",
         kind: "root",
-        label: "全部文档",
-        displayPath: "全部文档",
+        label: allLabel,
+        displayPath: allLabel,
         shortPath: "",
-        fullPath: "全部文档",
+        fullPath: allLabel,
         childCount: 0,
         tabTarget: "all",
       },
       {
         key: "tab:public",
         kind: "tab",
-        label: "公开文档",
-        displayPath: "公开文档",
-        shortPath: "公开文档",
-        fullPath: "公开文档",
+        label: publicLabel,
+        displayPath: publicLabel,
+        shortPath: publicLabel,
+        fullPath: publicLabel,
         childCount: 0,
         tabTarget: "public",
       },
       {
         key: "tab:private",
         kind: "tab",
-        label: "私有文档",
-        displayPath: "私有文档",
-        shortPath: "私有文档",
-        fullPath: "私有文档",
+        label: privateLabel,
+        displayPath: privateLabel,
+        shortPath: privateLabel,
+        fullPath: privateLabel,
         childCount: 0,
         tabTarget: "private",
       },
       {
         key: "tab:recent",
         kind: "tab",
-        label: "最近修改",
-        displayPath: "全部文档 / 最近修改",
-        shortPath: "最近修改",
-        fullPath: "全部文档/最近修改",
+        label: recentLabel,
+        displayPath: `${allLabel} / ${recentLabel}`,
+        shortPath: recentLabel,
+        fullPath: `${allLabel}/${recentLabel}`,
         childCount: 0,
         tabTarget: "recent",
       },
       {
         key: "tab:starred",
         kind: "tab",
-        label: "我的收藏",
-        displayPath: "全部文档 / 我的收藏",
-        shortPath: "我的收藏",
-        fullPath: "全部文档/我的收藏",
+        label: starredLabel,
+        displayPath: `${allLabel} / ${starredLabel}`,
+        shortPath: starredLabel,
+        fullPath: `${allLabel}/${starredLabel}`,
         childCount: 0,
         tabTarget: "starred",
       },
@@ -180,9 +188,9 @@ export function DocumentAddressBar(props: Props) {
 
     nodes.forEach((node) => {
       if (!node.id) return;
-      const section = (node.access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
-      const ancestors = buildAncestorChain(nodes, node).map(getNodeTitle);
-      const title = getNodeTitle(node);
+      const section = (node.access ?? 0) === EPageAccess.PRIVATE ? privateLabel : publicLabel;
+      const ancestors = buildAncestorChain(nodes, node).map((n) => getNodeTitle(n, t));
+      const title = getNodeTitle(node, t);
       const shortSegments = [...ancestors, title];
       const fullSegments = [section, ...shortSegments];
       list.push({
@@ -198,12 +206,12 @@ export function DocumentAddressBar(props: Props) {
     });
 
     return list;
-  }, [nodes, directChildCountMap]);
+  }, [nodes, directChildCountMap, allLabel, publicLabel, privateLabel, recentLabel, starredLabel, t]);
 
   // 实时路径联想列表
   const suggestions = useMemo<TPathEntry[]>(() => {
     if (!isEditing) return [];
-    const norm = stripLeadingRootPrefix(normalizePathInput(inputValue));
+    const norm = stripLeadingRootPrefix(normalizePathInput(inputValue), allLabel);
 
     if (!norm) {
       // 清空输入时优先展示根目录与文件夹入口
@@ -241,7 +249,7 @@ export function DocumentAddressBar(props: Props) {
 
     scored.sort((a, b) => b.score - a.score || a.entry.fullPath.length - b.entry.fullPath.length);
     return scored.slice(0, 8).map((s) => s.entry);
-  }, [isEditing, inputValue, pathEntries]);
+  }, [isEditing, inputValue, pathEntries, allLabel]);
 
   const [hasNavigatedSuggestions, setHasNavigatedSuggestions] = useState(false);
 
@@ -301,7 +309,7 @@ export function DocumentAddressBar(props: Props) {
 
   const handleSubmitPath = () => {
     const rawTrimmed = inputValue.trim();
-    const norm = stripLeadingRootPrefix(normalizePathInput(rawTrimmed));
+    const norm = stripLeadingRootPrefix(normalizePathInput(rawTrimmed), allLabel);
 
     // 空路径或「/」「全部文档」直达根目录
     if (!norm) {
@@ -406,7 +414,7 @@ export function DocumentAddressBar(props: Props) {
                 if (pathError) setPathError(null);
               }}
               onKeyDown={handleKeyDown}
-              placeholder="输入目录或文档路径，如 公开文档/123，按回车直达"
+              placeholder={t("project_page.placeholders.address_bar")}
               aria-label="编辑文件路径"
               className="min-w-0 flex-1 bg-transparent text-[13px] text-primary outline-none placeholder:text-placeholder"
             />
@@ -461,20 +469,20 @@ export function DocumentAddressBar(props: Props) {
                   "bg-[#3370FF]/12 font-medium text-[#3370FF] outline-1 outline-dashed outline-[#3370FF]"
               )}`}
             >
-              全部文档
+              {allLabel}
             </button>
 
             {!activeContainer && activeTab !== "all" && (
               <>
                 <ChevronRight className="size-3.5 shrink-0 text-placeholder" />
-                <span className="truncate px-1 text-[13px] font-medium text-primary">{TAB_LABELS[activeTab]}</span>
+                <span className="truncate px-1 text-[13px] font-medium text-primary">{tabLabels[activeTab]}</span>
               </>
             )}
 
             {containerPathChain.map((node, idx) => {
               const isLast = idx === containerPathChain.length - 1;
               const nid = node.id ?? "";
-              const label = getNodeTitle(node);
+              const label = getNodeTitle(node, t);
               return (
                 <span key={nid || idx} className="flex min-w-0 items-center gap-1">
                   <ChevronRight className="size-3.5 shrink-0 text-placeholder" />
@@ -556,7 +564,7 @@ export function DocumentAddressBar(props: Props) {
 
             {suggestions.length === 0 ? (
               <div className="px-4 py-5 text-center text-[12.5px] text-tertiary">
-                未匹配到目录或文档路径，请检查路径拼写
+                {t("project_page.states.address_no_match")}
               </div>
             ) : (
               <div className="max-h-[260px] overflow-y-auto p-1.5">
@@ -565,8 +573,8 @@ export function DocumentAddressBar(props: Props) {
                   const actionHint =
                     entry.kind === "doc"
                       ? entry.childCount > 0
-                        ? `${entry.childCount} 篇子文档`
-                        : "打开文档"
+                        ? t("project_page.labels.sub_count", { count: entry.childCount })
+                        : t("project_page.actions.open")
                       : "进入目录";
 
                   return (

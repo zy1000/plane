@@ -40,6 +40,7 @@ from plane.utils.page_relations import (
     serialize_linked_pages_for_entity,
     serialize_page_relations_for_page,
 )
+from plane.utils.page_errors import PageErrorCode, page_error_response
 from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
 
@@ -88,7 +89,7 @@ class PageRelationsViewSet(BaseViewSet):
     def list(self, request, slug, project_id, page_id):
         page = self._get_page(request, slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
 
         data = serialize_page_relations_for_page(
             page=page,
@@ -101,11 +102,11 @@ class PageRelationsViewSet(BaseViewSet):
     def create(self, request, slug, project_id, page_id):
         page = self._get_page(request, slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.archived_at is not None:
-            return Response({"error": "已归档文档不可修改关联"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.RELATION_ARCHIVED, status.HTTP_400_BAD_REQUEST)
         if page.is_locked:
-            return Response({"error": "已锁定文档不可修改关联"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.RELATION_LOCKED, status.HTTP_400_BAD_REQUEST)
 
         serializer = PageManualRelationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -149,11 +150,11 @@ class PageRelationsViewSet(BaseViewSet):
     def destroy(self, request, slug, project_id, page_id, entity_type, entity_id):
         page = self._get_page(request, slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.archived_at is not None:
-            return Response({"error": "已归档文档不可修改关联"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.RELATION_ARCHIVED, status.HTTP_400_BAD_REQUEST)
         if page.is_locked:
-            return Response({"error": "已锁定文档不可修改关联"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.RELATION_LOCKED, status.HTTP_400_BAD_REQUEST)
         if entity_type not in SUPPORTED_ENTITY_TYPES:
             return Response({"error": "不支持的关联类型"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -165,7 +166,7 @@ class PageRelationsViewSet(BaseViewSet):
             actor_id=request.user.id,
         )
         if not ok:
-            return Response({"error": err}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(err, status.HTTP_400_BAD_REQUEST)
 
         data = serialize_page_relations_for_page(
             page=page,
@@ -243,13 +244,13 @@ class BaseEntityPageRelationViewSet(BaseViewSet):
 
         can_edit, edit_err = self._can_edit_host(request.user, slug, project_id, host)
         if not can_edit:
-            return Response(
-                {"error": edit_err or "您没有修改关联的权限"},
-                status=status.HTTP_403_FORBIDDEN if not edit_err else status.HTTP_400_BAD_REQUEST,
+            return page_error_response(
+                edit_err or "您没有修改关联的权限",
+                status.HTTP_403_FORBIDDEN if not edit_err else status.HTTP_400_BAD_REQUEST,
             )
 
         if not _can_view_docs(request.user, slug, project_id):
-            return Response({"error": "当前项目未启用文档或您没有文档查看权限"}, status=status.HTTP_403_FORBIDDEN)
+            return page_error_response(PageErrorCode.RELATION_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         serializer = EntityManualPageCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -260,7 +261,7 @@ class BaseEntityPageRelationViewSet(BaseViewSet):
             user=request.user,
         )
         if not pages:
-            return Response({"error": "未找到可关联的有效文档"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.RELATION_NO_VALID_PAGES, status.HTTP_400_BAD_REQUEST)
 
         add_manual_pages_for_entity(
             workspace_id=self._get_workspace_id(slug, host),
@@ -287,18 +288,18 @@ class BaseEntityPageRelationViewSet(BaseViewSet):
 
         can_edit, edit_err = self._can_edit_host(request.user, slug, project_id, host)
         if not can_edit:
-            return Response(
-                {"error": edit_err or "您没有修改关联的权限"},
-                status=status.HTTP_403_FORBIDDEN if not edit_err else status.HTTP_400_BAD_REQUEST,
+            return page_error_response(
+                edit_err or "您没有修改关联的权限",
+                status.HTTP_403_FORBIDDEN if not edit_err else status.HTTP_400_BAD_REQUEST,
             )
 
         if not _can_view_docs(request.user, slug, project_id):
-            return Response({"error": "当前项目未启用文档或您没有文档查看权限"}, status=status.HTTP_403_FORBIDDEN)
+            return page_error_response(PageErrorCode.RELATION_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
-        # 防止越权操作他人私有文档的关联行
+        # 防止越权操作他人私有笔记的关联行
         target_page = get_scoped_page(slug, project_id, page_id)
         if target_page and target_page.access == Page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id:
-            return Response({"error": "无权操作该文档的关联"}, status=status.HTTP_403_FORBIDDEN)
+            return page_error_response(PageErrorCode.RELATION_PRIVATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         ok, err = remove_manual_relation(
             project_id=project_id,
@@ -308,7 +309,7 @@ class BaseEntityPageRelationViewSet(BaseViewSet):
             actor_id=request.user.id,
         )
         if not ok:
-            return Response({"error": err}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(err, status.HTTP_400_BAD_REQUEST)
 
         data = serialize_linked_pages_for_entity(
             entity_type=self.entity_type,
@@ -341,7 +342,7 @@ class IssuePageRelationViewSet(BaseEntityPageRelationViewSet):
 
     def _can_edit_host(self, user, slug, project_id, host):
         if host.archived_at is not None:
-            return False, "已归档工作项不可修改关联文档"
+            return False, PageErrorCode.RELATION_ISSUE_ARCHIVED
         assignee_ids = [a.id for a in host.assignees.all()]
         allowed = has_project_issue_permission(
             user=user,
@@ -376,7 +377,7 @@ class RequirementPageRelationViewSet(BaseEntityPageRelationViewSet):
 
     def _can_edit_host(self, user, slug, project_id, host):
         if host.status == "closed":
-            return False, "已关闭的研发需求不可修改关联文档"
+            return False, PageErrorCode.RELATION_REQUIREMENT_CLOSED
         grant = resolve_project_grant(user, slug, str(project_id))
         allowed = bool(
             grant.is_member
@@ -405,7 +406,7 @@ class CustomerRequirementPageRelationViewSet(BaseEntityPageRelationViewSet):
 
     def _can_edit_host(self, user, slug, project_id, host):
         if host.status == "closed":
-            return False, "已关闭的客户需求不可修改关联文档"
+            return False, PageErrorCode.RELATION_CUSTOMER_REQUIREMENT_CLOSED
         grant = resolve_project_grant(user, slug, str(project_id))
         allowed = bool(
             grant.is_member
@@ -434,7 +435,7 @@ class CyclePageRelationViewSet(BaseEntityPageRelationViewSet):
 
     def _can_edit_host(self, user, slug, project_id, host):
         if host.archived_at is not None:
-            return False, "已归档迭代不可修改关联文档"
+            return False, PageErrorCode.RELATION_CYCLE_ARCHIVED
         grant = resolve_project_grant(user, slug, str(project_id))
         allowed = bool(
             grant.is_member
@@ -463,7 +464,7 @@ class ReleasePageRelationViewSet(BaseEntityPageRelationViewSet):
 
     def _can_edit_host(self, user, slug, project_id, host):
         if host.archived_at is not None:
-            return False, "已归档发布不可修改关联文档"
+            return False, PageErrorCode.RELATION_RELEASE_ARCHIVED
         grant = resolve_project_grant(user, slug, str(project_id))
         allowed = bool(
             grant.is_member

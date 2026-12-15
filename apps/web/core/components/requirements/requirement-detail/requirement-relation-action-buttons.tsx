@@ -216,8 +216,8 @@ export const RequirementRelationActionButtons = (props: TProps) => {
         <div className={WIDGET_GROUP_SEGMENT}>
           <IssueProjectAction
             projects={issueProjects}
-            tooltip="关联文档"
-            title="关联文档"
+            tooltip={t("project_page.actions.link")}
+            title={t("project_page.actions.link")}
             showLabel={false}
             icon={<FileText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
             onPick={onLinkDocument}

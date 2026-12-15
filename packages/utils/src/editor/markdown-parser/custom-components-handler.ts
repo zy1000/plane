@@ -41,9 +41,9 @@ export const parseCustomComponents = (args: TArgs): Record<string, Handle> => {
       const rawName = properties.name ? String(properties.name).trim() : "";
       const fileName = rawName || fileAssetDetails?.name || "附件";
       if (fileAssetDetails?.url) {
-        return createTextNode(`[文档附件: ${fileName}](${fileAssetDetails.url})`);
+        return createTextNode(`[附件: ${fileName}](${fileAssetDetails.url})`);
       }
-      return createTextNode(`[文档附件] ${fileName}`);
+      return createTextNode(`[附件] ${fileName}`);
     },
     "mention-component": (_state, node) => {
       const properties = node.properties || {};

@@ -5,6 +5,7 @@
  */
 
 import { TriangleAlert } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
 
 type Props = {
@@ -13,13 +14,14 @@ type Props = {
 };
 
 export function ContentLimitBanner({ className, onDismiss }: Props) {
+  const { t } = useTranslation();
   return (
     <div className={cn("text-sm flex items-center gap-2 border-b border-subtle-1 bg-layer-2 px-4 py-2.5", className)}>
       <div className="mx-auto flex items-center gap-2 text-secondary">
         <span className="text-amber-500">
           <TriangleAlert />
         </span>
-        <span className="font-medium">文档内容已达到大小上限（10MB），实时同步已暂停。请精简内容或拆分子文档后继续编辑。</span>
+        <span className="font-medium">{t("project_page.states.content_limit_banner")}</span>
       </div>
       {onDismiss && (
         <button

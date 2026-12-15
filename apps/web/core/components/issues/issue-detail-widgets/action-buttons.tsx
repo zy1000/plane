@@ -192,14 +192,14 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
         )}
         {!hideWidgets?.includes("documents") && canManageDocuments && (
           <div className={WIDGET_GROUP_SEGMENT}>
-            <WidgetGroupTooltip content="关联文档">
+            <WidgetGroupTooltip content={t("project_page.actions.link")}>
               <WorkItemDocumentsActionButton
                 className={WIDGET_GROUP_TRIGGER_CLASS}
                 customButton={
                   <IssueDetailWidgetButton
                     asContentOnly
                     showLabel={false}
-                    title="关联文档"
+                    title={t("project_page.actions.link")}
                     icon={<FileText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
                     disabled={disabled}
                   />

@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { cn } from "@plane/utils";
 import type {
@@ -13,6 +14,7 @@ import type {
   TPageRelationEntityType,
   TPageRelationsResponse,
 } from "@/services/page/page-relation.service";
+import { translatePageError } from "./page-errors";
 
 type Props = {
   relations: TPageRelationsResponse;
@@ -39,6 +41,7 @@ const SECTIONS: TSectionDef[] = [
 
 export function DocumentRelationsPanel(props: Props) {
   const { relations, isLoading, isEditable, onClose, onOpenPicker, onUnlink, onClickEntity } = props;
+  const { t } = useTranslation();
   const [unlinkingKey, setUnlinkingKey] = useState<string | null>(null);
 
   const perms = relations.view_permissions;
@@ -55,11 +58,10 @@ export function DocumentRelationsPanel(props: Props) {
       await onUnlink(item.entity_type, item.entity_id);
       setToast({ type: TOAST_TYPE.SUCCESS, title: "已解除关联" });
     } catch (error) {
-      const payload = error as { error?: string } | null;
       setToast({
         type: TOAST_TYPE.ERROR,
         title: "解除关联失败",
-        message: payload?.error ?? "请稍后重试",
+        message: translatePageError(t, error, "请稍后重试"),
       });
     } finally {
       setUnlinkingKey(null);

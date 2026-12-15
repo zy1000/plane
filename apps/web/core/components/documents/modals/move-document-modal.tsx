@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
@@ -22,6 +23,7 @@ type Props = {
 
 export function MoveDocumentModal(props: Props) {
   const { isOpen, target, nodes, onClose, onMoveNode } = props;
+  const { t } = useTranslation();
   const [selectedLocation, setSelectedLocation] = useState<string>("root:public");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -40,11 +42,12 @@ export function MoveDocumentModal(props: Props) {
   }, [nodes, target]);
 
   const selectedMeta = useMemo(
-    () => resolveDocumentLocationMeta(nodes, selectedLocation),
-    [nodes, selectedLocation]
+    () => resolveDocumentLocationMeta(nodes, selectedLocation, t),
+    [nodes, selectedLocation, t]
   );
 
-  const targetTitle = target?.name?.trim() || (target?.is_folder ? "未命名文件夹" : "无标题文档");
+  const targetTitle =
+    target?.name?.trim() || (target?.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"));
   const isUnchanged = selectedLocation === currentParentKey;
 
   const handleConfirm = async () => {
@@ -65,7 +68,7 @@ export function MoveDocumentModal(props: Props) {
     <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.TOP} width={EModalWidth.XL}>
       <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
         <h2 className="text-18 font-semibold text-primary">
-          {target?.is_folder ? "移动文件夹" : "移动文档"}
+          {target?.is_folder ? t("project_page.actions.move_folder") : t("project_page.actions.move")}
         </h2>
         <button
           type="button"

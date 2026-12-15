@@ -6,10 +6,12 @@
 
 import { useState } from "react";
 import { Link } from "react-router";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { cn } from "@plane/utils";
 import type { TEntityLinkedPageItem } from "@/services/page/page-relation.service";
 import { formatDocDateTimeFull } from "./document-ui.helper";
+import { translatePageError } from "./page-errors";
 
 type Props = {
   workspaceSlug: string;
@@ -21,6 +23,7 @@ type Props = {
 
 export function EntityLinkedDocumentsList(props: Props) {
   const { workspaceSlug, projectId, items, onUnlink } = props;
+  const { t } = useTranslation();
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
 
   const handleUnlink = async (pageId: string) => {
@@ -30,11 +33,10 @@ export function EntityLinkedDocumentsList(props: Props) {
       await onUnlink(pageId);
       setToast({ type: TOAST_TYPE.SUCCESS, title: "已解除关联" });
     } catch (error) {
-      const payload = error as { error?: string } | null;
       setToast({
         type: TOAST_TYPE.ERROR,
         title: "解除关联失败",
-        message: payload?.error ?? "请稍后重试",
+        message: translatePageError(t, error, "请稍后重试"),
       });
     } finally {
       setUnlinkingId(null);
@@ -85,7 +87,7 @@ export function EntityLinkedDocumentsList(props: Props) {
                   to={href}
                   className="shrink-0 whitespace-nowrap text-12.5 font-medium text-accent-primary hover:underline"
                 >
-                  查看文档
+                  {t("project_page.actions.view")}
                 </Link>
               ) : (
                 <button

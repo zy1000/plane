@@ -98,7 +98,7 @@ export const onAuthenticate = async ({
         context: { operation: "onAuthenticate:authorizeDocument", documentName },
       });
       logger.error("Document authorization failed during WS authentication", appError);
-      throw new AppError("无权访问该文档", { code: "AUTH_DOCUMENT_FORBIDDEN", statusCode: 403 });
+      throw new AppError("Forbidden", { code: "AUTH_DOCUMENT_FORBIDDEN", statusCode: 403 });
     }
   }
 

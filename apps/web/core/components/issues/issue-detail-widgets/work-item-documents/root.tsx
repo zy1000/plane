@@ -7,6 +7,7 @@
 import React, { useMemo } from "react";
 import { observer } from "mobx-react";
 import { PERMISSION_KEYS } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
 import type { TIssueServiceType } from "@plane/types";
 import { Collapsible, CollapsibleButton } from "@plane/ui";
 import { isProjectFeatureEnabled } from "@plane/utils";
@@ -40,6 +41,7 @@ export const useCanManageWorkItemDocuments = (workspaceSlug: string, projectId: 
 
 export const WorkItemDocumentsCollapsible = observer(function WorkItemDocumentsCollapsible(props: Props) {
   const { workspaceSlug, projectId, issueId, disabled = false, issueServiceType } = props;
+  const { t } = useTranslation();
   const { openWidgets, toggleOpenWidget } = useIssueDetail(issueServiceType);
   const { pages, docsEnabled, canViewDocs, unlinkPage } = useEntityPages({
     entityType: "issue",
@@ -69,7 +71,7 @@ export const WorkItemDocumentsCollapsible = observer(function WorkItemDocumentsC
       title={
         <CollapsibleButton
           isOpen={isOpen}
-          title="关联文档"
+          title={t("project_page.actions.link")}
           indicatorElement={indicatorElement}
           actionItemElement={canManage && <WorkItemDocumentsActionButton issueServiceType={issueServiceType} />}
         />

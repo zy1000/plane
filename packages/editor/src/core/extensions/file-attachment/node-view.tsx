@@ -62,6 +62,7 @@ export function FileAttachmentNodeView(props: TFileAttachmentNodeViewProps) {
   const mimeType = String(node.attrs.mimeType || "application/octet-stream");
   const status = String(node.attrs.status || "uploaded");
   const [, setRefreshTick] = useState(0);
+  const labels = fileHandler?.getAttachmentLabels?.();
 
   useEffect(() => {
     const onTr = ({ transaction }: { transaction: any }) => {
@@ -134,10 +135,14 @@ export function FileAttachmentNodeView(props: TFileAttachmentNodeViewProps) {
             </div>
             <div className="min-w-0">
               <div className="truncate text-13 font-medium text-tertiary">
-                {!assetId ? `附件上传未完成（${name}）` : `附件已从本文档移除（${name}）`}
+                {!assetId
+                  ? `附件上传未完成（${name}）`
+                  : (labels?.removedTitle?.(name) ?? `附件已移除（${name}）`)}
               </div>
               <div className="text-12 text-placeholder">
-                {!assetId ? "上传过程中断，请移除此卡片后重新上传" : "该附件已在文档附件区删除"}
+                {!assetId
+                  ? "上传过程中断，请移除此卡片后重新上传"
+                  : (labels?.removedDescription ?? "该附件已在附件区删除")}
               </div>
             </div>
           </div>
@@ -206,7 +211,7 @@ export function FileAttachmentNodeView(props: TFileAttachmentNodeViewProps) {
                 if (!editor.isEditable) return;
                 deleteNode();
               }}
-              title="仅移除正文卡片，不删除文档附件"
+              title={labels?.removeReferenceTooltip ?? "仅移除正文卡片，不删除附件"}
               className="shrink-0 whitespace-nowrap text-12 font-medium text-tertiary hover:text-primary hover:underline"
             >
               移除引用

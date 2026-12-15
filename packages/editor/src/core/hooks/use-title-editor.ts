@@ -8,7 +8,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Extensions } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { useEditor } from "@tiptap/react";
-import { useEffect, useImperativeHandle } from "react";
+import { useEffect, useImperativeHandle, useRef } from "react";
 // constants
 import { CORE_EDITOR_META } from "@/constants/meta";
 // extensions
@@ -49,6 +49,9 @@ export const useTitleEditor = (props: TUseTitleEditorProps) => {
     getEditorMetaData,
   } = props;
 
+  const placeholderRef = useRef(props.placeholder);
+  placeholderRef.current = props.placeholder;
+
   // Force editor recreation when Y.Doc changes (provider.document.guid)
   const docKey = provider?.document?.guid ?? id;
 
@@ -66,7 +69,7 @@ export const useTitleEditor = (props: TUseTitleEditorProps) => {
         ...TitleExtensions,
         ...(extensions ?? []),
         Placeholder.configure({
-          placeholder: () => props.placeholder || "无标题文档",
+          placeholder: () => placeholderRef.current || "Untitled",
           includeChildren: true,
           showOnlyWhenEditable: false,
         }),

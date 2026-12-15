@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, FileText, Folder, Globe, Lock, Search, X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
 import type { TDocumentTreeNode } from "@/hooks/documents";
 import { buildAncestorChain } from "@/hooks/documents";
+import type { TTranslateFn } from "../page-errors";
 
 export type TDocumentLocationMeta = {
   kind: "root-public" | "root-private" | "folder" | "doc";
@@ -55,16 +57,16 @@ function buildScopedTree(
   return roots;
 }
 
-function getNodeLabel(node: TPage): string {
-  return node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档");
+function getNodeLabel(node: TPage, t: TTranslateFn): string {
+  return node.name?.trim() || (node.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"));
 }
 
-function filterTreeByQuery(nodes: TDocumentTreeNode[], query: string): TDocumentTreeNode[] {
+function filterTreeByQuery(nodes: TDocumentTreeNode[], query: string, t: TTranslateFn): TDocumentTreeNode[] {
   if (!query) return nodes;
   const result: TDocumentTreeNode[] = [];
   for (const node of nodes) {
-    const matchedChildren = filterTreeByQuery(node.children, query);
-    const selfMatched = getNodeLabel(node).toLowerCase().includes(query);
+    const matchedChildren = filterTreeByQuery(node.children, query, t);
+    const selfMatched = getNodeLabel(node, t).toLowerCase().includes(query);
     if (selfMatched || matchedChildren.length > 0) {
       result.push({
         ...node,
@@ -75,13 +77,19 @@ function filterTreeByQuery(nodes: TDocumentTreeNode[], query: string): TDocument
   return result;
 }
 
-export function resolveDocumentLocationMeta(nodes: TPage[], value: string): TDocumentLocationMeta {
+export function resolveDocumentLocationMeta(
+  nodes: TPage[],
+  value: string,
+  t: TTranslateFn
+): TDocumentLocationMeta {
+  const publicLabel = t("project_page.sections.public");
+  const privateLabel = t("project_page.sections.private");
   if (value === "root:public") {
     return {
       kind: "root-public",
-      sectionLabel: "公开文档",
+      sectionLabel: publicLabel,
       ancestors: [],
-      targetLabel: "公开文档",
+      targetLabel: publicLabel,
       isRoot: true,
       isFolder: false,
     };
@@ -89,9 +97,9 @@ export function resolveDocumentLocationMeta(nodes: TPage[], value: string): TDoc
   if (value === "root:private") {
     return {
       kind: "root-private",
-      sectionLabel: "私有文档",
+      sectionLabel: privateLabel,
       ancestors: [],
-      targetLabel: "私有文档",
+      targetLabel: privateLabel,
       isRoot: true,
       isFolder: false,
     };
@@ -100,21 +108,21 @@ export function resolveDocumentLocationMeta(nodes: TPage[], value: string): TDoc
   if (!target) {
     return {
       kind: "root-public",
-      sectionLabel: "公开文档",
+      sectionLabel: publicLabel,
       ancestors: [],
-      targetLabel: "公开文档",
+      targetLabel: publicLabel,
       isRoot: true,
       isFolder: false,
     };
   }
   const isPrivate = (target.access ?? 0) === EPageAccess.PRIVATE;
-  const sectionLabel = isPrivate ? "私有文档" : "公开文档";
-  const chain = buildAncestorChain(nodes, target).map(getNodeLabel);
+  const sectionLabel = isPrivate ? privateLabel : publicLabel;
+  const chain = buildAncestorChain(nodes, target).map((n) => getNodeLabel(n, t));
   return {
     kind: target.is_folder ? "folder" : "doc",
     sectionLabel,
     ancestors: [sectionLabel, ...chain],
-    targetLabel: getNodeLabel(target),
+    targetLabel: getNodeLabel(target, t),
     isRoot: false,
     isFolder: Boolean(target.is_folder),
   };
@@ -161,6 +169,7 @@ export function DocumentLocationTree(props: TreePanelProps) {
     listClassName,
     onSelect,
   } = props;
+  const { t } = useTranslation();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -177,12 +186,12 @@ export function DocumentLocationTree(props: TreePanelProps) {
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredPublicTree = useMemo(
-    () => filterTreeByQuery(publicTree, normalizedQuery),
-    [publicTree, normalizedQuery]
+    () => filterTreeByQuery(publicTree, normalizedQuery, t),
+    [publicTree, normalizedQuery, t]
   );
   const filteredPrivateTree = useMemo(
-    () => filterTreeByQuery(privateTree, normalizedQuery),
-    [privateTree, normalizedQuery]
+    () => filterTreeByQuery(privateTree, normalizedQuery, t),
+    [privateTree, normalizedQuery, t]
   );
 
   // 自动展开当前选中节点的所有祖先
@@ -221,8 +230,12 @@ export function DocumentLocationTree(props: TreePanelProps) {
 
   const showPublicSection = restrictAccess === undefined || restrictAccess === EPageAccess.PUBLIC;
   const showPrivateSection = restrictAccess === undefined || restrictAccess === EPageAccess.PRIVATE;
-  const showPublicRoot = showPublicSection && (!normalizedQuery || "公开文档根目录".includes(normalizedQuery));
-  const showPrivateRoot = showPrivateSection && (!normalizedQuery || "私有文档根目录".includes(normalizedQuery));
+  const showPublicRoot =
+    showPublicSection &&
+    (!normalizedQuery || t("project_page.sections.public_root_search").toLowerCase().includes(normalizedQuery));
+  const showPrivateRoot =
+    showPrivateSection &&
+    (!normalizedQuery || t("project_page.sections.private_root_search").toLowerCase().includes(normalizedQuery));
   const hasPublicMatches = showPublicSection && (showPublicRoot || filteredPublicTree.length > 0);
   const hasPrivateMatches = showPrivateSection && (showPrivateRoot || filteredPrivateTree.length > 0);
   const hasAnyMatches = hasPublicMatches || hasPrivateMatches;
@@ -232,7 +245,7 @@ export function DocumentLocationTree(props: TreePanelProps) {
       const hasChildren = node.children.length > 0;
       const expanded = isNodeExpanded(node);
       const isSelected = value === node.id;
-      const label = getNodeLabel(node);
+      const label = getNodeLabel(node, t);
 
       return (
         <div key={node.id}>
@@ -315,7 +328,7 @@ export function DocumentLocationTree(props: TreePanelProps) {
           disabled={disabled}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={foldersOnly ? "搜索文件夹..." : "搜索文件夹或文档..."}
+          placeholder={foldersOnly ? "搜索文件夹..." : t("project_page.placeholders.search_folder_or_note")}
           className="w-full bg-transparent text-[12.5px] text-primary outline-none placeholder:text-placeholder"
         />
         {searchQuery && (
@@ -358,7 +371,7 @@ export function DocumentLocationTree(props: TreePanelProps) {
                     )}`}
                   >
                     <Globe className="size-4 shrink-0 text-[#3370FF] dark:text-[#5B8CFF]" />
-                    <span className="truncate">公开文档</span>
+                    <span className="truncate">{t("project_page.sections.public")}</span>
                     <span
                       className={`text-[11px] leading-none font-normal ${cn(
                         "rounded px-1.5 py-0.5",
@@ -399,7 +412,7 @@ export function DocumentLocationTree(props: TreePanelProps) {
                     )}`}
                   >
                     <Lock className="size-3.5 shrink-0 text-secondary" />
-                    <span className="truncate">私有文档</span>
+                    <span className="truncate">{t("project_page.sections.private")}</span>
                     <span
                       className={`text-[11px] leading-none font-normal ${cn(
                         "rounded px-1.5 py-0.5",
@@ -440,11 +453,12 @@ type PickerProps = {
 /** 飞书知识库风格：下拉式树形目录位置选择器（含路径面包屑触发框，适用于单栏弹窗表单） */
 export function DocumentLocationPicker(props: PickerProps) {
   const { id, value, nodes, foldersOnly = false, disabled = false, onChange } = props;
+  const { t } = useTranslation();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
 
-  const selectedMeta = useMemo(() => resolveDocumentLocationMeta(nodes, value), [nodes, value]);
+  const selectedMeta = useMemo(() => resolveDocumentLocationMeta(nodes, value, t), [nodes, value, t]);
 
   // 点击外部或按 Escape 收起下拉面板（不误关外层弹窗）
   useEffect(() => {

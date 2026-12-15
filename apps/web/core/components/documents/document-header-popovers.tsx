@@ -1,4 +1,5 @@
 import type { TCollaboratorUser, TDocumentInfo } from "@plane/editor";
+import { useTranslation } from "@plane/i18n";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
@@ -57,6 +58,7 @@ export function ShareAccessPopover(props: {
   onOpenExport: () => void;
 }) {
   const { page, canEdit, canManageAccess, onSelectAccess, onCopyLink, onOpenExport } = props;
+  const { t } = useTranslation();
   const isPublic = (page.access ?? 0) === EPageAccess.PUBLIC;
   const canSwitch = canEdit && canManageAccess && !page.is_locked;
 
@@ -78,7 +80,7 @@ export function ShareAccessPopover(props: {
           )}
         >
           <div className="min-w-0">
-            <div className="text-[13.5px] font-medium text-primary">公开文档</div>
+            <div className="text-[13.5px] font-medium text-primary">{t("project_page.sections.public")}</div>
             <div className="mt-0.5 text-[12px] text-tertiary">本项目内具备权限的成员可见与协同</div>
           </div>
           <span
@@ -104,8 +106,8 @@ export function ShareAccessPopover(props: {
           )}
         >
           <div className="min-w-0">
-            <div className="text-[13.5px] font-medium text-primary">私有文档</div>
-            <div className="mt-0.5 text-[12px] text-tertiary">仅文档创建人本人可见与编辑</div>
+            <div className="text-[13.5px] font-medium text-primary">{t("project_page.sections.private")}</div>
+            <div className="mt-0.5 text-[12px] text-tertiary">{t("project_page.labels.private_desc")}</div>
           </div>
           <span
             className={cn(
@@ -124,14 +126,14 @@ export function ShareAccessPopover(props: {
           onClick={onCopyLink}
           className="h-7.5 rounded-md border border-strong bg-surface-1 px-3 text-[12.5px] font-medium text-primary transition-colors hover:bg-layer-1"
         >
-          复制文档链接
+          {t("project_page.actions.copy_link")}
         </button>
         <button
           type="button"
           onClick={onOpenExport}
           className="h-7.5 rounded-md bg-[#3370FF] px-3.5 text-[12.5px] font-medium text-white transition-colors hover:bg-[#245BDB]"
         >
-          导出文档
+          {t("project_page.actions.export")}
         </button>
       </div>
     </div>
@@ -169,6 +171,7 @@ export function MoreActionsRichPopover(props: {
     onOpenInfo,
     onArchive,
   } = props;
+  const { t } = useTranslation();
 
   return (
     <div className="absolute top-9 right-0 z-40 w-[244px] rounded-xl border border-subtle bg-surface-1 p-2 shadow-raised-200">
@@ -262,7 +265,7 @@ export function MoreActionsRichPopover(props: {
           onClick={onToggleLock}
           className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
         >
-          {page.is_locked ? "解锁文档" : "锁定文档"}
+          {page.is_locked ? t("project_page.actions.unlock") : t("project_page.actions.lock")}
         </button>
       )}
       <button
@@ -270,7 +273,7 @@ export function MoreActionsRichPopover(props: {
         onClick={onOpenInfo}
         className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
       >
-        文档信息
+        {t("project_page.actions.info")}
       </button>
 
       {canEdit && !page.is_locked && (
@@ -281,7 +284,7 @@ export function MoreActionsRichPopover(props: {
             onClick={onArchive}
             className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-danger-primary hover:bg-danger-subtle"
           >
-            删除文档
+            {t("project_page.actions.delete")}
           </button>
         </>
       )}
@@ -298,24 +301,28 @@ export function DocumentInfoPopover(props: {
   documentPath?: string;
 }) {
   const { page, docInfo, namedVersionCount, subDocumentCount, documentPath } = props;
+  const { t } = useTranslation();
   const isPublic = (page.access ?? 0) === EPageAccess.PUBLIC;
+  const sectionLabel = isPublic ? t("project_page.sections.public") : t("project_page.sections.private");
   const resolvedPath =
-    documentPath || `${isPublic ? "公开文档" : "私有文档"} › ${page.name?.trim() || "无标题文档"}`;
+    documentPath || `${sectionLabel} › ${page.name?.trim() || t("project_page.untitled")}`;
   const rows: { label: string; value: string }[] = [
-    { label: "可见范围", value: isPublic ? "公开文档" : "私有文档" },
+    { label: "可见范围", value: sectionLabel },
     { label: "编辑状态", value: page.is_locked ? "已锁定（只读）" : "实时协同编辑" },
     { label: "创建人", value: page.owned_by_detail?.display_name || "—" },
     { label: "创建日期", value: formatDocDateShort(page.created_at) },
     { label: "最近更新", value: formatDocDateTimeFull(page.updated_at) },
     { label: "命名版本", value: `${namedVersionCount} 个` },
-    { label: "下级子文档", value: `${subDocumentCount} 篇` },
+    { label: t("project_page.labels.sub_notes"), value: `${subDocumentCount} 篇` },
     { label: "字符统计", value: `${docInfo.characters} 字符` },
-    { label: "文档路径", value: resolvedPath },
+    { label: t("project_page.labels.path"), value: resolvedPath },
   ];
 
   return (
     <div className="absolute right-0 bottom-11 z-40 w-[290px] rounded-xl border border-subtle bg-surface-1 p-4 shadow-raised-200">
-      <div className="mb-2.5 border-b border-subtle pb-2 text-[13.5px] font-semibold text-primary">文档信息</div>
+      <div className="mb-2.5 border-b border-subtle pb-2 text-[13.5px] font-semibold text-primary">
+        {t("project_page.actions.info")}
+      </div>
       <div className="flex flex-col gap-2 text-[12.5px]">
         {rows.map((row) => (
           <div key={row.label} className="flex items-start justify-between gap-3">

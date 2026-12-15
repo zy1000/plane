@@ -17,6 +17,8 @@
 
 from dataclasses import dataclass
 
+from plane.utils.page_errors import PAGE_DISPLAY_NAME
+
 #: 动作的默认文案与排序。权限组编辑器每行按这个顺序列出该模块自己有的动作，
 #: 「按动作勾选」下拉也按这个顺序。新增动作加在这里，不用改编辑器。
 ACTION_ORDER = (
@@ -220,7 +222,7 @@ _PROJECT = [
     (
         "协作",
         [
-            ("project.page", "文档", _actions("view", "create", "edit", "delete")),
+            ("project.page", PAGE_DISPLAY_NAME, _actions("view", "create", "edit", "delete")),
             ("project.view", "视图", _actions(("manage", "管理公共视图"))),
             ("project.filestore", "文件库", _actions("view", "edit", "delete")),
         ],

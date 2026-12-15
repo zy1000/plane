@@ -1048,20 +1048,21 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
             asset.entity_type == FileAsset.EntityTypeContext.PAGE_ATTACHMENT
         )
         if is_page_attachment:
+            from plane.utils.page_errors import PageErrorCode, page_error_response
             from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
             if (
                 not is_project_id_page_enabled(slug, project_id)
                 or PermissionKey.PROJECT_PAGE_VIEW.value not in user_permission_keys
             ):
-                return Response({"error": "无权预览该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.ASSET_PREVIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
             if asset.page_id:
                 target_page = get_scoped_page(slug, project_id, asset.page_id)
                 if target_page is None or (
                     target_page.access == target_page.PRIVATE_ACCESS
                     and target_page.owned_by_id != request.user.id
                 ):
-                    return Response({"error": "无权预览他人私有文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                    return page_error_response(PageErrorCode.ASSET_PREVIEW_PRIVATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
         is_stage_review_file = (
             asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
         )

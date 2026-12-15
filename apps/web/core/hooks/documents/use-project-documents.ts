@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
+import { translatePageError } from "@/components/documents/page-errors";
 import { useFavorite } from "@/hooks/store/use-favorite";
 import { ProjectPageService } from "@/services/page";
 
@@ -75,6 +77,9 @@ export function buildAncestorChain(nodes: TPage[], target?: TPage | null): TPage
 }
 
 export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) => {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [nodes, setNodes] = useState<TPage[]>([]);
   const [archivedCount, setArchivedCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -95,7 +100,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setArchivedCount(summary.archived_pages ?? 0);
       }
     } catch (err: any) {
-      setError(err?.error || "加载文档目录失败");
+      setError(translatePageError(tRef.current, err, tRef.current("project_page.toasts.load_tree_failed")));
     } finally {
       setIsLoading(false);
     }
@@ -152,8 +157,8 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         if (!params?.silent) {
           setToast({
             type: TOAST_TYPE.ERROR,
-            title: "新建文档失败",
-            message: err?.error || "请检查当前项目权限后重试",
+            title: tRef.current("project_page.toasts.create_failed"),
+            message: translatePageError(tRef.current, err, "请检查当前项目权限后重试"),
           });
         }
         return null;
@@ -179,7 +184,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "新建文件夹失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return null;
       }
@@ -199,7 +204,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "重命名失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return false;
       }
@@ -231,7 +236,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "调整目录顺序失败",
-          message: err?.error || "已回滚至原位置",
+          message: translatePageError(tRef.current, err, "已回滚至原位置"),
         });
         return false;
       }
@@ -251,14 +256,16 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setNodes((prev) => prev.map((n) => (n.id === pageId ? { ...n, is_locked: nextLocked } : n)));
         setToast({
           type: TOAST_TYPE.SUCCESS,
-          title: nextLocked ? "文档已锁定为只读" : "文档已解除锁定",
+          title: nextLocked ? tRef.current("project_page.toasts.locked") : tRef.current("project_page.toasts.unlocked"),
         });
         return true;
       } catch (err: any) {
         setToast({
           type: TOAST_TYPE.ERROR,
-          title: nextLocked ? "锁定文档失败" : "解锁文档失败",
-          message: err?.error || "请稍后重试",
+          title: nextLocked
+            ? tRef.current("project_page.toasts.lock_failed")
+            : tRef.current("project_page.toasts.unlock_failed"),
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return false;
       }
@@ -284,14 +291,17 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         );
         setToast({
           type: TOAST_TYPE.SUCCESS,
-          title: nextAccess === EPageAccess.PUBLIC ? "已移入公开文档分区" : "已移入私有文档分区",
+          title:
+            nextAccess === EPageAccess.PUBLIC
+              ? tRef.current("project_page.toasts.moved_public")
+              : tRef.current("project_page.toasts.moved_private"),
         });
         return true;
       } catch (err: any) {
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "变更可见范围失败",
-          message: err?.error || "仅创建人或项目管理员可变更可见范围",
+          message: translatePageError(tRef.current, err, "仅创建人或项目管理员可变更可见范围"),
         });
         return false;
       }
@@ -305,13 +315,13 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
       try {
         const duplicated = await pageService.duplicate(workspaceSlug, projectId, pageId);
         setNodes((prev) => [...prev, duplicated]);
-        setToast({ type: TOAST_TYPE.SUCCESS, title: "已创建文档副本" });
+        setToast({ type: TOAST_TYPE.SUCCESS, title: tRef.current("project_page.toasts.duplicated") });
         return duplicated;
       } catch (err: any) {
         setToast({
           type: TOAST_TYPE.ERROR,
-          title: "创建文档副本失败",
-          message: err?.error || "请稍后重试",
+          title: tRef.current("project_page.toasts.duplicate_failed"),
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return null;
       }
@@ -346,7 +356,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "删除失败",
-          message: err?.error || "请先解锁后再删除",
+          message: translatePageError(tRef.current, err, "请先解锁后再删除"),
         });
         return [];
       }
@@ -366,7 +376,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "恢复失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return false;
       }
@@ -386,7 +396,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "彻底删除失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return false;
       }
@@ -405,7 +415,7 @@ export const useProjectDocuments = (workspaceSlug?: string, projectId?: string) 
             entity_type: "page",
             entity_identifier: page.id,
             project_id: projectId,
-            entity_data: { name: page.name || "无标题文档" },
+            entity_data: { name: page.name || tRef.current("project_page.untitled") },
           });
         } else {
           await pageService.removeFromFavorites(workspaceSlug, projectId, page.id);

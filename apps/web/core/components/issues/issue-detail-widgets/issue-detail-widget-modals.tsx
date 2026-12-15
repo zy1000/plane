@@ -169,7 +169,7 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
 
   const handleWorkItemDocumentLinkSubmit = async (pageIds: string[]) => {
     await linkDocuments(pageIds);
-    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+    setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.linked_count", { count: pageIds.length }) });
     setLastWidgetAction("documents");
   };
 

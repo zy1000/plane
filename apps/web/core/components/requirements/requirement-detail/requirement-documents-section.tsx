@@ -9,6 +9,7 @@ import { observer } from "mobx-react";
 import { FileText } from "lucide-react";
 import { mutate as globalMutate } from "swr";
 import { PERMISSION_KEYS } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirement } from "@plane/types";
 import { EntityLinkedDocumentsList } from "@/components/documents/entity-linked-documents-list";
@@ -79,6 +80,7 @@ export const RequirementDocumentsSection = observer(function RequirementDocument
   onPickerClose: () => void;
 }) {
   const { workspaceSlug, requirement, projectId, projects, pickerProjectId, onPickerClose } = props;
+  const { t } = useTranslation();
   const projectIds = useMemo(
     () => (projectId ? [projectId] : (projects ?? []).map((p) => p.id)),
     [projectId, projects]
@@ -110,13 +112,13 @@ export const RequirementDocumentsSection = observer(function RequirementDocument
     pageIds.forEach((pid) => {
       void globalMutate(documentRelationsKey(workspaceSlug, targetProjectId, pid));
     });
-    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+    setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.linked_count", { count: pageIds.length }) });
   };
 
   return (
     <>
       <div className={total === 0 ? "hidden" : undefined}>
-        <RequirementRelationCollapsible title="关联文档" icon={FileText} count={total}>
+        <RequirementRelationCollapsible title={t("project_page.actions.link")} icon={FileText} count={total}>
           <div className="pb-1">
             {projectIds.map((pid) => (
               <ProjectDocGroup

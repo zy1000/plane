@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
@@ -25,6 +26,7 @@ type Props = {
 
 export function FolderFormModal(props: Props) {
   const { isOpen, target, folders, onClose, onCreateFolder, onRenameNode } = props;
+  const { t } = useTranslation();
   const [name, setName] = useState("");
   const [locationValue, setLocationValue] = useState<string>("root:public");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -48,7 +50,9 @@ export function FolderFormModal(props: Props) {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setNameError(isRenamingFolder ? "请输入文件夹名称" : "请输入文档名称");
+      setNameError(
+        isRenamingFolder ? t("project_page.placeholders.enter_folder_name") : t("project_page.placeholders.enter_name")
+      );
       return;
     }
 
@@ -77,8 +81,12 @@ export function FolderFormModal(props: Props) {
     }
   };
 
-  const modalTitle = isRename ? (isRenamingFolder ? "重命名文件夹" : "重命名文档") : "新建文件夹";
-  const fieldLabel = isRenamingFolder ? "文件夹名称" : "文档名称";
+  const modalTitle = isRename
+    ? isRenamingFolder
+      ? t("project_page.actions.rename_folder")
+      : t("project_page.actions.rename")
+    : "新建文件夹";
+  const fieldLabel = isRenamingFolder ? t("project_page.labels.folder_name") : t("project_page.labels.name");
 
   return (
     <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.TOP} width={EModalWidth.XL}>

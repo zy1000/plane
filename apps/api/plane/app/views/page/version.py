@@ -23,6 +23,7 @@ from plane.bgtasks.page_transaction_task import page_transaction
 from plane.bgtasks.page_version_task import prune_auto_page_versions
 from plane.db.models import Page, PageVersion, ProjectPage
 from plane.utils.content_validator import validate_binary_data, validate_html_content
+from plane.utils.page_errors import PAGE_UNTITLED_NAME, PageErrorCode, page_error_response
 from plane.utils.page_relations import sync_page_entity_relations
 from plane.utils.page_tree import get_scoped_page
 
@@ -81,11 +82,11 @@ class PageVersionEndpoint(BaseAPIView):
         """
         page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.is_locked:
-            return Response({"error": "文档已锁定，请先解锁再执行版本操作"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.VERSION_LOCKED, status.HTTP_400_BAD_REQUEST)
         if page.archived_at is not None:
-            return Response({"error": "已归档文档不可执行版本操作"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.VERSION_ARCHIVED, status.HTTP_400_BAD_REQUEST)
 
         # 1. 创建命名版本
         if not pk:
@@ -228,9 +229,9 @@ class PageVersionEndpoint(BaseAPIView):
 
         page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if page is None or page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if page.is_locked:
-            return Response({"error": "文档已锁定，请先解锁再编辑版本信息"}, status=status.HTTP_400_BAD_REQUEST)
+            return page_error_response(PageErrorCode.VERSION_EDIT_LOCKED, status.HTTP_400_BAD_REQUEST)
 
         version = (
             PageVersion.objects.select_related("owned_by")
@@ -283,9 +284,9 @@ class PageVersionCopyEndpoint(BaseAPIView):
 
         source_page = getattr(request, "_target_page", None) or get_scoped_page(slug, project_id, page_id)
         if source_page is None or source_page.is_folder:
-            return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
+            return page_error_response(PageErrorCode.NOT_FOUND, status.HTTP_404_NOT_FOUND)
         if source_page.access == Page.PRIVATE_ACCESS and source_page.owned_by_id != request.user.id:
-            return Response({"error": "无权操作他人私有文档"}, status=status.HTTP_403_FORBIDDEN)
+            return page_error_response(PageErrorCode.VERSION_PRIVATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         target_version = PageVersion.objects.filter(
             workspace__slug=slug, page_id=page_id, pk=pk
@@ -296,7 +297,7 @@ class PageVersionCopyEndpoint(BaseAPIView):
         raw_name = (request.data.get("name") or "").strip()
         if not raw_name:
             suffix = target_version.version_name or "历史版本"
-            raw_name = f"{source_page.name or '无标题文档'}（{suffix} 副本）"
+            raw_name = f"{source_page.name or PAGE_UNTITLED_NAME}（{suffix} 副本）"
         if len(raw_name) > 255:
             raw_name = raw_name[:255]
 
@@ -343,7 +344,7 @@ class PageVersionCopyEndpoint(BaseAPIView):
             updated_by=request.user,
             is_named=True,
             version_name="V1.0 副本基线",
-            version_note=f"由「{source_page.name or '无标题文档'}」的 {source_label} 另存创建",
+            version_note=f"由「{source_page.name or PAGE_UNTITLED_NAME}」的 {source_label} 另存创建",
             last_saved_at=timezone.now(),
             description_html=restored_html,
             description_json=restored_json,

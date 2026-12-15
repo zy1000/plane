@@ -67,5 +67,6 @@ export type TCollaborativeEditorHookProps = TCoreHookProps &
     "dragDropEnabled" | "extendedDocumentEditorProps" | "realtimeConfig" | "serverHandler" | "user"
   > & {
     titleRef?: ICollaborativeDocumentEditorProps["titleRef"];
+    titlePlaceholder?: ICollaborativeDocumentEditorProps["titlePlaceholder"];
     updatePageProperties?: ICollaborativeDocumentEditorProps["updatePageProperties"];
   };

@@ -23,6 +23,8 @@ import re
 import time
 from typing import Optional, Tuple
 
+from plane.utils.page_errors import PAGE_DISPLAY_NAME
+
 # 文件名最大长度限制：去除危险字符后，截断到合理长度
 _FILENAME_MAX_LEN = 200
 
@@ -41,7 +43,7 @@ _INVALID_FILENAME_CHARS = re.compile(r"[\x00-\x1f/\\]")
 CATEGORY_SLUG_MAP: dict[str, Tuple[str, str]] = {
     "ISSUES_CATEGORY":            ("工作项",   "issues"),
     "DRAFTS_CATEGORY":            ("草稿",     "drafts"),
-    "PAGES_CATEGORY":             ("文档",     "pages"),
+    "PAGES_CATEGORY":             (PAGE_DISPLAY_NAME, "pages"),
     "CYCLES_CATEGORY":            ("迭代",     "cycles"),
     "RELEASES_CATEGORY":          ("发布",     "releases"),
     "CASES_CATEGORY":             ("测试用例", "cases"),

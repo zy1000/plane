@@ -5,6 +5,7 @@
  */
 
 import { useRouter } from "next/navigation";
+import { useTranslation } from "@plane/i18n";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import { PageIcon } from "@plane/propel/icons";
 // plane import
@@ -25,6 +26,7 @@ export function RecentPage(props: BlockProps) {
   const { activity, ref, workspaceSlug } = props;
   // router
   const router = useRouter();
+  const { t } = useTranslation();
   // store hooks
   const { getUserDetails } = useMember();
   // derived values
@@ -41,7 +43,7 @@ export function RecentPage(props: BlockProps) {
     <ListItem
       key={activity.id}
       itemLink={pageLink}
-      title={getPageName(pageDetails?.name)}
+      title={getPageName(pageDetails?.name, t("project_page.untitled"))}
       prependTitleElement={
         <div className="flex flex-shrink-0 items-center gap-2">
           <div className="grid size-8 flex-shrink-0 place-items-center rounded-sm bg-layer-2">

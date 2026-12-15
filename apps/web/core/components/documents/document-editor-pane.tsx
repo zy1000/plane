@@ -37,6 +37,7 @@ import {
   convertBinaryDataToBase64String,
   getBinaryDataFromDocumentEditorHTMLString,
 } from "@plane/editor";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EFileAssetType, EPageAccess } from "@plane/types";
 import type {
@@ -87,6 +88,7 @@ import { DocumentOutlineRail } from "./document-outline-rail";
 import type { TDocumentSidePanel } from "./document-right-drawer";
 import { DocumentRightDrawer } from "./document-right-drawer";
 import { EditorEntityEmbedCard } from "./editor-entity-embed-card";
+import { translatePageErrorCode } from "./page-errors";
 import { DocumentCyclePickerModal } from "./modals/document-cycle-picker-modal";
 import { DocumentReleasePickerModal } from "./modals/document-release-picker-modal";
 import type { TDocumentPickedRequirement } from "./modals/document-requirement-picker-modal";
@@ -219,6 +221,9 @@ export function DocumentEditorPane(props: Props) {
     onRemoveManualRelation,
   } = props;
 
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const entityMetaCtx = useDocumentEntityMeta();
   const [entityPickerState, setEntityPickerState] = useState<{
     mode: "link" | "embed";
@@ -489,11 +494,14 @@ export function DocumentEditorPane(props: Props) {
         if (isErrorEvent && errorCode === "content_too_large") {
           setShowContentTooLarge(true);
         }
-        if (isErrorEvent && errorMessage) {
-          setToast({
-            type: TOAST_TYPE.ERROR,
-            title: errorMessage,
-          });
+        if (isErrorEvent && (errorCode || errorMessage)) {
+          const translatedTitle = translatePageErrorCode(tRef.current, errorCode, errorMessage);
+          if (translatedTitle) {
+            setToast({
+              type: TOAST_TYPE.ERROR,
+              title: translatedTitle,
+            });
+          }
         }
       } catch {
         // 非 JSON 状态消息忽略
@@ -668,7 +676,7 @@ export function DocumentEditorPane(props: Props) {
       ...baseHandler,
       uploadAttachment: async (file: File) => {
         if (!isEditableRef.current) {
-          throw new Error("当前文档不可编辑");
+          throw new Error(tRef.current("project_page.toasts.not_editable"));
         }
         const uploaded = await uploadAttachmentRef.current(file);
         if (!uploaded) throw new Error("上传附件失败");
@@ -698,6 +706,11 @@ export function DocumentEditorPane(props: Props) {
         downloadAttachmentRef.current({ id: payload.assetId, name: payload.name });
       },
       checkAttachmentRemoved,
+      getAttachmentLabels: () => ({
+        removedTitle: (name: string) => tRef.current("project_page.states.attachment_removed_title", { name }),
+        removedDescription: tRef.current("project_page.states.attachment_removed_desc"),
+        removeReferenceTooltip: tRef.current("project_page.states.attachment_remove_ref_tooltip"),
+      }),
     };
   }, [
     getEditorFileHandlers,
@@ -763,20 +776,21 @@ export function DocumentEditorPane(props: Props) {
     if (!previewVersion || !showVersionDiff) return null;
     return computeDocumentHtmlDiff(
       previewVersion.previous_version?.description_html ?? "",
-      previewVersion.description_html ?? "<p></p>"
+      previewVersion.description_html ?? "<p></p>",
+      t("project_page.blank_diff")
     );
-  }, [previewVersion, showVersionDiff]);
+  }, [previewVersion, showVersionDiff, t]);
 
   const previewBaselineLabel = useMemo(() => {
     const prev = previewVersion?.previous_version;
-    if (!prev) return "初始空白文档";
+    if (!prev) return t("project_page.initial_blank");
     const who = prev.owned_by_detail?.display_name || "项目成员";
     const timeText = prev.last_saved_at ? formatDocDateTimeCompact(prev.last_saved_at) : "";
     if (prev.is_named && prev.version_name) {
       return `${prev.version_name}${timeText ? `（${timeText}）` : ""} · ${who}`;
     }
     return `${timeText}${timeText ? " · " : ""}${who}`;
-  }, [previewVersion]);
+  }, [previewVersion, t]);
 
   const handleInsertAttachmentToEditor = (att: TPageAttachment) => {
     editorRef.current?.insertUploadedAttachmentCard?.({
@@ -788,12 +802,17 @@ export function DocumentEditorPane(props: Props) {
     setToast({ type: TOAST_TYPE.SUCCESS, title: "已在正文当前位置插入附件卡片" });
   };
 
-  const pageTitleText = page.name?.trim() || "无标题文档";
+  const pageTitleText = page.name?.trim() || t("project_page.untitled");
   const documentPath = useMemo(() => {
-    const rootLabel = (page.access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
-    const ancestorNames = ancestors.map((a) => a.name?.trim() || (a.is_folder ? "未命名文件夹" : "无标题文档"));
+    const rootLabel =
+      (page.access ?? 0) === EPageAccess.PRIVATE
+        ? t("project_page.sections.private")
+        : t("project_page.sections.public");
+    const ancestorNames = ancestors.map(
+      (a) => a.name?.trim() || (a.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"))
+    );
     return [rootLabel, ...ancestorNames, pageTitleText].join(" › ");
-  }, [page.access, ancestors, pageTitleText]);
+  }, [page.access, ancestors, pageTitleText, t]);
   const visibleHeadings = useMemo(
     () => headings.filter((h) => h.level <= 4 && h.text.trim().length > 0),
     [headings]
@@ -1401,7 +1420,7 @@ export function DocumentEditorPane(props: Props) {
               onClick={handleExitHistoryMode}
               className="h-7.5 shrink-0 rounded-md bg-surface-2 px-3 text-[13px] font-medium text-primary transition-colors hover:bg-layer-1 whitespace-nowrap"
             >
-              返回文档
+              {t("project_page.actions.back")}
             </button>
 
             <span
@@ -1501,13 +1520,16 @@ export function DocumentEditorPane(props: Props) {
               </button>
             )}
 
-            <nav className="flex min-w-0 items-center gap-1 text-[13.5px]" aria-label="文档层级路径">
+            <nav
+              className="flex min-w-0 items-center gap-1 text-[13.5px]"
+              aria-label={t("project_page.labels.hierarchy_aria")}
+            >
               <button
                 type="button"
                 onClick={onNavigateHome}
                 className="shrink-0 rounded px-1.5 py-0.5 text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
               >
-                全部文档
+                {t("project_page.sections.all")}
               </button>
 
               {ancestors.map((anc) => (
@@ -1522,7 +1544,8 @@ export function DocumentEditorPane(props: Props) {
                     }}
                     className="max-w-[150px] truncate rounded px-1.5 py-0.5 text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
                   >
-                    {anc.name?.trim() || (anc.is_folder ? "未命名文件夹" : "无标题文档")}
+                    {anc.name?.trim() ||
+                      (anc.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"))}
                   </button>
                 </span>
               ))}
@@ -1536,7 +1559,7 @@ export function DocumentEditorPane(props: Props) {
             <button
               type="button"
               onClick={() => void onToggleFavorite(page)}
-              title={page.is_favorite ? "取消收藏" : "收藏文档"}
+              title={page.is_favorite ? "取消收藏" : t("project_page.actions.favorite")}
               className={cn(
                 "grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-layer-1",
                 page.is_favorite ? "text-[#FFAB00]" : "text-tertiary hover:text-primary"
@@ -1618,8 +1641,8 @@ export function DocumentEditorPane(props: Props) {
                   onCopyLink={() => {
                     setOpenHeaderPopover(null);
                     void copyTextToClipboard(window.location.href).then(
-                      () => setToast({ type: TOAST_TYPE.SUCCESS, title: "文档链接已复制" }),
-                      () => setToast({ type: TOAST_TYPE.ERROR, title: "复制文档链接失败" })
+                      () => setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.link_copied") }),
+                      () => setToast({ type: TOAST_TYPE.ERROR, title: t("project_page.toasts.link_copy_failed") })
                     );
                   }}
                   onOpenExport={() => {
@@ -1645,11 +1668,11 @@ export function DocumentEditorPane(props: Props) {
               <History className="size-[17px]" />
             </button>
 
-            {/* 文档附件图标 + 数字角标 */}
+            {/* 笔记附件图标 + 数字角标 */}
             <button
               type="button"
               onClick={handleToggleAttachPanel}
-              title="文档附件"
+              title={t("project_page.labels.attachments")}
               className={cn(
                 "relative grid size-7.5 place-items-center rounded-md transition-colors",
                 activeSidePanel === "attachments"
@@ -1870,6 +1893,7 @@ export function DocumentEditorPane(props: Props) {
                   editable={isEditable}
                   ref={editorRef}
                   titleRef={titleEditorRef}
+                  titlePlaceholder={t("project_page.untitled")}
                   titleFooter={titleBylineNode}
                   handleEditorReady={setIsEditorReady}
                   containerClassName="p-0 pb-10"
@@ -1911,11 +1935,11 @@ export function DocumentEditorPane(props: Props) {
             {!previewVersion && directSubDocs.length > 0 && (
               <section className="mt-12 border-t border-subtle pt-6">
                 <div className="mb-3 text-[12.5px] font-medium text-tertiary">
-                  下级子文档（{directSubDocs.length}）
+                  {t("project_page.labels.sub_notes_count", { count: directSubDocs.length })}
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {directSubDocs.map((sd) => {
-                    const sdTitle = sd.name?.trim() || "无标题文档";
+                    const sdTitle = sd.name?.trim() || t("project_page.untitled");
                     const sdAuthor = sd.owned_by_detail?.display_name || "项目成员";
                     return (
                       <button
@@ -1952,7 +1976,7 @@ export function DocumentEditorPane(props: Props) {
             <button
               type="button"
               onClick={toggleInfoPopover}
-              title="文档信息与字数统计"
+              title={t("project_page.actions.info_stats")}
               className={cn(
                 "grid size-8.5 place-items-center rounded-full border border-subtle bg-surface-1 text-secondary shadow-raised-100 transition-all hover:-translate-y-0.5 hover:border-[#3370FF] hover:text-[#3370FF]",
                 isInfoOpen && "border-[#3370FF] text-[#3370FF]"
@@ -2137,11 +2161,12 @@ export function DocumentEditorPane(props: Props) {
         title="还原此版本"
         content={
           pendingRestoreVersion
-            ? `确认将文档内容还原至「${
-                pendingRestoreVersion.is_named && pendingRestoreVersion.version_name
-                  ? `${pendingRestoreVersion.version_name}（${formatDocDateTimeCompact(pendingRestoreVersion.last_saved_at)}）`
-                  : formatDocDateTimeCompact(pendingRestoreVersion.last_saved_at)
-              }」？还原前系统会自动将当前最新内容保存为一条新的历史记录，可随时撤回。`
+            ? t("project_page.states.restore_version_confirm", {
+                version:
+                  pendingRestoreVersion.is_named && pendingRestoreVersion.version_name
+                    ? `${pendingRestoreVersion.version_name}（${formatDocDateTimeCompact(pendingRestoreVersion.last_saved_at)}）`
+                    : formatDocDateTimeCompact(pendingRestoreVersion.last_saved_at),
+              })
             : ""
         }
         primaryButtonText={{ loading: "还原中", default: "确认还原" }}

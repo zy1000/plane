@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import type { TPageVersion } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
@@ -137,6 +138,7 @@ type CopyVersionModalProps = {
 
 export function CopyVersionModal(props: CopyVersionModalProps) {
   const { isOpen, defaultName, onClose, onSubmit } = props;
+  const { t } = useTranslation();
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -190,7 +192,7 @@ export function CopyVersionModal(props: CopyVersionModalProps) {
             maxLength={255}
             autoFocus
             value={name}
-            placeholder="请输入新文档名称"
+            placeholder={t("project_page.placeholders.enter_new_name")}
             onChange={(e) => {
               setName(e.target.value);
               if (nameError) setNameError(null);

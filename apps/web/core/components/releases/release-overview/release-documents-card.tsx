@@ -7,10 +7,12 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { FileText } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { cn } from "@plane/utils";
 import { formatDocDateTimeFull } from "@/components/documents/document-ui.helper";
 import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
+import { translatePageError } from "@/components/documents/page-errors";
 import { useEntityPages } from "@/hooks/store/use-entity-pages";
 
 type Props = {
@@ -23,6 +25,7 @@ type Props = {
 
 export function ReleaseDocumentsCard(props: Props) {
   const { workspaceSlug, projectId, releaseId, releaseName, canManage } = props;
+  const { t } = useTranslation();
   const { pages, docsEnabled, canViewDocs, isLoading, linkPages, unlinkPage } = useEntityPages({
     entityType: "release",
     workspaceSlug,
@@ -39,7 +42,7 @@ export function ReleaseDocumentsCard(props: Props) {
 
   const handleLink = async (pageIds: string[]) => {
     await linkPages(pageIds);
-    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+    setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.linked_count", { count: pageIds.length }) });
   };
 
   const handleUnlink = async (pageId: string) => {
@@ -49,11 +52,10 @@ export function ReleaseDocumentsCard(props: Props) {
       await unlinkPage(pageId);
       setToast({ type: TOAST_TYPE.SUCCESS, title: "已解除关联" });
     } catch (error) {
-      const payload = error as { error?: string } | null;
       setToast({
         type: TOAST_TYPE.ERROR,
         title: "解除关联失败",
-        message: payload?.error ?? "请稍后重试",
+        message: translatePageError(t, error, "请稍后重试"),
       });
     } finally {
       setUnlinkingId(null);
@@ -66,7 +68,7 @@ export function ReleaseDocumentsCard(props: Props) {
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 text-placeholder" aria-hidden />
-            <h2 className="text-sm font-semibold text-primary">关联文档</h2>
+            <h2 className="text-sm font-semibold text-primary">{t("project_page.actions.link")}</h2>
             <span className="text-xs text-placeholder tabular-nums">{pages.length}</span>
           </div>
           {canOperate && (
@@ -75,7 +77,7 @@ export function ReleaseDocumentsCard(props: Props) {
               onClick={() => setIsPickerOpen(true)}
               className="h-7 rounded-md border border-subtle bg-surface-1 px-2.5 text-12.5 font-medium text-primary transition-colors hover:border-strong hover:bg-layer-1"
             >
-              关联文档
+              {t("project_page.actions.link")}
             </button>
           )}
         </div>
@@ -84,17 +86,15 @@ export function ReleaseDocumentsCard(props: Props) {
           <div className="grid min-h-[120px] place-items-center text-sm text-placeholder">加载中...</div>
         ) : pages.length === 0 ? (
           <div className="flex min-h-[120px] flex-col items-center justify-center gap-1 text-center">
-            <span className="text-sm font-medium text-secondary">暂无关联文档</span>
-            <span className="text-xs text-placeholder">
-              可通过右上角「关联文档」添加，或在文档正文引用本发布自动关联
-            </span>
+            <span className="text-sm font-medium text-secondary">{t("project_page.states.no_linked")}</span>
+            <span className="text-xs text-placeholder">{t("project_page.states.release_empty_linked_hint")}</span>
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-x-auto vertical-scrollbar scrollbar-sm">
             <table className="min-w-full table-fixed">
               <thead>
                 <tr className="text-left text-xs text-secondary [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface-1 [&>th]:shadow-[inset_0_-1px_0_var(--border-subtle)]">
-                  <th className="px-2 py-2 text-xs font-medium text-tertiary">文档名称</th>
+                  <th className="px-2 py-2 text-xs font-medium text-tertiary">{t("project_page.labels.name")}</th>
                   <th className="w-[200px] px-2 py-2 text-xs font-medium text-tertiary">所在目录</th>
                   <th className="w-[100px] px-2 py-2 text-xs font-medium text-tertiary">关联方式</th>
                   <th className="w-[100px] px-2 py-2 text-xs font-medium text-tertiary">创建人</th>

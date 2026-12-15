@@ -531,7 +531,9 @@ class UserAssetsV2Endpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=True):
-                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_UPDATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -788,22 +790,23 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
+            from plane.utils.page_errors import PageErrorCode, page_error_response
             from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
             if not project_scope_id:
-                return Response(
-                    {"error": "文档资源上传必须指定所属项目"},
-                    status=status.HTTP_400_BAD_REQUEST,
+                return page_error_response(
+                    PageErrorCode.ASSET_PROJECT_REQUIRED,
+                    status.HTTP_400_BAD_REQUEST,
                 )
             if not is_project_id_page_enabled(slug, project_scope_id):
-                return Response(
-                    {"error": "当前项目未启用文档功能"},
-                    status=status.HTTP_403_FORBIDDEN,
+                return page_error_response(
+                    PageErrorCode.FEATURE_DISABLED,
+                    status.HTTP_403_FORBIDDEN,
                 )
             if not _can_write_project_asset(request.user, slug, project_scope_id, entity_type):
-                return Response(
-                    {"error": "无权上传文档资源"},
-                    status=status.HTTP_403_FORBIDDEN,
+                return page_error_response(
+                    PageErrorCode.ASSET_UPLOAD_FORBIDDEN,
+                    status.HTTP_403_FORBIDDEN,
                 )
             if entity_identifier:
                 target_page = get_scoped_page(slug, project_scope_id, entity_identifier)
@@ -814,9 +817,9 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                     or target_page.archived_at is not None
                     or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
                 ):
-                    return Response(
-                        {"error": "目标文档不存在或不可写入"},
-                        status=status.HTTP_403_FORBIDDEN,
+                    return page_error_response(
+                        PageErrorCode.ASSET_TARGET_UNWRITABLE,
+                        status.HTTP_403_FORBIDDEN,
                     )
         if project_scope_id and entity_type not in (
             FileAsset.EntityTypeContext.PRODUCT_DESCRIPTION,
@@ -876,7 +879,9 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=True):
-                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_UPDATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -971,7 +976,9 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=False):
-                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         # 大网 / 小网：受限文件只有图片能看（inline 显示），其余 403
         if asset_restricted(request, asset):
@@ -1112,7 +1119,9 @@ class StaticFileAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=False):
-                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         # Check if the entity type is allowed
         if asset.entity_type not in [
@@ -1298,13 +1307,14 @@ class ProjectAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
+            from plane.utils.page_errors import PageErrorCode, page_error_response
             from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
             if not is_project_id_page_enabled(slug, project_id):
-                return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.FEATURE_DISABLED, status.HTTP_403_FORBIDDEN)
             grant = resolve_project_grant(request.user, slug, str(project_id))
             if not grant.is_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
-                return Response({"error": "无权上传文档附件或图片"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.ASSET_UPLOAD_FILE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
             if entity_identifier:
                 target_page = get_scoped_page(slug, project_id, entity_identifier)
                 if (
@@ -1314,7 +1324,7 @@ class ProjectAssetEndpoint(BaseAPIView):
                     or target_page.archived_at is not None
                     or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
                 ):
-                    return Response({"error": "目标文档不可写入附件"}, status=status.HTTP_403_FORBIDDEN)
+                    return page_error_response(PageErrorCode.ASSET_TARGET_ATTACHMENT_UNWRITABLE, status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, entity_type):
             return Response(
                 {"error": "You do not have permission to upload assets to this project."},
@@ -1381,7 +1391,9 @@ class ProjectAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=True):
-                return Response({"error": "无权修改该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_UPDATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
             return Response(
                 {"error": "You do not have permission to update this asset."},
@@ -1425,7 +1437,9 @@ class ProjectAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=True):
-                return Response({"error": "无权删除该文档附件"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_DELETE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
         elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
             return Response(
                 {"error": "You do not have permission to delete this asset."},
@@ -1457,7 +1471,9 @@ class ProjectAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
             if not _can_access_product_asset(request.user, asset, manage=False):
-                return Response({"error": "无权查看该文档资源"}, status=status.HTTP_403_FORBIDDEN)
+                from plane.utils.page_errors import PageErrorCode, page_error_response
+
+                return page_error_response(PageErrorCode.ASSET_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
 
         # 大网 / 小网：受限文件只有图片能看（inline 显示），其余 403
         if asset_restricted(request, asset):
@@ -1554,13 +1570,14 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
         ):
+            from plane.utils.page_errors import PageErrorCode, page_error_response
             from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 
             if not is_project_id_page_enabled(slug, project_id):
-                return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.FEATURE_DISABLED, status.HTTP_403_FORBIDDEN)
             grant = resolve_project_grant(request.user, slug, str(project_id))
             if not grant.is_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
-                return Response({"error": "无权绑定文档资源"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.ASSET_BIND_FORBIDDEN, status.HTTP_403_FORBIDDEN)
             target_page = get_scoped_page(slug, project_id, entity_id)
             if (
                 target_page is None
@@ -1569,7 +1586,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
                 or target_page.archived_at is not None
                 or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
             ):
-                return Response({"error": "目标文档不存在或不可写入"}, status=status.HTTP_403_FORBIDDEN)
+                return page_error_response(PageErrorCode.ASSET_TARGET_UNWRITABLE, status.HTTP_403_FORBIDDEN)
             assets = assets.filter(
                 Q(page_id__isnull=True) | Q(page_id=entity_id),
                 project_id=project_id,

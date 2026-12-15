@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { FileText, Inbox, Search, SearchX, X } from "lucide-react";
 import { EPageAccess } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TPage } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
@@ -22,6 +23,7 @@ import { buildAncestorChain } from "@/hooks/documents/use-project-documents";
 import { useMember } from "@/hooks/store/use-member";
 import { ProjectPageService } from "@/services/page";
 import { formatDocDateTimeFull } from "../document-ui.helper";
+import { translatePageError } from "../page-errors";
 
 const PAGE_SIZE = 50;
 const GRID = "grid-cols-[1rem_minmax(0,1fr)_13rem_5.5rem_6.5rem_9.5rem]";
@@ -79,6 +81,7 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
   } = props;
 
   const { getUserDetails } = useMember();
+  const { t } = useTranslation();
   const [activeProjectId, setActiveProjectId] = useState(initialProjectId);
   const [nodes, setNodes] = useState<TPage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -125,23 +128,27 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
   }, [activeProjectId, excludePageIds]);
 
   const allDocs = useMemo<TDocRow[]>(() => {
+    const publicLabel = t("project_page.sections.public");
+    const privateLabel = t("project_page.sections.private");
+    const untitledFolder = t("project_page.untitled_folder");
+    const untitledNote = t("project_page.untitled");
     return nodes
       .filter((n) => !n.is_folder && !n.archived_at && n.id && !excludeSet.has(n.id))
       .map((n) => {
-        const rootLabel = (n.access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
+        const rootLabel = (n.access ?? 0) === EPageAccess.PRIVATE ? privateLabel : publicLabel;
         const ancestors = buildAncestorChain(nodes, n)
-          .map((a) => a.name?.trim() || "未命名文件夹")
+          .map((a) => a.name?.trim() || untitledFolder)
           .filter(Boolean);
         return {
           id: n.id!,
-          name: n.name?.trim() || "无标题文档",
+          name: n.name?.trim() || untitledNote,
           access: n.access ?? EPageAccess.PUBLIC,
           folderPath: [rootLabel, ...ancestors].join(" / "),
           ownedById: n.owned_by || "",
           updatedAt: n.updated_at || n.created_at || null,
         };
       });
-  }, [excludeSet, nodes]);
+  }, [excludeSet, nodes, t]);
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -194,11 +201,10 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
       await onSubmit(Array.from(selected.keys()), activeProjectId);
       onClose();
     } catch (error) {
-      const payload = error as { error?: string } | null;
       setToast({
         type: TOAST_TYPE.ERROR,
-        title: "关联文档失败",
-        message: payload?.error ?? "请稍后重试",
+        title: t("project_page.toasts.link_failed"),
+        message: translatePageError(t, error, "请稍后重试"),
       });
     } finally {
       setIsSubmitting(false);
@@ -208,7 +214,7 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
   return (
     <div className="flex h-[min(86vh,46rem)] min-h-0 flex-col">
       <PickerModalHeader
-        title="关联文档"
+        title={t("project_page.actions.link")}
         icon={<FileText className="size-3.5 text-tertiary" />}
         name={targetLabel}
         onClose={onClose}
@@ -258,7 +264,7 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索文档标题或所在目录"
+              placeholder={t("project_page.placeholders.search_picker")}
               className="w-full bg-transparent text-13 text-primary outline-none placeholder:text-placeholder"
             />
             {search && (
@@ -277,8 +283,8 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
             {(
               [
                 { value: "all", label: "全部" },
-                { value: "public", label: "公开文档" },
-                { value: "private", label: "私有文档" },
+                { value: "public", label: t("project_page.sections.public") },
+                { value: "private", label: t("project_page.sections.private") },
               ] as const
             ).map((opt) => (
               <button
@@ -299,7 +305,7 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
         </div>
       ) : (
         <div className="flex shrink-0 items-center justify-between px-5 pt-3.5 pb-3 text-13 sm:px-7">
-          <span className="text-secondary">已选 {selected.size} 篇文档</span>
+          <span className="text-secondary">{t("project_page.labels.selected_count", { count: selected.size })}</span>
           {selected.size > 0 && (
             <button
               type="button"
@@ -324,14 +330,20 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
         ) : hasError ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-13 text-tertiary">
             <SearchX className="size-8 text-placeholder" />
-            <span>加载文档列表失败，请稍后重试</span>
+            <span>{t("project_page.states.picker_load_failed")}</span>
           </div>
         ) : pageRows.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-13 text-tertiary">
             <div className="grid size-14 place-items-center rounded-2xl bg-layer-1">
               {search ? <SearchX className="size-6 text-placeholder" /> : <Inbox className="size-6 text-placeholder" />}
             </div>
-            <span>{tab === "selected" ? "暂未选择任何文档" : search ? "未找到匹配的文档" : "暂无可关联的文档"}</span>
+            <span>
+              {tab === "selected"
+                ? t("project_page.states.picker_empty_selected")
+                : search
+                  ? t("project_page.states.picker_empty_search")
+                  : t("project_page.states.picker_empty_available")}
+            </span>
           </div>
         ) : (
           <div role="table" className="min-w-[680px]">
@@ -346,9 +358,9 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
                 checked={allPageSelected}
                 indeterminate={somePageSelected}
                 onChange={togglePageAll}
-                aria-label="全选本页文档"
+                aria-label={t("project_page.actions.select_all")}
               />
-              <span>文档标题</span>
+              <span>{t("project_page.labels.title")}</span>
               <span>所在目录</span>
               <span>访问分区</span>
               <span>创建人</span>
@@ -385,7 +397,9 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
                           : "bg-layer-2 text-secondary"
                       )}
                     >
-                      {row.access === EPageAccess.PRIVATE ? "私有文档" : "公开文档"}
+                      {row.access === EPageAccess.PRIVATE
+                        ? t("project_page.sections.private")
+                        : t("project_page.sections.public")}
                     </span>
                   </span>
                   <span className="truncate text-12.5 text-secondary">{ownerName}</span>

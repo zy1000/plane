@@ -15,6 +15,12 @@ export type TAttachmentCardPayload = {
   mimeType: string;
 };
 
+export type TAttachmentCardLabels = {
+  removedTitle?: (name: string) => string;
+  removedDescription?: string;
+  removeReferenceTooltip?: string;
+};
+
 export type TFileHandler = {
   assetsUploadStatus: Record<string, number>; // blockId => progress percentage
   cancel: () => void;
@@ -29,6 +35,7 @@ export type TFileHandler = {
   onPreviewAttachment?: (attachment: TAttachmentCardPayload) => void;
   onDownloadAttachment?: (attachment: TAttachmentCardPayload) => void;
   checkAttachmentRemoved?: (assetId: string) => boolean;
+  getAttachmentLabels?: () => TAttachmentCardLabels;
   validation: {
     /**
      * @description max file size in bytes

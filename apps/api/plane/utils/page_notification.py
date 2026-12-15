@@ -22,6 +22,7 @@ from plane.app.permissions.base import resolve_project_grant
 from plane.app.permissions.keys import PermissionKey
 from plane.db.models import Notification, Page, ProjectPage, User, Workspace
 from plane.utils.exception_logger import log_exception
+from plane.utils.page_errors import PAGE_DISPLAY_NAME, PAGE_UNTITLED_NAME
 
 ENTITY_NAME = "page"
 SENDER_PAGE_MENTIONED = "in_app:page:mentioned"
@@ -140,7 +141,7 @@ def notify_page_mentions(
         if not receivers:
             return 0
 
-        page_title = (page.name or "").strip() or "无标题文档"
+        page_title = (page.name or "").strip() or PAGE_UNTITLED_NAME
         actor_name = ""
         if actor is not None:
             actor_name = (
@@ -168,7 +169,11 @@ def notify_page_mentions(
                 "new_identifier": None,
             },
         }
-        title = f"{actor_name} 在文档「{page_title}」中提及了你" if actor_name else f"在文档「{page_title}」中提及了你"
+        title = (
+            f"{actor_name} 在{PAGE_DISPLAY_NAME}「{page_title}」中提及了你"
+            if actor_name
+            else f"在{PAGE_DISPLAY_NAME}「{page_title}」中提及了你"
+        )
 
         Notification.objects.bulk_create(
             [

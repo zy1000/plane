@@ -98,14 +98,14 @@ export default {
       cta_primary: "添加工作项",
     },
     pages: {
-      title: "沉淀与组织项目文档",
+      title: "沉淀与组织项目笔记",
       description:
-        "按文件夹分类与子文档树管理项目方案、技术规范和会议纪要，支持挂载附件与多人实时协同。",
-      cta_primary: "新建文档",
+        "按文件夹分类与子笔记树管理项目方案、技术规范和会议纪要，支持挂载附件与多人实时协同。",
+      cta_primary: "新建笔记",
     },
     archive_pages: {
-      title: "暂无已归档文档",
-      description: "归档后的文档与文件夹将在此处集中留存。",
+      title: "暂无已归档笔记",
+      description: "归档后的笔记与文件夹将在此处集中留存。",
     },
     intake_sidebar: {
       title: "记录接收请求",

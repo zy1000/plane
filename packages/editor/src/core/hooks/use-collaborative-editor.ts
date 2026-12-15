@@ -64,6 +64,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
     showPlaceholderOnEmpty,
     tabIndex,
     titleRef,
+    titlePlaceholder,
     updatePageProperties,
     user,
     actions,
@@ -182,6 +183,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
     id: string;
     editable: boolean;
     provider: HocuspocusProvider;
+    placeholder?: string;
     titleRef?: React.MutableRefObject<EditorTitleRefApi | null>;
     updatePageProperties?: ICollaborativeDocumentEditorProps["updatePageProperties"];
     extensions: Extensions;
@@ -192,13 +194,24 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
       id,
       editable,
       provider,
+      placeholder: titlePlaceholder,
       titleRef,
       updatePageProperties,
       extensions: titleExtensions,
       extendedEditorProps,
       getEditorMetaData,
     }),
-    [provider, id, editable, titleRef, updatePageProperties, titleExtensions, extendedEditorProps, getEditorMetaData]
+    [
+      provider,
+      id,
+      editable,
+      titlePlaceholder,
+      titleRef,
+      updatePageProperties,
+      titleExtensions,
+      extendedEditorProps,
+      getEditorMetaData,
+    ]
   );
 
   const titleEditor = useTitleEditor(titleEditorConfig as Parameters<typeof useTitleEditor>[0]);

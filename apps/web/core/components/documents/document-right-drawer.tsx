@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import type { TPage, TPageAttachment, TPageVersion } from "@plane/types";
 import { cn } from "@plane/utils";
 import type {
@@ -79,6 +80,7 @@ export function DocumentRightDrawer(props: Props) {
     onClickRelationEntity,
   } = props;
 
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -123,7 +125,9 @@ export function DocumentRightDrawer(props: Props) {
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-subtle pr-3 pl-4.5">
-            <span className="text-[14.5px] font-semibold text-primary">文档附件（{attachments.length}）</span>
+            <span className="text-[14.5px] font-semibold text-primary">
+              {t("project_page.labels.attachments_count", { count: attachments.length })}
+            </span>
             <button
               type="button"
               onClick={onClose}
@@ -160,7 +164,7 @@ export function DocumentRightDrawer(props: Props) {
             )}
 
             {attachments.length === 0 ? (
-              <div className="py-10 text-center text-[13px] text-placeholder">当前文档暂无挂载附件</div>
+              <div className="py-10 text-center text-[13px] text-placeholder">{t("project_page.states.no_attachments")}</div>
             ) : (
               <div className="flex flex-col gap-2.5">
                 {attachments.map((att) => {

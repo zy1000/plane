@@ -4,7 +4,9 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
+// plane imports
+import { useTranslation } from "@plane/i18n";
 // plane types
 import type { TSearchEntities } from "@plane/types";
 // helpers
@@ -22,6 +24,9 @@ type TArgs = {
 
 export const useParseEditorContent = (args: TArgs) => {
   const { projectId, workspaceSlug } = args;
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   // store hooks
   const { getUserDetails } = useMember();
   // parse additional content
@@ -148,7 +153,7 @@ export const useParseEditorContent = (args: TArgs) => {
         const fileName = component.getAttribute("name") || "附件";
         const div = doc.createElement("div");
         div.setAttribute("data-node-type", "attachment-block");
-        div.textContent = `[文档附件] ${fileName}`;
+        div.textContent = `${tRef.current("project_page.attachment_tag")} ${fileName}`;
         component.replaceWith(div);
       });
 
@@ -296,7 +301,7 @@ export const useParseEditorContent = (args: TArgs) => {
         /<file-attachment-component[^>]*name="([^"]*)"[^>]*>[\s\S]*?<\/file-attachment-component>/g;
       parsedMarkdownContent = parsedMarkdownContent.replace(
         fileAttachmentRegex,
-        (_m, fileName) => `\n> [文档附件] ${fileName || "附件"}\n`
+        (_m, fileName) => `\n> ${tRef.current("project_page.attachment_tag")} ${fileName || "附件"}\n`
       );
 
       // non-greedy regex to avoid swallowing content between multiple images

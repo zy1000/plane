@@ -292,13 +292,14 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
     );
   }
 
-  const projectDisplayName = project?.name?.trim() || currentProjectDetails?.name?.trim() || "项目知识库";
+  const projectDisplayName =
+    project?.name?.trim() || currentProjectDetails?.name?.trim() || t("project_page.default_space");
 
   const headTitle = activePage?.name?.trim()
-    ? `${activePage.name.trim()} - 文档`
+    ? t("project_page.labels.head_title", { name: activePage.name.trim() })
     : project?.name
-      ? `${project.name} - 文档`
-      : "文档";
+      ? t("project_page.labels.head_title", { name: project.name })
+      : t("project_page.name");
 
   return (
     <>
@@ -454,14 +455,14 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
           </DocumentEntityMetaProvider>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-            <h3 className="text-[16px] font-semibold text-primary">文档未找到或无权访问</h3>
-            <p className="mt-2 text-[13px] text-secondary">请返回全部文档列表或从左侧目录选择其他文档。</p>
+            <h3 className="text-[16px] font-semibold text-primary">{t("project_page.states.not_found_title")}</h3>
+            <p className="mt-2 text-[13px] text-secondary">{t("project_page.states.not_found_desc")}</p>
             <button
               type="button"
               onClick={() => navigateToListHome(null)}
               className="mt-4 h-8 rounded-md bg-[#3370FF] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#245BDB]"
             >
-              返回全部文档
+              {t("project_page.actions.back_all")}
             </button>
           </div>
         )}
@@ -526,14 +527,20 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
         }}
         isSubmitting={isUpdatingAccess}
         title={
-          (accessToggleTarget?.access ?? 0) === EPageAccess.PUBLIC ? "移入私有文档分区" : "移入公开文档分区"
+          (accessToggleTarget?.access ?? 0) === EPageAccess.PUBLIC
+            ? t("project_page.actions.move_to_private_section")
+            : t("project_page.actions.move_to_public_section")
         }
         content={
           accessToggleDescendantCount > 0
             ? `「${accessToggleTarget?.name?.trim() || "未命名项"}」下包含 ${accessToggleDescendantCount} 个子项，确认后整棵子树将一并移入目标分区根目录。`
-            : `确认将「${accessToggleTarget?.name?.trim() || "未命名项"}」移入${
-                (accessToggleTarget?.access ?? 0) === EPageAccess.PUBLIC ? "私有文档" : "公开文档"
-              }分区根目录？`
+            : t("project_page.states.access_move_confirm", {
+                name: accessToggleTarget?.name?.trim() || "未命名项",
+                section:
+                  (accessToggleTarget?.access ?? 0) === EPageAccess.PUBLIC
+                    ? t("project_page.sections.private")
+                    : t("project_page.sections.public"),
+              })
         }
         primaryButtonText={{ loading: "处理中", default: "确定" }}
       />
@@ -555,7 +562,10 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
         isSubmitting={isDeletingToTrash}
         variant="danger"
         hideIcon
-        title={`删除「${deleteTarget?.name?.trim() || (deleteTarget?.is_folder ? "未命名文件夹" : "无标题文档")}」？`}
+        title={`删除「${
+          deleteTarget?.name?.trim() ||
+          (deleteTarget?.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"))
+        }」？`}
         content={
           deleteDescendantCount > 0
             ? `该项下包含 ${deleteDescendantCount} 个子项，删除后将一并移入回收站，可在回收站中随时恢复或彻底删除。`

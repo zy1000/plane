@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronsRight, FileText, Folder, Search, X } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { AlertModalCore } from "@plane/ui";
@@ -34,6 +35,7 @@ export function DocumentArchivedTable(props: Props) {
     onRestore,
     onPermanentDelete,
   } = props;
+  const { t } = useTranslation();
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -127,7 +129,7 @@ export function DocumentArchivedTable(props: Props) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索回收站文档"
+            placeholder={t("project_page.placeholders.search_archived")}
             className="h-8 w-full rounded-md border border-transparent bg-surface-2 pr-7 pl-8 text-[13px] text-primary outline-none transition-all placeholder:text-placeholder focus:border-[#3370FF] focus:bg-surface-1 focus:ring-2 focus:ring-[#3370FF]/15"
           />
           {search && (
@@ -148,7 +150,7 @@ export function DocumentArchivedTable(props: Props) {
           <table className="w-full border-collapse text-left text-[13.5px]">
             <thead>
               <tr className="border-b border-subtle bg-surface-2/80 text-[12px] font-medium text-tertiary">
-                <th className="h-10 px-4">文档名称</th>
+                <th className="h-10 px-4">{t("project_page.labels.name")}</th>
                 <th className="h-10 px-4">原上级位置</th>
                 <th className="h-10 w-28 px-4">可见范围</th>
                 <th className="h-10 w-32 px-4">创建人</th>
@@ -168,7 +170,7 @@ export function DocumentArchivedTable(props: Props) {
                   <td colSpan={6} className="h-40 text-center">
                     <div className="text-[14px] font-medium text-secondary">回收站为空</div>
                     <div className="mt-1 text-[12.5px] text-placeholder">
-                      删除后的文档与文件夹会暂存在这里，支持随时恢复或彻底删除
+                      {t("project_page.states.trash_empty_hint")}
                     </div>
                   </td>
                 </tr>
@@ -176,7 +178,9 @@ export function DocumentArchivedTable(props: Props) {
                 rows.map((item) => {
                   const isPublic = (item.access ?? 0) === EPageAccess.PUBLIC;
                   const isFolder = Boolean(item.is_folder);
-                  const displayTitle = item.name?.trim() || (isFolder ? "未命名文件夹" : "无标题文档");
+                  const displayTitle =
+                    item.name?.trim() ||
+                    (isFolder ? t("project_page.untitled_folder") : t("project_page.untitled"));
                   return (
                     <tr key={item.id} className="h-12 transition-colors hover:bg-layer-1/50">
                       <td className="px-4 font-medium text-primary">
@@ -273,8 +277,11 @@ export function DocumentArchivedTable(props: Props) {
         handleClose={() => setDeleteTarget(null)}
         handleSubmit={handleConfirmDelete}
         isSubmitting={isDeleting}
-        title={`彻底删除「${deleteTarget?.name?.trim() || (deleteTarget?.is_folder ? "未命名文件夹" : "无标题文档")}」？`}
-        content="彻底删除后将一并清理关联的历史版本与文档附件，不可恢复。"
+        title={`彻底删除「${
+          deleteTarget?.name?.trim() ||
+          (deleteTarget?.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"))
+        }」？`}
+        content={t("project_page.states.permanent_delete_warning")}
         primaryButtonText={{ loading: "删除中", default: "彻底删除" }}
       />
     </div>

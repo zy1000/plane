@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TPage, TPageAttachment, TPageVersion } from "@plane/types";
+import { translatePageError } from "@/components/documents/page-errors";
 import { ProjectPageService, ProjectPageVersionService } from "@/services/page";
 
 const pageService = new ProjectPageService();
 const versionService = new ProjectPageVersionService();
 
 export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pageId?: string | null) => {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [detail, setDetail] = useState<TPage | null>(null);
   const [isDetailLoading, setIsDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -50,7 +55,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
       setDetail(res);
     } catch (err: any) {
       if (detailReqIdRef.current !== reqId || activePageIdRef.current !== targetPageId) return;
-      setDetailError(err?.error || "文档不存在或无权访问");
+      setDetailError(translatePageError(tRef.current, err, tRef.current("project_page.errors.PAGE_NOT_FOUND_OR_FORBIDDEN")));
       setDetail(null);
     } finally {
       if (detailReqIdRef.current === reqId && activePageIdRef.current === targetPageId) {
@@ -162,7 +167,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "上传附件失败",
-          message: err?.error || "请检查文件大小或权限后重试",
+          message: translatePageError(tRef.current, err, "请检查文件大小或权限后重试"),
         });
         return null;
       } finally {
@@ -193,7 +198,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "删除附件失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return false;
       }
@@ -253,7 +258,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "创建版本失败",
-          message: err?.error || "请检查版本名称或文档锁定状态",
+          message: translatePageError(tRef.current, err, tRef.current("project_page.toasts.version_create_hint")),
         });
         return null;
       }
@@ -285,7 +290,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "更新版本信息失败",
-          message: err?.error || "请稍后重试",
+          message: translatePageError(tRef.current, err, "请稍后重试"),
         });
         return null;
       }
@@ -317,7 +322,7 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "还原历史版本失败",
-          message: err?.error || "请先解锁文档后重试",
+          message: translatePageError(tRef.current, err, tRef.current("project_page.toasts.version_restore_hint")),
         });
         return null;
       } finally {
@@ -336,13 +341,16 @@ export const useDocumentDetail = (workspaceSlug?: string, projectId?: string, pa
         const created = await versionService.copyVersionAsDocument(workspaceSlug, projectId, pageId, versionId, {
           name,
         });
-        setToast({ type: TOAST_TYPE.SUCCESS, title: `已另存为新文档「${created.name || name}」` });
+        setToast({
+          type: TOAST_TYPE.SUCCESS,
+          title: tRef.current("project_page.toasts.saved_as_copy", { name: created.name || name }),
+        });
         return created;
       } catch (err: any) {
         setToast({
           type: TOAST_TYPE.ERROR,
           title: "另存为副本失败",
-          message: err?.error || "请检查新建文档权限后重试",
+          message: translatePageError(tRef.current, err, tRef.current("project_page.toasts.version_copy_hint")),
         });
         return null;
       }

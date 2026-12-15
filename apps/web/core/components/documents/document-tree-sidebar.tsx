@@ -16,11 +16,13 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useTranslation } from "@plane/i18n";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
 import type { TDocumentTreeNode } from "@/hooks/documents";
 import { useDocumentContentSearch } from "@/hooks/documents";
+import type { TTranslateFn } from "./page-errors";
 import {
   DOCUMENT_DND_MIME,
   canDropDocumentNode,
@@ -76,13 +78,16 @@ type Props = {
 function matchesTreeSearch(
   node: TDocumentTreeNode,
   query: string,
-  contentMatchIds: Record<string, unknown>
+  contentMatchIds: Record<string, unknown>,
+  t: TTranslateFn
 ): boolean {
   if (!query) return true;
   if (node.id && contentMatchIds[node.id]) return true;
-  const title = (node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档")).toLowerCase();
+  const title = (
+    node.name?.trim() || (node.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"))
+  ).toLowerCase();
   if (title.includes(query)) return true;
-  return node.children.some((child) => matchesTreeSearch(child, query, contentMatchIds));
+  return node.children.some((child) => matchesTreeSearch(child, query, contentMatchIds, t));
 }
 
 export function DocumentTreeSidebar(props: Props) {
@@ -122,6 +127,7 @@ export function DocumentTreeSidebar(props: Props) {
     onRequestToggleAccess,
     onArchiveNode,
   } = props;
+  const { t } = useTranslation();
 
   const [searchQuery, setSearchQuery] = useState("");
   const { matchMap: contentMatchMap } = useDocumentContentSearch(workspaceSlug, projectId, searchQuery);
@@ -211,7 +217,7 @@ export function DocumentTreeSidebar(props: Props) {
   };
 
   const renderTreeNodes = (treeList: TDocumentTreeNode[], depth = 0) => {
-    const filtered = treeList.filter((n) => matchesTreeSearch(n, normalizedQuery, contentMatchMap));
+    const filtered = treeList.filter((n) => matchesTreeSearch(n, normalizedQuery, contentMatchMap, t));
     return filtered.map((node) => {
       const expanded = isExpanded(node);
       const hasChildren = node.children.length > 0;
@@ -220,7 +226,8 @@ export function DocumentTreeSidebar(props: Props) {
         !isArchivedView &&
         ((!node.is_folder && selectedPageId === node.id) || (isListHomeView && activeFolderId === node.id));
       const hintPos = dropHint?.targetId === node.id ? dropHint.pos : null;
-      const displayTitle = node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档");
+      const displayTitle =
+        node.name?.trim() || (node.is_folder ? t("project_page.untitled_folder") : t("project_page.untitled"));
 
       return (
         <div key={node.id}>
@@ -339,7 +346,9 @@ export function DocumentTreeSidebar(props: Props) {
                 {canCreate && (
                   <button
                     type="button"
-                    title={node.is_folder ? "在此文件夹下新建文档" : "新建子文档"}
+                    title={
+                      node.is_folder ? t("project_page.actions.create_in_folder") : t("project_page.actions.create_sub")
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       setExpandedMap((prev) => ({ ...prev, [node.id]: true }));
@@ -391,8 +400,11 @@ export function DocumentTreeSidebar(props: Props) {
           <div className="grid size-6.5 shrink-0 place-items-center rounded-[7px] bg-gradient-to-br from-[#3370FF] to-[#5691FF] text-white shadow-sm">
             <BookOpen className="size-3.5" />
           </div>
-          <span className="truncate text-[14px] font-semibold text-primary" title={projectName || "项目知识库"}>
-            {projectName ? `${projectName}` : "项目知识库"}
+          <span
+            className="truncate text-[14px] font-semibold text-primary"
+            title={projectName || t("project_page.default_space")}
+          >
+            {projectName ? `${projectName}` : t("project_page.default_space")}
           </span>
         </div>
         <button
@@ -444,7 +456,7 @@ export function DocumentTreeSidebar(props: Props) {
         >
           <span className="inline-flex items-center gap-2">
             <LayoutGrid className="size-4" />
-            <span>全部文档</span>
+            <span>{t("project_page.sections.all")}</span>
           </span>
           <span
             className={`text-[11px] ${cn(
@@ -459,11 +471,11 @@ export function DocumentTreeSidebar(props: Props) {
         </button>
       </div>
 
-      {/* 公开文档树 & 私有文档树 */}
+      {/* 公开笔记树 & 私有笔记树 */}
       <div className="vertical-scrollbar scrollbar-sm flex-1 overflow-y-auto px-2 py-1">
         <div className="mb-3.5">
           <div className="mb-0.5 flex h-7 items-center justify-between px-2 text-[12px] font-medium text-tertiary">
-            <span>公开文档</span>
+            <span>{t("project_page.sections.public")}</span>
             {canCreate && (
               <div className="flex items-center gap-0.5">
                 <button
@@ -476,7 +488,7 @@ export function DocumentTreeSidebar(props: Props) {
                 </button>
                 <button
                   type="button"
-                  title="新建公开文档"
+                  title={t("project_page.actions.create_public")}
                   onClick={() => onCreateDocument(null, EPageAccess.PUBLIC)}
                   className="grid size-5.5 place-items-center rounded text-tertiary transition-colors hover:bg-layer-1 hover:text-primary"
                 >
@@ -486,7 +498,7 @@ export function DocumentTreeSidebar(props: Props) {
             )}
           </div>
           {publicTree.length === 0 ? (
-            <div className="px-2.5 py-1.5 text-[12px] text-placeholder">暂无公开文档</div>
+            <div className="px-2.5 py-1.5 text-[12px] text-placeholder">{t("project_page.states.no_public")}</div>
           ) : (
             renderTreeNodes(publicTree)
           )}
@@ -494,11 +506,11 @@ export function DocumentTreeSidebar(props: Props) {
 
         <div className="mb-2">
           <div className="mb-0.5 flex h-7 items-center justify-between px-2 text-[12px] font-medium text-tertiary">
-            <span>私有文档</span>
+            <span>{t("project_page.sections.private")}</span>
             {canCreate && (
               <button
                 type="button"
-                title="新建私有文档"
+                title={t("project_page.actions.create_private")}
                 onClick={() => onCreateDocument(null, EPageAccess.PRIVATE)}
                 className="grid size-5.5 place-items-center rounded text-tertiary transition-colors hover:bg-layer-1 hover:text-primary"
               >
@@ -507,7 +519,7 @@ export function DocumentTreeSidebar(props: Props) {
             )}
           </div>
           {privateTree.length === 0 ? (
-            <div className="px-2.5 py-1.5 text-[12px] text-placeholder">暂无私有文档</div>
+            <div className="px-2.5 py-1.5 text-[12px] text-placeholder">{t("project_page.states.no_private")}</div>
           ) : (
             renderTreeNodes(privateTree)
           )}
@@ -571,7 +583,7 @@ export function DocumentTreeSidebar(props: Props) {
               }}
               className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
             >
-              {contextMenu.node.is_folder ? "新建文档" : "新建子文档"}
+              {contextMenu.node.is_folder ? t("project_page.actions.create") : t("project_page.actions.create_sub")}
             </button>
           )}
 
@@ -655,7 +667,7 @@ export function DocumentTreeSidebar(props: Props) {
               }}
               className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
             >
-              {contextMenu.node.is_locked ? "解锁文档" : "锁定文档"}
+              {contextMenu.node.is_locked ? t("project_page.actions.unlock") : t("project_page.actions.lock")}
             </button>
           )}
 
@@ -671,11 +683,11 @@ export function DocumentTreeSidebar(props: Props) {
             >
               {(contextMenu.node.access ?? 0) === EPageAccess.PUBLIC
                 ? contextMenu.node.is_folder
-                  ? "移入私有文档分区"
-                  : "转为私有文档"
+                  ? t("project_page.actions.move_to_private_section")
+                  : t("project_page.actions.make_private")
                 : contextMenu.node.is_folder
-                  ? "移入公开文档分区"
-                  : "转为公开文档"}
+                  ? t("project_page.actions.move_to_public_section")
+                  : t("project_page.actions.make_public")}
             </button>
           )}
 

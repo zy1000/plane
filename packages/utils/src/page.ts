@@ -92,8 +92,8 @@ export const shouldFilterPage = (page: TPage, filters: TPageFilterProps | undefi
  * @param {string | undefined} name
  * @returns {string}
  */
-export const getPageName = (name: string | undefined) => {
+export const getPageName = (name: string | undefined, fallback = "Untitled") => {
   if (name === undefined) return "";
-  if (!name || name.trim() === "") return "无标题文档";
+  if (!name || name.trim() === "") return fallback;
   return name;
 };

@@ -11,6 +11,7 @@ import { Controller, useForm } from "react-hook-form";
 import { useParams } from "react-router";
 // plane editor
 import type { EditorRefApi } from "@plane/editor";
+import { useTranslation } from "@plane/i18n";
 // plane ui
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -104,6 +105,7 @@ const defaultValues: TFormValues = {
 
 export function ExportPageModal(props: Props) {
   const { editorRef, isOpen, onClose, pageTitle } = props;
+  const { t } = useTranslation();
   // states
   const [isExporting, setIsExporting] = useState(false);
   // params
@@ -194,14 +196,14 @@ export function ExportPageModal(props: Props) {
       }
       setToast({
         type: TOAST_TYPE.SUCCESS,
-        title: "文档导出成功",
+        title: t("project_page.toasts.export_success"),
       });
       handleClose();
     } catch (error) {
       console.error("Error in exporting page:", error);
       setToast({
         type: TOAST_TYPE.ERROR,
-        title: "文档导出失败，请稍后重试",
+        title: t("project_page.toasts.export_failed"),
       });
     } finally {
       setIsExporting(false);
@@ -212,7 +214,7 @@ export function ExportPageModal(props: Props) {
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.CENTER} width={EModalWidth.SM}>
       <div>
         <div className="space-y-5 p-5">
-          <h3 className="text-18 font-semibold text-primary">导出文档</h3>
+          <h3 className="text-18 font-semibold text-primary">{t("project_page.actions.export")}</h3>
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h6 className="flex-shrink-0 text-13 text-secondary">导出格式</h6>

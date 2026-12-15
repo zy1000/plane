@@ -31,6 +31,12 @@ from plane.db.models import (
     RequirementProject,
 )
 from plane.db.models.release import ReleaseStatus
+from plane.utils.page_errors import (
+    PAGE_PRIVATE_SECTION_NAME,
+    PAGE_PUBLIC_SECTION_NAME,
+    PAGE_UNTITLED_NAME,
+    PageErrorCode,
+)
 from plane.utils.page_tree import is_project_id_page_enabled
 from plane.utils.requirement_scope import converted_display_id, origin_identifier_map
 
@@ -418,7 +424,7 @@ def remove_manual_relation(
                 updated_by_id=actor_id,
                 updated_at=timezone.now(),
             )
-        return False, "该关联来源于文档正文引用，请在文档正文中移除对应引用"
+        return False, PageErrorCode.RELATION_INLINE_REF
 
     PageEntityRelation.objects.filter(id=row.id).delete()
     return True, None
@@ -758,7 +764,7 @@ def _build_folder_path_resolver(project_id: uuid.UUID, user):
     """一次查出项目内当前用户可见的未归档文档/文件夹节点，供批量计算嵌套路径。"""
     nodes = {
         row["id"]: (
-            row["name"] or ("未命名文件夹" if row["is_folder"] else "无标题文档"),
+            row["name"] or ("未命名文件夹" if row["is_folder"] else PAGE_UNTITLED_NAME),
             row["parent_id"],
         )
         for row in Page.objects.filter(
@@ -771,7 +777,7 @@ def _build_folder_path_resolver(project_id: uuid.UUID, user):
     }
 
     def resolve_path(page: Page) -> str:
-        root_label = "私有文档" if page.access == Page.PRIVATE_ACCESS else "公开文档"
+        root_label = PAGE_PRIVATE_SECTION_NAME if page.access == Page.PRIVATE_ACCESS else PAGE_PUBLIC_SECTION_NAME
         chain: list[str] = []
         visited: set[uuid.UUID] = set()
         curr = page.parent_id
@@ -834,7 +840,7 @@ def serialize_linked_pages_for_entity(
             {
                 "relation_id": str(rel.id),
                 "page_id": str(page.id),
-                "name": page.name or "无标题文档",
+                "name": page.name or PAGE_UNTITLED_NAME,
                 "access": page.access,
                 "folder_path": resolve_path(page),
                 "source": "mention" if rel.has_inline_ref else "manual",
