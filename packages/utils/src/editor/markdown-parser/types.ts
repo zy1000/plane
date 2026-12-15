@@ -15,6 +15,13 @@ export type TCoreCustomComponentsMetaData = {
     display_name: string;
     url: string;
   }[];
+  entity_mentions?: {
+    id: string;
+    entity_type: string;
+    code?: string;
+    title: string;
+    url?: string;
+  }[];
 };
 
 export type TExtendedCustomComponentsMetaData = unknown;

@@ -233,6 +233,15 @@ from .page.base import (
     PagesDescriptionViewSet,
     PageDuplicateEndpoint,
 )
+from .page.relations import (
+    CustomerRequirementPageRelationViewSet,
+    CyclePageRelationViewSet,
+    IssuePageRelationViewSet,
+    PageRelationsViewSet,
+    PageResolveEntitiesEndpoint,
+    ReleasePageRelationViewSet,
+    RequirementPageRelationViewSet,
+)
 from .page.version import PageVersionCopyEndpoint, PageVersionEndpoint
 
 from .search.base import GlobalSearchEndpoint, SearchEndpoint

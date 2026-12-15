@@ -106,15 +106,46 @@ type TParsedBlock = {
   element: Element;
 };
 
+const ENTITY_TYPE_LABELS: Record<string, string> = {
+  issue: "工作项",
+  requirement: "研发需求",
+  customer_requirement: "客户需求",
+  cycle: "迭代",
+  release: "发布",
+};
+
+function formatMentionElementText(el: Element): string {
+  const entityType = el.getAttribute("entity_name") || "user_mention";
+  const code = el.getAttribute("entity_code") || "";
+  const title = el.getAttribute("entity_title") || "";
+  const id = el.getAttribute("entity_identifier") || "";
+  if (entityType === "user_mention") {
+    return `@${title || "成员"}`;
+  }
+  const summary = [code, title].filter(Boolean).join(" ").trim() || id;
+  return `[${ENTITY_TYPE_LABELS[entityType] || "关联"}:${summary}]`;
+}
+
+function extractReadableText(el: Element): string {
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll("mention-component").forEach((m) => {
+    m.replaceWith(formatMentionElementText(m));
+  });
+  return clone.textContent || "";
+}
+
 function normalizeBlockKey(el: Element): string {
   const tag = el.tagName.toLowerCase();
   if (tag === "file-attachment-component") {
     return `att:${el.getAttribute("asset-id") || el.getAttribute("asset_id") || el.getAttribute("name") || ""}`;
   }
+  if (tag === "issue-embed-component") {
+    return `embed:${el.getAttribute("entity_name") || "issue"}:${el.getAttribute("entity_identifier") || ""}`;
+  }
   if (tag === "image-component" || tag === "img") {
     return `img:${el.getAttribute("src") || el.getAttribute("id") || ""}`;
   }
-  const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+  const text = extractReadableText(el).replace(/\s+/g, " ").trim();
   return `${tag}:${text}`;
 }
 
@@ -125,15 +156,19 @@ function parseTopLevelBlocks(rawHtml: string): TParsedBlock[] {
 
   Array.from(doc.body.children).forEach((el) => {
     const tag = el.tagName.toLowerCase();
-    const text = (el.textContent || "").trim();
-    // 跳过完全空白的占位段落
-    if (tag === "p" && !text && !el.querySelector("img, image-component, file-attachment-component")) {
+    const readableText = extractReadableText(el);
+    // 跳过完全空白的占位段落（保留含图片、附件、引用芯片、嵌入卡片的段落）
+    if (
+      tag === "p" &&
+      !readableText.trim() &&
+      !el.querySelector("img, image-component, file-attachment-component, mention-component, issue-embed-component")
+    ) {
       return;
     }
     blocks.push({
       tag,
       key: normalizeBlockKey(el),
-      text: el.textContent || "",
+      text: readableText,
       element: el,
     });
   });
@@ -146,6 +181,14 @@ function renderSafeBlockHtml(el: Element, extraClass?: string): string {
   if (tag === "file-attachment-component") {
     const name = escapeHtml(el.getAttribute("name") || "附件");
     return `<div class="doc-diff-embed ${extraClass ?? ""}">附件：${name}</div>`;
+  }
+  if (tag === "issue-embed-component") {
+    const entityType = el.getAttribute("entity_name") || "issue";
+    const typeLabel = ENTITY_TYPE_LABELS[entityType] || "关联项";
+    const code = el.getAttribute("entity_code") || "";
+    const title = el.getAttribute("entity_title") || el.getAttribute("entity_identifier") || "";
+    const summary = escapeHtml([code, title].filter(Boolean).join(" ").trim());
+    return `<div class="doc-diff-embed ${extraClass ?? ""}">[${typeLabel}卡片] ${summary}</div>`;
   }
   if (tag === "image-component" || tag === "img") {
     return `<div class="doc-diff-embed ${extraClass ?? ""}">[图片内容]</div>`;
@@ -177,7 +220,7 @@ function renderSafeBlockHtml(el: Element, extraClass?: string): string {
             const cTag = cell.tagName.toLowerCase() === "th" ? "th" : "td";
             const colspan = cell.getAttribute("colspan") ? ` colspan="${escapeHtml(cell.getAttribute("colspan")!)}"` : "";
             const rowspan = cell.getAttribute("rowspan") ? ` rowspan="${escapeHtml(cell.getAttribute("rowspan")!)}"` : "";
-            return `<${cTag}${colspan}${rowspan}>${escapeHtml(cell.textContent || "")}</${cTag}>`;
+            return `<${cTag}${colspan}${rowspan}>${escapeHtml(extractReadableText(cell))}</${cTag}>`;
           })
           .join("");
         return `<tr class="${rowCls}">${cells}</tr>`;
@@ -188,7 +231,7 @@ function renderSafeBlockHtml(el: Element, extraClass?: string): string {
   if (tag === "ul" || tag === "ol") {
     const items = Array.from(el.children)
       .filter((c) => c.tagName.toLowerCase() === "li")
-      .map((li) => `<li class="${extraClass ?? ""}">${escapeHtml(li.textContent || "")}</li>`)
+      .map((li) => `<li class="${extraClass ?? ""}">${escapeHtml(extractReadableText(li))}</li>`)
       .join("");
     return `<${tag} class="doc-diff-list">${items}</${tag}>`;
   }
@@ -199,7 +242,7 @@ function renderSafeBlockHtml(el: Element, extraClass?: string): string {
     el.getAttribute("data-block-type") === "callout-component" ||
     el.hasAttribute("data-callout");
   const cls = [isCallout ? "doc-diff-callout" : "", extraClass ?? ""].filter(Boolean).join(" ");
-  return `<${allowedTag}${cls ? ` class="${cls}"` : ""}>${escapeHtml(el.textContent || "")}</${allowedTag}>`;
+  return `<${allowedTag}${cls ? ` class="${cls}"` : ""}>${escapeHtml(extractReadableText(el))}</${allowedTag}>`;
 }
 
 function renderCodeDiff(prevText: string, currText: string): { html: string; added: number; removed: number } {
@@ -227,10 +270,10 @@ function renderListDiff(prevEl: Element, currEl: Element): { html: string; added
   const tag = currEl.tagName.toLowerCase() === "ol" ? "ol" : "ul";
   const prevItems = Array.from(prevEl.children)
     .filter((c) => c.tagName.toLowerCase() === "li")
-    .map((li) => (li.textContent || "").trim());
+    .map((li) => extractReadableText(li).trim());
   const currItems = Array.from(currEl.children)
     .filter((c) => c.tagName.toLowerCase() === "li")
-    .map((li) => (li.textContent || "").trim());
+    .map((li) => extractReadableText(li).trim());
 
   const parts = diffArrays(prevItems, currItems);
   let added = 0;
@@ -271,12 +314,12 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
   const currRows = Array.from(currEl.querySelectorAll("tr"));
   const rowKeysPrev = prevRows.map((tr) =>
     Array.from(tr.children)
-      .map((c) => (c.textContent || "").trim())
+      .map((c) => extractReadableText(c).trim())
       .join(" | ")
   );
   const rowKeysCurr = currRows.map((tr) =>
     Array.from(tr.children)
-      .map((c) => (c.textContent || "").trim())
+      .map((c) => extractReadableText(c).trim())
       .join(" | ")
   );
 
@@ -304,7 +347,10 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
               const cTag = cell.tagName.toLowerCase() === "th" ? "th" : "td";
               const colspan = cell.getAttribute("colspan") ? ` colspan="${escapeHtml(cell.getAttribute("colspan")!)}"` : "";
               const rowspan = cell.getAttribute("rowspan") ? ` rowspan="${escapeHtml(cell.getAttribute("rowspan")!)}"` : "";
-              const inline = renderInlineTextDiff(pCells[ci]?.textContent || "", cell.textContent || "");
+              const inline = renderInlineTextDiff(
+                pCells[ci] ? extractReadableText(pCells[ci]) : "",
+                extractReadableText(cell)
+              );
               added += inline.added;
               removed += inline.removed;
               return `<${cTag}${colspan}${rowspan}>${inline.html}</${cTag}>`;
@@ -316,12 +362,12 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
           added += 1;
           trList.push(
             `<tr class="doc-diff-row-del">${pCells
-              .map((c) => `<td>${escapeHtml(c.textContent || "")}</td>`)
+              .map((c) => `<td>${escapeHtml(extractReadableText(c))}</td>`)
               .join("")}</tr>`
           );
           trList.push(
             `<tr class="doc-diff-row-ins">${cCells
-              .map((c) => `<td>${escapeHtml(c.textContent || "")}</td>`)
+              .map((c) => `<td>${escapeHtml(extractReadableText(c))}</td>`)
               .join("")}</tr>`
           );
         }
@@ -338,7 +384,7 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
         removed += 1;
         trList.push(
           `<tr class="doc-diff-row-del">${Array.from(pRow.children)
-            .map((c) => `<${c.tagName.toLowerCase() === "th" ? "th" : "td"}>${escapeHtml(c.textContent || "")}</${c.tagName.toLowerCase() === "th" ? "th" : "td"}>`)
+            .map((c) => `<${c.tagName.toLowerCase() === "th" ? "th" : "td"}>${escapeHtml(extractReadableText(c))}</${c.tagName.toLowerCase() === "th" ? "th" : "td"}>`)
             .join("")}</tr>`
         );
       }
@@ -348,7 +394,7 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
         added += 1;
         trList.push(
           `<tr class="doc-diff-row-ins">${Array.from(cRow.children)
-            .map((c) => `<${c.tagName.toLowerCase() === "th" ? "th" : "td"}>${escapeHtml(c.textContent || "")}</${c.tagName.toLowerCase() === "th" ? "th" : "td"}>`)
+            .map((c) => `<${c.tagName.toLowerCase() === "th" ? "th" : "td"}>${escapeHtml(extractReadableText(c))}</${c.tagName.toLowerCase() === "th" ? "th" : "td"}>`)
             .join("")}</tr>`
         );
       }
@@ -362,7 +408,7 @@ function renderTableDiff(prevEl: Element, currEl: Element): { html: string; adde
               const cTag = c.tagName.toLowerCase() === "th" ? "th" : "td";
               const colspan = c.getAttribute("colspan") ? ` colspan="${escapeHtml(c.getAttribute("colspan")!)}"` : "";
               const rowspan = c.getAttribute("rowspan") ? ` rowspan="${escapeHtml(c.getAttribute("rowspan")!)}"` : "";
-              return `<${cTag}${colspan}${rowspan}>${escapeHtml(c.textContent || "")}</${cTag}>`;
+              return `<${cTag}${colspan}${rowspan}>${escapeHtml(extractReadableText(c))}</${cTag}>`;
             })
             .join("")}</tr>`
         );

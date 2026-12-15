@@ -29,6 +29,8 @@ export function MentionNodeView(props: MentionNodeViewProps) {
       {(extension.options as TMentionExtensionOptions).renderComponent({
         entity_identifier: attrs[EMentionComponentAttributeNames.ENTITY_IDENTIFIER] ?? "",
         entity_name: attrs[EMentionComponentAttributeNames.ENTITY_NAME] ?? "user_mention",
+        entity_code: attrs[EMentionComponentAttributeNames.ENTITY_CODE] ?? undefined,
+        entity_title: attrs[EMentionComponentAttributeNames.ENTITY_TITLE] ?? undefined,
       })}
     </NodeViewWrapper>
   );

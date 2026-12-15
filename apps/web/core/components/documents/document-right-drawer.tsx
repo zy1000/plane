@@ -2,11 +2,17 @@ import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { TPage, TPageAttachment, TPageVersion } from "@plane/types";
 import { cn } from "@plane/utils";
+import type {
+  TPageRelatedEntityItem,
+  TPageRelationEntityType,
+  TPageRelationsResponse,
+} from "@/services/page/page-relation.service";
 import { DocumentHistoryPanel } from "./document-history-panel";
+import { DocumentRelationsPanel } from "./document-relations-panel";
 import { formatDocRelativeTime, getFileExtBadgeMeta } from "./document-ui.helper";
 import { formatDocFileSize } from "./markdown-import.helper";
 
-export type TDocumentSidePanel = "history" | "attachments" | null;
+export type TDocumentSidePanel = "history" | "attachments" | "relations" | null;
 
 type Props = {
   activePanel: TDocumentSidePanel;
@@ -32,6 +38,12 @@ type Props = {
   onRequestRestoreVersion: (version: TPageVersion) => void;
   onRequestCopyVersion: (version: TPageVersion) => void;
   onRequestUnmarkNamedVersion: (version: TPageVersion) => void;
+  relations: TPageRelationsResponse;
+  isRelationsLoading: boolean;
+  onFetchRelations: () => Promise<void> | void;
+  onOpenRelationPicker: (kind: "issue" | "requirement" | "cycle" | "release") => void;
+  onUnlinkRelation: (entityType: TPageRelationEntityType, entityId: string) => Promise<void>;
+  onClickRelationEntity: (item: TPageRelatedEntityItem) => void;
 };
 
 export function DocumentRightDrawer(props: Props) {
@@ -59,6 +71,12 @@ export function DocumentRightDrawer(props: Props) {
     onRequestRestoreVersion,
     onRequestCopyVersion,
     onRequestUnmarkNamedVersion,
+    relations,
+    isRelationsLoading,
+    onFetchRelations,
+    onOpenRelationPicker,
+    onUnlinkRelation,
+    onClickRelationEntity,
   } = props;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -67,7 +85,10 @@ export function DocumentRightDrawer(props: Props) {
     if (activePanel === "history" && page.id) {
       void onFetchVersions();
     }
-  }, [activePanel, page.id, onFetchVersions]);
+    if (activePanel === "relations" && page.id) {
+      void onFetchRelations();
+    }
+  }, [activePanel, page.id, onFetchVersions, onFetchRelations]);
 
   if (!activePanel) return null;
 
@@ -88,6 +109,16 @@ export function DocumentRightDrawer(props: Props) {
           onRequestRestoreVersion={onRequestRestoreVersion}
           onRequestCopyVersion={onRequestCopyVersion}
           onRequestUnmarkNamedVersion={onRequestUnmarkNamedVersion}
+        />
+      ) : activePanel === "relations" ? (
+        <DocumentRelationsPanel
+          relations={relations}
+          isLoading={isRelationsLoading}
+          isEditable={isEditable}
+          onClose={onClose}
+          onOpenPicker={onOpenRelationPicker}
+          onUnlink={onUnlinkRelation}
+          onClickEntity={onClickRelationEntity}
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">

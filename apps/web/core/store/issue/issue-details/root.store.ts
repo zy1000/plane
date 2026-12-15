@@ -88,6 +88,7 @@ export interface IIssueDetail
   isIssueLinkModalOpen: boolean;
   isWorkItemRequirementLinkModalOpen: boolean;
   isWorkItemCustomerRequirementLinkModalOpen: boolean;
+  isWorkItemDocumentLinkModalOpen: boolean;
   isWorkItemRiskLinkModalOpen: boolean;
   isParentIssueModalOpen: string | null;
   isDeleteIssueModalOpen: string | null;
@@ -107,6 +108,7 @@ export interface IIssueDetail
   toggleIssueLinkModal: (value: boolean) => void;
   toggleWorkItemRequirementLinkModal: (value: boolean) => void;
   toggleWorkItemCustomerRequirementLinkModal: (value: boolean) => void;
+  toggleWorkItemDocumentLinkModal: (value: boolean) => void;
   toggleWorkItemRiskLinkModal: (value: boolean) => void;
   toggleParentIssueModal: (issueId: string | null) => void;
   toggleDeleteIssueModal: (issueId: string | null) => void;
@@ -156,6 +158,7 @@ export abstract class IssueDetail implements IIssueDetail {
   isIssueLinkModalOpen: boolean = false;
   isWorkItemRequirementLinkModalOpen: boolean = false;
   isWorkItemCustomerRequirementLinkModalOpen: boolean = false;
+  isWorkItemDocumentLinkModalOpen: boolean = false;
   isWorkItemRiskLinkModalOpen: boolean = false;
   isParentIssueModalOpen: string | null = null;
   isDeleteIssueModalOpen: string | null = null;
@@ -189,6 +192,7 @@ export abstract class IssueDetail implements IIssueDetail {
       isIssueLinkModalOpen: observable.ref,
       isWorkItemRequirementLinkModalOpen: observable.ref,
       isWorkItemCustomerRequirementLinkModalOpen: observable.ref,
+      isWorkItemDocumentLinkModalOpen: observable.ref,
       isWorkItemRiskLinkModalOpen: observable.ref,
       isParentIssueModalOpen: observable.ref,
       isDeleteIssueModalOpen: observable.ref,
@@ -208,6 +212,7 @@ export abstract class IssueDetail implements IIssueDetail {
       toggleIssueLinkModal: action,
       toggleWorkItemRequirementLinkModal: action,
       toggleWorkItemCustomerRequirementLinkModal: action,
+      toggleWorkItemDocumentLinkModal: action,
       toggleWorkItemRiskLinkModal: action,
       toggleParentIssueModal: action,
       toggleDeleteIssueModal: action,
@@ -244,6 +249,7 @@ export abstract class IssueDetail implements IIssueDetail {
       this.isIssueLinkModalOpen ||
       this.isWorkItemRequirementLinkModalOpen ||
       this.isWorkItemCustomerRequirementLinkModalOpen ||
+      this.isWorkItemDocumentLinkModalOpen ||
       this.isWorkItemRiskLinkModalOpen ||
       !!this.isParentIssueModalOpen ||
       !!this.isDeleteIssueModalOpen ||
@@ -270,6 +276,7 @@ export abstract class IssueDetail implements IIssueDetail {
   toggleWorkItemRequirementLinkModal = (value: boolean) => (this.isWorkItemRequirementLinkModalOpen = value);
   toggleWorkItemCustomerRequirementLinkModal = (value: boolean) =>
     (this.isWorkItemCustomerRequirementLinkModalOpen = value);
+  toggleWorkItemDocumentLinkModal = (value: boolean) => (this.isWorkItemDocumentLinkModalOpen = value);
   toggleWorkItemRiskLinkModal = (value: boolean) => (this.isWorkItemRiskLinkModalOpen = value);
   toggleParentIssueModal = (issueId: string | null) => (this.isParentIssueModalOpen = issueId);
   toggleDeleteIssueModal = (issueId: string | null) => (this.isDeleteIssueModalOpen = issueId);

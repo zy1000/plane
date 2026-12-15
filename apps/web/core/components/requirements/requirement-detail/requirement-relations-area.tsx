@@ -20,6 +20,7 @@ import { PERMISSION_KEYS } from "@plane/constants";
 import { useProductProjects } from "@/hooks/store/use-product-projects";
 import { useUserPermissions } from "@/hooks/store/user";
 import { RequirementCustomerRequirementsSection } from "./requirement-customer-requirements-section";
+import { RequirementDocumentsSection } from "./requirement-documents-section";
 import { RequirementAttachmentsSection } from "./requirement-attachments-section";
 import { RequirementIssuesByProject } from "./requirement-issues-by-project";
 import { RequirementIssuesSection } from "./requirement-issues-section";
@@ -84,6 +85,8 @@ const useRelationActions = ({
   const [isLinkCaseOpen, setIsLinkCaseOpen] = useState(false);
   /** 「关联客户需求」弹窗落在哪个项目；null = 关着 */
   const [customerPickerProjectId, setCustomerPickerProjectId] = useState<string | null>(null);
+  /** 「关联文档」弹窗落在哪个项目；null = 关着 */
+  const [documentPickerProjectId, setDocumentPickerProjectId] = useState<string | null>(null);
 
   /** 产品侧的候选项目；项目侧 undefined，操作条按钮直接回调 */
   const issueProjects = useMemo(() => {
@@ -97,7 +100,7 @@ const useRelationActions = ({
     }));
   }, [links, projectId, requirement.project_ids, t]);
 
-  const beginIssueAction = (kind: "split" | "link" | "customer", picked?: string) => {
+  const beginIssueAction = (kind: "split" | "link" | "customer" | "document", picked?: string) => {
     const resolved = projectId ?? picked ?? (issueProjects?.length === 1 ? issueProjects[0].id : undefined);
     if (!resolved) {
       setToast({
@@ -109,6 +112,10 @@ const useRelationActions = ({
     }
     if (kind === "customer") {
       setCustomerPickerProjectId(resolved);
+      return;
+    }
+    if (kind === "document") {
+      setDocumentPickerProjectId(resolved);
       return;
     }
     setPickedProjectId(resolved);
@@ -128,6 +135,8 @@ const useRelationActions = ({
     setIsLinkCaseOpen,
     customerPickerProjectId,
     closeCustomerPicker: () => setCustomerPickerProjectId(null),
+    documentPickerProjectId,
+    closeDocumentPicker: () => setDocumentPickerProjectId(null),
     beginIssueAction,
   };
 };
@@ -161,6 +170,11 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         workspaceSlug,
         relations.projectId
       ));
+  const canLinkDocuments =
+    canManage &&
+    requirement.status !== "closed" &&
+    (!relations?.projectId ||
+      allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_PAGE_VIEW], workspaceSlug, relations.projectId));
 
   const uploads = useRequirementAttachmentUploads({ workspaceSlug, entityId, onChange: onAttachmentsChange });
   const actions = useRelationActions({ workspaceSlug, productId, requirement, projectId: relations?.projectId });
@@ -180,6 +194,7 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         onLinkCustomerRequirement={
           canLinkCustomerRequirements ? (pickedId) => actions.beginIssueAction("customer", pickedId) : undefined
         }
+        onLinkDocument={canLinkDocuments ? (pickedId) => actions.beginIssueAction("document", pickedId) : undefined}
         attachmentUploads={readOnly ? undefined : uploads}
       />
 
@@ -263,6 +278,18 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
           projects={actions.issueProjects}
           pickerProjectId={actions.customerPickerProjectId}
           onPickerClose={actions.closeCustomerPicker}
+        />
+      )}
+
+      {/* 关联文档：项目侧看本项目，产品侧按关联项目汇总 */}
+      {relations && productId && (
+        <RequirementDocumentsSection
+          workspaceSlug={workspaceSlug}
+          requirement={requirement}
+          projectId={relations.projectId}
+          projects={actions.issueProjects}
+          pickerProjectId={actions.documentPickerProjectId}
+          onPickerClose={actions.closeDocumentPicker}
         />
       )}
 

@@ -299,6 +299,9 @@ def delete_requirements(requirements):
         ids = [requirement.pk for requirement in requirements]
         CustomerRequirementIssue.objects.filter(customer_requirement_id__in=ids).delete()
         CustomerRequirementDevRequirement.objects.filter(customer_requirement_id__in=ids).delete()
+        from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+        soft_delete_page_entity_relations_for_entities("customer_requirement", ids)
     return [str(requirement.pk) for requirement in requirements]
 
 

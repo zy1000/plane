@@ -63,8 +63,8 @@ export const WorkItemPickerHeader = observer(function WorkItemPickerHeader(props
     icon = <Layers className="size-3.5 shrink-0 text-placeholder" />;
     name = stage?.name;
     meta = dateRange(stage?.start_date, stage?.end_date);
-  } else if (kind === "requirement" || kind === "customer_requirement") {
-    const Icon = kind === "requirement" ? FileText : UserRound;
+  } else if (kind === "requirement" || kind === "customer_requirement" || kind === "page") {
+    const Icon = kind === "customer_requirement" ? UserRound : FileText;
     icon = <Icon className="size-3.5 shrink-0 text-placeholder" />;
     name = targetLabel;
   } else {

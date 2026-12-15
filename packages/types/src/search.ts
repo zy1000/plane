@@ -12,7 +12,16 @@ import type { IProject } from "./project";
 import type { IUser } from "./users";
 import type { IWorkspace } from "./workspace";
 
-export type TSearchEntities = "user_mention" | "issue" | "project" | "cycle" | "module" | "page";
+export type TSearchEntities =
+  | "user_mention"
+  | "issue"
+  | "project"
+  | "cycle"
+  | "release"
+  | "module"
+  | "page"
+  | "requirement"
+  | "customer_requirement";
 
 export type TUserSearchResponse = {
   member__avatar_url: IUser["avatar_url"];
@@ -36,7 +45,11 @@ export type TIssueSearchResponse = {
   project_id: TIssue["project_id"];
   priority: TIssue["priority"];
   state_id: TIssue["state_id"];
+  state__name?: string | null;
+  state__color?: string | null;
+  state__group?: string | null;
   type_id: TIssue["type_id"];
+  type__name?: string | null;
 };
 
 export type TCycleSearchResponse = {
@@ -46,6 +59,38 @@ export type TCycleSearchResponse = {
   project__identifier: IProject["identifier"];
   status: ICycle["status"];
   workspace__slug: IWorkspace["slug"];
+  owned_by__display_name?: string | null;
+};
+
+export type TRequirementSearchResponse = {
+  id: string;
+  title: string;
+  display_id: string;
+  status: string;
+  priority: string | null;
+  product_id: string | null;
+  project_id: string;
+  type_name?: string;
+  assignee_name?: string;
+};
+
+export type TCustomerRequirementSearchResponse = {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  project_id: string;
+  owner_name?: string;
+};
+
+export type TReleaseSearchResponse = {
+  id: string;
+  name: string;
+  project_id: string;
+  product_id?: string | null;
+  status: string;
+  status_label?: string;
+  lead_name?: string;
 };
 
 export type TModuleSearchResponse = {
@@ -72,6 +117,9 @@ export type TSearchResponse = {
   page?: TPageSearchResponse[];
   project?: TProjectSearchResponse[];
   user_mention?: TUserSearchResponse[];
+  requirement?: TRequirementSearchResponse[];
+  customer_requirement?: TCustomerRequirementSearchResponse[];
+  release?: TReleaseSearchResponse[];
 };
 
 export type TSearchEntityRequestPayload = {

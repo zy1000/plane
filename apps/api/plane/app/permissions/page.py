@@ -55,6 +55,12 @@ class ProjectPagePermission(BasePermission):
             return PermissionKey.PROJECT_PAGE_EDIT.value
         if name == "PageAttachmentEndpoint":
             return PermissionKey.PROJECT_PAGE_VIEW.value
+        if name == "PageResolveEntitiesEndpoint":
+            return PermissionKey.PROJECT_PAGE_VIEW.value
+        if name == "PageRelationsViewSet":
+            if request.method in SAFE_METHODS:
+                return PermissionKey.PROJECT_PAGE_VIEW.value
+            return PermissionKey.PROJECT_PAGE_EDIT.value
         if name in {"PageDuplicateEndpoint", "PageVersionCopyEndpoint"} or action == "create":
             return PermissionKey.PROJECT_PAGE_CREATE.value
         if action in {"list", "retrieve", "summary", "archived", "attachments", "search"}:

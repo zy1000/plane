@@ -678,6 +678,11 @@ class ProjectRequirementViewSet(BaseViewSet):
         CustomerRequirementDevRequirement.objects.filter(
             requirement_id=requirement_id, project_id=project_id
         ).delete()
+        from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+        soft_delete_page_entity_relations_for_entities(
+            "requirement", [requirement_id], project_id=project_id
+        )
         link.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -859,6 +864,11 @@ class RequirementProjectsViewSet(BaseViewSet):
             CustomerRequirementDevRequirement.objects.filter(
                 requirement_id=requirement.id, project_id__in=removed_ids
             ).delete()
+            from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+            soft_delete_page_entity_relations_for_entities(
+                "requirement", [requirement.id], project_ids=removed_ids
+            )
             RequirementProject.objects.filter(
                 requirement_id=requirement.id,
                 project_id__in=removed_ids,

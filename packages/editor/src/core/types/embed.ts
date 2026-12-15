@@ -12,3 +12,35 @@ export type TEmbedItem = {
   projectId: string;
   workspaceSlug: string;
 };
+
+export type TEntityEmbedType = "issue" | "requirement" | "customer_requirement" | "cycle" | "release";
+
+export type TEntityEmbedPickerKind = "issue" | "requirement" | "cycle" | "release";
+
+export type TEntityEmbedInsertPayload = {
+  entity_identifier: string;
+  entity_name: TEntityEmbedType;
+  project_identifier?: string;
+  workspace_identifier?: string;
+  entity_code?: string;
+  entity_title?: string;
+};
+
+export type TEntityEmbedComponentProps = {
+  entity_identifier: string;
+  entity_name: TEntityEmbedType;
+  project_identifier?: string;
+  workspace_identifier?: string;
+  entity_code?: string;
+  entity_title?: string;
+  editable: boolean;
+  onDelete?: () => void;
+};
+
+export type TEntityEmbedHandler = {
+  renderComponent: (props: TEntityEmbedComponentProps) => React.ReactNode;
+  onOpenPicker?: (
+    kind: TEntityEmbedPickerKind,
+    onInsert: (items: TEntityEmbedInsertPayload[]) => void
+  ) => void;
+};

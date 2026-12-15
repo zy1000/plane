@@ -9,6 +9,8 @@ import { FileText, Split } from "lucide-react";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { ISearchIssueResponse, TRequirementIssue } from "@plane/types";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
+import { EntityLinkedDocumentsList } from "@/components/documents/entity-linked-documents-list";
+import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
 import { WorkItemRequirementsCollapsibleContent } from "@/components/issues/issue-detail-widgets/work-item-requirements";
 import { IssuePeekOverview } from "@/components/issues/peek-overview";
 import { RequirementIssueRow } from "@/components/requirements/requirement-detail/requirement-issues-section";
@@ -18,6 +20,7 @@ import {
   useCustomerRequirementLinkedDevRequirements,
   useCustomerRequirementLinkedIssues,
 } from "@/hooks/store/use-customer-requirement-links";
+import { useEntityPages } from "@/hooks/store/use-entity-pages";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import type { TCustomerRequirementDetail } from "@/types/customer-requirement";
@@ -48,8 +51,21 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
     linkRequirements,
     unlinkRequirement,
   } = useCustomerRequirementLinkedDevRequirements(scope);
+  const {
+    pages: linkedDocuments,
+    docsEnabled,
+    canViewDocs,
+    linkPages: linkDocuments,
+    unlinkPage: unlinkDocument,
+  } = useEntityPages({
+    entityType: "customer_requirement",
+    workspaceSlug,
+    projectId,
+    entityId: requirement.id,
+  });
   const [isIssuePickerOpen, setIsIssuePickerOpen] = useState(false);
   const [isRequirementPickerOpen, setIsRequirementPickerOpen] = useState(false);
+  const [isDocPickerOpen, setIsDocPickerOpen] = useState(false);
   const [unlinkingIssueId, setUnlinkingIssueId] = useState<string | null>(null);
 
   // 两个列表的内容一变（本处操作，或别处改了关联后缓存失效重拉）就重拉活动。
@@ -66,7 +82,7 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
     lastSignatureRef.current = linkSignature;
   }, [isIssuesLoading, isRequirementsLoading, linkSignature, onChanged]);
 
-  const isOverlayOpen = isIssuePickerOpen || isRequirementPickerOpen || Boolean(peekIssue);
+  const isOverlayOpen = isIssuePickerOpen || isRequirementPickerOpen || isDocPickerOpen || Boolean(peekIssue);
   useEffect(() => {
     onOverlayOpenChange?.(isOverlayOpen);
   }, [isOverlayOpen, onOverlayOpenChange]);
@@ -108,7 +124,14 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
 
   const handleUnlinkRequirement = (id: string) => unlinkRequirement(id);
 
-  if (!editable && issues.length === 0 && requirements.length === 0) return null;
+  const handleLinkDocuments = async (pageIds: string[]) => {
+    await linkDocuments(pageIds);
+    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+  };
+
+  const canManageDocs = editable && docsEnabled && canViewDocs;
+
+  if (!editable && issues.length === 0 && requirements.length === 0 && linkedDocuments.length === 0) return null;
 
   return (
     <section className="flex flex-col gap-4">
@@ -128,6 +151,15 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
           >
             关联研发需求
           </button>
+          {canManageDocs && (
+            <button
+              type="button"
+              className="h-7 border-l border-subtle px-3 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
+              onClick={() => setIsDocPickerOpen(true)}
+            >
+              关联文档
+            </button>
+          )}
         </div>
       )}
 
@@ -162,6 +194,17 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
         </RequirementRelationCollapsible>
       )}
 
+      {linkedDocuments.length > 0 && (
+        <RequirementRelationCollapsible title="关联文档" icon={FileText} count={linkedDocuments.length}>
+          <EntityLinkedDocumentsList
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            items={linkedDocuments}
+            onUnlink={canManageDocs ? unlinkDocument : undefined}
+          />
+        </RequirementRelationCollapsible>
+      )}
+
       <AddWorkItemsModal
         workspaceSlug={workspaceSlug}
         projectId={projectId}
@@ -182,6 +225,15 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
         exclude={{ customerRequirementId: requirement.id }}
         onClose={() => setIsRequirementPickerOpen(false)}
         onSubmit={handleLinkRequirements}
+      />
+      <DocumentPickerModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        isOpen={isDocPickerOpen}
+        targetLabel={targetLabel}
+        excludePageIds={linkedDocuments.map((doc) => doc.page_id)}
+        onClose={() => setIsDocPickerOpen(false)}
+        onSubmit={handleLinkDocuments}
       />
       {/* 工作项行单击开工作项抽屉 */}
       <IssuePeekOverview />

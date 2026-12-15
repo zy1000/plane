@@ -60,6 +60,10 @@ export type TEditorCommands =
   | "divider"
   | "link"
   | "issue-embed"
+  | "entity-embed-issue"
+  | "entity-embed-requirement"
+  | "entity-embed-cycle"
+  | "entity-embed-release"
   | "text-color"
   | "background-color"
   | "text-align"
@@ -183,6 +187,7 @@ export type IEditorProps = {
   initialValue: string;
   isTouchDevice?: boolean;
   mentionHandler: TMentionHandler;
+  entityEmbedHandler?: import("./embed").TEntityEmbedHandler;
   onAssetChange?: (assets: TEditorAsset[]) => void;
   onEditorFocus?: () => void;
   onChange?: (json: object, html: string, { isMigrationUpdate }?: { isMigrationUpdate?: boolean }) => void;

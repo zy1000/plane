@@ -27,6 +27,7 @@ import {
   collectDescendantIds,
   useDocumentAttachmentPreview,
   useDocumentDetail,
+  useDocumentRelations,
   useProjectDocuments,
 } from "@/hooks/documents";
 import { useProject } from "@/hooks/store/use-project";
@@ -34,6 +35,7 @@ import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
 import { DocumentArchivedTable } from "./document-archived-table";
 import { DocumentEditorPane } from "./document-editor-pane";
+import { DocumentEntityMetaProvider } from "./document-entity-meta-context";
 import { DocumentListHome } from "./document-list-home";
 import { DocumentTreeSidebar } from "./document-tree-sidebar";
 import type { TFolderFormTarget } from "./modals/folder-form-modal";
@@ -122,6 +124,7 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
   const isListHomeView = !isArchivedView && !resolvedPageId;
 
   const docDetail = useDocumentDetail(workspaceSlug, projectId, resolvedPageId);
+  const docRelations = useDocumentRelations(workspaceSlug, projectId, resolvedPageId, Boolean(resolvedPageId));
 
   const { requestPreview, previewModals } = useDocumentAttachmentPreview({
     workspaceSlug,
@@ -386,58 +389,69 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
             <LogoSpinner />
           </div>
         ) : activePage && !activePage.is_folder && !docDetail.detailError ? (
-          <DocumentEditorPane
+          <DocumentEntityMetaProvider
             workspaceSlug={workspaceSlug}
             projectId={projectId}
-            page={activePage}
-            ancestors={ancestors}
-            directSubDocs={directSubDocs}
-            subDocumentCount={subDocCount}
-            canEdit={canEdit}
-            canCreate={canCreate}
-            canManageAccess={
-              (activePage.access ?? 0) === EPageAccess.PUBLIC
-                ? activePage.owned_by === currentUser?.id
-                : canEditProjectSettings || activePage.owned_by === currentUser?.id
-            }
-            isTreeCollapsed={isTreeCollapsed}
-            onToggleTree={() => setIsTreeCollapsed((c) => !c)}
-            onNavigateHome={() => navigateToListHome(null)}
-            onSelectFolder={(folderId) => navigateToListHome(folderId)}
-            onSelectDocument={navigateToDoc}
-            onLocalTitleChange={docs.updateLocalTitle}
-            onToggleLock={docs.toggleLock}
-            onToggleFavorite={docs.toggleFavorite}
-            onDuplicateDocument={handleDuplicate}
-            onRequestToggleAccess={(p) => setAccessToggleTarget(p)}
-            onArchiveDocument={async (id) => {
-              requestDeleteById(id);
-              return [];
-            }}
-            onOpenRenameModal={(p) => setFolderModalTarget({ mode: "rename", node: p })}
-            onOpenMoveModal={(p) => setMoveModalTarget(p)}
-            onUpdateFullWidth={(id, fw) => void docs.updateViewProps(id, fw)}
-            attachments={docDetail.attachments}
-            isUploadingAttachment={docDetail.isUploadingAttachment}
-            onUploadAttachment={docDetail.uploadAttachment}
-            onRemoveAttachment={docDetail.removeAttachment}
-            onRefreshAttachments={docDetail.fetchAttachments}
-            checkAttachmentRemoved={docDetail.checkAttachmentRemoved}
-            onPreviewAttachment={(att) => requestPreview(att)}
-            getAttachmentUrl={docDetail.getAttachmentUrl}
-            getAttachmentDownloadUrl={docDetail.getAttachmentDownloadUrl}
-            versions={docDetail.versions}
-            isVersionsLoading={docDetail.isVersionsLoading}
-            previewVersion={docDetail.previewVersion}
-            isPreviewVersionLoading={docDetail.isPreviewVersionLoading}
-            isRestoringVersion={docDetail.isRestoringVersion}
-            onFetchVersions={docDetail.fetchVersions}
-            onSelectVersion={(vid) => void docDetail.selectVersionForPreview(vid)}
-            onCreateNamedVersion={docDetail.createNamedVersion}
-            onUpdateVersionMeta={docDetail.updateVersionMeta}
-            onRestoreVersionById={docDetail.restoreVersionById}
-            onCopyVersionAsDocument={handleCopyVersionAsDocument}
-          />
+            entityMetaMap={docRelations.entityMetaMap}
+          >
+            <DocumentEditorPane
+              workspaceSlug={workspaceSlug}
+              projectId={projectId}
+              page={activePage}
+              ancestors={ancestors}
+              directSubDocs={directSubDocs}
+              subDocumentCount={subDocCount}
+              canEdit={canEdit}
+              canCreate={canCreate}
+              canManageAccess={
+                (activePage.access ?? 0) === EPageAccess.PUBLIC
+                  ? activePage.owned_by === currentUser?.id
+                  : canEditProjectSettings || activePage.owned_by === currentUser?.id
+              }
+              isTreeCollapsed={isTreeCollapsed}
+              onToggleTree={() => setIsTreeCollapsed((c) => !c)}
+              onNavigateHome={() => navigateToListHome(null)}
+              onSelectFolder={(folderId) => navigateToListHome(folderId)}
+              onSelectDocument={navigateToDoc}
+              onLocalTitleChange={docs.updateLocalTitle}
+              onToggleLock={docs.toggleLock}
+              onToggleFavorite={docs.toggleFavorite}
+              onDuplicateDocument={handleDuplicate}
+              onRequestToggleAccess={(p) => setAccessToggleTarget(p)}
+              onArchiveDocument={async (id) => {
+                requestDeleteById(id);
+                return [];
+              }}
+              onOpenRenameModal={(p) => setFolderModalTarget({ mode: "rename", node: p })}
+              onOpenMoveModal={(p) => setMoveModalTarget(p)}
+              onUpdateFullWidth={(id, fw) => void docs.updateViewProps(id, fw)}
+              attachments={docDetail.attachments}
+              isUploadingAttachment={docDetail.isUploadingAttachment}
+              onUploadAttachment={docDetail.uploadAttachment}
+              onRemoveAttachment={docDetail.removeAttachment}
+              onRefreshAttachments={docDetail.fetchAttachments}
+              checkAttachmentRemoved={docDetail.checkAttachmentRemoved}
+              onPreviewAttachment={(att) => requestPreview(att)}
+              getAttachmentUrl={docDetail.getAttachmentUrl}
+              getAttachmentDownloadUrl={docDetail.getAttachmentDownloadUrl}
+              versions={docDetail.versions}
+              isVersionsLoading={docDetail.isVersionsLoading}
+              previewVersion={docDetail.previewVersion}
+              isPreviewVersionLoading={docDetail.isPreviewVersionLoading}
+              isRestoringVersion={docDetail.isRestoringVersion}
+              onFetchVersions={docDetail.fetchVersions}
+              onSelectVersion={(vid) => void docDetail.selectVersionForPreview(vid)}
+              onCreateNamedVersion={docDetail.createNamedVersion}
+              onUpdateVersionMeta={docDetail.updateVersionMeta}
+              onRestoreVersionById={docDetail.restoreVersionById}
+              onCopyVersionAsDocument={handleCopyVersionAsDocument}
+              relations={docRelations.relations}
+              isRelationsLoading={docRelations.isLoading}
+              onRefreshRelations={docRelations.refresh}
+              onAddManualRelations={docRelations.addManualLinks}
+              onRemoveManualRelation={docRelations.removeManualLink}
+            />
+          </DocumentEntityMetaProvider>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
             <h3 className="text-[16px] font-semibold text-primary">文档未找到或无权访问</h3>

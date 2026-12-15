@@ -408,20 +408,62 @@ export const nodeRenderers: NodeRendererRegistry = {
     const id = (node.attrs?.id as string) || "";
     const entityIdentifier = (node.attrs?.entity_identifier as string) || "";
     const entityName = (node.attrs?.entity_name as string) || "";
+    const entityCode = (node.attrs?.entity_code as string) || "";
+    const entityTitle = (node.attrs?.entity_title as string) || "";
 
-    let displayText = entityName || id || entityIdentifier;
-
-    if (ctx.metadata && (entityName === "user_mention" || entityName === "user")) {
-      const userMention = ctx.metadata.userMentions?.find((u) => u.id === entityIdentifier || u.id === id);
-      if (userMention) {
-        displayText = userMention.display_name;
+    if (entityName === "user_mention" || entityName === "user") {
+      let displayText = entityTitle || id || entityIdentifier;
+      if (ctx.metadata) {
+        const userMention = ctx.metadata.userMentions?.find((u) => u.id === entityIdentifier || u.id === id);
+        if (userMention) {
+          displayText = userMention.display_name;
+        }
       }
+      return (
+        <Text key={ctx.getKey()} style={pdfStyles.mention}>
+          @{displayText}
+        </Text>
+      );
     }
 
+    const label = [entityCode, entityTitle].filter(Boolean).join(" ").trim() || entityIdentifier || entityName;
     return (
       <Text key={ctx.getKey()} style={pdfStyles.mention}>
-        @{displayText}
+        {label}
       </Text>
+    );
+  },
+
+  "issue-embed-component": (node: TipTapNode, _children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    const entityName = (node.attrs?.entity_name as string) || "issue";
+    const entityCode = (node.attrs?.entity_code as string) || "";
+    const entityTitle = (node.attrs?.entity_title as string) || "";
+    const entityIdentifier = (node.attrs?.entity_identifier as string) || "";
+    const typeLabelMap: Record<string, string> = {
+      issue: "工作项",
+      requirement: "研发需求",
+      customer_requirement: "客户需求",
+      cycle: "迭代",
+      release: "发布",
+    };
+    const typeLabel = typeLabelMap[entityName] || "关联项";
+    const summary = [entityCode, entityTitle].filter(Boolean).join(" ").trim() || entityIdentifier;
+    return (
+      <View
+        key={ctx.getKey()}
+        style={{
+          borderWidth: 1,
+          borderColor: "#E5E6EB",
+          borderRadius: 4,
+          padding: 8,
+          marginVertical: 4,
+          backgroundColor: "#F9FAFB",
+        }}
+      >
+        <Text style={{ fontSize: 10, color: "#1F2329" }}>
+          [{typeLabel}] {summary}
+        </Text>
+      </View>
     );
   },
 };

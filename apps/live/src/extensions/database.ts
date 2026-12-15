@@ -20,6 +20,7 @@ import { getPageService } from "@/services/page/handler";
 import type { FetchPayloadWithContext, StorePayloadWithContext } from "@/types";
 import { ForceCloseReason, CloseCode } from "@/types/admin-commands";
 import { broadcastError } from "@/utils/broadcast-error";
+import { Redis } from "./redis";
 // force close utility
 import { forceCloseDocumentAcrossServers } from "./force-close-handler";
 
@@ -90,6 +91,19 @@ const storeDocument = async ({
       description_json: contentJSON,
     };
     await service.updateDescriptionBinary(pageId, payload);
+    // 落库成功后广播 document_stored，前端据此立即结束保存态并刷新关联对象等衍生数据
+    try {
+      const redisExtension = instance?.configuration?.extensions?.find((ext) => ext instanceof Redis);
+      if (redisExtension) {
+        await redisExtension.broadcastToDocument(pageId, {
+          action: "document_stored",
+          page_id: pageId,
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } catch (broadcastErr) {
+      logger.warn("Failed to broadcast document_stored event:", broadcastErr);
+    }
   } catch (error) {
     const appError = new AppError(error, { context: { pageId } });
     logger.error("Error in updating document:", appError);

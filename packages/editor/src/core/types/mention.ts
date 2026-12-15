@@ -10,6 +10,8 @@ import type { TSearchEntities } from "@plane/types";
 export type TMentionSuggestion = {
   entity_identifier: string;
   entity_name: TSearchEntities;
+  entity_code?: string;
+  entity_title?: string;
   icon: React.ReactNode;
   id: string;
   subTitle?: string;
@@ -19,13 +21,21 @@ export type TMentionSuggestion = {
 export type TMentionSection = {
   key: string;
   title?: string;
+  shortTitle?: string;
+  emptyText?: string;
   items: TMentionSuggestion[];
 };
 
-export type TCallbackMentionComponentProps = Pick<TMentionSuggestion, "entity_identifier" | "entity_name">;
+export type TCallbackMentionComponentProps = Pick<
+  TMentionSuggestion,
+  "entity_identifier" | "entity_name" | "entity_code" | "entity_title"
+>;
 
 export type TMentionHandler = {
-  getMentionedEntityDetails?: (entity_identifier: string) => { display_name: string } | undefined;
+  getMentionedEntityDetails?: (
+    entity_identifier: string,
+    entity_name?: TSearchEntities
+  ) => { display_name: string } | undefined;
   renderComponent: (props: TCallbackMentionComponentProps) => React.ReactNode;
   searchCallback?: (query: string) => Promise<TMentionSection[]>;
 };

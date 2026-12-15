@@ -47,6 +47,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
     editable,
     editorClassName = "",
     editorProps = {},
+    entityEmbedHandler,
     extendedEditorProps,
     extensions = [],
     fileHandler,
@@ -86,6 +87,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
       ...extensions,
       ...DocumentEditorAdditionalExtensions({
         disabledExtensions,
+        entityEmbedHandler,
         extendedEditorProps,
         fileHandler,
         flaggedExtensions,
@@ -99,6 +101,7 @@ export const useCollaborativeEditor = (props: UseCollaborativeEditorArgs) => {
       provider,
       disabledExtensions,
       dragDropEnabled,
+      entityEmbedHandler,
       extensions,
       extendedEditorProps,
       fileHandler,

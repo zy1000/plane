@@ -14,6 +14,7 @@ from django.db import models
 from plane.utils.html_processor import strip_tags
 
 from .base import BaseModel
+from .project import ProjectBaseModel
 
 
 def get_view_props():
@@ -186,3 +187,55 @@ class PageVersion(BaseModel):
             else strip_tags(self.description_html)
         )
         super(PageVersion, self).save(*args, **kwargs)
+
+
+class PageEntityRelation(ProjectBaseModel):
+    """项目文档与工作项 / 研发需求 / 客户需求 / 迭代的双向关联表。
+
+    通过 has_inline_ref（正文 @ 提及或 / 卡片引用）与 is_manual（手动关联）
+    双标志位支持同一对 (page, entity) 并存：正文删除引用时不误删手动关联，
+    仅当两者均为 False 时软删除该关联行。
+    """
+
+    class EntityType(models.TextChoices):
+        ISSUE = "issue", "工作项"
+        REQUIREMENT = "requirement", "研发需求"
+        CUSTOMER_REQUIREMENT = "customer_requirement", "客户需求"
+        CYCLE = "cycle", "迭代"
+        RELEASE = "release", "发布"
+
+    page = models.ForeignKey("db.Page", on_delete=models.CASCADE, related_name="entity_relations")
+    entity_type = models.CharField(max_length=32, choices=EntityType.choices)
+    entity_id = models.UUIDField()
+    is_manual = models.BooleanField(default=False)
+    has_inline_ref = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "Page Entity Relation"
+        verbose_name_plural = "Page Entity Relations"
+        db_table = "page_entity_relations"
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "page", "entity_type", "entity_id"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="page_entity_relation_unique_active",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["project", "page", "entity_type"],
+                name="page_rel_proj_page_type_idx",
+            ),
+            models.Index(
+                fields=["project", "entity_type", "entity_id"],
+                name="page_rel_proj_ent_idx",
+            ),
+            models.Index(
+                fields=["entity_type", "entity_id"],
+                name="page_rel_ent_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.page_id} <-> {self.entity_type}:{self.entity_id}"

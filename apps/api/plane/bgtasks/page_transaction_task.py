@@ -4,6 +4,7 @@
 
 # Python imports
 import logging
+import uuid
 
 # Django imports
 from django.utils import timezone
@@ -112,15 +113,31 @@ def page_transaction(new_description_html, old_description_html, page_id):
                 if not mention_id or (mention_id in old_ids and has_existing_logs):
                     continue
 
+                try:
+                    uuid.UUID(str(mention_id))
+                except (ValueError, TypeError):
+                    continue
+
                 details = get_entity_details(component, mention)
+                entity_identifier = details["entity_identifier"]
+                entity_name = details["entity_name"]
+                if not entity_name:
+                    continue
+                if entity_identifier:
+                    try:
+                        uuid.UUID(str(entity_identifier))
+                    except (ValueError, TypeError):
+                        # image-component 的 src 常为 URL 路径而非 UUID，置空避免整批 bulk_create 崩溃
+                        entity_identifier = None
+
                 current_time = timezone.now()
 
                 new_transactions.append(
                     PageLog(
                         transaction=mention_id,
                         page_id=page_id,
-                        entity_identifier=details["entity_identifier"],
-                        entity_name=details["entity_name"],
+                        entity_identifier=entity_identifier,
+                        entity_name=str(entity_name)[:30],
                         entity_type=details["entity_type"],
                         workspace_id=page.workspace_id,
                         created_at=current_time,
@@ -133,7 +150,7 @@ def page_transaction(new_description_html, old_description_html, page_id):
             PageLog.objects.bulk_create(new_transactions, batch_size=50, ignore_conflicts=True)
 
         if deleted_transaction_ids:
-            PageLog.objects.filter(transaction__in=deleted_transaction_ids).delete()
+            PageLog.objects.filter(page_id=page_id, transaction__in=deleted_transaction_ids).delete()
 
     except Page.DoesNotExist:
         return

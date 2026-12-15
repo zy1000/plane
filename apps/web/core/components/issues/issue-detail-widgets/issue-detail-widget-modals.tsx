@@ -14,10 +14,12 @@ import type { ISearchIssueResponse, TIssue, TIssueServiceType, TWorkItemWidgets 
 // components
 import { ExistingIssuesListModal } from "@/components/core/modals/existing-issues-list-modal";
 import { CustomerRequirementPickerModal } from "@/components/customer-requirements/customer-requirement-picker-modal";
+import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
 import { RequirementPickerModal } from "@/components/requirements/requirement-picker-modal";
 import { RiskSelectModal } from "@/components/risks/risk-select-modal";
 // hooks
 import { useOwnerCustomerRequirements } from "@/hooks/store/use-customer-requirement-links";
+import { useEntityPages } from "@/hooks/store/use-entity-pages";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { getRiskError } from "@/hooks/store/use-risks";
@@ -52,6 +54,8 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
     toggleWorkItemRequirementLinkModal,
     isWorkItemCustomerRequirementLinkModalOpen,
     toggleWorkItemCustomerRequirementLinkModal,
+    isWorkItemDocumentLinkModalOpen,
+    toggleWorkItemDocumentLinkModal,
     issue: { getIssueById },
     isWorkItemRiskLinkModalOpen,
     toggleWorkItemRiskLinkModal,
@@ -80,6 +84,12 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
     projectId,
     owner: "issue",
     ownerId: issueId,
+  });
+  const { pages: linkedDocuments, linkPages: linkDocuments } = useEntityPages({
+    entityType: "issue",
+    workspaceSlug,
+    projectId,
+    entityId: issueId,
   });
   const { getProjectIdentifierById } = useProject();
   const issue = getIssueById(issueId);
@@ -155,6 +165,12 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
     await linkCustomerRequirements(customerRequirementIds);
     setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${customerRequirementIds.length} 条客户需求` });
     setLastWidgetAction("customer-requirements");
+  };
+
+  const handleWorkItemDocumentLinkSubmit = async (pageIds: string[]) => {
+    await linkDocuments(pageIds);
+    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${pageIds.length} 篇文档` });
+    setLastWidgetAction("documents");
   };
 
   /** 失败在这里 toast（翻 risk.errors.<code>）并把错误抛回去，弹窗据此保持打开 */
@@ -279,6 +295,18 @@ export const IssueDetailWidgetModals = observer(function IssueDetailWidgetModals
           excludeIds={linkedCustomerRequirements.map((item) => item.id)}
           onClose={() => toggleWorkItemCustomerRequirementLinkModal(false)}
           onSubmit={handleWorkItemCustomerRequirementLinkSubmit}
+        />
+      )}
+
+      {!hideWidgets?.includes("documents") && (
+        <DocumentPickerModal
+          isOpen={isWorkItemDocumentLinkModalOpen}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          targetLabel={issueLabel}
+          excludePageIds={linkedDocuments.map((doc) => doc.page_id)}
+          onClose={() => toggleWorkItemDocumentLinkModal(false)}
+          onSubmit={handleWorkItemDocumentLinkSubmit}
         />
       )}
 

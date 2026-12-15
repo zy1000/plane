@@ -23,6 +23,7 @@ from plane.bgtasks.page_transaction_task import page_transaction
 from plane.bgtasks.page_version_task import prune_auto_page_versions
 from plane.db.models import Page, PageVersion, ProjectPage
 from plane.utils.content_validator import validate_binary_data, validate_html_content
+from plane.utils.page_relations import sync_page_entity_relations
 from plane.utils.page_tree import get_scoped_page
 
 
@@ -211,6 +212,7 @@ class PageVersionEndpoint(BaseAPIView):
         )
         prune_auto_page_versions(page.id)
 
+        sync_page_entity_relations(page, project_id=project_id, actor_id=request.user.id)
         page_transaction.delay(
             new_description_html=restored_html,
             old_description_html=old_html,
@@ -348,6 +350,7 @@ class PageVersionCopyEndpoint(BaseAPIView):
         )
 
         # 同步记录引用并复制历史版本正文引用的图片和内联附件，避免副本附件显示已删除或跨文档失效
+        sync_page_entity_relations(new_page, project_id=project_id, actor_id=request.user.id)
         page_transaction.delay(
             new_description_html=restored_html,
             old_description_html=None,

@@ -261,6 +261,7 @@ export type TWorkItemWidgets =
   | "qa-cases"
   | "requirements"
   | "customer-requirements"
+  | "documents"
   | "risks"
   | "products";
 

@@ -32,6 +32,12 @@ export const CustomMentionExtensionConfig = Mention.extend<TMentionExtensionOpti
       [EMentionComponentAttributeNames.ENTITY_NAME]: {
         default: null,
       },
+      [EMentionComponentAttributeNames.ENTITY_CODE]: {
+        default: null,
+      },
+      [EMentionComponentAttributeNames.ENTITY_TITLE]: {
+        default: null,
+      },
     };
   },
 
@@ -66,6 +72,22 @@ export const CustomMentionExtensionConfig = Mention.extend<TMentionExtensionOpti
 function getMentionDisplayText(options: TMentionExtensionOptions, node: NodeType): string {
   const attrs = node.attrs as TMentionComponentAttributes;
   const mentionEntityId = attrs[EMentionComponentAttributeNames.ENTITY_IDENTIFIER];
-  const mentionEntityDetails = options.getMentionedEntityDetails?.(mentionEntityId ?? "");
-  return `@${mentionEntityDetails?.display_name ?? attrs[EMentionComponentAttributeNames.ID] ?? mentionEntityId}`;
+  const mentionEntityName = attrs[EMentionComponentAttributeNames.ENTITY_NAME] ?? "user_mention";
+  const mentionEntityDetails = options.getMentionedEntityDetails?.(mentionEntityId ?? "", mentionEntityName);
+  if (mentionEntityDetails?.display_name) {
+    return mentionEntityName === "user_mention"
+      ? `@${mentionEntityDetails.display_name}`
+      : mentionEntityDetails.display_name;
+  }
+  const snapshot = [
+    attrs[EMentionComponentAttributeNames.ENTITY_CODE],
+    attrs[EMentionComponentAttributeNames.ENTITY_TITLE],
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (snapshot) {
+    return mentionEntityName === "user_mention" ? `@${snapshot}` : snapshot;
+  }
+  return `@${attrs[EMentionComponentAttributeNames.ID] ?? mentionEntityId}`;
 }

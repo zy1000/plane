@@ -33,6 +33,7 @@ import { CycleAssigneeStatsTable } from "@/components/cycles/cycle-overview/cycl
 import { CycleBasicInfoCard } from "@/components/cycles/cycle-overview/cycle-basic-info-card";
 import { CycleSuggestedTestScope } from "@/components/cycles/cycle-overview/cycle-suggested-test-scope";
 import { CyclePlanAssociateModal } from "@/components/cycles/cycle-overview/cycle-plan-associate-modal";
+import { CycleDocumentsCard } from "@/components/cycles/cycle-overview/cycle-documents-card";
 import { CycleTestPlansTable } from "@/components/cycles/cycle-overview/cycle-test-plans-table";
 import { useCycleAssigneeStats } from "@/components/cycles/cycle-overview/use-cycle-assignee-stats";
 import { useCyclePlans } from "@/components/cycles/cycle-overview/use-cycle-plans";
@@ -377,6 +378,14 @@ export const CycleDisplayContent = observer(function CycleDisplayContent(props: 
             </div>
           )}
         </div>
+
+        <CycleDocumentsCard
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          cycleId={cycleId}
+          cycleName={cycleDetails.name}
+          canManage={canEditCycleDetails}
+        />
 
         <CycleActivityTab
           workspaceSlug={workspaceSlug}

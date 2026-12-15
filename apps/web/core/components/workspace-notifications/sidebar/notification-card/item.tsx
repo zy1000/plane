@@ -64,6 +64,9 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
   /** 客户需求评审通知：同样没有 issueId，点开去那条需求的详情页 */
   const customerRequirement = notification?.data?.customer_requirement;
   const isCustomerRequirementNotification = Boolean(customerRequirement);
+  /** 项目文档 @成员 提及通知：点开标已读并跳转到对应文档 */
+  const pageNotification = notification?.data?.page;
+  const isPageNotification = Boolean(pageNotification);
 
   const markRead = async () => {
     if (notification.read_at !== null) return;
@@ -102,6 +105,15 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
     await markRead();
     if (!customerRequirement) return;
     router.push(customerRequirementDetailPath(workspaceSlug, customerRequirement.project_id, customerRequirement.id));
+  };
+
+  /** 文档提及通知点开标已读并跳转到文档 */
+  const handlePageNotification = async () => {
+    if (isSnoozeStateModalOpen || customSnoozeModal) return;
+    setCurrentSelectedNotificationId(notificationId);
+    await markRead();
+    if (!pageNotification) return;
+    router.push(`/${workspaceSlug}/projects/${pageNotification.project_id}/pages/${pageNotification.id}`);
   };
 
   const handleNotificationIssuePeekOverview = async () => {
@@ -149,7 +161,9 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
             ? handleTailoringNotification
             : isCustomerRequirementNotification
               ? handleCustomerRequirementNotification
-              : handleNotificationIssuePeekOverview
+              : isPageNotification
+                ? handlePageNotification
+                : handleNotificationIssuePeekOverview
       }
     >
       {notification.read_at === null && (
@@ -199,6 +213,8 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
                 <>
                   {customerRequirement?.code}&nbsp;{customerRequirement?.title}
                 </>
+              ) : isPageNotification ? (
+                <>文档 · {pageNotification?.name}</>
               ) : (
                 <>
                   {notification?.data?.issue?.identifier}-{notification?.data?.issue?.sequence_id}&nbsp;

@@ -962,9 +962,12 @@ class IssueViewSet(BaseViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # 同步软删关联行，保证需求侧工作项计数准确 —— 不能等 Celery 级联清理
+        # 同步软删关联行，保证需求与文档侧计数准确 —— 不能等 Celery 级联清理
         RequirementIssue.objects.filter(issue_id=pk).delete()
         CustomerRequirementIssue.objects.filter(issue_id=pk).delete()
+        from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+        soft_delete_page_entity_relations_for_entities("issue", [pk], project_id=project_id)
         issue.delete()
         # delete the issue from recent visits
         UserRecentVisit.objects.filter(
@@ -1056,6 +1059,9 @@ class BulkDeleteIssuesEndpoint(BaseAPIView):
             ModuleIssue.objects.filter(
                 workspace__slug=slug, project_id=project_id, issue_id__in=valid_issue_ids
             ).delete()
+            from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+            soft_delete_page_entity_relations_for_entities("issue", valid_issue_ids, project_id=project_id)
             issues.delete()
 
         return Response(

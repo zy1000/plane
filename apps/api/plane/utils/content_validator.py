@@ -72,6 +72,7 @@ def validate_binary_data(data):
 CUSTOM_TAGS = {
     # editor node/tag names
     "mention-component",
+    "issue-embed-component",
     "label",
     "input",
     "image-component",
@@ -134,7 +135,16 @@ ATTRIBUTES = {
         "alt",
         "title",
     },
-    "mention-component": {"id", "entity_identifier", "entity_name"},
+    "mention-component": {"id", "entity_identifier", "entity_name", "entity_code", "entity_title"},
+    "issue-embed-component": {
+        "id",
+        "entity_identifier",
+        "entity_name",
+        "project_identifier",
+        "workspace_identifier",
+        "entity_code",
+        "entity_title",
+    },
     "file-attachment-component": {
         "id",
         "asset-id",

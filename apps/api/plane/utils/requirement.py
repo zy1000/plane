@@ -1548,6 +1548,9 @@ def soft_delete_requirement_references(requirement_ids):
         CustomerRequirementDevRequirement,
     ):
         link_model.objects.filter(requirement_id__in=ids).delete()
+    from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+    soft_delete_page_entity_relations_for_entities("requirement", ids)
     # 产品集需求的使用范围：引用它的产品不该再看到一条已删的需求
     RequirementProductScope.objects.filter(requirement_id__in=ids).delete(soft=False)
     Requirement.objects.filter(parent_id__in=ids).exclude(id__in=ids).update(

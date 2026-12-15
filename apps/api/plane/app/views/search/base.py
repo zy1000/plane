@@ -29,6 +29,7 @@ from rest_framework.response import Response
 # Module imports
 from plane.app.views.base import BaseAPIView
 from plane.db.models import (
+    CustomerRequirement,
     Workspace,
     Project,
     Issue,
@@ -38,8 +39,13 @@ from plane.db.models import (
     IssueView,
     ProjectMember,
     ProjectPage,
+    Release,
+    Requirement,
+    RequirementProject,
     WorkspaceMember,
 )
+from plane.db.models.release import ReleaseStatus
+from plane.utils.requirement_scope import converted_display_id, origin_identifier_map
 from plane.utils.visibility import visible_project_scope, visible_projects_q
 
 
@@ -342,8 +348,18 @@ class SearchEndpoint(BaseAPIView):
         response_data = {}
 
         if project_id:
+            from plane.app.permissions.base import DEFECT_CATEGORY_NAME, resolve_project_grant
+            from plane.app.permissions.keys import PermissionKey
+            from plane.utils.page_tree import is_project_id_page_enabled
+
+            project_grant = resolve_project_grant(self.request.user, slug, str(project_id))
+
             for query_type in query_types:
                 if query_type == "user_mention":
+                    if not project_grant.is_member:
+                        response_data["user_mention"] = []
+                        continue
+
                     fields = [
                         "member__first_name",
                         "member__last_name",
@@ -412,6 +428,18 @@ class SearchEndpoint(BaseAPIView):
                     response_data["project"] = list(projects)
 
                 elif query_type == "issue":
+                    can_view_issue = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_ISSUE_VIEW.value in project_grant.keys
+                    )
+                    can_view_defect = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_DEFECT_VIEW.value in project_grant.keys
+                    )
+                    if not can_view_issue and not can_view_defect:
+                        response_data["issue"] = []
+                        continue
+
                     fields = ["name", "sequence_id", "project__identifier"]
                     q = Q()
 
@@ -420,18 +448,25 @@ class SearchEndpoint(BaseAPIView):
                             if field == "sequence_id":
                                 sequences = re.findall(r"\b\d+\b", query)
                                 for sequence_id in sequences:
-                                    q |= Q(**{"sequence_id": sequence_id})
+                                    seq_val = int(sequence_id)
+                                    if 1 <= seq_val <= 2147483647:
+                                        q |= Q(sequence_id=seq_val)
                             else:
                                 q |= Q(**{f"{field}__icontains": query})
 
-                    issues = (
-                        Issue.issue_objects.filter(
-                            q,
-                            visible_projects_q(self.request.user, slug, "project"),
-                            workspace__slug=slug,
-                            project_id=project_id,
-                        )
-                        .order_by("-created_at")
+                    issue_qs = Issue.issue_objects.filter(
+                        q,
+                        visible_projects_q(self.request.user, slug, "project"),
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    )
+                    if can_view_issue and not can_view_defect:
+                        issue_qs = issue_qs.exclude(type__category__name=DEFECT_CATEGORY_NAME)
+                    elif can_view_defect and not can_view_issue:
+                        issue_qs = issue_qs.filter(type__category__name=DEFECT_CATEGORY_NAME)
+
+                    response_data["issue"] = list(
+                        issue_qs.order_by("-created_at")
                         .distinct()
                         .values(
                             "name",
@@ -441,12 +476,121 @@ class SearchEndpoint(BaseAPIView):
                             "project_id",
                             "priority",
                             "state_id",
+                            "state__name",
+                            "state__color",
+                            "state__group",
                             "type_id",
+                            "type__name",
                         )[:count]
                     )
-                    response_data["issue"] = list(issues)
+
+                elif query_type == "requirement":
+                    can_view_req = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_REQUIREMENT_VIEW.value in project_grant.keys
+                    )
+                    if not can_view_req:
+                        response_data["requirement"] = []
+                        continue
+
+                    linked_req_ids = RequirementProject.objects.filter(
+                        workspace__slug=slug,
+                        project_id=project_id,
+                    ).values_list("requirement_id", flat=True)
+                    q = Q()
+                    if query:
+                        q |= Q(title__icontains=query) | Q(product__identifier__icontains=query) | Q(code__icontains=query)
+                        for seq in re.findall(r"\b\d+\b", query):
+                            seq_val = int(seq)
+                            if 1 <= seq_val <= 2147483647:
+                                q |= Q(sequence_id=seq_val) | Q(origin_sequence_id=seq_val)
+
+                    req_rows = list(
+                        Requirement.objects.filter(
+                            q,
+                            id__in=linked_req_ids,
+                        )
+                        .select_related("product", "assignee", "requirement_type")
+                        .order_by("-updated_at")[:count]
+                    )
+                    origin_ids = origin_identifier_map(req_rows)
+                    req_results = []
+                    for req in req_rows:
+                        conv = converted_display_id(req, origin_ids)
+                        if conv:
+                            display_id = conv
+                        elif req.product_id and req.product:
+                            display_id = f"{req.product.identifier}-{req.sequence_id}"
+                        else:
+                            display_id = req.code or str(req.sequence_id)
+                        req_results.append(
+                            {
+                                "id": req.id,
+                                "title": req.title or "",
+                                "display_id": display_id,
+                                "status": req.status,
+                                "priority": req.priority,
+                                "product_id": req.product_id,
+                                "project_id": project_id,
+                                "type_name": req.requirement_type.name if req.requirement_type else "研发需求",
+                                "assignee_name": (
+                                    req.assignee.display_name
+                                    or f"{req.assignee.first_name or ''} {req.assignee.last_name or ''}".strip()
+                                )
+                                if req.assignee
+                                else "",
+                            }
+                        )
+                    response_data["requirement"] = req_results
+
+                elif query_type == "customer_requirement":
+                    can_view_cr = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value in project_grant.keys
+                    )
+                    if not can_view_cr:
+                        response_data["customer_requirement"] = []
+                        continue
+
+                    q = Q()
+                    if query:
+                        q |= Q(title__icontains=query) | Q(code__icontains=query)
+
+                    cr_rows = list(
+                        CustomerRequirement.objects.filter(
+                            q,
+                            workspace__slug=slug,
+                            project_id=project_id,
+                        )
+                        .select_related("owner")
+                        .order_by("-updated_at")[:count]
+                    )
+                    response_data["customer_requirement"] = [
+                        {
+                            "id": cr.id,
+                            "code": cr.code or "",
+                            "title": cr.title or "",
+                            "status": cr.status,
+                            "project_id": cr.project_id,
+                            "owner_name": (
+                                cr.owner.display_name
+                                or f"{cr.owner.first_name or ''} {cr.owner.last_name or ''}".strip()
+                            )
+                            if cr.owner
+                            else "",
+                        }
+                        for cr in cr_rows
+                    ]
 
                 elif query_type == "cycle":
+                    can_view_cycle = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_CYCLE_VIEW.value in project_grant.keys
+                    )
+                    if not can_view_cycle:
+                        response_data["cycle"] = []
+                        continue
+
                     fields = ["name"]
                     q = Q()
 
@@ -460,25 +604,7 @@ class SearchEndpoint(BaseAPIView):
                             visible_projects_q(self.request.user, slug, "project"),
                             workspace__slug=slug,
                             project_id=project_id,
-                        )
-                        .annotate(
-                            status=Case(
-                                When(
-                                    Q(start_date__lte=timezone.now()) & Q(end_date__gte=timezone.now()),
-                                    then=Value("CURRENT"),
-                                ),
-                                When(
-                                    start_date__gt=timezone.now(),
-                                    then=Value("UPCOMING"),
-                                ),
-                                When(end_date__lt=timezone.now(), then=Value("COMPLETED")),
-                                When(
-                                    Q(start_date__isnull=True) & Q(end_date__isnull=True),
-                                    then=Value("DRAFT"),
-                                ),
-                                default=Value("DRAFT"),
-                                output_field=CharField(),
-                            )
+                            archived_at__isnull=True,
                         )
                         .order_by("-created_at")
                         .distinct()
@@ -489,9 +615,53 @@ class SearchEndpoint(BaseAPIView):
                             "project__identifier",
                             "status",
                             "workspace__slug",
+                            "owned_by__display_name",
                         )[:count]
                     )
                     response_data["cycle"] = list(cycles)
+
+                elif query_type == "release":
+                    can_view_release = project_grant.is_member and (
+                        project_grant.passthrough
+                        or PermissionKey.PROJECT_RELEASE_VIEW.value in project_grant.keys
+                    )
+                    if not can_view_release:
+                        response_data["release"] = []
+                        continue
+
+                    q = Q()
+                    if query:
+                        q |= Q(name__icontains=query)
+
+                    release_status_labels = dict(ReleaseStatus.choices)
+                    release_rows = list(
+                        Release.objects.filter(
+                            q,
+                            visible_projects_q(self.request.user, slug, "project"),
+                            workspace__slug=slug,
+                            project_id=project_id,
+                            archived_at__isnull=True,
+                        )
+                        .select_related("lead")
+                        .order_by("-created_at")[:count]
+                    )
+                    response_data["release"] = [
+                        {
+                            "id": rel.id,
+                            "name": rel.name or "",
+                            "project_id": rel.project_id,
+                            "product_id": rel.product_id,
+                            "status": rel.status,
+                            "status_label": release_status_labels.get(rel.status, rel.status or ""),
+                            "lead_name": (
+                                rel.lead.display_name
+                                or f"{rel.lead.first_name or ''} {rel.lead.last_name or ''}".strip()
+                            )
+                            if rel.lead
+                            else "",
+                        }
+                        for rel in release_rows
+                    ]
 
                 elif query_type == "module":
                     fields = ["name"]
@@ -522,14 +692,9 @@ class SearchEndpoint(BaseAPIView):
                     response_data["module"] = list(modules)
 
                 elif query_type == "page":
-                    from plane.app.permissions.base import resolve_project_grant
-                    from plane.app.permissions.keys import PermissionKey
-                    from plane.utils.page_tree import is_project_id_page_enabled
-
-                    grant = resolve_project_grant(self.request.user, slug, str(project_id))
                     if (
                         not is_project_id_page_enabled(slug, project_id)
-                        or not (grant.passthrough or PermissionKey.PROJECT_PAGE_VIEW.value in grant.keys)
+                        or not (project_grant.passthrough or PermissionKey.PROJECT_PAGE_VIEW.value in project_grant.keys)
                     ):
                         response_data["page"] = []
                         continue
@@ -674,25 +839,7 @@ class SearchEndpoint(BaseAPIView):
                             q,
                             visible_projects_q(self.request.user, slug, "project"),
                             workspace__slug=slug,
-                        )
-                        .annotate(
-                            status=Case(
-                                When(
-                                    Q(start_date__lte=timezone.now()) & Q(end_date__gte=timezone.now()),
-                                    then=Value("CURRENT"),
-                                ),
-                                When(
-                                    start_date__gt=timezone.now(),
-                                    then=Value("UPCOMING"),
-                                ),
-                                When(end_date__lt=timezone.now(), then=Value("COMPLETED")),
-                                When(
-                                    Q(start_date__isnull=True) & Q(end_date__isnull=True),
-                                    then=Value("DRAFT"),
-                                ),
-                                default=Value("DRAFT"),
-                                output_field=CharField(),
-                            )
+                            archived_at__isnull=True,
                         )
                         .order_by("-created_at")
                         .distinct()
@@ -706,6 +853,73 @@ class SearchEndpoint(BaseAPIView):
                         )[:count]
                     )
                     response_data["cycle"] = list(cycles)
+
+                elif query_type == "release":
+                    from plane.app.permissions.base import bulk_project_permission_keys
+                    from plane.app.permissions.keys import PermissionKey
+
+                    workspace = Workspace.objects.filter(slug=slug).first()
+                    if not workspace:
+                        response_data["release"] = []
+                        continue
+
+                    candidate_project_ids = [
+                        str(pid)
+                        for pid in Project.objects.filter(
+                            visible_projects_q(self.request.user, slug, None),
+                            workspace=workspace,
+                            archived_at__isnull=True,
+                        ).values_list("id", flat=True)
+                    ]
+                    if not candidate_project_ids:
+                        response_data["release"] = []
+                        continue
+
+                    perm_map = bulk_project_permission_keys(
+                        self.request.user,
+                        workspace,
+                        candidate_project_ids,
+                        [PermissionKey.PROJECT_RELEASE_VIEW.value],
+                    )
+                    allowed_project_ids = [
+                        pid for pid, keys in perm_map.items() if PermissionKey.PROJECT_RELEASE_VIEW.value in keys
+                    ]
+                    if not allowed_project_ids:
+                        response_data["release"] = []
+                        continue
+
+                    q = Q()
+                    if query:
+                        q |= Q(name__icontains=query)
+
+                    release_status_labels = dict(ReleaseStatus.choices)
+                    release_rows = list(
+                        Release.objects.filter(
+                            q,
+                            workspace=workspace,
+                            project_id__in=allowed_project_ids,
+                            archived_at__isnull=True,
+                        )
+                        .select_related("lead")
+                        .order_by("-created_at")[:count]
+                    )
+                    response_data["release"] = [
+                        {
+                            "id": rel.id,
+                            "name": rel.name or "",
+                            "project_id": rel.project_id,
+                            "product_id": rel.product_id,
+                            "status": rel.status,
+                            "status_label": release_status_labels.get(rel.status, rel.status or ""),
+                            "lead_name": (
+                                rel.lead.display_name
+                                or f"{rel.lead.first_name or ''} {rel.lead.last_name or ''}".strip()
+                            )
+                            if rel.lead
+                            else "",
+                        }
+                        for rel in release_rows
+                    ]
 
                 elif query_type == "module":
                     fields = ["name"]

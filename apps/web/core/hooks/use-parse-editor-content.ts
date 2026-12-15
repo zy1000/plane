@@ -44,27 +44,27 @@ export const useParseEditorContent = (args: TArgs) => {
       // replace all mention-component elements
       const mentionComponents = doc.querySelectorAll("mention-component");
       mentionComponents.forEach((component) => {
-        // create a span element to replace the mention-component
         const span = doc.createElement("span");
         span.setAttribute("data-node-type", "mention-block");
-        // get the user id from the component
         const id = component.getAttribute("entity_identifier") || "";
         const entityType = (component.getAttribute("entity_name") || "user_mention") as TSearchEntities;
-        let textContent = "user";
+        const snapshotCode = component.getAttribute("entity_code") || "";
+        const snapshotTitle = component.getAttribute("entity_title") || "";
         if (entityType === "user_mention") {
           const userDetails = getUserDetails(id);
-          textContent = userDetails?.display_name ?? "";
+          const displayName = userDetails?.display_name || snapshotTitle || "成员";
+          span.textContent = `@${displayName}`;
         } else {
           const mentionDetails = parseAdditionalEditorContent({
             id,
             entityType,
           });
-          if (mentionDetails) {
-            textContent = mentionDetails.textContent;
-          }
+          const label =
+            mentionDetails?.textContent ||
+            [snapshotCode, snapshotTitle].filter(Boolean).join(" ").trim() ||
+            id;
+          span.textContent = label;
         }
-        span.textContent = `@${textContent}`;
-        // replace the mention-component with the span element
         component.replaceWith(span);
       });
       // handle code inside pre elements（保留代码缩进与制表符，避免 HTML 折叠连续空格）
@@ -212,9 +212,25 @@ export const useParseEditorContent = (args: TArgs) => {
         // replace the input element with the div element
         component.replaceWith(div);
       });
-      // remove all issue-embed-component elements
+      // replace issue-embed-component elements with readable summary blocks for PDF export
+      const embedTypeLabels: Record<string, string> = {
+        issue: "工作项",
+        requirement: "研发需求",
+        customer_requirement: "客户需求",
+        cycle: "迭代",
+        release: "发布",
+      };
       const issueEmbedComponents = doc.querySelectorAll("issue-embed-component");
-      issueEmbedComponents.forEach((component) => component.remove());
+      issueEmbedComponents.forEach((component) => {
+        const entityType = component.getAttribute("entity_name") || "issue";
+        const code = component.getAttribute("entity_code") || "";
+        const title = component.getAttribute("entity_title") || component.getAttribute("entity_identifier") || "";
+        const typeLabel = embedTypeLabels[entityType] || "关联项";
+        const div = doc.createElement("div");
+        div.setAttribute("data-node-type", "entity-embed-block");
+        div.textContent = `[${typeLabel}] ${[code, title].filter(Boolean).join(" ").trim()}`;
+        component.replaceWith(div);
+      });
       // serialize the document back into a string
       let serializedDoc = doc.body.innerHTML;
       // remove null colors from table elements
@@ -233,29 +249,31 @@ export const useParseEditorContent = (args: TArgs) => {
     (props: { markdownContent: string; noAssets?: boolean }): string => {
       const { markdownContent, noAssets = false } = props;
       let parsedMarkdownContent = markdownContent;
-      // replace the matched mention components with [display_name](redirect_url)
-      const mentionRegex =
-        /<mention-component[^>]*entity_identifier="([^"]+)"[^>]*entity_name="([^"]+)"[^>]*><\/mention-component>/g;
+      // replace any unparsed mention-component tags (attribute order independent)
+      const mentionTagRegex = /<mention-component([^>]*)><\/mention-component>/g;
       const originUrl = typeof window !== "undefined" && (window.location.origin ?? "");
-      parsedMarkdownContent = parsedMarkdownContent.replace(mentionRegex, (_match, id, entity_type) => {
-        const entityType = entity_type as TSearchEntities;
+      const readAttr = (attrs: string, name: string): string => {
+        const match = attrs.match(new RegExp(`${name}="([^"]*)"`));
+        return match ? match[1] : "";
+      };
+      parsedMarkdownContent = parsedMarkdownContent.replace(mentionTagRegex, (_match, rawAttrs) => {
+        const id = readAttr(rawAttrs, "entity_identifier");
+        const entityType = (readAttr(rawAttrs, "entity_name") || "user_mention") as TSearchEntities;
+        const snapshotCode = readAttr(rawAttrs, "entity_code");
+        const snapshotTitle = readAttr(rawAttrs, "entity_title");
         if (!id || !entityType) return "";
         if (entityType === "user_mention") {
           const userDetails = getUserDetails(id);
-          if (!userDetails) return "";
-          return `[${userDetails.display_name}](${originUrl}/${workspaceSlug}/profile/${id})`;
-        } else {
-          const mentionDetails = parseAdditionalEditorContent({
-            id,
-            entityType,
-          });
-          if (!mentionDetails) {
-            return "";
-          } else {
-            const { redirectionPath, textContent } = mentionDetails;
-            return `[${textContent}](${originUrl}/${redirectionPath})`;
-          }
+          const displayName = userDetails?.display_name || snapshotTitle;
+          if (!displayName) return "";
+          return `[@${displayName}](${originUrl}/${workspaceSlug}/profile/${id})`;
         }
+        const mentionDetails = parseAdditionalEditorContent({ id, entityType });
+        if (mentionDetails) {
+          return `[${mentionDetails.textContent}](${originUrl}/${mentionDetails.redirectionPath})`;
+        }
+        const label = [snapshotCode, snapshotTitle].filter(Boolean).join(" ").trim();
+        return label ? `\`${label}\`` : "";
       });
       const resolveMarkdownAssetUrl = (rawSrc: string): string => {
         if (!rawSrc) return "";
@@ -296,9 +314,23 @@ export const useParseEditorContent = (args: TArgs) => {
           .replace(imageComponentRegex, (_match, src) => `![图片](${resolveMarkdownAssetUrl(src)})`)
           .replace(markdownImageRegex, (_match, alt, src) => `![${alt || "图片"}](${resolveMarkdownAssetUrl(src)})`);
       }
-      // remove all issue-embed components (non-greedy)
-      const issueEmbedRegex = /<issue-embed-component[^>]*>[\s\S]*?<\/issue-embed-component>/g;
-      parsedMarkdownContent = parsedMarkdownContent.replace(issueEmbedRegex, "");
+      // replace any unparsed issue-embed-component tags with readable quote blocks
+      const embedTypeLabels: Record<string, string> = {
+        issue: "工作项",
+        requirement: "研发需求",
+        customer_requirement: "客户需求",
+        cycle: "迭代",
+        release: "发布",
+      };
+      const issueEmbedRegex = /<issue-embed-component([^>]*)>[\s\S]*?<\/issue-embed-component>/g;
+      parsedMarkdownContent = parsedMarkdownContent.replace(issueEmbedRegex, (_match, rawAttrs) => {
+        const entityType = readAttr(rawAttrs, "entity_name") || "issue";
+        const code = readAttr(rawAttrs, "entity_code");
+        const title = readAttr(rawAttrs, "entity_title") || readAttr(rawAttrs, "entity_identifier");
+        const typeLabel = embedTypeLabels[entityType] || "关联项";
+        const label = [code, title].filter(Boolean).join(" ").trim();
+        return label ? `\n> [${typeLabel}] ${label}\n` : "";
+      });
       return parsedMarkdownContent;
     },
     [getUserDetails, parseAdditionalEditorContent, projectId, workspaceSlug]
@@ -352,14 +384,16 @@ export const useParseEditorContent = (args: TArgs) => {
           }
         }
       });
-      // process user mentions
+      // process user & entity mentions
       const userMentions: TCustomComponentsMetaData["user_mentions"] = [];
+      const entityMentions: NonNullable<TCustomComponentsMetaData["entity_mentions"]> = [];
       const mentionComponents = doc.querySelectorAll("mention-component");
       mentionComponents.forEach((element) => {
         const id = element.getAttribute("entity_identifier");
-        if (id) {
+        const entityName = element.getAttribute("entity_name") || "user_mention";
+        if (!id) return;
+        if (entityName === "user_mention") {
           const userDetails = getUserDetails(id);
-          const originUrl = typeof window !== "undefined" && (window.location.origin ?? "");
           const path = `${workspaceSlug}/profile/${id}`;
           const url = `${originUrl}/${path}`;
           if (userDetails) {
@@ -369,12 +403,63 @@ export const useParseEditorContent = (args: TArgs) => {
               url,
             });
           }
+        } else {
+          const code = element.getAttribute("entity_code") || "";
+          const title = element.getAttribute("entity_title") || "";
+          let url = "";
+          if (entityName === "issue" && projectId) {
+            url = `${originUrl}/${workspaceSlug}/projects/${projectId}/issues/${id}`;
+          } else if (entityName === "customer_requirement" && projectId) {
+            url = `${originUrl}/${workspaceSlug}/projects/${projectId}/requirements/customer/${id}`;
+          } else if (entityName === "cycle" && projectId) {
+            url = `${originUrl}/${workspaceSlug}/projects/${projectId}/cycles/${id}`;
+          } else if (entityName === "release" && projectId) {
+            url = `${originUrl}/${workspaceSlug}/projects/${projectId}/releases/${id}/overview`;
+          } else if (entityName === "requirement" && projectId) {
+            url = `${originUrl}/${workspaceSlug}/projects/${projectId}/requirements?peek=${id}`;
+          }
+          entityMentions.push({
+            id,
+            entity_type: entityName,
+            code,
+            title,
+            url,
+          });
         }
+      });
+
+      const embedComponents = doc.querySelectorAll("issue-embed-component");
+      embedComponents.forEach((element) => {
+        const id = element.getAttribute("entity_identifier");
+        const entityName = element.getAttribute("entity_name") || "issue";
+        if (!id) return;
+        const code = element.getAttribute("entity_code") || "";
+        const title = element.getAttribute("entity_title") || "";
+        let url = "";
+        if (entityName === "issue" && projectId) {
+          url = `${originUrl}/${workspaceSlug}/projects/${projectId}/issues/${id}`;
+        } else if (entityName === "customer_requirement" && projectId) {
+          url = `${originUrl}/${workspaceSlug}/projects/${projectId}/requirements/customer/${id}`;
+        } else if (entityName === "cycle" && projectId) {
+          url = `${originUrl}/${workspaceSlug}/projects/${projectId}/cycles/${id}`;
+        } else if (entityName === "release" && projectId) {
+          url = `${originUrl}/${workspaceSlug}/projects/${projectId}/releases/${id}/overview`;
+        } else if (entityName === "requirement" && projectId) {
+          url = `${originUrl}/${workspaceSlug}/projects/${projectId}/requirements?peek=${id}`;
+        }
+        entityMentions.push({
+          id,
+          entity_type: entityName,
+          code,
+          title,
+          url,
+        });
       });
 
       return {
         file_assets: filesMetaData,
         user_mentions: userMentions,
+        entity_mentions: entityMentions,
       };
     },
     [getUserDetails, projectId, workspaceSlug]

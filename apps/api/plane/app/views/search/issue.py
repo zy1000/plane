@@ -20,6 +20,7 @@ from plane.db.models import (
     Issue,
     IssueRelation,
     IssueType,
+    PageEntityRelation,
     RequirementIssue,
     IssueAssignee,
     ReleaseIssue,
@@ -171,6 +172,17 @@ class IssueSearchEndpoint(BaseAPIView):
             .values_list("issue_id", flat=True)
         )
 
+    def exclude_issues_linked_to_page(self, issues: QuerySet, page_id: str) -> QuerySet:
+        """排除已关联到该文档的工作项。"""
+        return issues.exclude(
+            id__in=PageEntityRelation.objects.filter(
+                page_id=page_id,
+                entity_type=PageEntityRelation.EntityType.ISSUE,
+            )
+            .order_by()
+            .values_list("entity_id", flat=True)
+        )
+
     def exclude_issues_in_module(self, issues: QuerySet, module: str) -> QuerySet:
         """
         Exclude issues in a module
@@ -261,6 +273,7 @@ class IssueSearchEndpoint(BaseAPIView):
         release = request.query_params.get("release", "false")
         exclude_requirement_id = request.query_params.get("exclude_requirement_id")
         exclude_customer_requirement_id = request.query_params.get("exclude_customer_requirement_id")
+        exclude_page_id = request.query_params.get("exclude_page_id")
         module = request.query_params.get("module", False)
         sub_issue = request.query_params.get("sub_issue", "false")
         target_date = request.query_params.get("target_date", True)
@@ -356,6 +369,9 @@ class IssueSearchEndpoint(BaseAPIView):
 
         if exclude_customer_requirement_id:
             issues = self.exclude_issues_linked_to_customer_requirement(issues, exclude_customer_requirement_id)
+
+        if exclude_page_id:
+            issues = self.exclude_issues_linked_to_page(issues, exclude_page_id)
 
         if module:
             issues = self.exclude_issues_in_module(issues, module)

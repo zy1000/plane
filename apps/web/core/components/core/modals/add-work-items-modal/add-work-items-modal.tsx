@@ -35,6 +35,7 @@ type Props = {
   /** 关联类弹窗的标题与对象名（编号 + 标题）；迭代等四种不用传 */
   title?: string;
   targetLabel?: string;
+  submitLabel?: (count: number) => string;
   isOpen: boolean;
   handleClose: () => void;
   handleOnSubmit: (data: ISearchIssueResponse[]) => Promise<void>;
@@ -42,8 +43,9 @@ type Props = {
 
 type TTab = "available" | "selected";
 
-/** 关联类（研发需求 / 客户需求的「关联工作项」）：新建时可以没有目标对象 */
-const isLinkPickerKind = (kind: TWorkItemPickerKind) => kind === "requirement" || kind === "customer_requirement";
+/** 关联类（研发需求 / 客户需求 / 文档的「关联工作项」）：新建或插卡片时可以没有目标对象 */
+const isLinkPickerKind = (kind: TWorkItemPickerKind) =>
+  kind === "requirement" || kind === "customer_requirement" || kind === "page";
 
 const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
   props: Omit<Props, "isOpen" | "workspaceSlug" | "projectId" | "targetId"> & {
@@ -53,8 +55,18 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
     searchInputRef: React.MutableRefObject<HTMLInputElement | null>;
   }
 ) {
-  const { workspaceSlug, projectId, kind, targetId, title, targetLabel, handleClose, handleOnSubmit, searchInputRef } =
-    props;
+  const {
+    workspaceSlug,
+    projectId,
+    kind,
+    targetId,
+    title,
+    targetLabel,
+    submitLabel,
+    handleClose,
+    handleOnSubmit,
+    searchInputRef,
+  } = props;
   const { t } = useTranslation();
   const { getProjectIdentifierById } = useProject();
   const picker = useWorkItemPicker({ workspaceSlug, projectId, kind, targetId });
@@ -256,7 +268,9 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
         selectedCount={picker.selectedCount}
         isSubmitting={isSubmitting}
         isBusy={picker.isSelectingAll}
-        submitLabel={isLinkKind ? (count) => (count > 0 ? `关联 ${count} 项` : "关联") : undefined}
+        submitLabel={
+          submitLabel ?? (isLinkKind ? (count) => (count > 0 ? `关联 ${count} 项` : "关联") : undefined)
+        }
         onCancel={handleClose}
         onSubmit={() => void onSubmit()}
       />

@@ -72,6 +72,12 @@ export const ADDITIONAL_NOTIFICATION_CONTENT_MAP: TNotificationContentMap = {
     value: newValue || null,
     showConnector: true,
   }),
+  // 项目文档正文 @成员 提及
+  page_mention: ({ newValue }) => ({
+    action: "在文档中提及了你",
+    value: newValue || null,
+    showConnector: false,
+  }),
 };
 
 // Fallback action renderer for fields not in the map

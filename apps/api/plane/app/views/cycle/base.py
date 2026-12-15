@@ -788,6 +788,9 @@ class CycleViewSet(BaseViewSet):
         # 同步软删需求关联行（不等异步级联，需求侧的迭代关联计数读的就是这张表）。
         # 删除迭代不改需求状态
         RequirementCycle.objects.filter(cycle_id=pk).delete()
+        from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+        soft_delete_page_entity_relations_for_entities("cycle", [pk], project_id=project_id)
         # TODO: Soft delete the cycle break the onetoone relationship with cycle issue
         cycle.delete()
 

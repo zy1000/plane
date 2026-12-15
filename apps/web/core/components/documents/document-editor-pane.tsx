@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CheckSquare,
   ChevronsRight,
   ChevronUp,
   FileText,
   History,
   Info,
+  Link2,
   MoreHorizontal,
   Paperclip,
+  RefreshCw,
+  Rocket,
   Star,
+  UserRound,
 } from "lucide-react";
 import { LIVE_BASE_PATH, LIVE_BASE_URL } from "@plane/constants";
 import type {
@@ -19,6 +24,10 @@ import type {
   TCollaboratorUser,
   TDisplayConfig,
   TDocumentInfo,
+  TEntityEmbedHandler,
+  TEntityEmbedInsertPayload,
+  TEntityEmbedPickerKind,
+  TMentionSection,
   TRealtimeConfig,
   TServerHandler,
 } from "@plane/editor";
@@ -30,9 +39,19 @@ import {
 } from "@plane/editor";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { EFileAssetType, EPageAccess } from "@plane/types";
-import type { TPage, TPageAttachment, TPageVersion, TSearchEntityRequestPayload } from "@plane/types";
+import type {
+  ICycle,
+  IRelease,
+  ISearchIssueResponse,
+  TPage,
+  TPageAttachment,
+  TPageVersion,
+  TSearchEntities,
+  TSearchEntityRequestPayload,
+} from "@plane/types";
 import { AlertModalCore } from "@plane/ui";
 import { cn, copyTextToClipboard } from "@plane/utils";
+import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { EditorMentionsRoot } from "@/components/editor/embeds/mentions";
 import { ContentLimitBanner } from "@/components/pages/editor/content-limit-banner";
 import { ExportPageModal } from "@/components/pages/modals/export-page-modal";
@@ -46,7 +65,18 @@ import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 import { EPageStoreType } from "@/plane-web/hooks/store";
 import { useEditorFlagging } from "@/plane-web/hooks/use-editor-flagging";
 import { ProjectPageService } from "@/services/page";
+import type {
+  TPageRelationEntityType,
+  TPageRelationsResponse,
+} from "@/services/page/page-relation.service";
 import { WorkspaceService } from "@/services/workspace.service";
+import { useDocumentEntityMeta } from "./document-entity-meta-context";
+import type { TLiveInlineEntityRef } from "./document-live-relations.helper";
+import {
+  buildLiveInlineSignature,
+  extractInlineEntitiesFromJSON,
+  mergeServerAndLiveInlineRelations,
+} from "./document-live-relations.helper";
 import {
   CollaboratorsPopover,
   DocumentInfoPopover,
@@ -56,6 +86,11 @@ import {
 import { DocumentOutlineRail } from "./document-outline-rail";
 import type { TDocumentSidePanel } from "./document-right-drawer";
 import { DocumentRightDrawer } from "./document-right-drawer";
+import { EditorEntityEmbedCard } from "./editor-entity-embed-card";
+import { DocumentCyclePickerModal } from "./modals/document-cycle-picker-modal";
+import { DocumentReleasePickerModal } from "./modals/document-release-picker-modal";
+import type { TDocumentPickedRequirement } from "./modals/document-requirement-picker-modal";
+import { DocumentRequirementPickerModal } from "./modals/document-requirement-picker-modal";
 import {
   formatDocDateTimeCompact,
   formatDocDateTimeFull,
@@ -125,6 +160,11 @@ type Props = {
   ) => Promise<TPageVersion | null>;
   onRestoreVersionById: (versionId: string) => Promise<string | null>;
   onCopyVersionAsDocument: (versionId: string, name: string) => Promise<TPage | null>;
+  relations: TPageRelationsResponse;
+  isRelationsLoading: boolean;
+  onRefreshRelations: () => Promise<void>;
+  onAddManualRelations: (entityType: TPageRelationEntityType, entityIds: string[]) => Promise<void>;
+  onRemoveManualRelation: (entityType: TPageRelationEntityType, entityId: string) => Promise<void>;
 };
 
 export function DocumentEditorPane(props: Props) {
@@ -172,7 +212,19 @@ export function DocumentEditorPane(props: Props) {
     onUpdateVersionMeta,
     onRestoreVersionById,
     onCopyVersionAsDocument,
+    relations,
+    isRelationsLoading,
+    onRefreshRelations,
+    onAddManualRelations,
+    onRemoveManualRelation,
   } = props;
+
+  const entityMetaCtx = useDocumentEntityMeta();
+  const [entityPickerState, setEntityPickerState] = useState<{
+    mode: "link" | "embed";
+    kind: TEntityEmbedPickerKind;
+    onInsert?: (items: TEntityEmbedInsertPayload[]) => void;
+  } | null>(null);
 
   const pageId = page.id ?? "";
   const editorRef = useRef<EditorRefApi | null>(null);
@@ -193,6 +245,13 @@ export function DocumentEditorPane(props: Props) {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const scrollSpyRafRef = useRef<number | null>(null);
+  // 实时跟踪正文中的内联研发对象引用，保证增删 @引用 / 卡片时右侧栏与角标 0 延迟更新
+  const [liveInlineMap, setLiveInlineMap] = useState<Map<string, TLiveInlineEntityRef> | null>(null);
+  const liveInlineSigRef = useRef<string | null>(null);
+  const collabStateRef = useRef<CollaborationState | null>(null);
+  collabStateRef.current = collabState;
+  const onRefreshRelationsRef = useRef(onRefreshRelations);
+  onRefreshRelationsRef.current = onRefreshRelations;
 
   // 飞书按需交互态：右侧面板默认收起、左置目录默认微缩悬停可固定、顶栏与信息浮层独立受控
   const [activeSidePanel, setActiveSidePanel] = useState<TDocumentSidePanel>(null);
@@ -277,6 +336,8 @@ export function DocumentEditorPane(props: Props) {
     setActiveOutlineKey(null);
     setSaveState("idle");
     setLastSavedAt(null);
+    setLiveInlineMap(null);
+    liveInlineSigRef.current = null;
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -296,12 +357,31 @@ export function DocumentEditorPane(props: Props) {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
     }
+    // Hocuspocus 服务端防抖为 3000ms；正常情况下由 document_stored 广播精准触发刷新，此处 4200ms 作兜底
     saveTimerRef.current = window.setTimeout(() => {
       setSaveState("saved");
       setLastSavedAt(new Date().toISOString());
       saveTimerRef.current = null;
-    }, 2600);
+      void onRefreshRelationsRef.current();
+    }, 4200);
   }, []);
+
+  const syncLiveInlineFromJson = useCallback((json: unknown) => {
+    if (!collabStateRef.current?.isServerSynced && !collabStateRef.current?.isServerDisconnected) return;
+    const nextMap = extractInlineEntitiesFromJSON(json);
+    const nextSig = buildLiveInlineSignature(nextMap);
+    if (nextSig === liveInlineSigRef.current) return;
+    liveInlineSigRef.current = nextSig;
+    setLiveInlineMap(nextMap);
+  }, []);
+
+  const effectiveRelations = useMemo(
+    () =>
+      previewVersion
+        ? relations
+        : mergeServerAndLiveInlineRelations(relations, liveInlineMap, entityMetaCtx?.getEntityMeta, projectId),
+    [entityMetaCtx?.getEntityMeta, liveInlineMap, previewVersion, projectId, relations]
+  );
 
   // 弹窗重命名（侧栏或顶栏「重命名」）后同步写入协同标题编辑器，防止 Y.Doc 回写旧标题
   useEffect(() => {
@@ -393,6 +473,16 @@ export function DocumentEditorPane(props: Props) {
     const handleStateless = (event: { payload: string }) => {
       try {
         const parsed = JSON.parse(event.payload);
+        if (parsed?.action === "document_stored") {
+          if (saveTimerRef.current) {
+            window.clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+          }
+          setSaveState("saved");
+          setLastSavedAt(typeof parsed?.timestamp === "string" ? parsed.timestamp : new Date().toISOString());
+          void onRefreshRelationsRef.current();
+          return;
+        }
         const isErrorEvent = parsed?.action === "error" || parsed?.type === "error";
         const errorCode = parsed?.data?.error_code ?? parsed?.data?.errorCode;
         const errorMessage = parsed?.data?.error_message ?? parsed?.data?.message;
@@ -514,6 +604,8 @@ export function DocumentEditorPane(props: Props) {
 
   const isEditableRef = useRef(isEditable);
   isEditableRef.current = isEditable;
+  const viewPermissionsRef = useRef(relations.view_permissions);
+  viewPermissionsRef.current = relations.view_permissions;
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   const uploadAttachmentRef = useRef(handleCollaborativeUploadAttachment);
@@ -640,6 +732,9 @@ export function DocumentEditorPane(props: Props) {
         editorRef.current.clearEditor(true);
         editorRef.current.setEditorValue(restoredHtml, true);
       }
+      setLiveInlineMap(null);
+      liveInlineSigRef.current = null;
+      void onRefreshRelations();
     }
   };
 
@@ -784,9 +879,24 @@ export function DocumentEditorPane(props: Props) {
             <span>{formatDocDateTimeFull(effectiveUpdatedAt)} 修改</span>
           </>
         )}
+        {effectiveRelations.total_count > 0 && (
+          <>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (previewVersion) onSelectVersion(null);
+                setActiveSidePanel("relations");
+              }}
+              className="inline-flex h-[22px] items-center gap-1 rounded-full bg-[#3370FF]/10 px-2 text-[12px] font-medium text-[#245BDB] transition-colors hover:bg-[#3370FF]/16 dark:bg-[#5B8CFF]/16 dark:text-[#8FB0FF]"
+            >
+              关联 {effectiveRelations.total_count} 个研发项
+            </button>
+          </>
+        )}
       </div>
     ),
-    [authorAvatarColor, authorName, effectiveUpdatedAt]
+    [authorAvatarColor, authorName, effectiveRelations.total_count, effectiveUpdatedAt, onSelectVersion, previewVersion]
   );
 
   const openInfoPopover = useCallback(() => {
@@ -823,6 +933,457 @@ export function DocumentEditorPane(props: Props) {
       setActiveSidePanel("attachments");
     }
   };
+
+  const handleToggleRelationsPanel = () => {
+    if (activeSidePanel === "relations") {
+      setActiveSidePanel(null);
+    } else {
+      if (previewVersion) onSelectVersion(null);
+      setActiveSidePanel("relations");
+    }
+  };
+
+  const entityEmbedHandler = useMemo<TEntityEmbedHandler>(
+    () => ({
+      renderComponent: (embedProps) => <EditorEntityEmbedCard {...embedProps} />,
+      // 始终传入稳定回调，内部读取 ref 避免首帧权限未就绪时协同编辑器保活导致斜杠命令永久缺失
+      onOpenPicker: (kind, onInsert) => {
+        if (!isEditableRef.current) return;
+        const perms = viewPermissionsRef.current;
+        const allowed =
+          kind === "requirement"
+            ? Boolean(perms.requirement || perms.customer_requirement)
+            : Boolean(perms[kind]);
+        if (!allowed) {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: "您没有查看该类研发项的权限",
+          });
+          return;
+        }
+        setEntityPickerState({ mode: "embed", kind, onInsert });
+      },
+    }),
+    []
+  );
+
+  const readOnlyEntityEmbedHandler = useMemo<TEntityEmbedHandler>(
+    () => ({
+      renderComponent: (embedProps) => <EditorEntityEmbedCard {...embedProps} editable={false} />,
+    }),
+    []
+  );
+
+  const resolveMentionDisplayDetails = useCallback(
+    (entityId: string, entityName?: TSearchEntities) => {
+      if (!entityName || entityName === "user_mention") {
+        return { display_name: getUserDetails(entityId)?.display_name ?? "" };
+      }
+      if (
+        entityName === "issue" ||
+        entityName === "requirement" ||
+        entityName === "customer_requirement" ||
+        entityName === "cycle" ||
+        entityName === "release"
+      ) {
+        const meta = entityMetaCtx?.getEntityMeta(entityName, entityId);
+        if (meta) {
+          return { display_name: [meta.code, meta.title].filter(Boolean).join(" ").trim() };
+        }
+      }
+      return undefined;
+    },
+    [entityMetaCtx, getUserDetails]
+  );
+
+  const mentionSearchCallback = useCallback(
+    async (q: string): Promise<TMentionSection[]> => {
+      const res = await fetchEntityCallback({
+        count: 8,
+        query: q,
+        query_type: ["user_mention", "issue", "requirement", "customer_requirement", "cycle", "release"],
+      });
+
+      const perms = relations.view_permissions;
+      const sections: TMentionSection[] = [];
+
+      const users = (res?.user_mention ?? []).filter((u) => Boolean(u.member__id));
+      sections.push({
+        key: "user_mention",
+        title: "项目成员",
+        shortTitle: "成员",
+        emptyText: "暂无匹配成员",
+        items: users.map((u) => ({
+          id: u.member__id,
+          entity_identifier: u.member__id,
+          entity_name: "user_mention" as const,
+          entity_title: u.member__display_name || "项目成员",
+          title: u.member__display_name || "项目成员",
+          icon: <UserRound className="size-3.5 text-tertiary" />,
+        })),
+      });
+
+      const issues = res?.issue ?? [];
+      if (perms.issue || issues.length > 0) {
+        sections.push({
+          key: "issue",
+          title: "工作项",
+          shortTitle: "工作项",
+          emptyText: "当前项目暂无匹配工作项",
+          items: issues.map((issue) => {
+            const code = `${issue.project__identifier}-${issue.sequence_id}`;
+            entityMetaCtx?.registerOptimisticMeta({
+              entity_type: "issue",
+              entity_id: issue.id,
+              code,
+              title: issue.name,
+              status_label: issue.state__name || "",
+              status_color: issue.state__color || "#64748b",
+              status_group: issue.state__group || "",
+              type_name: issue.type__name || "工作项",
+              assignee_name: "",
+              assignee_ids: [],
+              project_id: issue.project_id,
+              product_id: null,
+              is_archived: false,
+            });
+            return {
+              id: issue.id,
+              entity_identifier: issue.id,
+              entity_name: "issue" as const,
+              entity_code: code,
+              entity_title: issue.name,
+              subTitle: code,
+              title: issue.name,
+              icon: <CheckSquare className="size-3.5 text-[#3370FF]" />,
+            };
+          }),
+        });
+      }
+
+      const reqs = res?.requirement ?? [];
+      if (perms.requirement || reqs.length > 0) {
+        sections.push({
+          key: "requirement",
+          title: "研发需求",
+          shortTitle: "研发需求",
+          emptyText: "当前项目暂无关联研发需求",
+          items: reqs.map((req) => {
+            entityMetaCtx?.registerOptimisticMeta({
+              entity_type: "requirement",
+              entity_id: req.id,
+              code: req.display_id,
+              title: req.title,
+              status_label: "",
+              status_color: "",
+              status_group: req.status || "",
+              type_name: req.type_name || "研发需求",
+              assignee_name: req.assignee_name || "",
+              assignee_ids: [],
+              project_id: req.project_id || projectId,
+              product_id: req.product_id,
+              is_archived: false,
+            });
+            return {
+              id: req.id,
+              entity_identifier: req.id,
+              entity_name: "requirement" as const,
+              entity_code: req.display_id,
+              entity_title: req.title,
+              subTitle: req.display_id,
+              title: req.title,
+              icon: <FileText className="size-3.5 text-[#722ED1]" />,
+            };
+          }),
+        });
+      }
+
+      const crs = res?.customer_requirement ?? [];
+      if (perms.customer_requirement || crs.length > 0) {
+        sections.push({
+          key: "customer_requirement",
+          title: "客户需求",
+          shortTitle: "客户需求",
+          emptyText: "当前项目暂无客户需求",
+          items: crs.map((cr) => {
+            entityMetaCtx?.registerOptimisticMeta({
+              entity_type: "customer_requirement",
+              entity_id: cr.id,
+              code: cr.code,
+              title: cr.title,
+              status_label: "",
+              status_color: "",
+              status_group: cr.status || "",
+              type_name: "客户需求",
+              assignee_name: cr.owner_name || "",
+              assignee_ids: [],
+              project_id: cr.project_id || projectId,
+              product_id: null,
+              is_archived: false,
+            });
+            return {
+              id: cr.id,
+              entity_identifier: cr.id,
+              entity_name: "customer_requirement" as const,
+              entity_code: cr.code,
+              entity_title: cr.title,
+              subTitle: cr.code,
+              title: cr.title,
+              icon: <FileText className="size-3.5 text-[#FF7D00]" />,
+            };
+          }),
+        });
+      }
+
+      const cycles = res?.cycle ?? [];
+      if (perms.cycle || cycles.length > 0) {
+        sections.push({
+          key: "cycle",
+          title: "迭代",
+          shortTitle: "迭代",
+          emptyText: "当前项目暂无进行中/未归档迭代",
+          items: cycles.map((cycle) => {
+            entityMetaCtx?.registerOptimisticMeta({
+              entity_type: "cycle",
+              entity_id: cycle.id,
+              code: "",
+              title: cycle.name,
+              status_label: cycle.status || "",
+              status_color: "",
+              status_group: cycle.status || "",
+              type_name: "迭代",
+              assignee_name: cycle.owned_by__display_name || "",
+              assignee_ids: [],
+              project_id: cycle.project_id || projectId,
+              product_id: null,
+              is_archived: false,
+            });
+            return {
+              id: cycle.id,
+              entity_identifier: cycle.id,
+              entity_name: "cycle" as const,
+              entity_code: "",
+              entity_title: cycle.name,
+              title: cycle.name,
+              icon: <RefreshCw className="size-3.5 text-[#00A870]" />,
+            };
+          }),
+        });
+      }
+
+      const releases = res?.release ?? [];
+      if (perms.release || releases.length > 0) {
+        sections.push({
+          key: "release",
+          title: "发布",
+          shortTitle: "发布",
+          emptyText: "当前项目暂无未归档发布",
+          items: releases.map((rel) => {
+            entityMetaCtx?.registerOptimisticMeta({
+              entity_type: "release",
+              entity_id: rel.id,
+              code: "",
+              title: rel.name,
+              status_label: rel.status_label || rel.status || "",
+              status_color: "",
+              status_group: rel.status || "",
+              type_name: "发布",
+              assignee_name: rel.lead_name || "",
+              assignee_ids: [],
+              project_id: rel.project_id || projectId,
+              product_id: rel.product_id ?? null,
+              is_archived: false,
+            });
+            return {
+              id: rel.id,
+              entity_identifier: rel.id,
+              entity_name: "release" as const,
+              entity_code: "",
+              entity_title: rel.name,
+              title: rel.name,
+              icon: <Rocket className="size-3.5 text-[#0EA5E9]" />,
+            };
+          }),
+        });
+      }
+
+      return sections;
+    },
+    [entityMetaCtx, fetchEntityCallback, projectId, relations.view_permissions]
+  );
+
+  const handleSubmitPickedIssues = async (rows: ISearchIssueResponse[]) => {
+    if (!entityPickerState || rows.length === 0) return;
+    if (entityPickerState.mode === "link") {
+      try {
+        await onAddManualRelations(
+          "issue",
+          rows.map((r) => r.id)
+        );
+        setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${rows.length} 个工作项` });
+      } catch (err: unknown) {
+        const errPayload = err as { error?: string; detail?: string } | undefined;
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: "关联工作项失败",
+          message: errPayload?.error || errPayload?.detail || "请稍后重试",
+        });
+        throw err;
+      }
+      return;
+    }
+    const payloads: TEntityEmbedInsertPayload[] = rows.map((row) => {
+      const code = row.project__identifier ? `${row.project__identifier}-${row.sequence_id}` : String(row.sequence_id);
+      entityMetaCtx?.registerOptimisticMeta({
+        entity_type: "issue",
+        entity_id: row.id,
+        code,
+        title: row.name,
+        status_label: row.state__name || "",
+        status_color: row.state__color || "#64748b",
+        status_group: row.state__group || "",
+        type_name: "工作项",
+        assignee_name: "",
+        assignee_ids: [],
+        project_id: row.project_id || projectId,
+        product_id: null,
+        is_archived: false,
+      });
+      return {
+        entity_identifier: row.id,
+        entity_name: "issue",
+        project_identifier: projectId,
+        workspace_identifier: workspaceSlug,
+        entity_code: code,
+        entity_title: row.name,
+      };
+    });
+    entityPickerState.onInsert?.(payloads);
+    markLocalEditing();
+  };
+
+  const handleSubmitPickedRequirements = async (items: TDocumentPickedRequirement[]) => {
+    if (!entityPickerState || items.length === 0) return;
+    if (entityPickerState.mode === "link") {
+      const devIds = items.filter((i) => i.kind === "requirement").map((i) => i.id);
+      const crIds = items.filter((i) => i.kind === "customer_requirement").map((i) => i.id);
+      if (devIds.length > 0) await onAddManualRelations("requirement", devIds);
+      if (crIds.length > 0) await onAddManualRelations("customer_requirement", crIds);
+      setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${items.length} 项需求` });
+      return;
+    }
+    const payloads: TEntityEmbedInsertPayload[] = items.map((item) => {
+      entityMetaCtx?.registerOptimisticMeta({
+        entity_type: item.kind,
+        entity_id: item.id,
+        code: item.code,
+        title: item.title,
+        status_label: "",
+        status_color: "",
+        status_group: "",
+        type_name: item.kind === "requirement" ? "研发需求" : "客户需求",
+        assignee_name: "",
+        assignee_ids: [],
+        project_id: projectId,
+        product_id: item.productId ?? null,
+        is_archived: false,
+      });
+      return {
+        entity_identifier: item.id,
+        entity_name: item.kind,
+        project_identifier: projectId,
+        workspace_identifier: workspaceSlug,
+        entity_code: item.code,
+        entity_title: item.title,
+      };
+    });
+    entityPickerState.onInsert?.(payloads);
+    markLocalEditing();
+  };
+
+  const handleSubmitPickedCycles = async (cycles: ICycle[]) => {
+    if (!entityPickerState || cycles.length === 0) return;
+    if (entityPickerState.mode === "link") {
+      await onAddManualRelations(
+        "cycle",
+        cycles.map((c) => c.id)
+      );
+      setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${cycles.length} 个迭代` });
+      return;
+    }
+    const payloads: TEntityEmbedInsertPayload[] = cycles.map((cycle) => {
+      entityMetaCtx?.registerOptimisticMeta({
+        entity_type: "cycle",
+        entity_id: cycle.id,
+        code: "",
+        title: cycle.name,
+        status_label: cycle.status || "",
+        status_color: "",
+        status_group: cycle.status || "",
+        type_name: "迭代",
+        assignee_name: "",
+        assignee_ids: cycle.owned_by_id ? [cycle.owned_by_id] : [],
+        project_id: projectId,
+        product_id: null,
+        is_archived: false,
+      });
+      return {
+        entity_identifier: cycle.id,
+        entity_name: "cycle",
+        project_identifier: projectId,
+        workspace_identifier: workspaceSlug,
+        entity_code: "",
+        entity_title: cycle.name,
+      };
+    });
+    entityPickerState.onInsert?.(payloads);
+    markLocalEditing();
+  };
+
+  const handleSubmitPickedReleases = async (releases: IRelease[]) => {
+    if (!entityPickerState || releases.length === 0) return;
+    if (entityPickerState.mode === "link") {
+      await onAddManualRelations(
+        "release",
+        releases.map((r) => r.id)
+      );
+      setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${releases.length} 个发布` });
+      return;
+    }
+    const payloads: TEntityEmbedInsertPayload[] = releases.map((release) => {
+      entityMetaCtx?.registerOptimisticMeta({
+        entity_type: "release",
+        entity_id: release.id,
+        code: "",
+        title: release.name,
+        status_label: release.status || "",
+        status_color: "",
+        status_group: release.status || "",
+        type_name: "发布",
+        assignee_name: "",
+        assignee_ids: release.lead_id ? [release.lead_id] : [],
+        project_id: projectId,
+        product_id: release.product_id ?? null,
+        is_archived: false,
+      });
+      return {
+        entity_identifier: release.id,
+        entity_name: "release",
+        project_identifier: projectId,
+        workspace_identifier: workspaceSlug,
+        entity_code: "",
+        entity_title: release.name,
+      };
+    });
+    entityPickerState.onInsert?.(payloads);
+    markLocalEditing();
+  };
+
+  const mentionSearchCallbackRef = useRef(mentionSearchCallback);
+  mentionSearchCallbackRef.current = mentionSearchCallback;
+
+  const resolveMentionDisplayDetailsRef = useRef(resolveMentionDisplayDetails);
+  resolveMentionDisplayDetailsRef.current = resolveMentionDisplayDetails;
 
   const handleExitHistoryMode = () => {
     onSelectVersion(null);
@@ -1098,8 +1659,28 @@ export function DocumentEditorPane(props: Props) {
             >
               <Paperclip className="size-[17px]" />
               {attachments.length > 0 && (
-                <span className="absolute top-0.5 right-0 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[#3370FF] px-1 text-[9.5px] leading-none font-semibold text-white">
+                <span className="absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full border border-surface-1 bg-[#3370FF] px-1 text-[9.5px] leading-none font-semibold text-white">
                   {attachments.length}
+                </span>
+              )}
+            </button>
+
+            {/* 关联研发项图标 + 数字角标 */}
+            <button
+              type="button"
+              onClick={handleToggleRelationsPanel}
+              title="关联研发项"
+              className={cn(
+                "relative grid size-7.5 place-items-center rounded-md transition-colors",
+                activeSidePanel === "relations"
+                  ? "bg-[#3370FF]/10 text-[#3370FF] dark:bg-[#5B8CFF]/16 dark:text-[#7BA4FF]"
+                  : "text-secondary hover:bg-layer-1 hover:text-primary"
+              )}
+            >
+              <Link2 className="size-[17px]" />
+              {effectiveRelations.total_count > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full border border-surface-1 bg-[#3370FF] px-1 text-[9.5px] leading-none font-semibold text-white">
+                  {effectiveRelations.total_count}
                 </span>
               )}
             </button>
@@ -1271,10 +1852,9 @@ export function DocumentEditorPane(props: Props) {
                     mentionHandler={{
                       searchCallback: async () => [],
                       renderComponent: (mProps) => <EditorMentionsRoot {...mProps} />,
-                      getMentionedEntityDetails: (uid: string) => ({
-                        display_name: getUserDetails(uid)?.display_name ?? "",
-                      }),
+                      getMentionedEntityDetails: (id, name) => resolveMentionDisplayDetailsRef.current(id, name),
                     }}
+                    entityEmbedHandler={readOnlyEntityEmbedHandler}
                     extendedEditorProps={extendedEditorProps}
                   />
                 )}
@@ -1297,41 +1877,24 @@ export function DocumentEditorPane(props: Props) {
                   fileHandler={editorFileHandler}
                   getEditorMetaData={getEditorMetaData}
                   mentionHandler={{
-                    searchCallback: async (q) => {
-                      const res = await fetchEntityCallback({
-                        count: 10,
-                        query: q,
-                        query_type: ["user_mention"],
-                      });
-                      return [
-                        {
-                          key: "user_mention",
-                          title: "项目成员",
-                          items: (res?.user_mention ?? []).map((u) => ({
-                            id: u.id,
-                            entity_identifier: u.id,
-                            entity_name: "user_mention" as const,
-                            title: u.display_name,
-                            icon: null,
-                          })),
-                        },
-                      ];
-                    },
+                    searchCallback: (q) => mentionSearchCallbackRef.current(q),
                     renderComponent: (mProps) => <EditorMentionsRoot {...mProps} />,
-                    getMentionedEntityDetails: (uid: string) => ({
-                      display_name: getUserDetails(uid)?.display_name ?? "",
-                    }),
+                    getMentionedEntityDetails: (id, name) => resolveMentionDisplayDetailsRef.current(id, name),
                   }}
-                  onChange={(_json, _html, meta) => {
-                    if (!meta?.isMigrationUpdate && isEditable) {
-                      markLocalEditing();
+                  entityEmbedHandler={entityEmbedHandler}
+                  onChange={(json, _html, meta) => {
+                    if (!meta?.isMigrationUpdate) {
+                      syncLiveInlineFromJson(json);
+                      if (isEditableRef.current) {
+                        markLocalEditing();
+                      }
                     }
                   }}
                   updatePageProperties={(targetId, _event, propsPatch) => {
                     if (typeof propsPatch?.name === "string") {
                       prevPageNameRef.current = { pageId: targetId, name: propsPatch.name };
                       onLocalTitleChange(targetId, propsPatch.name);
-                      if (isEditable) markLocalEditing();
+                      if (isEditableRef.current) markLocalEditing();
                     }
                   }}
                   realtimeConfig={realtimeConfig}
@@ -1448,8 +2011,92 @@ export function DocumentEditorPane(props: Props) {
           onRequestRestoreVersion={(ver) => setPendingRestoreVersion(ver)}
           onRequestCopyVersion={(ver) => setPendingCopyVersion(ver)}
           onRequestUnmarkNamedVersion={(ver) => setPendingUnmarkVersion(ver)}
+          relations={effectiveRelations}
+          isRelationsLoading={isRelationsLoading}
+          onFetchRelations={onRefreshRelations}
+          onOpenRelationPicker={(kind) => setEntityPickerState({ mode: "link", kind })}
+          onUnlinkRelation={onRemoveManualRelation}
+          onClickRelationEntity={(item) => entityMetaCtx?.openEntity(item.entity_type, item.entity_id, item)}
         />
       </div>
+
+      {/* 关联工作项 / 正文插入工作项卡片弹窗 */}
+      <AddWorkItemsModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        kind="page"
+        targetId={entityPickerState?.mode === "link" ? pageId : undefined}
+        title={entityPickerState?.mode === "embed" ? "插入工作项卡片" : "关联工作项"}
+        targetLabel={pageTitleText}
+        submitLabel={
+          entityPickerState?.mode === "embed"
+            ? (count) => (count > 0 ? `插入 ${count} 张卡片` : "插入卡片")
+            : undefined
+        }
+        isOpen={entityPickerState?.kind === "issue"}
+        handleClose={() => setEntityPickerState(null)}
+        handleOnSubmit={handleSubmitPickedIssues}
+      />
+
+      {/* 关联需求（研发需求 / 客户需求切换） / 正文插入需求卡片弹窗 */}
+      <DocumentRequirementPickerModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        isOpen={entityPickerState?.kind === "requirement"}
+        title={entityPickerState?.mode === "embed" ? "插入需求卡片" : "关联需求"}
+        targetLabel={pageTitleText}
+        canViewRequirement={relations.view_permissions.requirement}
+        canViewCustomerRequirement={relations.view_permissions.customer_requirement}
+        excludeRequirementIds={
+          entityPickerState?.mode === "link" ? effectiveRelations.requirements.map((r) => r.entity_id) : []
+        }
+        excludeCustomerRequirementIds={
+          entityPickerState?.mode === "link" ? effectiveRelations.customer_requirements.map((r) => r.entity_id) : []
+        }
+        submitLabel={
+          entityPickerState?.mode === "embed"
+            ? (count) => (count > 0 ? `插入 ${count} 张卡片` : "插入卡片")
+            : undefined
+        }
+        onClose={() => setEntityPickerState(null)}
+        onSubmit={handleSubmitPickedRequirements}
+      />
+
+      {/* 关联迭代 / 正文插入迭代卡片弹窗 */}
+      <DocumentCyclePickerModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        isOpen={entityPickerState?.kind === "cycle"}
+        title={entityPickerState?.mode === "embed" ? "插入迭代卡片" : "关联迭代"}
+        targetLabel={pageTitleText}
+        excludeCycleIds={entityPickerState?.mode === "link" ? effectiveRelations.cycles.map((c) => c.entity_id) : []}
+        submitLabel={
+          entityPickerState?.mode === "embed"
+            ? (count) => (count > 0 ? `插入 ${count} 张卡片` : "插入卡片")
+            : undefined
+        }
+        onClose={() => setEntityPickerState(null)}
+        onSubmit={handleSubmitPickedCycles}
+      />
+
+      {/* 关联发布 / 正文插入发布卡片弹窗 */}
+      <DocumentReleasePickerModal
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        isOpen={entityPickerState?.kind === "release"}
+        title={entityPickerState?.mode === "embed" ? "插入发布卡片" : "关联发布"}
+        targetLabel={pageTitleText}
+        excludeReleaseIds={
+          entityPickerState?.mode === "link" ? (effectiveRelations.releases ?? []).map((r) => r.entity_id) : []
+        }
+        submitLabel={
+          entityPickerState?.mode === "embed"
+            ? (count) => (count > 0 ? `插入 ${count} 张卡片` : "插入卡片")
+            : undefined
+        }
+        onClose={() => setEntityPickerState(null)}
+        onSubmit={handleSubmitPickedReleases}
+      />
 
       {/* 创建版本 / 标记为命名版本 / 编辑版本信息弹窗 */}
       <NamedVersionFormModal

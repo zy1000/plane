@@ -994,6 +994,9 @@ class ReleaseViewSet(BaseViewSet):
         # 同步软删需求关联行（不等异步级联，需求侧的发布关联计数读的就是这张表）。
         # 删除发布单不改需求状态（只升不降）
         RequirementRelease.objects.filter(release_id=pk).delete()
+        from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
+
+        soft_delete_page_entity_relations_for_entities("release", [pk], project_id=project_id)
         release.delete()
         ReleaseIssue.objects.filter(release=pk, project_id=project_id).delete()
         UserFavorite.objects.filter(

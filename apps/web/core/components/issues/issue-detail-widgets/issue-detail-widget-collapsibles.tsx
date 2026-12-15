@@ -23,6 +23,7 @@ import { QaCasesCollapsible } from "./qa-cases/root";
 import { IssueProductsCollapsible } from "./products/root";
 import { WorkItemRequirementsCollapsible } from "./work-item-requirements";
 import { WorkItemCustomerRequirementsCollapsible } from "./work-item-customer-requirements";
+import { WorkItemDocumentsCollapsible } from "./work-item-documents";
 import { WorkItemRisksCollapsible } from "./work-item-risks";
 
 type Props = {
@@ -107,6 +108,15 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
       )}
       {!hideWidgets?.includes("customer-requirements") && (
         <WorkItemCustomerRequirementsCollapsible
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={issueId}
+          disabled={disabled}
+          issueServiceType={issueServiceType}
+        />
+      )}
+      {!hideWidgets?.includes("documents") && (
+        <WorkItemDocumentsCollapsible
           workspaceSlug={workspaceSlug}
           projectId={projectId}
           issueId={issueId}

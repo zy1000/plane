@@ -65,6 +65,12 @@ export type TNotificationData = {
     code: string;
     title: string;
   };
+  /** 项目文档 @成员 提及通知专用 */
+  page?: {
+    id: string;
+    project_id: string;
+    name: string;
+  };
 };
 
 export type TNotification = {

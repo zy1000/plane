@@ -406,6 +406,17 @@ export const EDITOR_PDF_DOCUMENT_STYLESHEET = StyleSheet.create({
     fontSize: convertRemToPixel(0.75),
     color: "#374151",
   },
+  // entity embed card block
+  "[data-node-type='entity-embed-block']": {
+    marginVertical: convertRemToPixel(0.5),
+    paddingVertical: convertRemToPixel(0.5),
+    paddingHorizontal: convertRemToPixel(0.75),
+    border: "1px solid #dbe4ff",
+    borderRadius: convertRemToPixel(0.25),
+    backgroundColor: "#f5f8ff",
+    fontSize: convertRemToPixel(0.75),
+    color: "#1f2937",
+  },
   // mention block
   "[data-node-type='mention-block']": {
     margin: 0,

@@ -10,6 +10,8 @@ export enum EWorkItemEmbedAttributeNames {
   PROJECT_IDENTIFIER = "project_identifier",
   WORKSPACE_IDENTIFIER = "workspace_identifier",
   ENTITY_NAME = "entity_name",
+  ENTITY_CODE = "entity_code",
+  ENTITY_TITLE = "entity_title",
 }
 
 export type TWorkItemEmbedAttributes = {
@@ -18,4 +20,6 @@ export type TWorkItemEmbedAttributes = {
   [EWorkItemEmbedAttributeNames.PROJECT_IDENTIFIER]: string | undefined;
   [EWorkItemEmbedAttributeNames.WORKSPACE_IDENTIFIER]: string | undefined;
   [EWorkItemEmbedAttributeNames.ENTITY_NAME]: string | undefined;
+  [EWorkItemEmbedAttributeNames.ENTITY_CODE]?: string | undefined;
+  [EWorkItemEmbedAttributeNames.ENTITY_TITLE]?: string | undefined;
 };

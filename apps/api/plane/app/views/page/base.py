@@ -41,6 +41,7 @@ from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.db.models import (
     FileAsset,
     Page,
+    PageEntityRelation,
     PageLog,
     ProjectPage,
     User,
@@ -48,6 +49,11 @@ from plane.db.models import (
     UserRecentVisit,
 )
 from plane.utils.error_codes import ERROR_CODES
+from plane.utils.page_notification import notify_page_mentions
+from plane.utils.page_relations import (
+    soft_delete_page_entity_relations_for_page,
+    sync_page_entity_relations,
+)
 from plane.utils.page_tree import (
     archive_page_subtree,
     can_manage_page_access,
@@ -204,6 +210,15 @@ class PageViewSet(BaseViewSet):
         if serializer.is_valid():
             created = serializer.save()
             if not created.is_folder:
+                sync_page_entity_relations(created, project_id=project_id, actor_id=request.user.id)
+                notify_page_mentions(
+                    page=created,
+                    project_id=project_id,
+                    actor=request.user,
+                    old_html=None,
+                    new_html=created.description_html,
+                    workspace_slug=slug,
+                )
                 page_transaction.delay(
                     new_description_html=created.description_html or "<p></p>",
                     old_description_html=None,
@@ -248,6 +263,15 @@ class PageViewSet(BaseViewSet):
         if serializer.is_valid():
             updated = serializer.save()
             if not updated.is_folder and "description_html" in request.data:
+                sync_page_entity_relations(updated, project_id=project_id, actor_id=request.user.id)
+                notify_page_mentions(
+                    page=updated,
+                    project_id=project_id,
+                    actor=request.user,
+                    old_html=old_description_html,
+                    new_html=updated.description_html,
+                    workspace_slug=slug,
+                )
                 page_transaction.delay(
                     new_description_html=updated.description_html or "<p></p>",
                     old_description_html=old_description_html,
@@ -264,8 +288,12 @@ class PageViewSet(BaseViewSet):
         if page is None:
             return Response({"error": "文档不存在"}, status=status.HTTP_404_NOT_FOUND)
 
-        issue_ids = PageLog.objects.filter(page_id=page_id, entity_name="issue").values_list(
-            "entity_identifier", flat=True
+        issue_ids = list(
+            PageEntityRelation.objects.filter(
+                project_id=project_id,
+                page_id=page_id,
+                entity_type=PageEntityRelation.EntityType.ISSUE,
+            ).values_list("entity_id", flat=True)
         )
         from plane.app.permissions.base import resolve_project_grant
         from plane.app.permissions.keys import PermissionKey
@@ -561,6 +589,7 @@ class PageViewSet(BaseViewSet):
             project_pages__deleted_at__isnull=True,
         ).update(parent=None)
 
+        soft_delete_page_entity_relations_for_page(page_id)
         page.delete()
         UserFavorite.objects.filter(
             workspace__slug=slug,
@@ -744,7 +773,16 @@ class PagesDescriptionViewSet(BaseViewSet):
         if serializer.is_valid():
             updated = serializer.save(updated_by=request.user)
 
-            if request.data.get("description_html"):
+            if "description_html" in request.data:
+                sync_page_entity_relations(updated, project_id=project_id, actor_id=request.user.id)
+                notify_page_mentions(
+                    page=updated,
+                    project_id=project_id,
+                    actor=request.user,
+                    old_html=old_description_html,
+                    new_html=updated.description_html,
+                    workspace_slug=slug,
+                )
                 page_transaction.delay(
                     new_description_html=updated.description_html or "<p></p>",
                     old_description_html=old_description_html,
@@ -803,6 +841,7 @@ class PageDuplicateEndpoint(BaseAPIView):
             updated_by_id=request.user.id,
         )
 
+        sync_page_entity_relations(new_page, project_id=project_id, actor_id=request.user.id)
         page_transaction.delay(
             new_description_html=new_page.description_html,
             old_description_html=None,

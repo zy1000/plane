@@ -11,10 +11,14 @@ export enum EMentionComponentAttributeNames {
   ID = "id",
   ENTITY_IDENTIFIER = "entity_identifier",
   ENTITY_NAME = "entity_name",
+  ENTITY_CODE = "entity_code",
+  ENTITY_TITLE = "entity_title",
 }
 
 export type TMentionComponentAttributes = {
   [EMentionComponentAttributeNames.ID]: string | null;
   [EMentionComponentAttributeNames.ENTITY_IDENTIFIER]: string | null;
   [EMentionComponentAttributeNames.ENTITY_NAME]: TSearchEntities | null;
+  [EMentionComponentAttributeNames.ENTITY_CODE]?: string | null;
+  [EMentionComponentAttributeNames.ENTITY_TITLE]?: string | null;
 };

@@ -27,6 +27,7 @@ export type TEditorHookProps = TCoreHookProps &
   Pick<
     IEditorProps,
     | "autofocus"
+    | "entityEmbedHandler"
     | "fileHandler"
     | "forwardedRef"
     | "id"
@@ -49,6 +50,7 @@ export type TCollaborativeEditorHookProps = TCoreHookProps &
   Pick<
     TEditorHookProps,
     | "editable"
+    | "entityEmbedHandler"
     | "fileHandler"
     | "forwardedRef"
     | "id"

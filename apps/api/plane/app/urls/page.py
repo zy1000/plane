@@ -5,12 +5,19 @@
 from django.urls import path
 
 from plane.app.views import (
+    CustomerRequirementPageRelationViewSet,
+    CyclePageRelationViewSet,
+    IssuePageRelationViewSet,
     PageDuplicateEndpoint,
     PageFavoriteViewSet,
+    PageRelationsViewSet,
+    PageResolveEntitiesEndpoint,
     PagesDescriptionViewSet,
     PageVersionCopyEndpoint,
     PageVersionEndpoint,
     PageViewSet,
+    ReleasePageRelationViewSet,
+    RequirementPageRelationViewSet,
 )
 
 urlpatterns = [
@@ -107,5 +114,71 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/duplicate/",
         PageDuplicateEndpoint.as_view(),
         name="page-duplicate",
+    ),
+    # bidirectional document <-> entity relations
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/resolve-entities/",
+        PageResolveEntitiesEndpoint.as_view(),
+        name="project-pages-resolve-entities",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/relations/",
+        PageRelationsViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-page-relations",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/relations/<str:entity_type>/<uuid:entity_id>/",
+        PageRelationsViewSet.as_view({"delete": "destroy"}),
+        name="project-page-relation-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/pages/",
+        IssuePageRelationViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-issue-pages",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/pages/<uuid:page_id>/",
+        IssuePageRelationViewSet.as_view({"delete": "destroy"}),
+        name="project-issue-page-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/requirements/<uuid:requirement_id>/pages/",
+        RequirementPageRelationViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-requirement-pages",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/requirements/<uuid:requirement_id>/pages/<uuid:page_id>/",
+        RequirementPageRelationViewSet.as_view({"delete": "destroy"}),
+        name="project-requirement-page-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirements/<uuid:customer_requirement_id>/pages/",
+        CustomerRequirementPageRelationViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-customer-requirement-pages",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirements/<uuid:customer_requirement_id>/pages/<uuid:page_id>/",
+        CustomerRequirementPageRelationViewSet.as_view({"delete": "destroy"}),
+        name="project-customer-requirement-page-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/pages/",
+        CyclePageRelationViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-cycle-pages",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/pages/<uuid:page_id>/",
+        CyclePageRelationViewSet.as_view({"delete": "destroy"}),
+        name="project-cycle-page-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/releases/<uuid:release_id>/pages/",
+        ReleasePageRelationViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-release-pages",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/releases/<uuid:release_id>/pages/<uuid:page_id>/",
+        ReleasePageRelationViewSet.as_view({"delete": "destroy"}),
+        name="project-release-page-detail",
     ),
 ]

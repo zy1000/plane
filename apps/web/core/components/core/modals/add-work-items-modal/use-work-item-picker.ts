@@ -13,14 +13,24 @@ import { ProjectService } from "@/services/project";
  * 加到哪儿：迭代 / 发布 / 模块 / 阶段；requirement / customer_requirement 是「关联工作项」（研发需求、客户需求详情），
  * 多对多，只排除已挂这一条的，没有「包含已在其他…中的」开关。
  */
-export type TWorkItemPickerKind = "cycle" | "release" | "module" | "stage" | "requirement" | "customer_requirement";
+export type TWorkItemPickerKind =
+  | "cycle"
+  | "release"
+  | "module"
+  | "stage"
+  | "requirement"
+  | "customer_requirement"
+  | "page";
 
 /** 有「包含已在其他迭代 / 发布 / 阶段中的」开关的几种 */
 export const hasScopeToggle = (kind: TWorkItemPickerKind): kind is "cycle" | "release" | "stage" =>
   kind === "cycle" || kind === "release" || kind === "stage";
 
-/** 客户需求的排除参数还没进 @plane/types，在这里补上 */
-type TPickerSearchParams = TProjectIssuesSearchParams & { exclude_customer_requirement_id?: string };
+/** 客户需求/文档的排除参数还没进 @plane/types，在这里补上 */
+type TPickerSearchParams = TProjectIssuesSearchParams & {
+  exclude_customer_requirement_id?: string;
+  exclude_page_id?: string;
+};
 
 export type TPickerFilterKey = "typeIds" | "stateGroups" | "priorities" | "assigneeIds";
 
@@ -98,6 +108,7 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
       // 关联类在新建弹窗里还没有对象（targetId 为空）：不排除
       ...(kind === "requirement" && targetId && { exclude_requirement_id: targetId }),
       ...(kind === "customer_requirement" && targetId && { exclude_customer_requirement_id: targetId }),
+      ...(kind === "page" && targetId && { exclude_page_id: targetId }),
     };
   }, [debouncedSearch, filters, includeOther, kind, mine, sort, targetId]);
   const queryKey = useMemo(() => JSON.stringify(baseParams), [baseParams]);

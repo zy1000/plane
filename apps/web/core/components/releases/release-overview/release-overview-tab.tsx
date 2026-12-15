@@ -35,6 +35,7 @@ import { buildReleaseActivityFeedItems, ReleaseActivityFeed } from "@/components
 import { useReleaseActivity } from "@/hooks/store/use-release-activity";
 import { useReleaseComment } from "@/hooks/store/use-release-comment";
 import { ReleaseStatusDropdown, type TReleaseUpdatePayload } from "../release-status-dropdown";
+import { ReleaseDocumentsCard } from "./release-documents-card";
 import type { ReleaseDetailTabKey } from "./release-page-tabs";
 
 type Plan = {
@@ -492,6 +493,14 @@ export const ReleaseOverviewTab: React.FC<Props> = observer(
             </div>
           )}
         </div>
+
+        <ReleaseDocumentsCard
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          releaseId={releaseId}
+          releaseName={releaseDetails.name}
+          canManage={!isEditDisabled}
+        />
 
         <div className={`${SECTION_CARD} flex flex-1 flex-col p-5`}>
           <div className="flex items-center justify-between">
