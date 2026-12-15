@@ -47,7 +47,7 @@ export type SideMenuPluginProps = {
 };
 
 export type SideMenuHandleOptions = {
-  view: (view: EditorView, sideMenu: HTMLDivElement | null) => void;
+  view: (view: EditorView, sideMenu: HTMLDivElement | null) => { destroy?: () => void } | void;
   domEvents?: {
     [key: string]: (...args: any) => void;
   };
@@ -163,8 +163,9 @@ const SideMenu = (options: SideMenuPluginProps) => {
         aiHandleView(view, editorSideMenu);
       }
 
+      let dragHandlePluginView: { destroy?: () => void } | void;
       if (handlesConfig.dragDrop && !editorSideMenu.querySelector("#drag-handle")) {
-        dragHandleView(view, editorSideMenu);
+        dragHandlePluginView = dragHandleView(view, editorSideMenu);
       }
 
       // the side menu is fixed positioned using viewport coordinates, so any scroll invalidates them.
@@ -175,6 +176,7 @@ const SideMenu = (options: SideMenuPluginProps) => {
 
       return {
         destroy: () => {
+          dragHandlePluginView?.destroy?.();
           document.removeEventListener("scroll", scrollHandler, true);
           addBlockBtn?.removeEventListener("mousedown", handleAddBlockClick);
           hideSideMenu();

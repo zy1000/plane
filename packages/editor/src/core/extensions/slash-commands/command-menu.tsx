@@ -38,8 +38,11 @@ export const SlashCommandsMenu = forwardRef(function SlashCommandsMenu(props: Sl
     },
     [command, sections]
   );
+  const areSearchResultsEmpty = sections.map((s) => s.items?.length).reduce((acc, curr) => acc + curr, 0) === 0;
+
   // handle arrow key navigation
   useEffect(() => {
+    if (areSearchResultsEmpty) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
       if (DROPDOWN_NAVIGATION_KEYS.includes(e.key)) {
@@ -78,7 +81,7 @@ export const SlashCommandsMenu = forwardRef(function SlashCommandsMenu(props: Sl
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [sections, selectedIndex, setSelectedIndex, selectItem]);
+  }, [areSearchResultsEmpty, sections, selectedIndex, setSelectedIndex, selectItem]);
   // initialize the select index to 0 by default
   useEffect(() => {
     setSelectedIndex({
@@ -99,7 +102,7 @@ export const SlashCommandsMenu = forwardRef(function SlashCommandsMenu(props: Sl
 
   useImperativeHandle(ref, () => ({
     onKeyDown: ({ event }: { event: KeyboardEvent }) => {
-      if (!DROPDOWN_NAVIGATION_KEYS.includes(event.key)) return false;
+      if (areSearchResultsEmpty || !DROPDOWN_NAVIGATION_KEYS.includes(event.key)) return false;
 
       if (event.key === "Enter") {
         selectItem(selectedIndex.section, selectedIndex.item);
@@ -121,8 +124,6 @@ export const SlashCommandsMenu = forwardRef(function SlashCommandsMenu(props: Sl
   }));
 
   useOutsideClickDetector(commandListContainer, onClose);
-
-  const areSearchResultsEmpty = sections.map((s) => s.items?.length).reduce((acc, curr) => acc + curr, 0) === 0;
 
   if (areSearchResultsEmpty) return null;
 

@@ -282,7 +282,7 @@ def _can_write_project_asset(user, workspace_slug: str, project_id, entity_type:
         FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
         FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
     ):
-        return grant.is_real_member and PermissionKey.PROJECT_PAGE_EDIT.value in grant.keys
+        return PermissionKey.PROJECT_PAGE_EDIT.value in grant.keys
     if grant.is_real_member:
         return True
     required_keys = _PROJECT_ASSET_WRITE_KEYS.get(entity_type)
@@ -335,7 +335,7 @@ def _can_access_product_asset(user, asset, *, manage=False):
             return False
         grant = resolve_project_grant(user, asset.workspace.slug, str(asset.project_id))
         if manage:
-            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+            if not grant.is_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
                 return False
         else:
             if not grant.is_member or PermissionKey.PROJECT_PAGE_VIEW.value not in grant.keys:
@@ -1303,7 +1303,7 @@ class ProjectAssetEndpoint(BaseAPIView):
             if not is_project_id_page_enabled(slug, project_id):
                 return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
             grant = resolve_project_grant(request.user, slug, str(project_id))
-            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+            if not grant.is_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
                 return Response({"error": "无权上传文档附件或图片"}, status=status.HTTP_403_FORBIDDEN)
             if entity_identifier:
                 target_page = get_scoped_page(slug, project_id, entity_identifier)
@@ -1559,7 +1559,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
             if not is_project_id_page_enabled(slug, project_id):
                 return Response({"error": "当前项目未启用文档功能"}, status=status.HTTP_403_FORBIDDEN)
             grant = resolve_project_grant(request.user, slug, str(project_id))
-            if not grant.is_real_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
+            if not grant.is_member or PermissionKey.PROJECT_PAGE_EDIT.value not in grant.keys:
                 return Response({"error": "无权绑定文档资源"}, status=status.HTTP_403_FORBIDDEN)
             target_page = get_scoped_page(slug, project_id, entity_id)
             if (

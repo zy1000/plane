@@ -32,7 +32,7 @@ export function canDropDocumentNode(
 ): boolean {
   if (!canEdit || !dragId || !target.id || dragId === target.id) return false;
   const dragNode = allNodes.find((n) => n.id === dragId);
-  if (!dragNode) return false;
+  if (!dragNode || dragNode.is_locked) return false;
 
   // 公开与私有分区严格隔离
   if ((dragNode.access ?? 0) !== (target.access ?? 0)) return false;
@@ -60,7 +60,7 @@ export function canDropDocumentIntoParent(
 ): boolean {
   if (!canEdit || !dragId) return false;
   const dragNode = allNodes.find((n) => n.id === dragId);
-  if (!dragNode) return false;
+  if (!dragNode || dragNode.is_locked) return false;
 
   const currentParentId = dragNode.parent ? String(dragNode.parent) : null;
   if (currentParentId === targetParentId) return false;

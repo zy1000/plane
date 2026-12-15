@@ -28,10 +28,22 @@ export const parseCustomComponents = (args: TArgs): Record<string, Handle> => {
     },
     img: (_state, node) => {
       const properties = node.properties || {};
-      const src = String(properties.src);
-      const alt = String(properties.alt);
-      if (!src || !alt) return createTextNode("");
+      const src = properties.src ? String(properties.src) : "";
+      const alt = properties.alt ? String(properties.alt) : "";
+      if (!src) return createTextNode("");
       return createTextNode(`![${alt || "Image"}](${src})`);
+    },
+    "file-attachment-component": (_state, node) => {
+      const properties = node.properties || {};
+      const rawAssetId = properties.assetId ?? properties["asset-id"] ?? properties.asset_id;
+      const assetId = rawAssetId ? String(rawAssetId) : "";
+      const fileAssetDetails = assetId ? getFileAssetDetails(assetId) : undefined;
+      const rawName = properties.name ? String(properties.name).trim() : "";
+      const fileName = rawName || fileAssetDetails?.name || "附件";
+      if (fileAssetDetails?.url) {
+        return createTextNode(`[文档附件: ${fileName}](${fileAssetDetails.url})`);
+      }
+      return createTextNode(`[文档附件] ${fileName}`);
     },
     "mention-component": (_state, node) => {
       const properties = node.properties || {};

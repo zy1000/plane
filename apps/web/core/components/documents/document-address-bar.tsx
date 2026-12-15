@@ -243,8 +243,11 @@ export function DocumentAddressBar(props: Props) {
     return scored.slice(0, 8).map((s) => s.entry);
   }, [isEditing, inputValue, pathEntries]);
 
+  const [hasNavigatedSuggestions, setHasNavigatedSuggestions] = useState(false);
+
   useEffect(() => {
     setActiveIndex(0);
+    setHasNavigatedSuggestions(false);
   }, [inputValue, isEditing]);
 
   // 点击外部退出编辑态
@@ -308,6 +311,12 @@ export function DocumentAddressBar(props: Props) {
       return;
     }
 
+    // 用户通过方向键明确选中下拉项时，优先尊重高亮项（避免同名文档/目录永远跳到第 1 项）
+    if (hasNavigatedSuggestions && suggestions.length > 0 && suggestions[activeIndex]) {
+      navigateToEntry(suggestions[activeIndex]);
+      return;
+    }
+
     // 1. 优先精确匹配完整路径或简短路径
     const exactPathMatch = pathEntries.find((e) => {
       const fullNorm = normalizePathInput(e.fullPath);
@@ -343,6 +352,7 @@ export function DocumentAddressBar(props: Props) {
     if (e.key === "ArrowDown") {
       if (suggestions.length > 0) {
         e.preventDefault();
+        setHasNavigatedSuggestions(true);
         setActiveIndex((idx) => (idx + 1) % suggestions.length);
       }
       return;
@@ -350,6 +360,7 @@ export function DocumentAddressBar(props: Props) {
     if (e.key === "ArrowUp") {
       if (suggestions.length > 0) {
         e.preventDefault();
+        setHasNavigatedSuggestions(true);
         setActiveIndex((idx) => (idx - 1 + suggestions.length) % suggestions.length);
       }
       return;

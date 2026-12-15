@@ -384,6 +384,9 @@ export function DocumentListHome(props: Props) {
 
   const canManageMenuAccess = useMemo(() => {
     if (!rowMenu?.node) return false;
+    if ((rowMenu.node.access ?? 0) === EPageAccess.PUBLIC) {
+      return rowMenu.node.owned_by === currentUserId;
+    }
     return canAdminManageAccess || rowMenu.node.owned_by === currentUserId;
   }, [rowMenu, canAdminManageAccess, currentUserId]);
 
@@ -630,7 +633,28 @@ export function DocumentListHome(props: Props) {
         {isLoading && nodes.length === 0 ? (
           <div className="py-20 text-center text-[13.5px] text-tertiary">正在加载文档列表...</div>
         ) : filteredItems.length === 0 ? (
-          <div className="py-20 text-center">
+          <div
+            onDragOver={(e) => {
+              if (!searchQuery && activeTab !== "starred") {
+                handleAddressDragOver(e, activeContainer?.id ?? null, "empty-area");
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node) && addressDropKey === "empty-area") {
+                setAddressDropKey(null);
+              }
+            }}
+            onDrop={(e) => {
+              if (!searchQuery && activeTab !== "starred") {
+                handleAddressDrop(e, activeContainer?.id ?? null);
+              }
+            }}
+            className={cn(
+              "rounded-xl py-20 text-center transition-colors",
+              addressDropKey === "empty-area" &&
+                "bg-[#3370FF]/[0.06] outline-1 outline-dashed -outline-offset-1 outline-[#3370FF] dark:bg-[#5B8CFF]/12"
+            )}
+          >
             <div className="text-[14.5px] font-medium text-secondary">
               {searchQuery
                 ? "未找到匹配的文档或文件夹"
@@ -676,7 +700,7 @@ export function DocumentListHome(props: Props) {
                 return (
                   <tr
                     key={item.id}
-                    draggable={canEdit}
+                    draggable={canEdit && !item.is_locked}
                     onDragStart={(e) => handleStartDrag(e, item.id)}
                     onDragEnd={handleEndDrag}
                     onDragOver={(e) => handleRowDragOver(e, item)}
@@ -877,7 +901,7 @@ export function DocumentListHome(props: Props) {
                   key={item.id}
                   role="button"
                   tabIndex={0}
-                  draggable={canEdit}
+                  draggable={canEdit && !item.is_locked}
                   onDragStart={(e) => handleStartDrag(e, item.id)}
                   onDragEnd={handleEndDrag}
                   onDragOver={(e) => {

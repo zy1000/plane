@@ -361,6 +361,11 @@ class PageBinaryUpdateSerializer(serializers.Serializer):
 
     def update(self, instance, validated_data):
         update_fields = ["updated_at"]
+        updated_by = validated_data.get("updated_by")
+        if updated_by is not None:
+            instance.updated_by = updated_by
+            update_fields.append("updated_by")
+
         if "description_binary" in validated_data:
             instance.description_binary = validated_data.get("description_binary")
             update_fields.append("description_binary")
@@ -373,5 +378,8 @@ class PageBinaryUpdateSerializer(serializers.Serializer):
             instance.description_json = validated_data.get("description_json")
             update_fields.append("description_json")
 
-        instance.save(update_fields=update_fields)
+        instance.save(
+            update_fields=update_fields,
+            disable_auto_set_user=updated_by is not None,
+        )
         return instance

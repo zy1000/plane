@@ -19,8 +19,10 @@ def is_project_page_enabled(project: Optional[Project]) -> bool:
     if project is None or not project.page_view:
         return False
     dev_mode = getattr(project, "dev_mode", None)
-    if dev_mode is not None and not getattr(dev_mode, "page_view", True):
-        return False
+    if dev_mode is not None:
+        features = getattr(dev_mode, "features", None) or {}
+        if features.get("page_view", True) is False:
+            return False
     return True
 
 

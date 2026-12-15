@@ -212,7 +212,7 @@ export function DocumentTreeSidebar(props: Props) {
       return (
         <div key={node.id}>
           <div
-            draggable={canEdit}
+            draggable={canEdit && !node.is_locked}
             onDragStart={(e) => {
               setDraggingId(node.id);
               setActiveDraggingDocId(node.id);
@@ -359,6 +359,9 @@ export function DocumentTreeSidebar(props: Props) {
 
   const canManageMenuNodeAccess = useMemo(() => {
     if (!contextMenu?.node) return false;
+    if ((contextMenu.node.access ?? 0) === EPageAccess.PUBLIC) {
+      return contextMenu.node.owned_by === currentUserId;
+    }
     return canAdminManageAccess || contextMenu.node.owned_by === currentUserId;
   }, [contextMenu, canAdminManageAccess, currentUserId]);
 

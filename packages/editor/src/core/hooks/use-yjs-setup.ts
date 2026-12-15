@@ -140,6 +140,10 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
 
     const handleClose = (closeEvent: { event?: { code?: number; reason?: string } }) => {
       if (isDisposedRef.current) return;
+      if (stageRef.current.kind === "disconnected" && stageRef.current.error.type === "auth-failed") {
+        pauseProvider();
+        return;
+      }
 
       const closeCode = closeEvent.event?.code;
       const wsProvider = provider.configuration.websocketProvider;

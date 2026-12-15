@@ -109,7 +109,7 @@ type TParsedBlock = {
 function normalizeBlockKey(el: Element): string {
   const tag = el.tagName.toLowerCase();
   if (tag === "file-attachment-component") {
-    return `att:${el.getAttribute("asset_id") || el.getAttribute("name") || ""}`;
+    return `att:${el.getAttribute("asset-id") || el.getAttribute("asset_id") || el.getAttribute("name") || ""}`;
   }
   if (tag === "image-component" || tag === "img") {
     return `img:${el.getAttribute("src") || el.getAttribute("id") || ""}`;
@@ -194,7 +194,10 @@ function renderSafeBlockHtml(el: Element, extraClass?: string): string {
   }
 
   const allowedTag = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "div"].includes(tag) ? tag : "p";
-  const isCallout = tag === "callout-component" || el.hasAttribute("data-callout");
+  const isCallout =
+    tag === "callout-component" ||
+    el.getAttribute("data-block-type") === "callout-component" ||
+    el.hasAttribute("data-callout");
   const cls = [isCallout ? "doc-diff-callout" : "", extraClass ?? ""].filter(Boolean).join(" ");
   return `<${allowedTag}${cls ? ` class="${cls}"` : ""}>${escapeHtml(el.textContent || "")}</${allowedTag}>`;
 }
@@ -429,7 +432,10 @@ export function computeDocumentHtmlDiff(prevHtml: string | null | undefined, cur
           addedCount += inline.added;
           removedCount += inline.removed;
           const outTag = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote"].includes(cb.tag) ? cb.tag : "p";
-          const isCallout = cb.tag === "callout-component" || cb.element.hasAttribute("data-callout");
+          const isCallout =
+            cb.tag === "callout-component" ||
+            cb.element.getAttribute("data-block-type") === "callout-component" ||
+            cb.element.hasAttribute("data-callout");
           output.push(`<${outTag}${isCallout ? ' class="doc-diff-callout"' : ""}>${inline.html}</${outTag}>`);
         } else {
           removedCount += 1;

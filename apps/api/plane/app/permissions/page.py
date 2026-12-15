@@ -13,8 +13,8 @@ from plane.utils.page_tree import get_scoped_page, is_project_id_page_enabled
 class ProjectPagePermission(BasePermission):
     """项目文档权限校验：
     1. 项目必须开启「文档」功能开关（研发模式开关 AND 项目开关）；
-    2. 读请求要求可访问本项目（is_member），写请求要求项目真实成员（is_real_member）——收藏接口除外；
-    3. 必须具备动作对应的 project.page.* 细粒度权限；
+    2. 要求可访问本项目（is_member）；
+    3. 必须具备动作对应的 project.page.* 细粒度权限（真实成员或工作区权限组授予对应 key，纯只读访客因无写 key 自动被拒）；
     4. 私有文档/文件夹仅所有者本人可访问与操作。
     """
 
@@ -31,11 +31,6 @@ class ProjectPagePermission(BasePermission):
         grant = resolve_project_grant(request.user, slug, str(project_id or ""))
         if not grant.is_member:
             return False
-
-        name = view.__class__.__name__
-        if request.method not in SAFE_METHODS and name != "PageFavoriteViewSet":
-            if not grant.is_real_member:
-                return False
 
         if self._required_key(request, view) not in grant.keys:
             return False

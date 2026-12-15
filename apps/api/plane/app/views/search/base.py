@@ -181,8 +181,7 @@ class GlobalSearchEndpoint(BaseAPIView):
             workspace=workspace,
             archived_at__isnull=True,
             page_view=True,
-            dev_mode__page_view=True,
-        )
+        ).exclude(dev_mode__features__page_view=False)
         if workspace_search == "false" and project_id:
             candidate_projects = candidate_projects.filter(id=project_id)
 

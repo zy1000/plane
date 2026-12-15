@@ -47,13 +47,23 @@ export class TitleSyncExtension implements Extension {
    */
   async onLoadDocument({ context, document, documentName }: OnLoadDocumentPayloadWithContext) {
     try {
-      // initially for on demand migration of old titles to a new title field
-      // in the yjs binary
-      if (document.isEmpty("title")) {
-        const service = getPageService(context.documentType, context);
-        const pageDetails = await service.fetchDetails(documentName);
-        const title = pageDetails.name;
-        if (title == null) return;
+      // 以数据库中的最新标题为准，补齐初始迁移并同步从列表/侧栏重命名后的标题
+      const service = getPageService(context.documentType, context);
+      const pageDetails = await service.fetchDetails(documentName, { trackVisit: false });
+      const title = pageDetails.name;
+      if (title == null) return;
+
+      const titleFragment = document.getXmlFragment("title");
+      const currentYjsTitle = document.isEmpty("title")
+        ? null
+        : extractTextFromHTML(titleFragment.toJSON() as string);
+
+      if (currentYjsTitle !== title) {
+        if (titleFragment.length > 0) {
+          document.transact(() => {
+            titleFragment.delete(0, titleFragment.length);
+          });
+        }
         const titleJson = (generateTitleProsemirrorJson as (text: string) => JSONContent)(title);
         const titleField = TiptapTransformer.toYdoc(titleJson, "title", TITLE_EDITOR_EXTENSIONS as AnyExtension[]);
         document.merge(titleField);

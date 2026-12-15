@@ -165,8 +165,12 @@ export function ExportPageModal(props: Props) {
         markdownContent,
         noAssets: selectedContentVariety === "no-assets",
       });
+      const trimmedTitle = (pageTitle ?? "").trim();
+      const finalMarkdownContent = trimmedTitle
+        ? `# ${trimmedTitle}\n\n${parsedMarkdownContent}`
+        : parsedMarkdownContent;
 
-      const blob = new Blob([parsedMarkdownContent], { type: "text/markdown;charset=utf-8" });
+      const blob = new Blob([finalMarkdownContent], { type: "text/markdown;charset=utf-8" });
       downloadPageBlob(
         blob,
         getPageDownloadFileName({

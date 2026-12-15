@@ -303,6 +303,28 @@ export const useParseEditorContent = (args: TArgs) => {
           }
         }
       });
+      // process file attachment components
+      const attachmentComponents = doc.querySelectorAll("file-attachment-component");
+      const originUrl = typeof window !== "undefined" ? (window.location.origin ?? "") : "";
+      attachmentComponents.forEach((element) => {
+        const assetId = element.getAttribute("asset-id") || element.getAttribute("asset_id");
+        const name = element.getAttribute("name")?.trim() || "附件";
+        if (assetId) {
+          const assetSrc = getEditorAssetSrc({
+            assetId,
+            projectId,
+            workspaceSlug,
+          });
+          if (assetSrc) {
+            const fullUrl = assetSrc.startsWith("http") ? assetSrc : `${originUrl}${assetSrc}`;
+            filesMetaData.push({
+              id: assetId,
+              name,
+              url: fullUrl,
+            });
+          }
+        }
+      });
       // process user mentions
       const userMentions: TCustomComponentsMetaData["user_mentions"] = [];
       const mentionComponents = doc.querySelectorAll("mention-component");

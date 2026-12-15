@@ -284,9 +284,12 @@ export function DocumentInfoPopover(props: {
   docInfo: TDocumentInfo;
   namedVersionCount: number;
   subDocumentCount: number;
+  documentPath?: string;
 }) {
-  const { page, docInfo, namedVersionCount, subDocumentCount } = props;
+  const { page, docInfo, namedVersionCount, subDocumentCount, documentPath } = props;
   const isPublic = (page.access ?? 0) === EPageAccess.PUBLIC;
+  const resolvedPath =
+    documentPath || `${isPublic ? "公开文档" : "私有文档"} › ${page.name?.trim() || "无标题文档"}`;
   const rows: { label: string; value: string }[] = [
     { label: "可见范围", value: isPublic ? "公开文档" : "私有文档" },
     { label: "编辑状态", value: page.is_locked ? "已锁定（只读）" : "实时协同编辑" },
@@ -296,7 +299,7 @@ export function DocumentInfoPopover(props: {
     { label: "命名版本", value: `${namedVersionCount} 个` },
     { label: "下级子文档", value: `${subDocumentCount} 篇` },
     { label: "字符统计", value: `${docInfo.characters} 字符` },
-    { label: "文件库路径", value: `文件 › 文档 › ${page.name?.trim() || "无标题文档"}` },
+    { label: "文档路径", value: resolvedPath },
   ];
 
   return (

@@ -75,6 +75,7 @@ const storeDocument = async ({
   documentName: pageId,
   instance,
 }: StorePayloadWithContext) => {
+  if (context?.isReadOnly) return;
   try {
     const service = getPageService(context.documentType, context);
     // convert binary data to all formats

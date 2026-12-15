@@ -84,8 +84,8 @@ export class TitleUpdateManager {
    * Force save the current title immediately
    */
   async forceSave(): Promise<void> {
-    // Ensure we have the current title
-    if (!this.lastTitle) {
+    // 区分 null（无待保存变更）与空串（用户主动清空标题）
+    if (this.lastTitle === null) {
       return;
     }
 

@@ -190,7 +190,14 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
     if (!resolvedPageId) return null;
     const matchedDetail = docDetail.detail?.id === resolvedPageId ? docDetail.detail : null;
     if (currentTreeDoc && matchedDetail) {
-      return { ...matchedDetail, ...currentTreeDoc, description_html: matchedDetail.description_html };
+      const detailTime = matchedDetail.updated_at ? Date.parse(matchedDetail.updated_at) : 0;
+      const treeTime = currentTreeDoc.updated_at ? Date.parse(currentTreeDoc.updated_at) : 0;
+      return {
+        ...matchedDetail,
+        ...currentTreeDoc,
+        description_html: matchedDetail.description_html,
+        updated_at: detailTime >= treeTime ? matchedDetail.updated_at : currentTreeDoc.updated_at,
+      };
     }
     return currentTreeDoc ?? matchedDetail ?? null;
   }, [resolvedPageId, currentTreeDoc, docDetail.detail]);
@@ -360,7 +367,11 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
             subDocumentCount={subDocCount}
             canEdit={canEdit}
             canCreate={canCreate}
-            canManageAccess={canEditProjectSettings || activePage.owned_by === currentUser?.id}
+            canManageAccess={
+              (activePage.access ?? 0) === EPageAccess.PUBLIC
+                ? activePage.owned_by === currentUser?.id
+                : canEditProjectSettings || activePage.owned_by === currentUser?.id
+            }
             isTreeCollapsed={isTreeCollapsed}
             onToggleTree={() => setIsTreeCollapsed((c) => !c)}
             onNavigateHome={() => navigateToListHome(null)}

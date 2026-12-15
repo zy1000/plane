@@ -114,7 +114,10 @@ class PageViewSet(BaseViewSet):
                     ArrayAgg(
                         "page_labels__label_id",
                         distinct=True,
-                        filter=~Q(page_labels__label_id__isnull=True),
+                        filter=Q(
+                            page_labels__label_id__isnull=False,
+                            page_labels__deleted_at__isnull=True,
+                        ),
                     ),
                     Value([], output_field=ArrayField(UUIDField())),
                 ),
@@ -269,7 +272,7 @@ class PageViewSet(BaseViewSet):
 
         grant = resolve_project_grant(request.user, slug, str(project_id))
         can_edit_page = bool(
-            grant.is_real_member
+            grant.is_member
             and (grant.passthrough or PermissionKey.PROJECT_PAGE_EDIT.value in grant.keys)
         )
         data = PageDetailSerializer(page).data
@@ -679,7 +682,7 @@ class PagesDescriptionViewSet(BaseViewSet):
 
         serializer = PageBinaryUpdateSerializer(page, data=request.data, partial=True)
         if serializer.is_valid():
-            updated = serializer.save()
+            updated = serializer.save(updated_by=request.user)
 
             if request.data.get("description_html"):
                 page_transaction.delay(

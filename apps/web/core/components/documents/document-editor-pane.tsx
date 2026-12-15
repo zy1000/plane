@@ -236,6 +236,25 @@ export function DocumentEditorPane(props: Props) {
   const isFullWidth = Boolean(page.view_props?.full_width);
   const isEditable = Boolean(canEdit && !page.is_locked && !page.archived_at && !previewVersion);
 
+  // 从锁定态解锁时递增重连序号，重建 WS 连接刷新服务端只读态与标题回写管理器
+  const [wsSessionEpoch, setWsSessionEpoch] = useState(0);
+  const prevLockedRef = useRef<{ pageId: string; locked: boolean }>({
+    pageId,
+    locked: Boolean(page.is_locked),
+  });
+
+  useEffect(() => {
+    const currLocked = Boolean(page.is_locked);
+    if (prevLockedRef.current.pageId === pageId) {
+      if (prevLockedRef.current.locked && !currLocked) {
+        setWsSessionEpoch((n) => n + 1);
+      }
+    } else {
+      setWsSessionEpoch(0);
+    }
+    prevLockedRef.current = { pageId, locked: currLocked };
+  }, [pageId, page.is_locked]);
+
   // 记录当前文档最后一次已同步的标题，区分弹窗重命名与标题栏原地键入
   const prevPageNameRef = useRef<{ pageId: string; name: string }>({
     pageId,
@@ -340,13 +359,16 @@ export function DocumentEditorPane(props: Props) {
     const handleStateless = (event: { payload: string }) => {
       try {
         const parsed = JSON.parse(event.payload);
-        if (parsed?.type === "error" && parsed?.data?.errorCode === "content_too_large") {
+        const isErrorEvent = parsed?.action === "error" || parsed?.type === "error";
+        const errorCode = parsed?.data?.error_code ?? parsed?.data?.errorCode;
+        const errorMessage = parsed?.data?.error_message ?? parsed?.data?.message;
+        if (isErrorEvent && errorCode === "content_too_large") {
           setShowContentTooLarge(true);
         }
-        if (parsed?.type === "error" && parsed?.data?.message) {
+        if (isErrorEvent && errorMessage) {
           setToast({
             type: TOAST_TYPE.ERROR,
-            title: parsed.data.message,
+            title: errorMessage,
           });
         }
       } catch {
@@ -638,6 +660,15 @@ export function DocumentEditorPane(props: Props) {
   };
 
   const pageTitleText = page.name?.trim() || "无标题文档";
+  const documentPath = useMemo(() => {
+    const rootLabel = (page.access ?? 0) === EPageAccess.PRIVATE ? "私有文档" : "公开文档";
+    const ancestorNames = ancestors.map((a) => a.name?.trim() || (a.is_folder ? "未命名文件夹" : "无标题文档"));
+    return [rootLabel, ...ancestorNames, pageTitleText].join(" › ");
+  }, [page.access, ancestors, pageTitleText]);
+  const hasVisibleOutline = useMemo(
+    () => !previewVersion && headings.some((h) => h.level <= 4 && h.text.trim().length > 0),
+    [previewVersion, headings]
+  );
   const authorName = page.owned_by_detail?.display_name || "项目成员";
   const authorAvatarColor = getDocAvatarColor(page.owned_by || authorName);
   const namedVersionCount = useMemo(() => versions.filter((v) => Boolean(v.is_named)).length, [versions]);
@@ -1081,6 +1112,7 @@ export function DocumentEditorPane(props: Props) {
         {/* 飞书左置目录（历史版本预览态隐藏，避免点击跳转到被隐藏的协同画布） */}
         {!previewVersion && (
           <DocumentOutlineRail
+            key={pageId}
             headings={headings}
             isPinned={isOutlinePinned}
             onPinChange={setIsOutlinePinned}
@@ -1095,7 +1127,10 @@ export function DocumentEditorPane(props: Props) {
             const scrolled = e.currentTarget.scrollTop > 8;
             if (scrolled !== isScrolled) setIsScrolled(scrolled);
           }}
-          className="vertical-scrollbar scrollbar-md relative flex-1 overflow-x-hidden overflow-y-auto px-10 pt-10 pb-28 sm:px-16"
+          className={cn(
+            "vertical-scrollbar scrollbar-md relative flex-1 overflow-x-hidden overflow-y-auto px-10 pt-10 pb-28 sm:px-16",
+            isFullWidth && hasVisibleOutline && !isOutlinePinned && "lg:pl-24"
+          )}
         >
           <div
             className={cn(
@@ -1168,7 +1203,7 @@ export function DocumentEditorPane(props: Props) {
             {realtimeConfig && (
               <div className={cn(previewVersion && "hidden")}>
                 <CollaborativeDocumentEditorWithRef
-                  key={pageId}
+                  key={`${pageId}-${wsSessionEpoch}`}
                   id={pageId}
                   editable={isEditable}
                   ref={editorRef}
@@ -1280,6 +1315,7 @@ export function DocumentEditorPane(props: Props) {
                 docInfo={docInfo}
                 namedVersionCount={namedVersionCount}
                 subDocumentCount={subDocumentCount}
+                documentPath={documentPath}
               />
             )}
           </div>
