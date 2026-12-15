@@ -409,6 +409,66 @@ class PageViewSet(BaseViewSet):
         pages = PageSerializer(queryset, many=True).data
         return Response(pages, status=status.HTTP_200_OK)
 
+    def search(self, request, slug, project_id):
+        """项目文档标题与正文全文检索，返回命中 ID 与正文摘录片段。"""
+        query = (request.query_params.get("q") or request.query_params.get("search") or "").strip()
+        if not query:
+            return Response({"results": []}, status=status.HTTP_200_OK)
+
+        rows = (
+            Page.objects.filter(
+                workspace__slug=slug,
+                project_pages__project_id=project_id,
+                project_pages__deleted_at__isnull=True,
+                archived_at__isnull=True,
+            )
+            .filter(
+                _visible_pages_q(request.user, slug),
+                projects__archived_at__isnull=True,
+            )
+            .filter(Q(owned_by=request.user) | Q(access=Page.PUBLIC_ACCESS))
+            .filter(Q(name__icontains=query) | Q(description_stripped__icontains=query))
+            .distinct()
+            .order_by("-updated_at")
+            .values("id", "name", "description_stripped", "is_folder")[:200]
+        )
+
+        q_lower = query.lower()
+        results = []
+        for row in rows:
+            title_hit = q_lower in (row.get("name") or "").lower()
+            raw_body = row.get("description_stripped") or ""
+            normalized_body = " ".join(raw_body.split()) if raw_body else ""
+            idx = normalized_body.lower().find(q_lower) if normalized_body else -1
+            content_hit = idx >= 0
+
+            snippet = ""
+            if content_hit:
+                start = max(0, idx - 36)
+                end = min(len(normalized_body), idx + len(query) + 72)
+                snippet = (
+                    ("…" if start > 0 else "")
+                    + normalized_body[start:end]
+                    + ("…" if end < len(normalized_body) else "")
+                )
+
+            if title_hit and content_hit:
+                match_in = "both"
+            elif content_hit:
+                match_in = "content"
+            else:
+                match_in = "title"
+
+            results.append(
+                {
+                    "id": str(row["id"]),
+                    "match_in": match_in,
+                    "snippet": snippet,
+                }
+            )
+
+        return Response({"results": results}, status=status.HTTP_200_OK)
+
     def archived(self, request, slug, project_id):
         search = (request.query_params.get("search") or "").strip()
         try:
@@ -426,7 +486,7 @@ class PageViewSet(BaseViewSet):
             .order_by("-archived_at", "-updated_at")
         )
         if search:
-            qs = qs.filter(name__icontains=search)
+            qs = qs.filter(Q(name__icontains=search) | Q(description_stripped__icontains=search))
 
         total = qs.count()
         total_pages = max(1, math.ceil(total / per_page)) if total else 1

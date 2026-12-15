@@ -5,19 +5,21 @@ import { cn } from "@plane/utils";
 
 type Props = {
   headings: IMarking[];
+  activeHeadingKey?: string | null;
   isPinned: boolean;
   onPinChange: (pinned: boolean) => void;
-  onJumpHeading: (heading: IMarking) => void;
+  onJumpHeading: (heading: IMarking, key: string) => void;
 };
 
 export function DocumentOutlineRail(props: Props) {
-  const { headings, isPinned, onPinChange, onJumpHeading } = props;
+  const { headings, activeHeadingKey, isPinned, onPinChange, onJumpHeading } = props;
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
   const visibleHeadings = headings.filter((h) => h.level <= 4 && h.text.trim().length > 0);
   if (visibleHeadings.length === 0) return null;
 
-  const currentKey = activeKey ?? `${visibleHeadings[0].level}-${visibleHeadings[0].sequence}-0`;
+  const currentKey =
+    activeHeadingKey ?? activeKey ?? `${visibleHeadings[0].level}-${visibleHeadings[0].sequence}-0`;
 
   const renderHeadingList = () => (
     <div className="flex flex-col gap-0.5">
@@ -30,7 +32,7 @@ export function DocumentOutlineRail(props: Props) {
             type="button"
             onClick={() => {
               setActiveKey(key);
-              onJumpHeading(h);
+              onJumpHeading(h, key);
             }}
             style={{ paddingLeft: `${8 + Math.max(0, h.level - 1) * 14}px` }}
             title={h.text}

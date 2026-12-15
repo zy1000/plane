@@ -167,7 +167,7 @@ class GlobalSearchEndpoint(BaseAPIView):
         from plane.app.permissions.base import bulk_project_permission_keys
         from plane.app.permissions.keys import PermissionKey
 
-        fields = ["name"]
+        fields = ["name", "description_stripped"]
         q = Q()
         if query:
             for field in fields:

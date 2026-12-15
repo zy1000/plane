@@ -197,18 +197,18 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
   const getDisplayMessage = useCallback(() => {
     const isUploading = isImageBeingUploaded;
     if (isErrorState) {
-      return "Error loading image";
+      return "图片加载失败";
     }
 
     if (isUploading) {
-      return "Uploading...";
+      return "正在上传...";
     }
 
     if (draggedInside && editor.isEditable) {
-      return "Drop image here";
+      return "松开鼠标上传图片";
     }
 
-    return "Add an image";
+    return "点击或拖拽添加图片";
   }, [draggedInside, editor.isEditable, isErrorState, isImageBeingUploaded]);
 
   const handleRetryClick = useCallback(
@@ -260,10 +260,10 @@ export function CustomImageUploader(props: CustomImageUploaderProps) {
               "hover:bg-danger-subtle-hover": selected,
             }
           )}
-          title="Retry duplication"
+          title="重试复制"
         >
           <RotateCcw className="size-3" />
-          <span className="text-11">Retry</span>
+          <span className="text-11">重试</span>
         </button>
       )}
       <input

@@ -15,10 +15,18 @@ export type TDocumentLocationMeta = {
   isFolder: boolean;
 };
 
-function buildScopedTree(items: TPage[], access: EPageAccess, foldersOnly: boolean): TDocumentTreeNode[] {
+function buildScopedTree(
+  items: TPage[],
+  access: EPageAccess,
+  foldersOnly: boolean,
+  excludeIds?: Set<string>
+): TDocumentTreeNode[] {
   const scoped = items.filter(
     (item): item is TPage & { id: string } =>
-      Boolean(item.id) && (item.access ?? 0) === access && (!foldersOnly || Boolean(item.is_folder))
+      Boolean(item.id) &&
+      !excludeIds?.has(item.id!) &&
+      (item.access ?? 0) === access &&
+      (!foldersOnly || Boolean(item.is_folder))
   );
   const byId = new Map<string, TDocumentTreeNode>();
   scoped.forEach((item) => {
@@ -130,6 +138,8 @@ type TreePanelProps = {
   value: string;
   nodes: TPage[];
   foldersOnly?: boolean;
+  restrictAccess?: EPageAccess;
+  excludeIds?: Set<string>;
   disabled?: boolean;
   autoFocusSearch?: boolean;
   searchBarClassName?: string;
@@ -143,6 +153,8 @@ export function DocumentLocationTree(props: TreePanelProps) {
     value,
     nodes,
     foldersOnly = false,
+    restrictAccess,
+    excludeIds,
     disabled = false,
     autoFocusSearch = false,
     searchBarClassName,
@@ -154,8 +166,14 @@ export function DocumentLocationTree(props: TreePanelProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
 
-  const publicTree = useMemo(() => buildScopedTree(nodes, EPageAccess.PUBLIC, foldersOnly), [nodes, foldersOnly]);
-  const privateTree = useMemo(() => buildScopedTree(nodes, EPageAccess.PRIVATE, foldersOnly), [nodes, foldersOnly]);
+  const publicTree = useMemo(
+    () => buildScopedTree(nodes, EPageAccess.PUBLIC, foldersOnly, excludeIds),
+    [nodes, foldersOnly, excludeIds]
+  );
+  const privateTree = useMemo(
+    () => buildScopedTree(nodes, EPageAccess.PRIVATE, foldersOnly, excludeIds),
+    [nodes, foldersOnly, excludeIds]
+  );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredPublicTree = useMemo(
@@ -201,10 +219,12 @@ export function DocumentLocationTree(props: TreePanelProps) {
     setExpandedMap((prev) => ({ ...prev, [nodeId]: !current }));
   };
 
-  const showPublicRoot = !normalizedQuery || "公开文档根目录".includes(normalizedQuery);
-  const showPrivateRoot = !normalizedQuery || "私有文档根目录".includes(normalizedQuery);
-  const hasPublicMatches = showPublicRoot || filteredPublicTree.length > 0;
-  const hasPrivateMatches = showPrivateRoot || filteredPrivateTree.length > 0;
+  const showPublicSection = restrictAccess === undefined || restrictAccess === EPageAccess.PUBLIC;
+  const showPrivateSection = restrictAccess === undefined || restrictAccess === EPageAccess.PRIVATE;
+  const showPublicRoot = showPublicSection && (!normalizedQuery || "公开文档根目录".includes(normalizedQuery));
+  const showPrivateRoot = showPrivateSection && (!normalizedQuery || "私有文档根目录".includes(normalizedQuery));
+  const hasPublicMatches = showPublicSection && (showPublicRoot || filteredPublicTree.length > 0);
+  const hasPrivateMatches = showPrivateSection && (showPrivateRoot || filteredPrivateTree.length > 0);
   const hasAnyMatches = hasPublicMatches || hasPrivateMatches;
 
   const renderTreeNodes = (list: TDocumentTreeNode[], depth: number) =>

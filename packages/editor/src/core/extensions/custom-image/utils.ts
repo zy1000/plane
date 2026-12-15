@@ -44,17 +44,17 @@ export const IMAGE_ALIGNMENT_OPTIONS: {
   icon: LucideIcon;
 }[] = [
   {
-    label: "Left",
+    label: "左对齐",
     value: "left",
     icon: AlignLeft,
   },
   {
-    label: "Center",
+    label: "居中对齐",
     value: "center",
     icon: AlignCenter,
   },
   {
-    label: "Right",
+    label: "右对齐",
     value: "right",
     icon: AlignRight,
   },

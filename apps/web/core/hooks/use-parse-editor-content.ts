@@ -67,18 +67,24 @@ export const useParseEditorContent = (args: TArgs) => {
         // replace the mention-component with the span element
         component.replaceWith(span);
       });
-      // handle code inside pre elements
+      // handle code inside pre elements（保留代码缩进与制表符，避免 HTML 折叠连续空格）
       const preElements = doc.querySelectorAll("pre");
       preElements.forEach((preElement) => {
         const codeElement = preElement.querySelector("code");
         if (codeElement) {
-          // create a div element with the required attributes for code blocks
           const div = doc.createElement("div");
           div.setAttribute("data-node-type", "code-block");
           div.setAttribute("class", "courier");
-          // transfer the content from the code block
-          div.innerHTML = codeElement.innerHTML.replace(/\n/g, "<br>") || "";
-          // replace the pre element with the new div
+          const rawCode = codeElement.textContent || "";
+          const escapedCode = rawCode
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/\t/g, "    ")
+            .split("\n")
+            .map((line) => line.replace(/ {2,}/g, (spaces) => "&nbsp;".repeat(spaces.length)).replace(/^ /, "&nbsp;"))
+            .join("<br>");
+          div.innerHTML = escapedCode;
           preElement.replaceWith(div);
         }
       });
@@ -116,13 +122,34 @@ export const useParseEditorContent = (args: TArgs) => {
         return editorPath.startsWith("http") ? editorPath : `${origin}${editorPath}`;
       };
 
+      // handle callout-component elements
+      const calloutComponents = doc.querySelectorAll('div[data-block-type="callout-component"], callout-component');
+      calloutComponents.forEach((component) => {
+        const wrapper = doc.createElement("div");
+        wrapper.setAttribute("data-node-type", "callout-block");
+        const bgAttr = component.getAttribute("data-background");
+        if (bgAttr && /^#[0-9a-fA-F]{3,8}$|^rgba?\(/.test(bgAttr.trim())) {
+          wrapper.style.backgroundColor = bgAttr.trim();
+        }
+        wrapper.innerHTML = component.innerHTML;
+        component.replaceWith(wrapper);
+      });
+      // transfer table cell background attribute to inline style for react-pdf-html
+      const tableCells = doc.querySelectorAll("td[background], th[background]");
+      tableCells.forEach((cell) => {
+        const bg = cell.getAttribute("background")?.trim();
+        if (bg && bg !== "null") {
+          (cell as HTMLElement).style.backgroundColor = bg;
+        }
+      });
       // handle file-attachment-component elements
       const attachmentComponents = doc.querySelectorAll("file-attachment-component");
       attachmentComponents.forEach((component) => {
         const fileName = component.getAttribute("name") || "附件";
-        const p = doc.createElement("p");
-        p.textContent = `[文档附件] ${fileName}`;
-        component.replaceWith(p);
+        const div = doc.createElement("div");
+        div.setAttribute("data-node-type", "attachment-block");
+        div.textContent = `[文档附件] ${fileName}`;
+        component.replaceWith(div);
       });
 
       // handle image-component elements

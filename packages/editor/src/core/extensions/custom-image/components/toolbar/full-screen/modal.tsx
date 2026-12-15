@@ -240,7 +240,7 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
       )}
       role="dialog"
       aria-modal="true"
-      aria-label="Fullscreen image viewer"
+      aria-label="全屏图片查看器"
     >
       <div
         ref={modalRef}
@@ -258,7 +258,8 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
             handleClose();
           }}
           className="fixed top-6 right-6 z-20 grid size-9 cursor-pointer place-items-center rounded-full bg-black/50 text-white/75 transition-colors hover:bg-black/80 hover:text-white sm:top-8 sm:right-8"
-          aria-label="Close image viewer"
+          aria-label="关闭图片查看器"
+          title="关闭 (Esc)"
         >
           <CloseIcon className="size-6" />
         </button>
@@ -340,7 +341,8 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
               }}
               className="grid size-6 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:cursor-not-allowed disabled:text-white/30"
               disabled={magnification <= MIN_ZOOM}
-              aria-label="Zoom out"
+              aria-label="缩小"
+              title="缩小"
             >
               <Minus className="size-4" />
             </button>
@@ -358,7 +360,8 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
               }}
               className="grid size-6 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white disabled:cursor-not-allowed disabled:text-white/30"
               disabled={magnification >= MAX_ZOOM}
-              aria-label="Zoom in"
+              aria-label="放大"
+              title="放大"
             >
               <PlusIcon className="size-4" />
             </button>
@@ -373,7 +376,8 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
                 }
               }}
               className="grid size-8 flex-shrink-0 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white"
-              aria-label="Download image"
+              aria-label="下载图片"
+              title="下载图片"
             >
               <Download className="size-4" />
             </button>
@@ -386,7 +390,8 @@ function ImageFullScreenModalWithoutPortal(props: TImageFullScreenModalProps) {
                 window.open(currentImage.src, "_blank");
               }}
               className="grid size-8 flex-shrink-0 cursor-pointer place-items-center text-white/60 transition-colors duration-200 hover:text-white"
-              aria-label="Open image in new tab"
+              aria-label="在新标签页打开图片"
+              title="在新标签页打开图片"
             >
               <NewTabIcon className="size-4" />
             </button>

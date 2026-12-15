@@ -94,6 +94,7 @@ type Props = {
   onRequestToggleAccess: (page: TPage) => void;
   onArchiveDocument: (pageId: string) => Promise<string[]>;
   onOpenRenameModal: (page: TPage) => void;
+  onOpenMoveModal: (page: TPage) => void;
   onUpdateFullWidth: (pageId: string, fullWidth: boolean) => void;
   attachments: TPageAttachment[];
   isUploadingAttachment: boolean;
@@ -149,6 +150,7 @@ export function DocumentEditorPane(props: Props) {
     onRequestToggleAccess,
     onArchiveDocument,
     onOpenRenameModal,
+    onOpenMoveModal,
     onUpdateFullWidth,
     attachments,
     isUploadingAttachment,
@@ -186,6 +188,11 @@ export function DocumentEditorPane(props: Props) {
   const [headings, setHeadings] = useState<IMarking[]>([]);
   const [docInfo, setDocInfo] = useState<TDocumentInfo>({ characters: 0, paragraphs: 0, words: 0 });
   const [isScrolled, setIsScrolled] = useState(false);
+  const [activeOutlineKey, setActiveOutlineKey] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const scrollSpyRafRef = useRef<number | null>(null);
 
   // 飞书按需交互态：右侧面板默认收起、左置目录默认微缩悬停可固定、顶栏与信息浮层独立受控
   const [activeSidePanel, setActiveSidePanel] = useState<TDocumentSidePanel>(null);
@@ -267,7 +274,34 @@ export function DocumentEditorPane(props: Props) {
     setOpenHeaderPopover(null);
     setIsInfoOpen(false);
     setIsScrolled(false);
+    setActiveOutlineKey(null);
+    setSaveState("idle");
+    setLastSavedAt(null);
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
   }, [pageId]);
+
+  useEffect(
+    () => () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (scrollSpyRafRef.current) window.cancelAnimationFrame(scrollSpyRafRef.current);
+    },
+    []
+  );
+
+  const markLocalEditing = useCallback(() => {
+    setSaveState("saving");
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      setSaveState("saved");
+      setLastSavedAt(new Date().toISOString());
+      saveTimerRef.current = null;
+    }, 2600);
+  }, []);
 
   // 弹窗重命名（侧栏或顶栏「重命名」）后同步写入协同标题编辑器，防止 Y.Doc 回写旧标题
   useEffect(() => {
@@ -665,10 +699,38 @@ export function DocumentEditorPane(props: Props) {
     const ancestorNames = ancestors.map((a) => a.name?.trim() || (a.is_folder ? "未命名文件夹" : "无标题文档"));
     return [rootLabel, ...ancestorNames, pageTitleText].join(" › ");
   }, [page.access, ancestors, pageTitleText]);
-  const hasVisibleOutline = useMemo(
-    () => !previewVersion && headings.some((h) => h.level <= 4 && h.text.trim().length > 0),
-    [previewVersion, headings]
+  const visibleHeadings = useMemo(
+    () => headings.filter((h) => h.level <= 4 && h.text.trim().length > 0),
+    [headings]
   );
+  const hasVisibleOutline = !previewVersion && visibleHeadings.length > 0;
+  const effectiveUpdatedAt = lastSavedAt ?? page.updated_at;
+
+  const updateOutlineScrollSpy = useCallback(() => {
+    const container = canvasScrollRef.current;
+    if (!container || visibleHeadings.length === 0) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const headingEls = Array.from(container.querySelectorAll<HTMLElement>("h1, h2, h3, h4")).filter(
+      (el) => !el.closest(".page-title-editor") && (el.textContent?.trim().length ?? 0) > 0
+    );
+    if (headingEls.length === 0) return;
+
+    let activeIdx = 0;
+    const count = Math.min(headingEls.length, visibleHeadings.length);
+    for (let i = 0; i < count; i += 1) {
+      const topOffset = headingEls[i].getBoundingClientRect().top - containerTop;
+      if (topOffset <= 120) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+    const target = visibleHeadings[activeIdx];
+    if (target) {
+      const nextKey = `${target.level}-${target.sequence}-${activeIdx}`;
+      setActiveOutlineKey((prev) => (prev === nextKey ? prev : nextKey));
+    }
+  }, [visibleHeadings]);
   const authorName = page.owned_by_detail?.display_name || "项目成员";
   const authorAvatarColor = getDocAvatarColor(page.owned_by || authorName);
   const namedVersionCount = useMemo(() => versions.filter((v) => Boolean(v.is_named)).length, [versions]);
@@ -689,14 +751,20 @@ export function DocumentEditorPane(props: Props) {
     if (isOfflineDisconnected) {
       return { text: "离线自动缓存", isWarn: true };
     }
-    if (collabState?.isServerSynced) {
-      return {
-        text: page.updated_at ? `最近修改: ${formatDocRelativeTime(page.updated_at)}` : "所有更改已自动保存",
-        isWarn: false,
-      };
+    if (!collabState?.isServerSynced) {
+      return { text: "正在连接协同...", isWarn: false };
     }
-    return { text: "正在连接协同...", isWarn: false };
-  }, [collabState?.isServerSynced, isOfflineDisconnected, page.updated_at]);
+    if (saveState === "saving") {
+      return { text: "正在保存...", isWarn: false };
+    }
+    if (saveState === "saved") {
+      return { text: "刚刚已保存", isWarn: false };
+    }
+    return {
+      text: effectiveUpdatedAt ? `最近修改: ${formatDocRelativeTime(effectiveUpdatedAt)}` : "所有更改已自动保存",
+      isWarn: false,
+    };
+  }, [collabState?.isServerSynced, isOfflineDisconnected, saveState, effectiveUpdatedAt]);
 
   const titleBylineNode = useMemo(
     () => (
@@ -710,15 +778,15 @@ export function DocumentEditorPane(props: Props) {
           </span>
           <span>{authorName}</span>
         </span>
-        {page.updated_at && (
+        {effectiveUpdatedAt && (
           <>
             <span>·</span>
-            <span>{formatDocDateTimeFull(page.updated_at)} 修改</span>
+            <span>{formatDocDateTimeFull(effectiveUpdatedAt)} 修改</span>
           </>
         )}
       </div>
     ),
-    [authorAvatarColor, authorName, page.updated_at]
+    [authorAvatarColor, authorName, effectiveUpdatedAt]
   );
 
   const openInfoPopover = useCallback(() => {
@@ -918,8 +986,8 @@ export function DocumentEditorPane(props: Props) {
 
             <span
               className={`text-[12px] ${cn(
-                "ml-1 hidden shrink-0 whitespace-nowrap xl:inline",
-                syncStatusText.isWarn ? "text-warning-primary" : "text-tertiary"
+                "ml-1 shrink-0 whitespace-nowrap",
+                syncStatusText.isWarn ? "inline text-warning-primary" : "hidden text-tertiary xl:inline"
               )}`}
               title={
                 isOfflineDisconnected
@@ -1079,6 +1147,10 @@ export function DocumentEditorPane(props: Props) {
                     setOpenHeaderPopover(null);
                     onOpenRenameModal(page);
                   }}
+                  onOpenMove={() => {
+                    setOpenHeaderPopover(null);
+                    onOpenMoveModal(page);
+                  }}
                   onDuplicate={() => {
                     setOpenHeaderPopover(null);
                     void onDuplicateDocument(pageId);
@@ -1114,9 +1186,13 @@ export function DocumentEditorPane(props: Props) {
           <DocumentOutlineRail
             key={pageId}
             headings={headings}
+            activeHeadingKey={activeOutlineKey}
             isPinned={isOutlinePinned}
             onPinChange={setIsOutlinePinned}
-            onJumpHeading={(h) => editorRef.current?.scrollSummary(h)}
+            onJumpHeading={(h, key) => {
+              setActiveOutlineKey(key);
+              editorRef.current?.scrollSummary(h);
+            }}
           />
         )}
 
@@ -1126,6 +1202,12 @@ export function DocumentEditorPane(props: Props) {
           onScroll={(e) => {
             const scrolled = e.currentTarget.scrollTop > 8;
             if (scrolled !== isScrolled) setIsScrolled(scrolled);
+            if (!previewVersion && visibleHeadings.length > 0 && !scrollSpyRafRef.current) {
+              scrollSpyRafRef.current = window.requestAnimationFrame(() => {
+                scrollSpyRafRef.current = null;
+                updateOutlineScrollSpy();
+              });
+            }
           }}
           className={cn(
             "vertical-scrollbar scrollbar-md relative flex-1 overflow-x-hidden overflow-y-auto px-10 pt-10 pb-28 sm:px-16",
@@ -1240,10 +1322,16 @@ export function DocumentEditorPane(props: Props) {
                       display_name: getUserDetails(uid)?.display_name ?? "",
                     }),
                   }}
+                  onChange={(_json, _html, meta) => {
+                    if (!meta?.isMigrationUpdate && isEditable) {
+                      markLocalEditing();
+                    }
+                  }}
                   updatePageProperties={(targetId, _event, propsPatch) => {
                     if (typeof propsPatch?.name === "string") {
                       prevPageNameRef.current = { pageId: targetId, name: propsPatch.name };
                       onLocalTitleChange(targetId, propsPatch.name);
+                      if (isEditable) markLocalEditing();
                     }
                   }}
                   realtimeConfig={realtimeConfig}
@@ -1311,7 +1399,7 @@ export function DocumentEditorPane(props: Props) {
             </button>
             {isInfoOpen && (
               <DocumentInfoPopover
-                page={page}
+                page={effectiveUpdatedAt ? { ...page, updated_at: effectiveUpdatedAt } : page}
                 docInfo={docInfo}
                 namedVersionCount={namedVersionCount}
                 subDocumentCount={subDocumentCount}

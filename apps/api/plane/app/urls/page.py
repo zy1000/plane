@@ -25,6 +25,11 @@ urlpatterns = [
         name="project-pages",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pages/search/",
+        PageViewSet.as_view({"get": "search"}),
+        name="project-pages-search",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/pages/archived/",
         PageViewSet.as_view({"get": "archived"}),
         name="project-pages-archived",

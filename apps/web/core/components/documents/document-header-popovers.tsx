@@ -148,6 +148,7 @@ export function MoreActionsRichPopover(props: {
   onOpenExport: () => void;
   onCopyMarkdown: () => void;
   onOpenRename: () => void;
+  onOpenMove: () => void;
   onDuplicate: () => void;
   onToggleLock: () => void;
   onOpenInfo: () => void;
@@ -162,6 +163,7 @@ export function MoreActionsRichPopover(props: {
     onOpenExport,
     onCopyMarkdown,
     onOpenRename,
+    onOpenMove,
     onDuplicate,
     onToggleLock,
     onOpenInfo,
@@ -228,13 +230,22 @@ export function MoreActionsRichPopover(props: {
       <div className="my-1 h-px bg-subtle" />
 
       {canEdit && !page.is_locked && (
-        <button
-          type="button"
-          onClick={onOpenRename}
-          className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
-        >
-          重命名
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={onOpenRename}
+            className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMove}
+            className="flex h-8.5 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
+          >
+            移动到…
+          </button>
+        </>
       )}
       {canCreate && (
         <button

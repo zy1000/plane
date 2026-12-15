@@ -17,7 +17,7 @@ export function ImageFullScreenActionRoot(props: Props) {
   const { isTouchDevice, onOpenFullScreen } = props;
 
   return (
-    <Tooltip tooltipContent="View in full screen" disabled={isTouchDevice}>
+    <Tooltip tooltipContent="全屏查看" disabled={isTouchDevice}>
       <button
         type="button"
         onClick={(e) => {
@@ -26,7 +26,7 @@ export function ImageFullScreenActionRoot(props: Props) {
           onOpenFullScreen();
         }}
         className="grid h-full flex-shrink-0 place-items-center text-on-color/60 transition-colors hover:text-on-color"
-        aria-label="View image in full screen"
+        aria-label="全屏查看图片"
       >
         <Maximize className="size-3" />
       </button>

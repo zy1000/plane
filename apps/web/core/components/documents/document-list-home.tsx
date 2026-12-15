@@ -18,7 +18,7 @@ import { Tooltip } from "@plane/propel/tooltip";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
-import { buildAncestorChain, collectDescendantIds } from "@/hooks/documents";
+import { buildAncestorChain, collectDescendantIds, useDocumentContentSearch } from "@/hooks/documents";
 import { DocumentAddressBar } from "./document-address-bar";
 import type { TAddressTabKey } from "./document-address-bar";
 import {
@@ -44,6 +44,8 @@ type TRowMenuState = {
 } | null;
 
 type Props = {
+  workspaceSlug: string;
+  projectId: string;
   nodes: TPage[];
   isLoading: boolean;
   isTreeCollapsed: boolean;
@@ -60,6 +62,7 @@ type Props = {
   onOpenImportModal: () => void;
   onMoveNode: (pageId: string, targetParentId: string | null, sortOrder: number) => void;
   onOpenRenameNode: (node: TPage) => void;
+  onOpenMoveNode: (node: TPage) => void;
   onDuplicateDocument: (pageId: string) => void;
   onToggleFavorite: (node: TPage) => void;
   onToggleLock: (pageId: string, nextLocked: boolean) => void;
@@ -78,8 +81,26 @@ function getNodeTitle(node: TPage): string {
   return node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档");
 }
 
+function renderHighlightedSnippet(snippet: string, query: string) {
+  const q = query.trim();
+  if (!q) return snippet;
+  const idx = snippet.toLowerCase().indexOf(q.toLowerCase());
+  if (idx < 0) return snippet;
+  return (
+    <>
+      {snippet.slice(0, idx)}
+      <mark className="rounded bg-[#3370FF]/15 px-0.5 font-medium text-primary dark:bg-[#5B8CFF]/25">
+        {snippet.slice(idx, idx + q.length)}
+      </mark>
+      {snippet.slice(idx + q.length)}
+    </>
+  );
+}
+
 export function DocumentListHome(props: Props) {
   const {
+    workspaceSlug,
+    projectId,
     nodes,
     isLoading,
     isTreeCollapsed,
@@ -96,6 +117,7 @@ export function DocumentListHome(props: Props) {
     onOpenImportModal,
     onMoveNode,
     onOpenRenameNode,
+    onOpenMoveNode,
     onDuplicateDocument,
     onToggleFavorite,
     onToggleLock,
@@ -107,6 +129,7 @@ export function DocumentListHome(props: Props) {
   const [sortBy, setSortBy] = useState<TListSort>("updated");
   const [layout, setLayout] = useState<TListLayout>("table");
   const [searchQuery, setSearchQuery] = useState("");
+  const { matchMap: contentMatchMap } = useDocumentContentSearch(workspaceSlug, projectId, searchQuery);
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<TRowMenuState>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -246,6 +269,7 @@ export function DocumentListHome(props: Props) {
 
     if (q) {
       list = list.filter((item) => {
+        if (item.id && contentMatchMap[item.id]) return true;
         const title = getNodeTitle(item).toLowerCase();
         const author = (item.owned_by_detail?.display_name || "").toLowerCase();
         const pathText = (item.id ? itemPathInfoMap.get(item.id)?.displayPath : "")?.toLowerCase() || "";
@@ -254,7 +278,7 @@ export function DocumentListHome(props: Props) {
     }
 
     return sortItems(list);
-  }, [nodes, rootNodes, activeContainer, activeTab, searchQuery, sortBy, itemPathInfoMap]);
+  }, [nodes, rootNodes, activeContainer, activeTab, searchQuery, sortBy, itemPathInfoMap, contentMatchMap]);
 
   const currentSummaryText = useMemo(() => {
     const folderCnt = filteredItems.filter((i) => i.is_folder).length;
@@ -547,7 +571,7 @@ export function DocumentListHome(props: Props) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索名称、路径或创建人"
+              placeholder="搜索标题、正文、路径或创建人"
               className="h-7.5 w-full rounded-md border border-transparent bg-surface-2 pr-7 pl-8 text-[12.5px] text-primary outline-none transition-all placeholder:text-placeholder focus:border-[#3370FF] focus:bg-surface-1 focus:ring-2 focus:ring-[#3370FF]/15"
             />
             {searchQuery && (
@@ -696,6 +720,7 @@ export function DocumentListHome(props: Props) {
                 const isMenuActive = Boolean(rowMenu?.node.id && rowMenu.node.id === item.id);
                 const isDragging = Boolean(item.id && draggingId === item.id);
                 const rowDropPos = item.id && dropHint?.targetId === item.id ? dropHint.pos : null;
+                const searchSnippet = searchQuery.trim() && item.id ? contentMatchMap[item.id]?.snippet : "";
 
                 return (
                   <tr
@@ -803,6 +828,11 @@ export function DocumentListHome(props: Props) {
                           </span>
                         )}
                       </div>
+                      {searchSnippet && (
+                        <div className="mt-1 truncate pl-9 text-[12px] text-tertiary">
+                          {renderHighlightedSnippet(searchSnippet, searchQuery)}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-3 whitespace-nowrap">
@@ -1078,17 +1108,30 @@ export function DocumentListHome(props: Props) {
             </button>
           )}
           {canEdit && !rowMenu.node.is_locked && (
-            <button
-              type="button"
-              onClick={() => {
-                const target = rowMenu.node;
-                setRowMenu(null);
-                onOpenRenameNode(target);
-              }}
-              className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
-            >
-              重命名
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = rowMenu.node;
+                  setRowMenu(null);
+                  onOpenRenameNode(target);
+                }}
+                className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
+              >
+                重命名
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = rowMenu.node;
+                  setRowMenu(null);
+                  onOpenMoveNode(target);
+                }}
+                className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
+              >
+                移动到…
+              </button>
+            </>
           )}
           {canCreate && !rowMenu.node.is_folder && rowMenu.node.id && (
             <button

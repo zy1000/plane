@@ -378,7 +378,33 @@ export const EDITOR_PDF_DOCUMENT_STYLESHEET = StyleSheet.create({
     marginVertical: convertRemToPixel(1),
     height: 1,
     width: "100%",
-    backgroundColor: "gray",
+    backgroundColor: "#d9dce3",
+  },
+  hr: {
+    marginVertical: convertRemToPixel(1),
+    height: 1,
+    width: "100%",
+    backgroundColor: "#d9dce3",
+  },
+  // callout block
+  "[data-node-type='callout-block']": {
+    marginVertical: convertRemToPixel(0.625),
+    paddingVertical: convertRemToPixel(0.625),
+    paddingHorizontal: convertRemToPixel(0.875),
+    borderLeft: "3px solid #3370ff",
+    borderRadius: convertRemToPixel(0.25),
+    backgroundColor: "#f4f6fa",
+  },
+  // attachment block
+  "[data-node-type='attachment-block']": {
+    marginVertical: convertRemToPixel(0.5),
+    paddingVertical: convertRemToPixel(0.5),
+    paddingHorizontal: convertRemToPixel(0.75),
+    border: "1px solid #e5e7eb",
+    borderRadius: convertRemToPixel(0.25),
+    backgroundColor: "#f9fafb",
+    fontSize: convertRemToPixel(0.75),
+    color: "#374151",
   },
   // mention block
   "[data-node-type='mention-block']": {
@@ -392,6 +418,12 @@ export const EDITOR_PDF_DOCUMENT_STYLESHEET = StyleSheet.create({
     marginTop: convertRemToPixel(0.5),
     marginBottom: convertRemToPixel(1),
     marginHorizontal: 0,
+  },
+  "table th": {
+    padding: convertRemToPixel(0.625),
+    border: "1px solid #d9dce3",
+    backgroundColor: "#f5f6f8",
+    fontWeight: "bold",
   },
   "table td": {
     padding: convertRemToPixel(0.625),

@@ -57,7 +57,7 @@ class ProjectPagePermission(BasePermission):
             return PermissionKey.PROJECT_PAGE_VIEW.value
         if name in {"PageDuplicateEndpoint", "PageVersionCopyEndpoint"} or action == "create":
             return PermissionKey.PROJECT_PAGE_CREATE.value
-        if action in {"list", "retrieve", "summary", "archived", "attachments"}:
+        if action in {"list", "retrieve", "summary", "archived", "attachments", "search"}:
             return PermissionKey.PROJECT_PAGE_VIEW.value
         if action == "destroy":
             return PermissionKey.PROJECT_PAGE_DELETE.value

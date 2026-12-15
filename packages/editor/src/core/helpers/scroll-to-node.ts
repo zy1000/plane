@@ -10,7 +10,7 @@ import type { IMarking } from "@/types";
 
 function findNthH1(editor: Editor, n: number, level: number): number {
   let count = 0;
-  let pos = 0;
+  let pos = -1;
   editor.state.doc.descendants((node, position) => {
     if (node.type.name === "heading" && node.attrs.level === level) {
       count++;
@@ -24,11 +24,12 @@ function findNthH1(editor: Editor, n: number, level: number): number {
 }
 
 function scrollToNode(editor: Editor, pos: number): void {
+  if (pos < 0) return;
   const headingNode = editor.state.doc.nodeAt(pos);
   if (headingNode) {
     const headingDOM = editor.view.nodeDOM(pos);
     if (headingDOM instanceof HTMLElement) {
-      headingDOM.scrollIntoView({ behavior: "smooth" });
+      headingDOM.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 }

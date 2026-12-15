@@ -17,6 +17,7 @@ export * from "@/constants/common";
 
 // helpers
 export * from "@/helpers/common";
+export * from "@/helpers/markdown-to-html";
 export * from "@/helpers/yjs-utils";
 
 export { CORE_EXTENSIONS } from "@/constants/extension";

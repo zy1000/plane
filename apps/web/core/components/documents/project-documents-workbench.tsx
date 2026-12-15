@@ -39,6 +39,7 @@ import { DocumentTreeSidebar } from "./document-tree-sidebar";
 import type { TFolderFormTarget } from "./modals/folder-form-modal";
 import { FolderFormModal } from "./modals/folder-form-modal";
 import { ImportMarkdownModal } from "./modals/import-markdown-modal";
+import { MoveDocumentModal } from "./modals/move-document-modal";
 
 type Props = {
   workspaceSlug: string;
@@ -70,10 +71,14 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
   );
 
   const isArchivedParam = searchParams.get("type") === "archived";
+  const folderParam = searchParams.get("folder") || null;
   const [isArchivedView, setIsArchivedView] = useState(isArchivedParam);
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(
+    !activePageId && !isArchivedParam ? folderParam : null
+  );
   const [isTreeCollapsed, setIsTreeCollapsed] = useState(false);
   const [folderModalTarget, setFolderModalTarget] = useState<TFolderFormTarget | null>(null);
+  const [moveModalTarget, setMoveModalTarget] = useState<TPage | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [accessToggleTarget, setAccessToggleTarget] = useState<TPage | null>(null);
   const [isUpdatingAccess, setIsUpdatingAccess] = useState(false);
@@ -81,14 +86,19 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
   const [isDeletingToTrash, setIsDeletingToTrash] = useState(false);
   const [archivedRefreshTick, setArchivedRefreshTick] = useState(0);
 
-  // URL 查询参数与路径变化时同步视图状态
+  // URL 查询参数与路径变化时同步视图状态（含文件夹 ?folder= 同步）
   useEffect(() => {
     if (activePageId) {
       setIsArchivedView(false);
+      setActiveFolderId(null);
+    } else if (isArchivedParam) {
+      setIsArchivedView(true);
+      setActiveFolderId(null);
     } else {
-      setIsArchivedView(isArchivedParam);
+      setIsArchivedView(false);
+      setActiveFolderId(folderParam);
     }
-  }, [activePageId, isArchivedParam]);
+  }, [activePageId, isArchivedParam, folderParam]);
 
   const docs = useProjectDocuments(workspaceSlug, projectId);
 
@@ -99,6 +109,15 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
     if (matched?.is_folder) return null;
     return activePageId;
   }, [isArchivedView, activePageId, docs]);
+
+  // 若直接访问 /pages/<folderId>，识别后规范跳转到列表页对应文件夹 URL
+  useEffect(() => {
+    if (!activePageId || isArchivedView) return;
+    const matched = docs.getNodeById(activePageId);
+    if (matched?.is_folder) {
+      router.replace(`/${workspaceSlug}/projects/${projectId}/pages?folder=${encodeURIComponent(activePageId)}`);
+    }
+  }, [activePageId, isArchivedView, docs, router, workspaceSlug, projectId]);
 
   const isListHomeView = !isArchivedView && !resolvedPageId;
 
@@ -122,11 +141,14 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
     (folderId: string | null = null) => {
       setIsArchivedView(false);
       setActiveFolderId(folderId);
-      if (activePageId || isArchivedParam) {
-        router.push(`/${workspaceSlug}/projects/${projectId}/pages`);
+      const nextUrl = folderId
+        ? `/${workspaceSlug}/projects/${projectId}/pages?folder=${encodeURIComponent(folderId)}`
+        : `/${workspaceSlug}/projects/${projectId}/pages`;
+      if (activePageId || isArchivedParam || folderParam !== folderId) {
+        router.push(nextUrl);
       }
     },
-    [activePageId, isArchivedParam, router, workspaceSlug, projectId]
+    [activePageId, isArchivedParam, folderParam, router, workspaceSlug, projectId]
   );
 
   const handleSelectArchived = useCallback(() => {
@@ -280,6 +302,8 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
       <PageHead title={headTitle} />
       <div className="flex h-full w-full overflow-hidden bg-surface-1">
         <DocumentTreeSidebar
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
           collapsed={isTreeCollapsed}
           projectName={projectDisplayName}
           allNodes={docs.nodes}
@@ -306,6 +330,7 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
             setFolderModalTarget({ mode: "create", defaultLocation })
           }
           onOpenRenameNode={(node) => setFolderModalTarget({ mode: "rename", node })}
+          onOpenMoveNode={(node) => setMoveModalTarget(node)}
           onOpenImportModal={() => setIsImportModalOpen(true)}
           onMoveNode={(id, parentId, order) => void docs.moveTreeNode(id, parentId, order)}
           onDuplicateDocument={(id) => void handleDuplicate(id)}
@@ -329,6 +354,8 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
           />
         ) : isListHomeView ? (
           <DocumentListHome
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
             nodes={docs.nodes}
             isLoading={docs.isLoading}
             isTreeCollapsed={isTreeCollapsed}
@@ -338,7 +365,7 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
             currentUserId={currentUser?.id}
             canAdminManageAccess={canEditProjectSettings}
             onExpandTree={() => setIsTreeCollapsed(false)}
-            onSelectFolder={(fid) => setActiveFolderId(fid)}
+            onSelectFolder={(fid) => navigateToListHome(fid)}
             onSelectDocument={navigateToDoc}
             onCreateDocument={(parentId, access) => void handleCreateDocument(parentId, access)}
             onOpenCreateFolder={(defaultLocation) =>
@@ -347,6 +374,7 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
             onOpenImportModal={() => setIsImportModalOpen(true)}
             onMoveNode={(id, parentId, order) => void docs.moveTreeNode(id, parentId, order)}
             onOpenRenameNode={(node) => setFolderModalTarget({ mode: "rename", node })}
+            onOpenMoveNode={(node) => setMoveModalTarget(node)}
             onDuplicateDocument={(id) => void handleDuplicate(id)}
             onToggleFavorite={(node) => void docs.toggleFavorite(node)}
             onToggleLock={(id, nextLocked) => void docs.toggleLock(id, nextLocked)}
@@ -387,6 +415,7 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
               return [];
             }}
             onOpenRenameModal={(p) => setFolderModalTarget({ mode: "rename", node: p })}
+            onOpenMoveModal={(p) => setMoveModalTarget(p)}
             onUpdateFullWidth={(id, fw) => void docs.updateViewProps(id, fw)}
             attachments={docDetail.attachments}
             isUploadingAttachment={docDetail.isUploadingAttachment}
@@ -434,10 +463,20 @@ export const ProjectDocumentsWorkbench = observer(function ProjectDocumentsWorkb
         onRenameNode={docs.renameNode}
       />
 
+      {/* 移动文档 / 文件夹弹窗 */}
+      <MoveDocumentModal
+        isOpen={Boolean(moveModalTarget)}
+        target={moveModalTarget}
+        nodes={docs.nodes}
+        onClose={() => setMoveModalTarget(null)}
+        onMoveNode={docs.moveTreeNode}
+      />
+
       {/* 导入 Markdown 文档弹窗（支持单选与批量导入） */}
       <ImportMarkdownModal
         isOpen={isImportModalOpen}
         nodes={docs.nodes}
+        defaultLocation={activeFolderId || "root:public"}
         onClose={() => setIsImportModalOpen(false)}
         onImportOne={(payload) => docs.createDocument({ ...payload, silent: true })}
         onBatchFinished={({ createdPages, targetParentId, targetNode }) => {

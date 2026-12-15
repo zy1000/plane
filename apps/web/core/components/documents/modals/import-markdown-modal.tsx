@@ -30,6 +30,7 @@ type TImportQueueItem = {
 type Props = {
   isOpen: boolean;
   nodes: TPage[];
+  defaultLocation?: string;
   onClose: () => void;
   onImportOne: (payload: {
     name: string;
@@ -117,7 +118,7 @@ function MarkdownStackIllustration(props: { active: boolean }) {
 
 /** 飞书知识库风格：左右双栏导入工作台弹窗（左栏常驻目录树直选 + 右栏插画拖放舞台 / 批量文档队列 / 所见即所得正文预览） */
 export function ImportMarkdownModal(props: Props) {
-  const { isOpen, nodes, onClose, onImportOne, onBatchFinished } = props;
+  const { isOpen, nodes, defaultLocation, onClose, onImportOne, onBatchFinished } = props;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef<number>(0);
 
@@ -132,7 +133,7 @@ export function ImportMarkdownModal(props: Props) {
 
   useEffect(() => {
     if (!isOpen) return;
-    setLocationValue("root:public");
+    setLocationValue(defaultLocation || "root:public");
     setItems([]);
     setStageTab("queue");
     setPreviewItemId(null);
@@ -140,7 +141,7 @@ export function ImportMarkdownModal(props: Props) {
     dragDepthRef.current = 0;
     setFormError(null);
     setProgress(null);
-  }, [isOpen]);
+  }, [isOpen, defaultLocation]);
 
   const selectedLocationMeta = useMemo(
     () => resolveDocumentLocationMeta(nodes, locationValue),

@@ -20,6 +20,7 @@ import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
 import type { TDocumentTreeNode } from "@/hooks/documents";
+import { useDocumentContentSearch } from "@/hooks/documents";
 import {
   DOCUMENT_DND_MIME,
   canDropDocumentNode,
@@ -36,6 +37,8 @@ type TContextMenuState = {
 } | null;
 
 type Props = {
+  workspaceSlug: string;
+  projectId: string;
   collapsed: boolean;
   projectName?: string;
   allNodes: TPage[];
@@ -60,6 +63,7 @@ type Props = {
   onCreateDocument: (parentId: string | null, access: EPageAccess) => void;
   onOpenCreateFolder: (defaultLocation?: string) => void;
   onOpenRenameNode: (node: TPage) => void;
+  onOpenMoveNode: (node: TPage) => void;
   onOpenImportModal: () => void;
   onMoveNode: (pageId: string, targetParentId: string | null, sortOrder: number) => void;
   onDuplicateDocument: (pageId: string) => void;
@@ -69,15 +73,22 @@ type Props = {
   onArchiveNode: (pageId: string) => void;
 };
 
-function matchesTreeSearch(node: TDocumentTreeNode, query: string): boolean {
+function matchesTreeSearch(
+  node: TDocumentTreeNode,
+  query: string,
+  contentMatchIds: Record<string, unknown>
+): boolean {
   if (!query) return true;
+  if (node.id && contentMatchIds[node.id]) return true;
   const title = (node.name?.trim() || (node.is_folder ? "未命名文件夹" : "无标题文档")).toLowerCase();
   if (title.includes(query)) return true;
-  return node.children.some((child) => matchesTreeSearch(child, query));
+  return node.children.some((child) => matchesTreeSearch(child, query, contentMatchIds));
 }
 
 export function DocumentTreeSidebar(props: Props) {
   const {
+    workspaceSlug,
+    projectId,
     collapsed,
     projectName,
     allNodes,
@@ -102,6 +113,7 @@ export function DocumentTreeSidebar(props: Props) {
     onCreateDocument,
     onOpenCreateFolder,
     onOpenRenameNode,
+    onOpenMoveNode,
     onOpenImportModal,
     onMoveNode,
     onDuplicateDocument,
@@ -112,6 +124,7 @@ export function DocumentTreeSidebar(props: Props) {
   } = props;
 
   const [searchQuery, setSearchQuery] = useState("");
+  const { matchMap: contentMatchMap } = useDocumentContentSearch(workspaceSlug, projectId, searchQuery);
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ targetId: string; pos: TDocumentDropPosition } | null>(null);
@@ -198,7 +211,7 @@ export function DocumentTreeSidebar(props: Props) {
   };
 
   const renderTreeNodes = (treeList: TDocumentTreeNode[], depth = 0) => {
-    const filtered = treeList.filter((n) => matchesTreeSearch(n, normalizedQuery));
+    const filtered = treeList.filter((n) => matchesTreeSearch(n, normalizedQuery, contentMatchMap));
     return filtered.map((node) => {
       const expanded = isExpanded(node);
       const hasChildren = node.children.length > 0;
@@ -401,7 +414,7 @@ export function DocumentTreeSidebar(props: Props) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索文档或文件夹"
+            placeholder="搜索标题或正文"
             className="h-8 w-full rounded-md border border-subtle bg-surface-1 pr-7 pl-8 text-[13px] text-primary outline-none transition-all placeholder:text-placeholder focus:border-[#3370FF] focus:ring-2 focus:ring-[#3370FF]/15"
           />
           {searchQuery && (
@@ -587,6 +600,20 @@ export function DocumentTreeSidebar(props: Props) {
               className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
             >
               重命名
+            </button>
+          )}
+
+          {canEdit && !contextMenu.node.is_locked && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = contextMenu.node;
+                setContextMenu(null);
+                onOpenMoveNode(target);
+              }}
+              className="flex h-8 w-full items-center rounded-md px-2.5 text-left text-[13px] text-primary hover:bg-layer-1"
+            >
+              移动到…
             </button>
           )}
 

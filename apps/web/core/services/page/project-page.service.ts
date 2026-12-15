@@ -16,6 +16,12 @@ export type TProjectPagesSummary = {
   archived_pages: number;
 };
 
+export type TProjectPageSearchMatch = {
+  id: string;
+  match_in: "title" | "content" | "both";
+  snippet: string;
+};
+
 export class ProjectPageService extends APIService {
   private fileService: FileService;
 
@@ -35,6 +41,22 @@ export class ProjectPageService extends APIService {
   async fetchAll(workspaceSlug: string, projectId: string): Promise<TPage[]> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/`)
       .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async searchPages(
+    workspaceSlug: string,
+    projectId: string,
+    query: string
+  ): Promise<TProjectPageSearchMatch[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/search/`, {
+      params: { q: trimmed },
+    })
+      .then((response) => (Array.isArray(response?.data?.results) ? response.data.results : []))
       .catch((error) => {
         throw error?.response?.data;
       });
