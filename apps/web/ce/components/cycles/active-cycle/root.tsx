@@ -56,7 +56,7 @@ const SingleActiveCycle: React.FC<ISingleActiveCycleProps> = observer((props) =>
   return (
     <div className="flex flex-col border-b border-subtle">
       <div className="flex items-center justify-between pr-4 bg-surface-1">
-        <div className="flex-grow">
+        <div className="min-w-0 flex-grow">
           <CyclesListItem
             key={cycleId}
             cycleId={cycleId}

@@ -5,11 +5,11 @@
  */
 
 import type { MouseEvent } from "react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { Eye, ArrowRight } from "lucide-react";
+import { ArrowRight, PanelRight } from "lucide-react";
 // plane imports
 import {
   CYCLE_STATUS,
@@ -22,9 +22,9 @@ import { useTranslation } from "@plane/i18n";
 import { TransferIcon, WorkItemsIcon, MembersPropertyIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast, setPromiseToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { ICycle } from "@plane/types";
+import type { ICycle, TCycleDisplayFilters } from "@plane/types";
 import { Avatar, AvatarGroup, CustomSelect, FavoriteStar } from "@plane/ui";
-import { getDate, getFileURL, generateQueryParams, renderFormattedPayloadDate } from "@plane/utils";
+import { cn, getDate, getFileURL, generateQueryParams, renderFormattedPayloadDate } from "@plane/utils";
 // components
 import { DateDropdown } from "@/components/dropdowns/date";
 import { DateRangeDropdown } from "@/components/dropdowns/date-range";
@@ -47,6 +47,61 @@ import { CycleQuickActions } from "../quick-actions";
 import { TransferIssuesModal } from "../transfer-issues-modal";
 import { formatCycleUpdateError } from "../use-cycle-error-message";
 import { useCycleStatusChange } from "../use-cycle-status-change";
+
+export function getCycleRowLayoutFlags(
+  cycleDetails: ICycle,
+  displayFilters: TCycleDisplayFilters | undefined,
+  hasProjectRoute: boolean
+) {
+  const cycleStatus = cycleDetails.status ?? "not_started";
+  const displayProperties = displayFilters?.display_properties ?? {};
+  const groupBy = displayFilters?.group_by;
+  const showStatus =
+    displayProperties.status !== false &&
+    (groupBy === "owned_by" || groupBy === "state" || groupBy === "release" || groupBy === "none" || !groupBy);
+  const showIssueCount =
+    displayProperties.issue_count !== false && cycleStatus !== "completed" && cycleStatus !== "cancelled";
+  const transferableIssuesCount =
+    cycleDetails.total_issues - (cycleDetails.cancelled_issues + cycleDetails.completed_issues);
+  const showTransferIssues = hasProjectRoute && transferableIssuesCount > 0 && cycleStatus === "completed";
+  const showStartDate = displayProperties.start_date !== false;
+  const showEndDate = displayProperties.end_date !== false;
+  const showDateRange = showStartDate || showEndDate;
+  const showTestHandoffDate = displayProperties.test_handoff_date !== false;
+  const showStage = displayProperties.stage !== false;
+  const showProducts = displayProperties.products !== false;
+  const showOwner = displayProperties.created_by !== false;
+  const showMembers = displayProperties.members !== false;
+
+  const visibleCount = [
+    showStatus,
+    showIssueCount,
+    showTransferIssues,
+    showStage,
+    showProducts,
+    showDateRange,
+    showTestHandoffDate,
+    showOwner,
+    showMembers,
+  ].filter(Boolean).length;
+
+  return {
+    showStatus,
+    showIssueCount,
+    transferableIssuesCount,
+    showTransferIssues,
+    showStartDate,
+    showEndDate,
+    showDateRange,
+    showTestHandoffDate,
+    showStage,
+    showProducts,
+    showOwner,
+    showMembers,
+    hasVisibleProperties: visibleCount > 0,
+    useWideContainerBreakpoint: visibleCount >= 6,
+  };
+}
 
 type Props = {
   workspaceSlug: string;
@@ -102,35 +157,24 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
   // derived values
   const cycleStatus = cycleDetails.status ?? "not_started";
   const cycleStatusDetails = CYCLE_STATUS.find((status) => status.value === cycleStatus);
-  const displayProperties = currentProjectDisplayFilters?.display_properties ?? {};
-  const showStatusProperty = displayProperties.status !== false;
-  const showIssueCountProperty = displayProperties.issue_count !== false;
-  const showStartDateProperty = displayProperties.start_date !== false;
-  const showEndDateProperty = displayProperties.end_date !== false;
-  const showDateRange = showStartDateProperty || showEndDateProperty;
-  const showTestHandoffDateProperty = displayProperties.test_handoff_date !== false;
-  const showStageProperty = displayProperties.stage !== false;
-  const showProductsProperty = displayProperties.products !== false;
-  const showOwnerProperty = displayProperties.created_by !== false;
-  const showMembersProperty = displayProperties.members !== false;
-  const showStatusInGroupedView =
-    showStatusProperty &&
-    (currentProjectDisplayFilters?.group_by === "owned_by" ||
-      currentProjectDisplayFilters?.group_by === "state" ||
-      currentProjectDisplayFilters?.group_by === "release" ||
-      currentProjectDisplayFilters?.group_by === "none");
+  const {
+    showStatus: showStatusInGroupedView,
+    showIssueCount,
+    transferableIssuesCount,
+    showTransferIssues,
+    showStartDate: showStartDateProperty,
+    showEndDate: showEndDateProperty,
+    showDateRange,
+    showTestHandoffDate: showTestHandoffDateProperty,
+    showStage: showStageProperty,
+    showProducts: showProductsProperty,
+    showOwner: showOwnerProperty,
+    showMembers: showMembersProperty,
+    hasVisibleProperties,
+    useWideContainerBreakpoint,
+  } = getCycleRowLayoutFlags(cycleDetails, currentProjectDisplayFilters, Boolean(routerProjectId));
   const statusOptions = CYCLE_STATUS_TRANSITIONS[cycleStatus as NonNullable<ICycle["status"]>] ?? [];
-
-  const showIssueCount = useMemo(
-    () => showIssueCountProperty && cycleStatus !== "completed" && cycleStatus !== "cancelled",
-    [cycleStatus, showIssueCountProperty]
-  );
-
-  const transferableIssuesCount = cycleDetails
-    ? cycleDetails.total_issues - (cycleDetails.cancelled_issues + cycleDetails.completed_issues)
-    : 0;
-
-  const showTransferIssues = routerProjectId && transferableIssuesCount > 0 && cycleStatus === "completed";
+  const isPeeked = searchParams.get("peekCycle") === cycleId;
 
   const projectUTCOffset = getProjectUTCOffset();
 
@@ -354,162 +398,110 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
     }
   };
 
+  const stopRowClick = (e: MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+  };
+
   return (
     <>
-      <TransferIssuesModal
-        handleClose={() => setTransferIssuesModal(false)}
-        isOpen={transferIssuesModal}
-        cycleId={cycleId.toString()}
-      />
-      <TestingDatesConfirmModal {...testingDatesModalProps} />
-      <button
-        onClick={openCycleOverview}
-        className={`z-[1] flex flex-shrink-0 gap-1 text-11 text-accent-secondary ${
-          isMobile || (isActive && !searchParams.has("peekCycle"))
-            ? "visible"
-            : "invisible pointer-events-none group-hover:visible group-hover:pointer-events-auto"
-        }`}
-      >
-        <Eye className="my-auto h-4 w-4 text-accent-secondary" />
-        <span>{t("project_cycles.more_details")}</span>
-      </button>
-      {showStatusInGroupedView && cycleStatusDetails && (
-        canChangeStatus ? (
-          <CustomSelect
-            customButton={
-              <span
-                className="flex h-6 min-w-20 cursor-pointer items-center justify-center truncate rounded-sm px-2.5 text-center text-11 font-medium whitespace-nowrap"
-                style={{
-                  color: cycleStatusDetails.color,
-                  backgroundColor: `${cycleStatusDetails.color}20`,
-                }}
+      <div className="fixed" onClick={stopRowClick}>
+        <TransferIssuesModal
+          handleClose={() => setTransferIssuesModal(false)}
+          isOpen={transferIssuesModal}
+          cycleId={cycleId.toString()}
+        />
+        <TestingDatesConfirmModal {...testingDatesModalProps} />
+      </div>
+
+      {hasVisibleProperties && (
+        <div
+          className={cn(
+            "col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-11",
+            useWideContainerBreakpoint
+              ? "@7xl:col-span-1 @7xl:col-start-2 @7xl:row-start-1 @7xl:flex-nowrap @7xl:gap-2.5 @7xl:pl-0"
+              : "@5xl:col-span-1 @5xl:col-start-2 @5xl:row-start-1 @5xl:flex-nowrap @5xl:gap-2.5 @5xl:pl-0"
+          )}
+        >
+          {showStatusInGroupedView &&
+            cycleStatusDetails &&
+            (canChangeStatus ? (
+              <div className="flex-shrink-0" onClick={stopRowClick}>
+                <CustomSelect
+                  customButton={
+                    <span
+                      className="flex h-6 min-w-20 cursor-pointer items-center justify-center truncate rounded-sm px-2.5 text-center text-11 font-medium whitespace-nowrap"
+                      style={{
+                        color: cycleStatusDetails.color,
+                        backgroundColor: `${cycleStatusDetails.color}20`,
+                      }}
+                    >
+                      {t(cycleStatusDetails.i18n_title)}
+                    </span>
+                  }
+                  value={cycleStatus}
+                  onChange={(nextStatus: string) => {
+                    handleStatusChange(nextStatus);
+                  }}
+                  disabled={isUpdatingStatus}
+                >
+                  {CYCLE_STATUS.filter((status) => statusOptions.includes(status.value)).map((status) => (
+                    <CustomSelect.Option key={status.value} value={status.value}>
+                      <div className="flex items-center gap-2">
+                        <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: status.color }} />
+                        {t(status.i18n_title)}
+                      </div>
+                    </CustomSelect.Option>
+                  ))}
+                </CustomSelect>
+              </div>
+            ) : (
+              <div
+                className={`flex-shrink-0 rounded-sm px-2 py-1 text-11 whitespace-nowrap ${cycleStatusDetails.bgColor} ${cycleStatusDetails.textColor}`}
               >
                 {t(cycleStatusDetails.i18n_title)}
-              </span>
-            }
-            value={cycleStatus}
-            onChange={(nextStatus: string) => {
-              handleStatusChange(nextStatus);
-            }}
-            disabled={isUpdatingStatus}
-          >
-            {CYCLE_STATUS.filter((status) => statusOptions.includes(status.value)).map((status) => (
-              <CustomSelect.Option key={status.value} value={status.value}>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: status.color }} />
-                  {t(status.i18n_title)}
-                </div>
-              </CustomSelect.Option>
-            ))}
-          </CustomSelect>
-        ) : (
-          <div className={`rounded-sm px-1.5 py-1 text-11 ${cycleStatusDetails.bgColor} ${cycleStatusDetails.textColor}`}>
-            {t(cycleStatusDetails.i18n_title)}
-          </div>
-        )
-      )}
-      {showIssueCount && (
-        <div className="flex items-center gap-1">
-          <WorkItemsIcon className="h-4 w-4 text-tertiary" />
-          <span className="text-11 text-tertiary">{cycleDetails.total_issues}</span>
-        </div>
-      )}
-      <CycleAdditionalActions cycleId={cycleId} projectId={projectId} />
-      {showTransferIssues && (
-        <div
-          className="flex h-6 cursor-pointer items-center gap-1 px-2 text-accent-secondary"
-          onClick={() => {
-            setTransferIssuesModal(true);
-          }}
-        >
-          <TransferIcon className="w-4 fill-accent-primary" />
-          <span>{t("project_cycles.transfer_work_items", { count: transferableIssuesCount })}</span>
-        </div>
-      )}
-      {isActive ? (
-        <>
-          <div className="flex gap-2">
-            {showStageProperty && stageDropdown}
-            {showProductsProperty && <ProductNamesLabel productIds={cycleDetails.product_ids ?? []} />}
-            {showDateRange && (
-              <DateRangeDropdown
-                buttonVariant={"transparent-with-text"}
-                buttonContainerClassName="h-6 flex items-center gap-1.5 rounded-sm text-11 text-tertiary [&>div]:hover:bg-transparent"
-                buttonClassName="p-0"
-                value={{
-                  from: showStartDateProperty ? getDate(cycleDetails.start_date) : undefined,
-                  to: showEndDateProperty ? getDate(cycleDetails.end_date) : undefined,
-                }}
-                onSelect={(val) => {
-                  handleDateRangeSelect(val?.from, val?.to);
-                }}
-                placeholder={{
-                  from: t("project_cycles.start_date"),
-                  to: t("project_cycles.end_date"),
-                }}
-                showTooltip={isProjectTimeZoneDifferent() && !!cycleDetails.start_date && !!cycleDetails.end_date}
-                customTooltipHeading={t("project_cycles.in_your_timezone")}
-                customTooltipContent={
-                  <span className="flex gap-1">
-                    {renderFormattedDateInUserTimezone(cycleDetails.start_date ?? "")}
-                    <ArrowRight className="my-auto h-3 w-3 flex-shrink-0" />
-                    {renderFormattedDateInUserTimezone(cycleDetails.end_date ?? "")}
-                  </span>
-                }
-                mergeDates
-                disabled={!canUpdateDateRange || isUpdatingDateRange}
-                hideIcon={{
-                  from: false,
-                  to: false,
-                }}
-              />
-            )}
-            {showDateRange && projectUTCOffset && (
-              <span className="cursor-default rounded-md bg-layer-1 px-2 py-1 text-11 text-tertiary">
-                {projectUTCOffset}
-              </span>
-            )}
-            {showTestHandoffDateProperty && (
-              <DateDropdown
-                buttonVariant="transparent-with-text"
-                buttonContainerClassName="h-6 flex items-center gap-1.5 rounded-sm text-11 text-tertiary [&>div]:hover:bg-transparent"
-                buttonClassName="p-0"
-                value={getDate(cycleDetails.test_handoff_date)}
-                onChange={(val) => handleTestHandoffDateSelect(val ?? undefined)}
-                placeholder={t("test_handoff_date")}
-                minDate={getDate(cycleDetails.start_date) ?? undefined}
-                maxDate={getDate(cycleDetails.end_date) ?? undefined}
-                disabled={!canUpdateDateRange || isUpdatingDateRange}
-              />
-            )}
-            {showOwnerProperty && (
-              <div className="h-5 w-5">
-                <MemberDropdown
-                  value={cycleDetails?.owned_by_id ?? null}
-                  onChange={handleOwnerChange}
-                  multiple={false}
-                  projectId={projectId}
-                  buttonVariant="transparent-without-text"
-                  className="h-full w-full"
-                  buttonContainerClassName="h-full w-full"
-                  buttonClassName="!p-0 hover:bg-transparent"
-                  placeholder={t("lead")}
-                  showUserDetails
-                  disabled={!canUpdateOwner || isUpdatingOwner}
-                />
               </div>
-            )}
-          </div>
-        </>
-      ) : (
-        (showStageProperty || showProductsProperty || showDateRange || showTestHandoffDateProperty) && (
-          <>
-            {showStageProperty && stageDropdown}
-            {showProductsProperty && <ProductNamesLabel productIds={cycleDetails.product_ids ?? []} />}
-            {showDateRange && (
+            ))}
+
+          {showIssueCount && (
+            <div className="flex flex-shrink-0 items-center gap-1">
+              <WorkItemsIcon className="h-4 w-4 text-tertiary" />
+              <span className="text-11 tabular-nums text-tertiary">{cycleDetails.total_issues}</span>
+            </div>
+          )}
+
+          <CycleAdditionalActions cycleId={cycleId} projectId={projectId} />
+
+          {showTransferIssues && (
+            <button
+              type="button"
+              className="flex h-6 flex-shrink-0 cursor-pointer items-center gap-1 rounded-sm px-2 text-11 text-accent-secondary hover:bg-layer-1"
+              onClick={(e) => {
+                e.stopPropagation();
+                setTransferIssuesModal(true);
+              }}
+            >
+              <TransferIcon className="w-4 fill-accent-primary" />
+              <span>{t("project_cycles.transfer_work_items", { count: transferableIssuesCount })}</span>
+            </button>
+          )}
+
+          {showStageProperty && (
+            <div className="flex-shrink-0" onClick={canUpdateStage ? stopRowClick : undefined}>
+              {stageDropdown}
+            </div>
+          )}
+
+          {showProductsProperty && (
+            <div className="flex-shrink-0">
+              <ProductNamesLabel productIds={cycleDetails.product_ids ?? []} />
+            </div>
+          )}
+
+          {showDateRange && (
+            <div className="flex-shrink-0" onClick={canUpdateDateRange ? stopRowClick : undefined}>
               <DateRangeDropdown
-                buttonVariant={"transparent-with-text"}
-                buttonContainerClassName="h-6 w-full flex items-center gap-1.5 rounded-sm text-11 text-tertiary [&>div]:hover:bg-transparent"
+                buttonVariant="transparent-with-text"
+                buttonContainerClassName="h-6 flex items-center gap-1.5 rounded-sm text-11 text-tertiary whitespace-nowrap [&>div]:hover:bg-transparent"
                 buttonClassName="p-0"
                 value={{
                   from: showStartDateProperty ? getDate(cycleDetails.start_date) : undefined,
@@ -538,11 +530,20 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
                   to: false,
                 }}
               />
-            )}
-            {showTestHandoffDateProperty && (
+            </div>
+          )}
+
+          {isActive && showDateRange && projectUTCOffset && (
+            <span className="flex-shrink-0 cursor-default rounded-md bg-layer-1 px-2 py-1 text-11 text-tertiary">
+              {projectUTCOffset}
+            </span>
+          )}
+
+          {showTestHandoffDateProperty && (
+            <div className="flex-shrink-0" onClick={canUpdateDateRange ? stopRowClick : undefined}>
               <DateDropdown
                 buttonVariant="transparent-with-text"
-                buttonContainerClassName="h-6 w-full flex items-center gap-1.5 rounded-sm text-11 text-tertiary [&>div]:hover:bg-transparent"
+                buttonContainerClassName="h-6 flex items-center gap-1.5 rounded-sm text-11 text-tertiary whitespace-nowrap [&>div]:hover:bg-transparent"
                 buttonClassName="p-0"
                 value={getDate(cycleDetails.test_handoff_date)}
                 onChange={(val) => handleTestHandoffDateSelect(val ?? undefined)}
@@ -550,58 +551,91 @@ export const CycleListItemAction = observer(function CycleListItemAction(props: 
                 minDate={getDate(cycleDetails.start_date) ?? undefined}
                 maxDate={getDate(cycleDetails.end_date) ?? undefined}
                 disabled={!canUpdateDateRange || isUpdatingDateRange}
+                showTooltip
               />
-            )}
-          </>
-        )
-      )}
-      {showOwnerProperty && !isActive && (
-        <div className="h-5 w-5">
-          <MemberDropdown
-            value={cycleDetails?.owned_by_id ?? null}
-            onChange={handleOwnerChange}
-            multiple={false}
-            projectId={projectId}
-            buttonVariant="transparent-without-text"
-            className="h-full w-full"
-            buttonContainerClassName="h-full w-full"
-            buttonClassName="!p-0 hover:bg-transparent"
-            placeholder={t("lead")}
-            showUserDetails
-            disabled={!canUpdateOwner || isUpdatingOwner}
-          />
+            </div>
+          )}
+
+          {showOwnerProperty && (
+            <div className="h-5 w-5 flex-shrink-0" onClick={canUpdateOwner ? stopRowClick : undefined}>
+              <MemberDropdown
+                value={cycleDetails?.owned_by_id ?? null}
+                onChange={handleOwnerChange}
+                multiple={false}
+                projectId={projectId}
+                buttonVariant="transparent-without-text"
+                className="h-full w-full"
+                buttonContainerClassName="h-full w-full"
+                buttonClassName="!p-0 hover:bg-transparent"
+                placeholder={t("lead")}
+                showUserDetails
+                disabled={!canUpdateOwner || isUpdatingOwner}
+              />
+            </div>
+          )}
+
+          {showMembersProperty && (
+            <Tooltip tooltipContent={`${cycleDetails.assignee_ids?.length ?? 0} Members`} isMobile={isMobile}>
+              <div className="flex w-min flex-shrink-0 cursor-default items-center justify-center">
+                {cycleDetails.assignee_ids && cycleDetails.assignee_ids.length > 0 ? (
+                  <AvatarGroup showTooltip={false}>
+                    {cycleDetails.assignee_ids.map((assignee_id) => {
+                      const member = getUserDetails(assignee_id);
+                      return (
+                        <Avatar
+                          key={member?.id ?? assignee_id}
+                          name={member?.display_name}
+                          src={getFileURL(member?.avatar_url ?? "")}
+                        />
+                      );
+                    })}
+                  </AvatarGroup>
+                ) : (
+                  <MembersPropertyIcon className="h-4 w-4 text-tertiary" />
+                )}
+              </div>
+            </Tooltip>
+          )}
         </div>
       )}
-      {showMembersProperty && !isActive && (
-        <Tooltip tooltipContent={`${cycleDetails.assignee_ids?.length} Members`} isMobile={isMobile}>
-          <div className="flex w-min cursor-default items-center justify-center">
-            {cycleDetails.assignee_ids && cycleDetails.assignee_ids?.length > 0 ? (
-              <AvatarGroup showTooltip={false}>
-                {cycleDetails.assignee_ids?.map((assignee_id) => {
-                  const member = getUserDetails(assignee_id);
-                  return (
-                    <Avatar key={member?.id} name={member?.display_name} src={getFileURL(member?.avatar_url ?? "")} />
-                  );
-                })}
-              </AvatarGroup>
-            ) : (
-              <MembersPropertyIcon className="h-4 w-4 text-tertiary" />
+
+      <div
+        className={cn(
+          "col-start-2 row-start-1 flex flex-shrink-0 items-center gap-1 justify-self-end",
+          hasVisibleProperties &&
+            (useWideContainerBreakpoint ? "@7xl:col-start-3 @7xl:row-start-1" : "@5xl:col-start-3 @5xl:row-start-1")
+        )}
+        onClick={stopRowClick}
+      >
+        <Tooltip tooltipContent={t("project_cycles.more_details")} isMobile={isMobile}>
+          <button
+            type="button"
+            onClick={openCycleOverview}
+            aria-label={t("project_cycles.more_details")}
+            className={cn(
+              "grid h-7 w-7 place-items-center rounded transition-colors",
+              isPeeked
+                ? "bg-accent-primary/10 text-accent-primary"
+                : "text-tertiary hover:bg-layer-1-hover hover:text-primary"
             )}
-          </div>
+          >
+            <PanelRight className="h-4 w-4" />
+          </button>
         </Tooltip>
-      )}
-      {isEditingAllowed && !cycleDetails.archived_at && (
-        <FavoriteStar
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (cycleDetails.is_favorite) handleRemoveFromFavorites(e);
-            else handleAddToFavorites(e);
-          }}
-          selected={!!cycleDetails.is_favorite}
-        />
-      )}
-      <div className="hidden md:block">
+
+        {isEditingAllowed && !cycleDetails.archived_at && (
+          <FavoriteStar
+            buttonClassName="h-7 w-7 rounded hover:bg-layer-1-hover"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (cycleDetails.is_favorite) handleRemoveFromFavorites(e);
+              else handleAddToFavorites(e);
+            }}
+            selected={!!cycleDetails.is_favorite}
+          />
+        )}
+
         <CycleQuickActions
           parentRef={parentRef}
           cycleId={cycleId}

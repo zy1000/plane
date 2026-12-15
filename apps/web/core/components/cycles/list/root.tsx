@@ -220,11 +220,13 @@ export const CyclesList = observer(function CyclesList(props: ICyclesList) {
   return (
     <ContentWrapper variant={ERowVariant.HUGGING} className="flex-row">
       {isFlatLayout ? (
-        <ListLayout>
-          <CyclesListMap cycleIds={cycleIds} projectId={projectId} workspaceSlug={workspaceSlug} />
-        </ListLayout>
+        <div className="h-full min-w-0 flex-1 overflow-hidden">
+          <ListLayout>
+            <CyclesListMap cycleIds={cycleIds} projectId={projectId} workspaceSlug={workspaceSlug} />
+          </ListLayout>
+        </div>
       ) : (
-        <div className="relative flex h-full w-full overflow-hidden bg-surface-2">
+        <div className="relative flex h-full min-w-0 flex-1 overflow-hidden bg-surface-2">
           <CycleGroupSidebar
             groups={groupsForSidebar}
             groupBy={groupBy}
