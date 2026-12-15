@@ -1100,7 +1100,7 @@ export function DocumentEditorPane(props: Props) {
           <div
             className={cn(
               "feishu-doc-editor mx-auto w-full transition-all duration-200",
-              isFullWidth ? "max-w-[1140px]" : "max-w-[820px]"
+              isFullWidth ? "max-w-none" : "max-w-[820px]"
             )}
           >
             {/* 历史版本只读预览 / 红删绿增差异对比层 */}
