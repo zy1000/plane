@@ -3,28 +3,47 @@
 规则（取号、评审、关闭）都在 ``utils/customer_requirement.py``；这里只校验形状、必填和归属。
 """
 
+from dataclasses import replace
 import re
+from types import SimpleNamespace
 
+from django.db import transaction
 from rest_framework import serializers
 
 from plane.app.serializers.data_dictionary import DataDictionaryItemLiteSerializer
+from plane.app.serializers.requirement import (
+    RequirementConfigurationConflict,
+    RequirementFieldNodeWriteSerializer,
+    validate_requirement_data,
+    validate_requirement_leaf_value,
+)
 from plane.app.serializers.user import UserLiteSerializer
 from plane.db.models import (
     CustomerRequirement,
     CustomerRequirementActivity,
+    CustomerRequirementField,
     CustomerRequirementModule,
     CustomerRequirementReview,
     CustomerRequirementReviewDecision,
     CustomerRequirementReviewer,
+    CustomerRequirementSchemaConfig,
     CustomerRequirementStatus,
     DataDictionaryItem,
     ProjectMember,
+    RequirementFieldType,
     User,
 )
 from plane.db.models.requirement import RequirementApprovalType
 from plane.utils.customer_requirement import expand_module_subtree_ids
+from plane.utils.customer_requirement_schema import (
+    CUSTOMER_ORDERABLE_BUILTIN_COLUMNS,
+    ensure_customer_requirement_schema_config,
+    get_customer_requirement_field_specs,
+    sync_customer_requirement_fields,
+)
 from plane.utils.data_dictionary import CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS
 from plane.utils.html_processor import strip_tags
+from plane.utils.requirement import _is_empty_requirement_value
 
 from .base import BaseSerializer
 
@@ -76,7 +95,7 @@ class CustomerRequirementReviewSerializer(BaseSerializer):
 
 
 class CustomerRequirementListSerializer(BaseSerializer):
-    """列表行：不带两段富文本。视图已 select_related / prefetch，这里不会逐行查。"""
+    """列表行：带描述、验收标准与自定义字段 data 以支持表格列显隐及逐格行内编辑。视图已 select_related / prefetch。"""
 
     module_id = serializers.UUIDField(read_only=True)
     owner_id = serializers.UUIDField(read_only=True)
@@ -102,6 +121,9 @@ class CustomerRequirementListSerializer(BaseSerializer):
             "project",
             "code",
             "title",
+            "description_html",
+            "acceptance_criteria_html",
+            "data",
             "module_id",
             "owner_id",
             "owner_detail",
@@ -143,8 +165,6 @@ class CustomerRequirementDetailSerializer(CustomerRequirementListSerializer):
 
     class Meta(CustomerRequirementListSerializer.Meta):
         fields = CustomerRequirementListSerializer.Meta.fields + [
-            "description_html",
-            "acceptance_criteria_html",
             "current_review",
         ]
         read_only_fields = fields
@@ -219,6 +239,7 @@ class CustomerRequirementWriteSerializer(serializers.ModelSerializer):
     source_id = _dictionary_item_field()
     requirement_type_id = _dictionary_item_field()
     priority_id = _dictionary_item_field()
+    data = serializers.DictField(required=False)
 
     class Meta:
         model = CustomerRequirement
@@ -231,6 +252,7 @@ class CustomerRequirementWriteSerializer(serializers.ModelSerializer):
             "source_id",
             "requirement_type_id",
             "priority_id",
+            "data",
         ]
 
     def validate_title(self, value):
@@ -269,6 +291,39 @@ class CustomerRequirementWriteSerializer(serializers.ModelSerializer):
         for field in ("source", "requirement_type", "priority"):
             if f"{field}_id" in attrs:
                 attrs[field] = attrs.pop(f"{field}_id")
+
+        workspace_id = self.context["workspace_id"]
+        owner_stub = SimpleNamespace(workspace_id=workspace_id)
+        if self.instance is None:
+            specs = get_customer_requirement_field_specs(workspace_id)
+            attrs["data"] = validate_requirement_data(
+                owner=owner_stub,
+                data=attrs.get("data") or {},
+                fields=specs,
+            )
+        elif "data" in attrs:
+            raw_incoming = attrs["data"] or {}
+            current_data = self.instance.data or {}
+            merged_data = {**current_data, **raw_incoming}
+            specs = get_customer_requirement_field_specs(workspace_id)
+            adjusted_specs = []
+            for spec in specs:
+                # 存量行逐格行内编辑时：原本就为空且本次未显式触碰的其他必填根字段不阻塞当前列保存
+                if (
+                    spec.parent_field_id is None
+                    and spec.is_required
+                    and spec.id not in raw_incoming
+                    and _is_empty_requirement_value(current_data.get(spec.id))
+                ):
+                    adjusted_specs.append(replace(spec, is_required=False))
+                else:
+                    adjusted_specs.append(spec)
+            attrs["data"] = validate_requirement_data(
+                owner=owner_stub,
+                data=merged_data,
+                fields=adjusted_specs,
+                current_data=current_data,
+            )
         return attrs
 
 
@@ -439,3 +494,122 @@ class CustomerRequirementModuleMoveSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"error": "参照模块必须与目标位置同级。"})
         attrs.update(module=module, target_parent=target_parent, anchor=anchor)
         return attrs
+
+
+# --- 全局客户需求字段配置（模板中心） -----------------------------------------
+
+
+class CustomerRequirementBuiltinFieldLayoutWriteSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=CUSTOMER_ORDERABLE_BUILTIN_COLUMNS)
+    show_in_library = serializers.BooleanField(required=False, default=True)
+    position = serializers.IntegerField(min_value=0)
+
+
+class CustomerRequirementConfigurationWriteSerializer(serializers.Serializer):
+    """工作区级客户需求自定义字段与内置列混排顺序保存入口。"""
+
+    expected_updated_at = serializers.DateTimeField(required=False, allow_null=True)
+    fields = RequirementFieldNodeWriteSerializer(many=True)
+    builtin_fields = CustomerRequirementBuiltinFieldLayoutWriteSerializer(many=True, required=False)
+    confirm_data_loss = serializers.BooleanField(required=False, default=False)
+
+    def to_internal_value(self, data):
+        # 客户需求没有标准需求库概念：在进 RequirementFieldNodeWriteSerializer 前统一把
+        # show_in_library 规范为 True，解除研发需求「未纳入标准库不能设必填」的约束。
+        if isinstance(data, dict) and isinstance(data.get("fields"), list):
+            normalized_fields = []
+            for root in data["fields"]:
+                if not isinstance(root, dict):
+                    normalized_fields.append(root)
+                    continue
+                next_root = {**root, "show_in_library": True}
+                if isinstance(root.get("children"), list):
+                    next_root["children"] = [
+                        {**child, "show_in_library": True} if isinstance(child, dict) else child
+                        for child in root["children"]
+                    ]
+                normalized_fields.append(next_root)
+            data = {**data, "fields": normalized_fields}
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        builtin_fields = attrs.get("builtin_fields")
+        if builtin_fields is None:
+            return attrs
+
+        keys = [entry["key"] for entry in builtin_fields]
+        if len(keys) != len(set(keys)) or set(keys) != set(CUSTOMER_ORDERABLE_BUILTIN_COLUMNS):
+            raise serializers.ValidationError(
+                {"builtin_fields": "必须完整且不重复地提交全部可排序内置字段。"}
+            )
+        positions = [entry["position"] for entry in builtin_fields]
+        total = len(builtin_fields) + len(attrs["fields"])
+        if len(positions) != len(set(positions)) or any(position >= total for position in positions):
+            raise serializers.ValidationError(
+                {"builtin_fields": "内置字段位置必须是混排列表中的唯一有效下标。"}
+            )
+        return attrs
+
+    def validate_fields(self, value):
+        workspace = self.context["workspace"]
+        names = [item["name"].casefold() for item in value]
+        if len(names) != len(set(names)):
+            raise serializers.ValidationError("根字段名称不能重复。")
+
+        existing_ids = set(
+            CustomerRequirementField.objects.filter(workspace=workspace).values_list("id", flat=True)
+        )
+        submitted_ids = []
+        for root in value:
+            if root.get("id"):
+                submitted_ids.append(root["id"])
+            for child in root.get("children") or []:
+                if child.get("id"):
+                    submitted_ids.append(child["id"])
+        if len(submitted_ids) != len(set(submitted_ids)):
+            raise serializers.ValidationError("同一个字段 ID 不能重复提交。")
+        invalid_ids = set(submitted_ids).difference(existing_ids)
+        if invalid_ids:
+            raise serializers.ValidationError("存在不属于当前工作区客户需求配置的字段 ID。")
+
+        owner_stub = SimpleNamespace(workspace_id=workspace.id)
+        for root in value:
+            if root["field_type"] != RequirementFieldType.FORM:
+                root["default_value"] = validate_requirement_leaf_value(
+                    owner=owner_stub,
+                    field=root,
+                    value=root.get("default_value"),
+                    enforce_required=False,
+                )
+            for child in root.get("children") or []:
+                child["default_value"] = validate_requirement_leaf_value(
+                    owner=owner_stub,
+                    field=child,
+                    value=child.get("default_value"),
+                    enforce_required=False,
+                )
+        return value
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        workspace = self.context["workspace"]
+        ensure_customer_requirement_schema_config(workspace)
+        config_obj = (
+            CustomerRequirementSchemaConfig.objects.select_for_update()
+            .filter(workspace=workspace)
+            .first()
+        )
+        expected = self.validated_data.get("expected_updated_at")
+        if expected is not None and config_obj.updated_at != expected:
+            raise RequirementConfigurationConflict
+
+        request = self.context.get("request")
+        created_field_ids = sync_customer_requirement_fields(
+            config_obj=config_obj,
+            field_payloads=self.validated_data["fields"],
+            builtin_layout=self.validated_data.get("builtin_fields"),
+            actor=getattr(request, "user", None),
+            confirm_data_loss=self.validated_data["confirm_data_loss"],
+        )
+        config_obj.refresh_from_db()
+        return config_obj, created_field_ids

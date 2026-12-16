@@ -12,12 +12,18 @@ export const CUSTOMER_REQUIREMENT_FILTER_PROPERTY_KEYS = [
   "reviewer_id",
 ] as const;
 
-export type TCustomerRequirementFilterProperty = (typeof CUSTOMER_REQUIREMENT_FILTER_PROPERTY_KEYS)[number];
+export type TCustomerRequirementBuiltinFilterProperty = (typeof CUSTOMER_REQUIREMENT_FILTER_PROPERTY_KEYS)[number];
+/** 自定义字段属性格式：根字段 `cf:<fieldId>`，表单子字段 `cf:<formId>:<childId>` */
+export type TCustomerRequirementCustomFilterProperty = `cf:${string}`;
+export type TCustomerRequirementFilterProperty =
+  | TCustomerRequirementBuiltinFilterProperty
+  | TCustomerRequirementCustomFilterProperty;
 
 /** 负责人 / 评审人选值里的「我」：存成占位值，匹配时换成当前用户（视图给别人用也成立） */
 export const CUSTOMER_REQUIREMENT_FILTER_ME = "__me__";
 /** 「未设置」：字段为空的那一类 */
 export const CUSTOMER_REQUIREMENT_FILTER_NONE = "__none__";
+export const CUSTOMER_REQUIREMENT_FILTER_NOT_EMPTY = "__not_empty__";
 
 export type TCustomerRequirementFilterConditionKey = `${TCustomerRequirementFilterProperty}__${TSupportedOperators}`;
 

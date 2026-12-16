@@ -1,6 +1,7 @@
 from .base import (
     CustomerRequirementActivityEndpoint,
     CustomerRequirementBulkEndpoint,
+    CustomerRequirementConfigurationAPIView,
     CustomerRequirementFileAPI,
     CustomerRequirementOptionsEndpoint,
     CustomerRequirementReviewViewSet,

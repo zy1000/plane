@@ -44,6 +44,7 @@ import { useCustomerRequirementPermissions } from "../permissions";
 import { CustomerRequirementReviewDecisionModal } from "../review-decision-modal";
 import { CustomerRequirementSubmitReviewModal } from "../submit-review-modal";
 import { CustomerRequirementActivityList } from "./customer-requirement-activity";
+import { CustomerRequirementCustomFieldsSection } from "./customer-requirement-custom-fields";
 import { CustomerRequirementRelations } from "./customer-requirement-relations";
 import { CustomerRequirementReviewBanner, CustomerRequirementReviewRecords } from "./customer-requirement-review";
 import { CustomerRequirementSidebar } from "./customer-requirement-sidebar";
@@ -182,7 +183,7 @@ export const CustomerRequirementDetailRoot = ({
     }
   };
 
-  const baseSession = useCustomerRequirementEditSession(detail, async (payload) => {
+  const baseSession = useCustomerRequirementEditSession(detail, options.fields, async (payload) => {
     const next = await run(() => updateRequirement(payload));
     // 编辑时删掉的正文图片，保存成功了才真删
     if (next) {
@@ -368,10 +369,14 @@ export const CustomerRequirementDetailRoot = ({
           />
 
           {isEditing && isContentLocked && (
-            <p className="-mt-3 text-12 text-tertiary">评审中，标题、描述、验收标准和附件不能修改；其余属性照常可以改。</p>
+            <p className="-mt-3 text-12 text-tertiary">
+              评审中，标题、描述、验收标准、自定义字段和附件不能修改；其余属性照常可以改。
+            </p>
           )}
           {isEditingContent && detail.review_status === "approved" && (
-            <p className="-mt-3 text-12 text-warning-primary">这条需求已通过评审，修改内容后评审会回到草稿，需要重新提交。</p>
+            <p className="-mt-3 text-12 text-warning-primary">
+              这条需求已通过评审，修改内容或自定义字段后评审会回到草稿，需要重新提交。
+            </p>
           )}
 
           <Section title="描述" required={isEditingContent}>
@@ -411,6 +416,17 @@ export const CustomerRequirementDetailRoot = ({
               />
             )}
           </Section>
+
+          <CustomerRequirementCustomFieldsSection
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            requirementId={detail.id}
+            fields={options.fields}
+            data={isEditingContent && value ? value.data : (detail.data ?? {})}
+            readOnly={!isEditingContent}
+            getFieldError={session.getCustomFieldError}
+            onChange={(nextData) => session.patch({ data: nextData })}
+          />
 
           <div className="flex flex-col">
             <div className="border-t border-subtle pt-2 pb-4">

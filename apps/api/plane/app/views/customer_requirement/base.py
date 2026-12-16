@@ -13,7 +13,7 @@ from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission, has_workspace_permission
 from plane.app.permissions.base import resolve_project_grant
 from plane.app.serializers.customer_requirement import (
     CustomerRequirementActivitySerializer,
@@ -21,6 +21,7 @@ from plane.app.serializers.customer_requirement import (
     CustomerRequirementBulkModuleSerializer,
     CustomerRequirementBulkStatusSerializer,
     CustomerRequirementBulkSubmitReviewSerializer,
+    CustomerRequirementConfigurationWriteSerializer,
     CustomerRequirementDetailSerializer,
     CustomerRequirementListSerializer,
     CustomerRequirementReviewDecisionSerializer,
@@ -28,8 +29,10 @@ from plane.app.serializers.customer_requirement import (
     CustomerRequirementWriteSerializer,
 )
 from plane.app.serializers.data_dictionary import DataDictionarySerializer
+from plane.app.serializers.requirement import RequirementConfigurationConflict
 from plane.app.serializers.user import UserLiteSerializer
 from plane.app.views.base import BaseAPIView, BaseViewSet
+from plane.app.views.requirement.type import is_workspace_member
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import (
     CustomerRequirement,
@@ -57,8 +60,15 @@ from plane.utils.customer_requirement import (
     update_requirement,
     withdraw_review,
 )
+from plane.utils.customer_requirement_schema import (
+    count_customer_requirement_field_values,
+    ensure_customer_requirement_schema_config,
+    resolve_customer_builtin_field_layout,
+    serialize_customer_requirement_field_tree,
+)
 from plane.utils.data_dictionary import CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS, ensure_system_dictionaries
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, can_download_asset, download_disposition
+from plane.utils.requirement import RequirementDataLossError
 
 FILE_ENTITY_TYPE = FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE
 #: 这些错误是「你不该做这件事」，其余都是 400
@@ -141,11 +151,78 @@ class CustomerRequirementOptionsEndpoint(BaseAPIView):
                 workspace=workspace, key__in=CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS.values()
             ).prefetch_related("items", "categories")
         }
+        config = ensure_customer_requirement_schema_config(workspace)
         return Response(
             {
-                field: DataDictionarySerializer(dictionaries[key]).data if key in dictionaries else None
-                for field, key in CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS.items()
+                **{
+                    field: DataDictionarySerializer(dictionaries[key]).data if key in dictionaries else None
+                    for field, key in CUSTOMER_REQUIREMENT_DICTIONARY_FIELD_KEYS.items()
+                },
+                "fields": serialize_customer_requirement_field_tree(workspace.id),
+                "builtin_fields": resolve_customer_builtin_field_layout(config),
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class CustomerRequirementConfigurationAPIView(BaseAPIView):
+    """工作区级客户需求全局自定义字段与内置列布局读写入口（模板中心「需求模板 › 客户需求」使用）。"""
+
+    def _response_payload(self, workspace, config_obj, created_field_ids=None):
+        return {
+            "updated_at": config_obj.updated_at,
+            "fields": serialize_customer_requirement_field_tree(workspace.id),
+            "builtin_fields": resolve_customer_builtin_field_layout(config_obj),
+            "created_field_ids": created_field_ids or {},
+            "field_value_counts": count_customer_requirement_field_values(workspace.id),
+        }
+
+    def get(self, request, slug):
+        if not is_workspace_member(request.user, slug):
+            return Response({"error": "您不是该工作区的成员。"}, status=status.HTTP_403_FORBIDDEN)
+        workspace = Workspace.objects.filter(slug=slug).first()
+        if workspace is None:
+            return _not_found("Workspace")
+        config_obj = ensure_customer_requirement_schema_config(workspace)
+        return Response(self._response_payload(workspace, config_obj), status=status.HTTP_200_OK)
+
+    def put(self, request, slug):
+        if not has_workspace_permission(request.user, slug, PermissionKey.WORKSPACE_REQUIREMENT_TYPE_MANAGE):
+            return Response(
+                {"error": "You do not have permission to maintain requirement types."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workspace = Workspace.objects.filter(slug=slug).first()
+        if workspace is None:
+            return _not_found("Workspace")
+        serializer = CustomerRequirementConfigurationWriteSerializer(
+            data=request.data,
+            context={"request": request, "workspace": workspace},
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            config_obj, created_field_ids = serializer.save()
+        except RequirementConfigurationConflict:
+            return Response(
+                {
+                    "error": "The customer requirement configuration was updated by another request.",
+                    "code": "REQUIREMENT_CONFIGURATION_CONFLICT",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except RequirementDataLossError as exc:
+            return Response(
+                {
+                    "error": "Saving this structure will remove existing values.",
+                    "code": "REQUIREMENT_SCHEMA_DATA_LOSS",
+                    "affected_requirement_count": exc.affected_row_count,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            self._response_payload(workspace, config_obj, created_field_ids),
             status=status.HTTP_200_OK,
         )
 

@@ -26,13 +26,13 @@ export type TRequirementTypeMetadataDraft = Pick<
  * 编号与标题不在这里 —— 它们锁定在列表最前，静态渲染、不参与排序。
  */
 export type TRequirementBuilderItem =
-  | { kind: "builtin"; key: TRequirementBuiltinSortableKey; show_in_library: boolean }
+  | { kind: "builtin"; key: TRequirementBuiltinSortableKey | string; show_in_library: boolean }
   | { kind: "custom"; field: TRequirementFieldDraft };
 
 export const builderItemKey = (item: TRequirementBuilderItem) =>
   item.kind === "builtin" ? `builtin:${item.key}` : (item.field.id ?? item.field.client_id ?? "");
 
-const toDraftField = (field: TRequirementField): TRequirementFieldDraft => ({
+export const toRequirementDraftField = (field: TRequirementField): TRequirementFieldDraft => ({
   id: field.id,
   client_id: field.client_id,
   name: field.name,
@@ -44,7 +44,7 @@ const toDraftField = (field: TRequirementField): TRequirementFieldDraft => ({
   library_field_id: field.library_field_id ?? null,
   config: { ...field.config },
   default_value: field.default_value,
-  children: field.children.map(toDraftField),
+  children: field.children.map(toRequirementDraftField),
 });
 
 /**
@@ -63,20 +63,22 @@ const buildItems = (
           key: descriptor.entry.key,
           show_in_library: descriptor.entry.show_in_library,
         }
-      : { kind: "custom" as const, field: toDraftField(descriptor.field) }
+      : { kind: "custom" as const, field: toRequirementDraftField(descriptor.field) }
   );
 
 const serializeDraft = (metadata: TRequirementTypeMetadataDraft, items: TRequirementBuilderItem[]) =>
   JSON.stringify({ metadata, items });
 
-const customFieldsOf = (items: TRequirementBuilderItem[]): TRequirementFieldDraft[] =>
+export const customFieldsOfBuilderItems = (items: TRequirementBuilderItem[]): TRequirementFieldDraft[] =>
   items.flatMap((item) => (item.kind === "custom" ? [item.field] : []));
+
+const customFieldsOf = customFieldsOfBuilderItems;
 
 /**
  * 同级字段名重复（大小写不敏感，对齐后端 casefold）。后端的唯一性校验把回收站里的
  * 字段也算在内，所以这里连停用的一起查，命中时能指出是和回收站撞了名。
  */
-const findDuplicateFieldName = (fields: TRequirementFieldDraft[]) => {
+export const findDuplicateRequirementFieldName = (fields: TRequirementFieldDraft[]) => {
   const seen = new Map<string, TRequirementFieldDraft>();
   for (const field of fields) {
     const key = field.name.trim().toLocaleLowerCase();
@@ -86,6 +88,8 @@ const findDuplicateFieldName = (fields: TRequirementFieldDraft[]) => {
   }
   return null;
 };
+
+const findDuplicateFieldName = findDuplicateRequirementFieldName;
 
 type TArgs = {
   workspaceSlug: string | undefined;
@@ -270,7 +274,7 @@ export const useRequirementTypeEditorState = ({
           // position = 统一列表下标；恒发送，回退顺序合成的载荷也幂等
           builtin_fields: items.flatMap((item, index) =>
             item.kind === "builtin"
-              ? [{ key: item.key, show_in_library: item.show_in_library, position: index }]
+              ? [{ key: item.key as TRequirementBuiltinSortableKey, show_in_library: item.show_in_library, position: index }]
               : []
           ),
           confirm_data_loss: confirmDataLoss,

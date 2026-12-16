@@ -3,6 +3,7 @@ from django.urls import path
 from plane.app.views.customer_requirement import (
     CustomerRequirementActivityEndpoint,
     CustomerRequirementBulkEndpoint,
+    CustomerRequirementConfigurationAPIView,
     CustomerRequirementDevRequirementViewSet,
     CustomerRequirementFileAPI,
     CustomerRequirementIssueViewSet,
@@ -22,6 +23,11 @@ MODULES = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirement
 PROJECT = "workspaces/<str:slug>/projects/<uuid:project_id>"
 
 urlpatterns = [
+    path(
+        "workspaces/<str:slug>/customer-requirement-configuration/",
+        CustomerRequirementConfigurationAPIView.as_view(),
+        name="customer-requirement-configuration",
+    ),
     path(
         f"{BASE}/",
         CustomerRequirementViewSet.as_view({"get": "list", "post": "create"}),

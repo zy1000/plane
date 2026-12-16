@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { CloseIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { ISearchIssueResponse, TProjectRequirement, TRequirementModule } from "@plane/types";
+import type { ISearchIssueResponse, TProjectRequirement, TRequirementData, TRequirementModule } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import {
@@ -18,10 +18,15 @@ import {
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { DictionaryItemSelect } from "@/components/dropdowns/dictionary-item-select";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { RequirementSubformSection } from "@/components/requirements/requirement-detail/requirement-subform-section";
+import { isRichRuleValueField, LeafEditor } from "@/components/requirements/requirement-grid-shared";
 import { RequirementPickerModal } from "@/components/requirements/requirement-picker-modal";
+import { createEmptyRequirementData } from "@/components/requirements/requirement-row-data";
+import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
 import { RiskFormAttachments } from "@/components/risks/form/risk-form-attachments";
 import { getCustomerRequirementError } from "@/hooks/store/use-customer-requirements";
 import { CustomerRequirementService } from "@/services/customer-requirement.service";
+import { FileService } from "@/services/file.service";
 import type {
   TCustomerRequirementDetail,
   TCustomerRequirementOptions,
@@ -34,12 +39,19 @@ import {
   flushCustomerRequirementAssetDeletions,
   isCustomerRequirementHtmlEmpty,
 } from "./customer-requirement-rich-text";
+import {
+  CUSTOMER_WIDE_CUSTOM_FIELD_TYPES,
+  customerRequirementFieldsTemplatePath,
+  getCustomerCustomFieldErrors,
+  splitActiveCustomerCustomFields,
+} from "./detail/customer-requirement-custom-fields";
 import type { TLinkSelectionItem } from "./link-selection-group";
 import { LinkSelectionGroup, mergeLinkSelection } from "./link-selection-group";
 import { CustomerRequirementModuleSelect } from "./module-select";
 import { useCustomerRequirementFormAttachments } from "./use-customer-requirement-form-attachments";
 
 const service = new CustomerRequirementService();
+const fileService = new FileService();
 
 type TFormValue = {
   title: string;
@@ -62,9 +74,6 @@ const EMPTY_FORM: TFormValue = {
   requirementTypeId: null,
   priorityId: null,
 };
-
-/** 必填只有标题、描述两项 */
-const REQUIRED_TOTAL = 2;
 
 /** 编辑器里不放「按 / 使用命令」之类的占位字 */
 const NO_PLACEHOLDER = () => "";
@@ -108,6 +117,9 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
 }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState<TFormValue>(EMPTY_FORM);
+  const [data, setData] = useState<TRequirementData>({});
+  /** 自定义字段里上传过的资源：取消创建时清理孤儿文件 */
+  const [pendingCustomAssetIds, setPendingCustomAssetIds] = useState<string[]>([]);
   /** 点过提交：缺的必填项开始标红 */
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -119,17 +131,50 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
   const [linkedRequirements, setLinkedRequirements] = useState<TLinkSelectionItem[]>([]);
   const [picker, setPicker] = useState<"issue" | "requirement" | null>(null);
 
+  const { activeFields, leafFields, formFields } = useMemo(
+    () => splitActiveCustomerCustomFields(options.fields),
+    [options.fields]
+  );
+  const uploadCustomAsset = useRequirementAssetUpload({ workspaceSlug, entityId: projectId });
+  const registerCustomAsset = useCallback(
+    (assetId: string) => setPendingCustomAssetIds((ids) => [...ids, assetId]),
+    []
+  );
+  const discardCustomAsset = useCallback(
+    (assetId: string) => {
+      setPendingCustomAssetIds((ids) => ids.filter((id) => id !== assetId));
+      void fileService.deleteWorkspaceAsset(workspaceSlug, assetId);
+    },
+    [workspaceSlug]
+  );
+  const handleCustomUpload = useCallback(
+    async (file: globalThis.File, imageOnly: boolean) => {
+      const asset = await uploadCustomAsset(file, imageOnly);
+      registerCustomAsset(asset.asset_id);
+      return asset;
+    },
+    [registerCustomAsset, uploadCustomAsset]
+  );
+
   const attachments = useCustomerRequirementFormAttachments({ workspaceSlug, projectId, isOpen });
   const isUploading = uploadTotal > 0;
   const busy = isSubmitting || isUploading;
   const handleClose = () => {
-    if (!busy) onClose();
+    if (busy) return;
+    if (pendingCustomAssetIds.length > 0) {
+      void Promise.allSettled(
+        pendingCustomAssetIds.map((assetId) => fileService.deleteWorkspaceAsset(workspaceSlug, assetId))
+      );
+    }
+    onClose();
   };
 
   useEffect(() => {
     if (!isOpen) return;
     discardCustomerRequirementAssetDeletions();
     setValue({ ...EMPTY_FORM, moduleId: defaultModuleId });
+    setData(createEmptyRequirementData(activeFields));
+    setPendingCustomAssetIds([]);
     setTouched(false);
     setServerError(null);
     setLinkedIssues([]);
@@ -139,6 +184,11 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || activeFields.length === 0) return;
+    setData((current) => (Object.keys(current).length === 0 ? createEmptyRequirementData(activeFields) : current));
+  }, [isOpen, activeFields]);
+
   const patch = (next: Partial<TFormValue>) => {
     setValue((current) => ({ ...current, ...next }));
     setServerError(null);
@@ -146,7 +196,8 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
 
   const hasTitle = value.title.trim().length > 0;
   const hasDescription = !isCustomerRequirementHtmlEmpty(value.descriptionHtml);
-  const filled = Number(hasTitle) + Number(hasDescription);
+  const customFieldErrors = useMemo(() => getCustomerCustomFieldErrors(activeFields, data), [activeFields, data]);
+  const hasMissingRequired = !hasTitle || !hasDescription || Object.keys(customFieldErrors).length > 0;
   const titleError = touched && !hasTitle ? "请填写标题" : undefined;
   const descriptionError = touched && !hasDescription ? "请填写描述" : undefined;
 
@@ -190,7 +241,7 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
     event.preventDefault();
     if (busy) return;
     setTouched(true);
-    if (filled < REQUIRED_TOTAL) return;
+    if (hasMissingRequired) return;
     if (!areCustomerRequirementUploadsDone()) {
       setServerError("图片还在上传，稍等一下再提交");
       return;
@@ -207,7 +258,9 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
         source_id: value.sourceId,
         requirement_type_id: value.requirementTypeId,
         priority_id: value.priorityId,
+        data,
       });
+      setPendingCustomAssetIds([]);
       // 填写时贴了又删掉的正文图片，需求建成了才真删
       void flushCustomerRequirementAssetDeletions(workspaceSlug, projectId, [
         created.description_html,
@@ -336,6 +389,82 @@ export const CustomerRequirementFormModal = observer(function CustomerRequiremen
                 placeholder={NO_PLACEHOLDER}
               />
             </div>
+
+            {activeFields.length > 0 && (
+              <div className="flex min-w-0 flex-col gap-4 border-t border-subtle pt-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-13 font-semibold text-secondary">自定义字段</span>
+                  <span className="text-12 text-tertiary">· 共 {activeFields.length} 项</span>
+                  <a
+                    href={customerRequirementFieldsTemplatePath(workspaceSlug)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="ml-auto text-12 font-medium text-accent-primary transition hover:underline"
+                  >
+                    管理字段
+                  </a>
+                </div>
+
+                {leafFields.length > 0 && (
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                    {leafFields.map((field) => {
+                      const fieldError = touched ? customFieldErrors[field.id] : undefined;
+                      const wide =
+                        CUSTOMER_WIDE_CUSTOM_FIELD_TYPES.has(field.field_type) || isRichRuleValueField(field, data);
+                      return (
+                        <div key={field.id} className={cn("min-w-0", wide && "sm:col-span-2")}>
+                          <ModalFieldLabel required={field.is_required}>{field.name}</ModalFieldLabel>
+                          <div className={cn("min-w-0", fieldError && "rounded-lg ring-1 ring-danger-strong")}>
+                            <LeafEditor
+                              variant="modal"
+                              field={field}
+                              value={data[field.id]}
+                              siblings={data}
+                              workspaceSlug={workspaceSlug}
+                              entityId={projectId}
+                              onChange={(nextValue) => {
+                                setData((current) => ({ ...current, [field.id]: nextValue }));
+                                setServerError(null);
+                              }}
+                              onUpload={handleCustomUpload}
+                              onRemoveAsset={discardCustomAsset}
+                              onAssetUpload={registerCustomAsset}
+                            />
+                          </div>
+                          {fieldError && <ModalInlineError message={fieldError} />}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {formFields.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <RequirementSubformSection
+                      forms={formFields}
+                      data={data}
+                      workspaceSlug={workspaceSlug}
+                      entityId={`create-customer-requirement-${projectId}`}
+                      assetEntityId={projectId}
+                      readOnly={false}
+                      defaultOpenCount={formFields.length}
+                      defaultOpenEmpty
+                      storageKey={`customer-requirement-create:subforms:${workspaceSlug}`}
+                      onChange={(nextData) => {
+                        setData(nextData);
+                        setServerError(null);
+                      }}
+                      onUpload={handleCustomUpload}
+                    />
+                    {touched &&
+                      formFields
+                        .map((form) => customFieldErrors[form.id])
+                        .filter((msg): msg is string => Boolean(msg))
+                        .map((msg) => <ModalInlineError key={msg} message={msg} />)}
+                  </div>
+                )}
+              </div>
+            )}
 
             <RiskFormAttachments state={attachments} locked={busy} compact />
           </div>

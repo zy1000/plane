@@ -98,7 +98,9 @@ const describe = (activity: TCustomerRequirementActivity): ReactNode => {
       return "修改了内容，评审回到草稿";
     case "updated": {
       const label = FIELD_LABEL[field ?? ""] ?? field ?? "";
-      if (field === "description_html" || field === "acceptance_criteria_html") return <>更新了{label}</>;
+      if (field === "description_html" || field === "acceptance_criteria_html" || (from === null && to === null)) {
+        return <>更新了{label}</>;
+      }
       if (field === "status") {
         const reason = typeof extra?.close_reason === "string" ? extra.close_reason : "";
         return (

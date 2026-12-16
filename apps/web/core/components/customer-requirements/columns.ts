@@ -1,45 +1,57 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  REQUIREMENT_GRID_COLUMN_WIDTH,
+  REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH,
+} from "@/components/requirements/requirement-grid-shared";
 
-/** 列表里可以显隐的列；勾选、编号、标题固定在最前面，不参与显隐 */
-export type TCustomerRequirementColumnKey =
-  | "module"
-  | "owner"
-  | "source"
-  | "requirement_type"
-  | "priority"
-  | "status"
-  | "review"
-  | "reviewers"
-  | "reviewed_at"
-  | "created_by"
-  | "created_at";
+/**
+ * 列表里可以显隐的列 ID：
+ * - 内置列 key（如 module / description_html / acceptance_criteria_html / status / review / ...）
+ * - 自定义根字段 UUID，或子表单子字段 UUID
+ * 勾选、编号、标题固定在最前面，不参与显隐。
+ */
+export type TCustomerRequirementColumnKey = string;
 
-export const CUSTOMER_REQUIREMENT_COLUMNS: { key: TCustomerRequirementColumnKey; label: string; width: number }[] = [
-  // 默认显示的这七列加上编号、标题，在 1440 宽的窗口里不用横向滚动
-  { key: "module", label: "模块", width: 150 },
-  { key: "owner", label: "负责人", width: 110 },
-  { key: "source", label: "来源", width: 96 },
-  { key: "requirement_type", label: "需求类型", width: 100 },
-  { key: "priority", label: "优先级", width: 76 },
-  { key: "status", label: "状态", width: 96 },
-  { key: "review", label: "评审", width: 88 },
+/** 尾部只读元数据列（不进构建器排序，排在混排列右侧） */
+export const CUSTOMER_REQUIREMENT_EXTRA_COLUMNS: { key: string; label: string; width: number }[] = [
   { key: "reviewers", label: "评审人", width: 160 },
-  { key: "reviewed_at", label: "评审时间", width: 152 },
-  { key: "created_by", label: "创建人", width: 124 },
-  { key: "created_at", label: "创建时间", width: 152 },
+  { key: "reviewed_at", label: "评审时间", width: 156 },
+  { key: "created_by", label: "创建人", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "created_at", label: "创建时间", width: 156 },
 ];
 
-/** 默认不显示的列，要看在「显示」里打开 */
-const DEFAULT_HIDDEN_COLUMNS: TCustomerRequirementColumnKey[] = ["reviewers", "reviewed_at", "created_by", "created_at"];
+export const CUSTOMER_REQUIREMENT_COLUMNS: { key: string; label: string; width: number }[] = [
+  { key: "module", label: "模块", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "description_html", label: "描述", width: REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH },
+  { key: "acceptance_criteria_html", label: "验收标准", width: REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH },
+  { key: "owner", label: "负责人", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "source", label: "来源", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "requirement_type", label: "需求类型", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "priority", label: "优先级", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "status", label: "状态", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  { key: "review", label: "评审", width: REQUIREMENT_GRID_COLUMN_WIDTH },
+  ...CUSTOMER_REQUIREMENT_EXTRA_COLUMNS,
+];
 
-const getStorageKey = (projectId: string) => `customer-requirements-columns__${projectId}`;
+/** 默认不显示的列（两段长富文本与 4 个尾部元数据列），要看在「显示」里打开 */
+export const DEFAULT_HIDDEN_COLUMNS: TCustomerRequirementColumnKey[] = [
+  "description_html",
+  "acceptance_criteria_html",
+  "reviewers",
+  "reviewed_at",
+  "created_by",
+  "created_at",
+];
+
+const getStorageKey = (projectId: string) => `customer-requirements-columns-v2__${projectId}`;
 
 const readHiddenColumns = (projectId: string): TCustomerRequirementColumnKey[] => {
   if (typeof window === "undefined") return DEFAULT_HIDDEN_COLUMNS;
   try {
     const raw = window.localStorage.getItem(getStorageKey(projectId));
     const parsed = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? (parsed as TCustomerRequirementColumnKey[]) : DEFAULT_HIDDEN_COLUMNS;
+    if (!Array.isArray(parsed)) return DEFAULT_HIDDEN_COLUMNS;
+    return parsed as TCustomerRequirementColumnKey[];
   } catch {
     return DEFAULT_HIDDEN_COLUMNS;
   }

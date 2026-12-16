@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ChevronRight, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
@@ -53,6 +53,7 @@ const getCopyName = (name: string, takenNames: string[]) => {
 type Props = {
   workspaceSlug: string;
   canEdit: boolean;
+  headerAfter?: ReactNode;
   requirementTypes: TRequirementType[];
   isLoading: boolean;
   error: string | null;
@@ -71,6 +72,7 @@ export function RequirementTypesList(props: Props) {
   const {
     workspaceSlug,
     canEdit,
+    headerAfter,
     requirementTypes,
     isLoading,
     error,
@@ -166,11 +168,12 @@ export function RequirementTypesList(props: Props) {
     }
   };
 
-  // 模板中心统一页头：标题 + 数量，右侧搜索 + 主按钮
+  // 模板中心统一页头：标题 + 分段开关（或数量），右侧搜索 + 主按钮
   const heading = (
     <TemplatePageHeader
       title="需求模板"
-      count={isLoading && requirementTypes.length === 0 ? undefined : requirementTypes.length}
+      count={headerAfter ? undefined : isLoading && requirementTypes.length === 0 ? undefined : requirementTypes.length}
+      after={headerAfter}
     >
       <TemplatePageSearch value={search} onChange={setSearch} placeholder="搜索类型" />
       {canEdit && (

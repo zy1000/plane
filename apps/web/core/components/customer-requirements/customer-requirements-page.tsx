@@ -131,10 +131,18 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
       selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY
         ? (moduleSubtreeMap.get(selectedModuleId) ?? new Set([selectedModuleId]))
         : null;
+    const rowMatchesKeyword = (row: (typeof requirements)[number]) => {
+      if (!keyword) return true;
+      if (row.code.toLowerCase().includes(keyword) || row.title.toLowerCase().includes(keyword)) return true;
+      for (const val of Object.values(row.data ?? {})) {
+        if (typeof val === "string" && val.toLowerCase().includes(keyword)) return true;
+      }
+      return false;
+    };
     return requirements.filter((row) => {
       if (selectedModuleId === UNASSIGNED_MODULE_KEY && row.module_id) return false;
       if (moduleIds && !(row.module_id && moduleIds.has(row.module_id))) return false;
-      if (keyword && !row.code.toLowerCase().includes(keyword) && !row.title.toLowerCase().includes(keyword)) return false;
+      if (!rowMatchesKeyword(row)) return false;
       return customerRequirementMatchesConditions(row, conditions, currentUser?.id);
     });
   }, [requirements, selectedModuleId, moduleSubtreeMap, keyword, conditions, currentUser?.id]);
@@ -185,15 +193,23 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
 
   const getViewSummary = useCallback(
     (snapshot: TViewSnapshot): TViewSummaryRow[] => {
-      const hidden = (snapshot.display_properties as unknown as TViewDisplayProperties | undefined)?.hidden_columns;
-      const visibleCount = CUSTOMER_REQUIREMENT_COLUMNS.length - (hidden?.length ?? 0);
+      const hidden = new Set(
+        (snapshot.display_properties as unknown as TViewDisplayProperties | undefined)?.hidden_columns ?? []
+      );
+      const activeCustomIds = (options.fields ?? [])
+        .filter((f) => f.is_active)
+        .flatMap((f) =>
+          f.field_type === "form" ? f.children.filter((c) => c.is_active).map((c) => c.id) : [f.id]
+        );
+      const allToggleableKeys = [...CUSTOMER_REQUIREMENT_COLUMNS.map((c) => c.key), ...activeCustomIds];
+      const visibleCount = allToggleableKeys.filter((k) => !hidden.has(k)).length;
       return [
         { kind: "scope", label: "需求分类", text: "客户需求" },
         getFilterSummaryRow(snapshot.rich_filters, getFilterPropertyLabels(filter)),
         { kind: "properties", label: "显示列", text: `${visibleCount} 列` },
       ];
     },
-    [filter]
+    [filter, options.fields]
   );
 
   // ── 抽屉：?ur= 与本地态双向同步（写法同研发需求的 ?peek=）─────────────────────
@@ -260,6 +276,17 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
       return;
     }
     void runBulk(() => store.setStatus(selectedIds, { status }), `已改为「${CUSTOMER_REQUIREMENT_STATUS_LABEL[status]}」`);
+  };
+
+  const handleRowStatus = (requirementId: string, status: TCustomerRequirementStatus) => {
+    if (status === "closed") {
+      setPendingAction({ type: "close", ids: [requirementId] });
+      return;
+    }
+    void store
+      .setStatus([requirementId], { status })
+      .then((result) => notifyBulk(result, `已改为「${CUSTOMER_REQUIREMENT_STATUS_LABEL[status]}」`))
+      .catch(notifyFailure);
   };
 
   const handleDelete = async (ids: string[]) => {
@@ -349,6 +376,8 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
               {!store.isLoading && <span className="shrink-0 text-13 text-tertiary">共 {visible.length} 条</span>}
             </div>
             <CustomerRequirementsTable
+              workspaceSlug={slug}
+              projectId={project}
               rows={pageRows}
               totalCount={visible.length}
               isProjectEmpty={requirements.length === 0}
@@ -360,7 +389,9 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
               isMutating={store.isMutating}
               error={store.error}
               onRetry={() => void store.refresh()}
+              modules={moduleStore.modules}
               modulePathMap={modulePathMap}
+              options={options}
               hiddenColumns={hiddenColumns}
               onToggleColumn={toggleColumn}
               search={search}
@@ -377,6 +408,9 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
               onSelectedIdsChange={setSelectedIds}
               onOpenDetail={setPeekId}
               onCreate={() => setIsCreateOpen(true)}
+              onUpdateRow={store.updateRequirementRow}
+              onRowStatusChange={handleRowStatus}
+              onModuleChanged={refreshModules}
               onBulkSetModule={() => setPendingAction({ type: "set_module", ids: selectedIds })}
               onBulkSetStatus={handleBulkStatus}
               onBulkSubmitReview={() => setPendingAction({ type: "submit_review", ids: selectedIds })}

@@ -72,6 +72,9 @@ def requirement_asset_owner_exists(workspace, entity_identifier):
             or RequirementLibrary.objects.filter(
                 id=entity_identifier, workspace=workspace
             ).exists()
+            or Project.objects.filter(
+                id=entity_identifier, workspace=workspace
+            ).exists()
         )
     except (DjangoValidationError, ValueError):
         return False
@@ -148,15 +151,26 @@ def _can_access_requirement_owner(user, workspace, owner_id, *, manage=False):
             )
             return has_product_permission(user, product, *keys)
         library = RequirementLibrary.objects.filter(id=owner_id, workspace_id=workspace.id).first()
+        if library is not None:
+            if manage:
+                return has_workspace_permission(
+                    user, workspace.slug, PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE
+                )
+            return True
+        project = Project.objects.filter(id=owner_id, workspace_id=workspace.id).first()
     except (TypeError, ValueError, DjangoValidationError):
         return False
-    if library is None:
+    if project is None:
+        return False
+    grant = resolve_project_grant(user, workspace.slug, str(project.id))
+    if not grant.is_member:
         return False
     if manage:
-        return has_workspace_permission(
-            user, workspace.slug, PermissionKey.WORKSPACE_REQUIREMENT_LIBRARY_MANAGE
+        return (
+            PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value in grant.keys
+            or PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE.value in grant.keys
         )
-    return True
+    return PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value in grant.keys
 
 
 def _can_access_requirement_asset(user, asset, *, manage=False):

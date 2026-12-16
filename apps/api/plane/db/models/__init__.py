@@ -234,6 +234,7 @@ from .customer_requirement import (
     CustomerRequirement,
     CustomerRequirementActivity,
     CustomerRequirementDevRequirement,
+    CustomerRequirementField,
     CustomerRequirementIssue,
     CustomerRequirementModule,
     CustomerRequirementReview,
@@ -241,5 +242,6 @@ from .customer_requirement import (
     CustomerRequirementReviewer,
     CustomerRequirementReviewRoundStatus,
     CustomerRequirementReviewStatus,
+    CustomerRequirementSchemaConfig,
     CustomerRequirementStatus,
 )

@@ -17,6 +17,7 @@ import type {
   TCustomerRequirementActivity,
   TCustomerRequirementAttachment,
   TCustomerRequirementBulkResult,
+  TCustomerRequirementConfiguration,
   TCustomerRequirementDecisionPayload,
   TCustomerRequirementDetail,
   TCustomerRequirementOptions,
@@ -24,6 +25,7 @@ import type {
   TCustomerRequirementStatusPayload,
   TCustomerRequirementSubmitReviewPayload,
   TCustomerRequirementWritePayload,
+  TUpdateCustomerRequirementConfigurationPayload,
 } from "@/types/customer-requirement";
 
 /** 反方向关联从哪一侧看：工作项详情 / 研发需求详情 */
@@ -64,6 +66,19 @@ export class CustomerRequirementService extends APIService {
       .catch((error) => {
         throw error?.response?.data;
       });
+  }
+
+  // --- 工作区级全局客户需求字段配置（模板中心）--------------------------------
+
+  getConfiguration(workspaceSlug: string): Promise<TCustomerRequirementConfiguration> {
+    return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/customer-requirement-configuration/`));
+  }
+
+  updateConfiguration(
+    workspaceSlug: string,
+    payload: TUpdateCustomerRequirementConfigurationPayload
+  ): Promise<TCustomerRequirementConfiguration> {
+    return this.unwrap(this.put(`/api/workspaces/${workspaceSlug}/customer-requirement-configuration/`, payload));
   }
 
   // --- 需求本身 ---------------------------------------------------------------

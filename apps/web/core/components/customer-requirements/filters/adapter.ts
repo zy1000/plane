@@ -79,7 +79,12 @@ class CustomerRequirementFiltersAdapter extends FilterAdapter<TProperty, TCustom
     if (keys.includes(LOGICAL_OPERATOR.AND)) return false;
     return keys.every((key) => {
       const parts = this._splitKey(key);
-      return Boolean(parts) && CUSTOMER_REQUIREMENT_FILTER_PROPERTY_KEYS.includes(parts![0] as TProperty);
+      if (!parts) return false;
+      const prop = parts[0];
+      return (
+        prop.startsWith("cf:") ||
+        (CUSTOMER_REQUIREMENT_FILTER_PROPERTY_KEYS as readonly string[]).includes(prop)
+      );
     });
   }
 

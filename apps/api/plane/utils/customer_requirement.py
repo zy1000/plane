@@ -38,6 +38,7 @@ from plane.utils.customer_requirement_notification import (
     notify_review_concluded,
     notify_review_requested,
 )
+from plane.utils.customer_requirement_schema import diff_customer_requirement_custom_data
 from plane.utils.uuid import convert_uuid_to_integer
 
 BEIJING_TZ = ZoneInfo("Asia/Shanghai")
@@ -189,11 +190,26 @@ def update_requirement(requirement, actor, data):
                 old_label = _relation_label(field, getattr(requirement, field))
                 setattr(requirement, field, new_object)
                 changes.append((field, old_label, _relation_label(field, new_object)))
-        if not changes:
+
+        custom_diffs = []
+        data_changed = False
+        if "data" in data:
+            new_custom_data = data["data"] or {}
+            custom_diffs = diff_customer_requirement_custom_data(
+                requirement.workspace_id, requirement.data or {}, new_custom_data
+            )
+            if custom_diffs or (requirement.data or {}) != new_custom_data:
+                requirement.data = new_custom_data
+                data_changed = True
+
+        if not changes and not data_changed:
             return []
 
         dirty = [field for field, _, _ in changes]
-        if any(field in CONTENT_FIELDS for field in dirty):
+        if data_changed:
+            dirty.append("data")
+        has_content_change = bool(custom_diffs) or any(field in CONTENT_FIELDS for field in dirty)
+        if has_content_change:
             if requirement.review_status == ReviewStatus.IN_REVIEW:
                 raise CustomerRequirementError(
                     "评审中的需求不能修改内容，请等评审结束或先撤回评审",
@@ -210,7 +226,17 @@ def update_requirement(requirement, actor, data):
                 write_activity(
                     requirement, actor=actor, verb="updated", field=field, old_value=old, new_value=new
                 )
-    return [field for field, _, _ in changes]
+        for spec, summary_only, old_text, new_text in custom_diffs:
+            write_activity(
+                requirement,
+                actor=actor,
+                verb="updated",
+                field=spec.name,
+                old_value=None if summary_only else old_text,
+                new_value=None if summary_only else new_text,
+                extra={"custom_field_id": spec.id, "field_type": spec.field_type},
+            )
+    return [field for field, _, _ in changes] + [f"data:{spec.id}" for spec, *_ in custom_diffs]
 
 
 def _assert_content_editable(requirement):

@@ -3,6 +3,10 @@ import type {
   TDataDictionary,
   TDataDictionaryItemLite,
   TRequirementApprovalType,
+  TRequirementBuiltinFieldConfig,
+  TRequirementData,
+  TRequirementField,
+  TRequirementFieldWritePayload,
   TRiskAttachment,
 } from "@plane/types";
 
@@ -21,18 +25,53 @@ export type TCustomerRequirementReviewStatus = (typeof CUSTOMER_REQUIREMENT_REVI
 export type TCustomerRequirementRoundStatus = "in_review" | "approved" | "rejected" | "withdrawn";
 export type TCustomerRequirementDecision = "pending" | "approved" | "rejected";
 
-/** 来源 / 需求类型 / 优先级 / 关闭原因：四本系统字典 */
+/** 来源 / 需求类型 / 优先级 / 关闭原因：四本系统字典 + 工作区全局自定义字段与内置列布局 */
 export const CUSTOMER_REQUIREMENT_DICTIONARY_FIELDS = ["source", "requirement_type", "priority", "close_reason"] as const;
 export type TCustomerRequirementDictionaryField = (typeof CUSTOMER_REQUIREMENT_DICTIONARY_FIELDS)[number];
-export type TCustomerRequirementOptions = Record<TCustomerRequirementDictionaryField, TDataDictionary | null>;
+export type TCustomerRequirementOptions = Record<TCustomerRequirementDictionaryField, TDataDictionary | null> & {
+  fields?: TRequirementField[];
+  builtin_fields?: TRequirementBuiltinFieldConfig[];
+};
 
-/** 列表行：不带两段富文本 */
+export type TCustomerRequirementBuiltinKey =
+  | "description_html"
+  | "acceptance_criteria_html"
+  | "status"
+  | "review"
+  | "requirement_type"
+  | "source"
+  | "priority"
+  | "owner";
+
+export type TCustomerRequirementConfiguration = {
+  updated_at: string;
+  fields: TRequirementField[];
+  builtin_fields: TRequirementBuiltinFieldConfig[];
+  created_field_ids?: Record<string, string>;
+  field_value_counts?: Record<string, number>;
+};
+
+export type TUpdateCustomerRequirementConfigurationPayload = {
+  expected_updated_at: string | null;
+  fields: TRequirementFieldWritePayload[];
+  builtin_fields?: {
+    key: string;
+    show_in_library: boolean;
+    position: number;
+  }[];
+  confirm_data_loss?: boolean;
+};
+
+/** 列表行：带描述、验收标准与自定义字段 data，支持表格列显隐与逐格行内编辑 */
 export type TCustomerRequirement = {
   id: string;
   workspace: string;
   project: string;
   code: string;
   title: string;
+  description_html: string;
+  acceptance_criteria_html: string;
+  data: TRequirementData;
   module_id: string | null;
   owner_id: string | null;
   owner_detail: IUserLite | null;
@@ -112,6 +151,7 @@ export type TCustomerRequirementWritePayload = {
   source_id?: string | null;
   requirement_type_id?: string | null;
   priority_id?: string | null;
+  data?: TRequirementData;
 };
 
 export type TCustomerRequirementStatusPayload = {

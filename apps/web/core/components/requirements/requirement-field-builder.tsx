@@ -43,7 +43,10 @@ import {
   type TRequirementBinEntry,
   type TRuleSourceOption,
 } from "@/components/requirements/requirement-builder-items";
-import { RequirementBuiltinFieldRow } from "@/components/requirements/requirement-builtin-field-row";
+import {
+  RequirementBuiltinFieldRow,
+  type TBuiltinFieldRowMeta,
+} from "@/components/requirements/requirement-builtin-field-row";
 import {
   COMMON_FIELD_BADGE,
   COMMON_FIELD_DRAG_TYPE,
@@ -97,13 +100,19 @@ type TFieldDropTarget =
     };
 
 type TRequirementFieldBuilderProps = {
-  /** 统一混排列表：7 个可排序内置字段 + 自定义字段，顺序即列序。编号/标题不在其中（锁定最前） */
+  /** 统一混排列表：可排序内置字段 + 自定义字段，顺序即列序。编号/标题不在其中（锁定最前） */
   items: TRequirementBuilderItem[];
   onChange: (items: TRequirementBuilderItem[]) => void;
   /** 字段 id -> 有非空值的需求条数，回收站行与永久删除弹窗用 */
   fieldValueCounts?: Record<string, number>;
   /** 通用字段库：传了才有左栏的「字段类型 / 通用字段」切换；绑定字段的只读展示不依赖它 */
   commonFields?: TRequirementCommonFieldsBinding;
+  /** 是否显示「纳入标准库」复选框（研发需求默认 true；客户需求无标准库概念传 false） */
+  showLibraryOption?: boolean;
+  /** 自定义内置字段展示元数据（客户需求传入自身内置列定义） */
+  builtinColumnsMeta?: Record<string, TBuiltinFieldRowMeta>;
+  /** 顶部锁定的结构内置字段列表（不传默认 code + title） */
+  pinnedBuiltinColumns?: Array<{ key: string } & TBuiltinFieldRowMeta>;
   sidebarHeader?: React.ReactNode;
   compactLayout?: boolean;
   title?: string;
@@ -155,6 +164,7 @@ type TFieldRowProps = {
 type TFieldInlineFormProps = {
   field: TRequirementFieldDraft;
   isChild: boolean;
+  showLibraryOption?: boolean;
   /** 同级可选的规则来源（启用中的「取值规则」字段），动态取值字段的配置区用 */
   ruleSources: TRuleSourceOption[];
   onChange: (field: TRequirementFieldDraft) => void;
@@ -603,16 +613,15 @@ function RequirementFieldRow(props: TFieldRowProps) {
  * 「取消」还原到展开时的样子，「完成」只是收起。
  */
 function FieldInlineForm(props: TFieldInlineFormProps) {
-  const { field, isChild, ruleSources, onChange, onCancel, onDone } = props;
+  const { field, isChild, showLibraryOption = true, ruleSources, onChange, onCancel, onDone } = props;
   const { t } = useTranslation();
   const availableTypes = isChild ? CHILD_FIELD_TYPES : ROOT_FIELD_TYPES;
   const [isBulkOptionsModalOpen, setIsBulkOptionsModalOpen] = useState(false);
   /*
    * 不进标准库的字段不能设必填 —— 标准库只按纳入库的字段校验，库条目天生不带它们，
-   * 导入进来的行会卡在必填上再也存不动。后端在
-   * RequirementFieldNodeWriteSerializer 里也拦一道，这里只是提前给出反馈。
+   * 导入进来的行会卡在必填上再也存不动。客户需求没有标准库（showLibraryOption=false）时不受此限制。
    */
-  const canBeRequired = field.show_in_library;
+  const canBeRequired = !showLibraryOption || field.show_in_library;
   const selectOptions = field.field_type === "select" ? getRequirementSelectOptions(field) : [];
   const hasValidSelectOptions = field.field_type !== "select" || hasValidRequirementSelectOptions(field);
 
@@ -699,15 +708,17 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
           placeholder={t("requirement_fields.builder.description_example")}
         />
         <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-subtle pt-3 text-12 text-secondary">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={field.show_in_library}
-              onChange={(event) => toggleShowInLibrary(event.target.checked)}
-              className="size-3.5 rounded border border-subtle accent-accent-primary"
-            />
-            {t("requirement_fields.builder.library_title")}
-          </label>
+          {showLibraryOption && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={field.show_in_library}
+                onChange={(event) => toggleShowInLibrary(event.target.checked)}
+                className="size-3.5 rounded border border-subtle accent-accent-primary"
+              />
+              {t("requirement_fields.builder.library_title")}
+            </label>
+          )}
           <label className={cn("flex items-center gap-2", !canBeRequired && "cursor-not-allowed text-disabled")}>
             <input
               type="checkbox"
@@ -718,7 +729,7 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
             />
             {t("requirement_fields.builder.required_title")}
           </label>
-          {!canBeRequired && (
+          {showLibraryOption && !canBeRequired && (
             <span className="basis-full text-11 leading-4 text-tertiary">
               {t("requirement_fields.builder.required_library_only_hint")}
             </span>
@@ -1008,6 +1019,9 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
     onChange,
     fieldValueCounts = {},
     commonFields,
+    showLibraryOption = true,
+    builtinColumnsMeta,
+    pinnedBuiltinColumns,
     sidebarHeader,
     compactLayout = false,
     title,
@@ -1118,6 +1132,7 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
       <FieldInlineForm
         field={field}
         isChild={Boolean(target.childKey)}
+        showLibraryOption={showLibraryOption}
         // 自己不会是「取值规则」类型的候选（类型不同），不必排除
         ruleSources={ruleSourceOptions(siblingsOf(target))}
         onChange={updateSelectedField}
@@ -1595,8 +1610,22 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
             {/* 编号 / 标题是必填的结构列（网格里左固定），锁定在最前：
                 放在 Sortable 之外 ⇒ 天然不可拖动、也不可能成为落点 */}
             <div className="mb-3 space-y-3">
-              <RequirementBuiltinFieldRow columnKey="code" pinned />
-              <RequirementBuiltinFieldRow columnKey="title" pinned />
+              {pinnedBuiltinColumns ? (
+                pinnedBuiltinColumns.map((col) => (
+                  <RequirementBuiltinFieldRow
+                    key={col.key}
+                    columnKey={col.key}
+                    pinned
+                    hideLibraryOption={!showLibraryOption}
+                    customMeta={col}
+                  />
+                ))
+              ) : (
+                <>
+                  <RequirementBuiltinFieldRow columnKey="code" pinned hideLibraryOption={!showLibraryOption} />
+                  <RequirementBuiltinFieldRow columnKey="title" pinned hideLibraryOption={!showLibraryOption} />
+                </>
+              )}
             </div>
             {/* 统一混排列表：内置字段与自定义字段交叉拖拽，顺序即网格列序 */}
             <Sortable
@@ -1610,14 +1639,19 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
                   <RequirementBuiltinFieldRow
                     columnKey={item.key}
                     showInLibrary={item.show_in_library}
-                    onToggleShowInLibrary={(next) =>
-                      onChange(
-                        items.map((candidate) =>
-                          candidate.kind === "builtin" && candidate.key === item.key
-                            ? { ...candidate, show_in_library: next }
-                            : candidate
-                        )
-                      )
+                    hideLibraryOption={!showLibraryOption}
+                    customMeta={builtinColumnsMeta?.[item.key]}
+                    onToggleShowInLibrary={
+                      showLibraryOption
+                        ? (next) =>
+                            onChange(
+                              items.map((candidate) =>
+                                candidate.kind === "builtin" && candidate.key === item.key
+                                  ? { ...candidate, show_in_library: next }
+                                  : candidate
+                              )
+                            )
+                        : undefined
                     }
                   />
                 ) : (

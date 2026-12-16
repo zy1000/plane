@@ -2,18 +2,30 @@ import type { ReactNode } from "react";
 import { useMemo } from "react";
 import { CircleDot, Flag, Inbox, ShieldCheck, Tag, UserRoundCheck } from "lucide-react";
 import { MembersPropertyIcon } from "@plane/propel/icons";
-import type { IUserLite, TDataDictionary, TFilterConfig, TSupportedOperators } from "@plane/types";
+import type {
+  IUserLite,
+  TDataDictionary,
+  TFilterConfig,
+  TRequirementField,
+  TSupportedOperators,
+} from "@plane/types";
 import { COLLECTION_OPERATOR, EQUALITY_OPERATOR } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import { createFilterConfig, createOperatorConfigEntry, getFileURL, getMultiSelectConfig } from "@plane/utils";
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
+import { FIELD_ICONS, isRuleFieldType } from "@/components/requirements/requirement-builder-items";
+import { getRequirementSelectOptions } from "@/components/requirements/requirement-select";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TCustomerRequirementOptions } from "@/types/customer-requirement";
 import { CUSTOMER_REQUIREMENT_REVIEW_STATUSES, CUSTOMER_REQUIREMENT_STATUSES } from "@/types/customer-requirement";
 import { CUSTOMER_REQUIREMENT_REVIEW_LABEL, CUSTOMER_REQUIREMENT_STATUS_LABEL } from "../constants";
 import type { TCustomerRequirementFilterProperty } from "./types";
-import { CUSTOMER_REQUIREMENT_FILTER_ME, CUSTOMER_REQUIREMENT_FILTER_NONE } from "./types";
+import {
+  CUSTOMER_REQUIREMENT_FILTER_ME,
+  CUSTOMER_REQUIREMENT_FILTER_NONE,
+  CUSTOMER_REQUIREMENT_FILTER_NOT_EMPTY,
+} from "./types";
 
 type TOption = { id: string; label: string; value: string; icon?: ReactNode };
 
@@ -134,6 +146,54 @@ export const useCustomerRequirementFiltersConfig = ({
         supportedOperatorConfigsMap: multiSelect(choices, params),
       });
 
+    const buildCustomFieldFilter = (
+      propId: TCustomerRequirementFilterProperty,
+      label: string,
+      field: TRequirementField
+    ): TFilterConfig<TCustomerRequirementFilterProperty> | null => {
+      if (!field.is_active || field.field_type === "form" || isRuleFieldType(field.field_type)) return null;
+      const Icon = FIELD_ICONS[field.field_type];
+      if (field.field_type === "select") {
+        const opts: TOption[] = [
+          ...getRequirementSelectOptions(field).map((opt) => ({
+            id: opt.id,
+            value: opt.id,
+            label: opt.label,
+          })),
+          NONE_OPTION,
+        ];
+        return property(propId, label, Icon, opts);
+      }
+      if (field.field_type === "member") {
+        return property(propId, label, Icon, people);
+      }
+      if (field.field_type === "boolean") {
+        return property(propId, label, Icon, [
+          { id: "true", value: "true", label: "是" },
+          { id: "false", value: "false", label: "否" },
+          NONE_OPTION,
+        ]);
+      }
+      return property(propId, label, Icon, [
+        { id: CUSTOMER_REQUIREMENT_FILTER_NOT_EMPTY, value: CUSTOMER_REQUIREMENT_FILTER_NOT_EMPTY, label: "已填写" },
+        NONE_OPTION,
+      ]);
+    };
+
+    const customConfigs: TFilterConfig<TCustomerRequirementFilterProperty>[] = [];
+    for (const root of options.fields ?? []) {
+      if (!root.is_active) continue;
+      if (root.field_type === "form") {
+        for (const child of root.children ?? []) {
+          const cfg = buildCustomFieldFilter(`cf:${root.id}:${child.id}`, `${root.name} / ${child.name}`, child);
+          if (cfg) customConfigs.push(cfg);
+        }
+      } else {
+        const cfg = buildCustomFieldFilter(`cf:${root.id}`, root.name, root);
+        if (cfg) customConfigs.push(cfg);
+      }
+    }
+
     return [
       property(
         "status",
@@ -160,6 +220,7 @@ export const useCustomerRequirementFiltersConfig = ({
       property("priority_id", "优先级", Flag, dictionaryOptions(options.priority)),
       property("owner_id", "负责人", MembersPropertyIcon, people),
       property("reviewer_id", "评审人", UserRoundCheck, people),
+      ...customConfigs,
     ];
     // getUserDetails / memberIds 的变化已折进 memberKey
     // eslint-disable-next-line react-hooks/exhaustive-deps

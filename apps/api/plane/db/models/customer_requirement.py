@@ -21,11 +21,13 @@
 """
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
+from .base import BaseModel
 from .project import ProjectBaseModel
-from .requirement import RequirementApprovalType
+from .requirement import RequirementApprovalType, RequirementFieldType
 
 
 class CustomerRequirementStatus(models.TextChoices):
@@ -177,6 +179,7 @@ class CustomerRequirement(ProjectBaseModel):
     )
     # 结论落定（已通过 / 不通过）的时间
     reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="评审时间")
+    data = models.JSONField(default=dict, blank=True, verbose_name="自定义字段数据")
 
     class Meta:
         db_table = "customer_requirements"
@@ -411,3 +414,98 @@ class CustomerRequirementDevRequirement(ProjectBaseModel):
 
     def __str__(self):
         return f"{self.customer_requirement_id} @ requirement {self.requirement_id}"
+
+
+class CustomerRequirementSchemaConfig(BaseModel):
+    """工作区级客户需求全局字段配置头（单例：内置字段列序 + 乐观锁 updated_at）。"""
+
+    workspace = models.ForeignKey(
+        "db.Workspace",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_schema_configs",
+        verbose_name="所属工作区",
+    )
+    builtin_field_layout = models.JSONField(
+        default=list, blank=True, verbose_name="内置字段布局"
+    )
+
+    class Meta:
+        db_table = "customer_requirement_schema_configs"
+        verbose_name = "Customer Requirement Schema Config"
+        verbose_name_plural = "Customer Requirement Schema Configs"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_schema_cfg_unique_ws_active",
+            )
+        ]
+
+    def __str__(self):
+        return f"CustomerRequirementSchemaConfig({self.workspace_id})"
+
+
+class CustomerRequirementField(BaseModel):
+    """工作区级客户需求全局自定义字段定义（支持一层 form 子字段与 is_active 字段回收站）。"""
+
+    workspace = models.ForeignKey(
+        "db.Workspace",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_fields",
+        verbose_name="所属工作区",
+    )
+    parent_field = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="sub_fields",
+        verbose_name="所属表单字段",
+    )
+    name = models.CharField(max_length=255, verbose_name="字段名称")
+    field_type = models.CharField(
+        max_length=20,
+        choices=RequirementFieldType.choices,
+        verbose_name="字段类型",
+    )
+    is_required = models.BooleanField(default=False, verbose_name="是否必填")
+    is_active = models.BooleanField(default=True, verbose_name="是否启用")
+    sort_order = models.FloatField(default=65535, verbose_name="排序")
+    config = models.JSONField(default=dict, blank=True, verbose_name="字段配置")
+    default_value = models.JSONField(
+        default=None, null=True, blank=True, verbose_name="默认值"
+    )
+
+    class Meta:
+        db_table = "customer_requirement_fields"
+        ordering = ("sort_order", "created_at", "id")
+        verbose_name = "Customer Requirement Field"
+        verbose_name_plural = "Customer Requirement Fields"
+        indexes = [
+            models.Index(
+                fields=["workspace", "sort_order"],
+                name="cust_req_field_ws_order",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.parent_field is not None:
+            if self.parent_field.workspace_id != self.workspace_id:
+                raise ValidationError({"parent_field": "子字段必须属于同一个工作区。"})
+            if self.parent_field.parent_field_id is not None:
+                raise ValidationError({"parent_field": "表单字段最多只支持一层子字段。"})
+            if self.parent_field.field_type != RequirementFieldType.FORM:
+                raise ValidationError({"parent_field": "只有表单字段才能包含子字段。"})
+            if self.field_type == RequirementFieldType.FORM:
+                raise ValidationError({"field_type": "表单子字段不能再是表单类型。"})
+        if (
+            self.pk
+            and not self._state.adding
+            and self.field_type != RequirementFieldType.FORM
+            and self.sub_fields.exists()
+        ):
+            raise ValidationError({"field_type": "包含子字段的字段必须保持为表单类型。"})
+
+    def __str__(self):
+        return f"{self.name} ({self.field_type})"

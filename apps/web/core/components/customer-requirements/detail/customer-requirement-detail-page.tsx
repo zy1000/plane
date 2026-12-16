@@ -6,6 +6,7 @@ import {
   buildCustomerRequirementModulePathMap,
   useCustomerRequirementModules,
 } from "@/hooks/store/use-customer-requirement-modules";
+import { EMPTY_CUSTOMER_REQUIREMENT_OPTIONS } from "@/hooks/store/use-customer-requirements";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
 import { CustomerRequirementService } from "@/services/customer-requirement.service";
@@ -14,13 +15,6 @@ import { useCustomerRequirementPermissions } from "../permissions";
 import { CustomerRequirementDetailRoot } from "./customer-requirement-detail-root";
 
 const service = new CustomerRequirementService();
-
-const EMPTY_OPTIONS: TCustomerRequirementOptions = {
-  source: null,
-  requirement_type: null,
-  priority: null,
-  close_reason: null,
-};
 
 /**
  * 一条客户需求的独立详情页：抽屉里「在新页面中打开」、通知、我的工作都来这里，内容与抽屉同一套。
@@ -39,7 +33,7 @@ export const CustomerRequirementDetailPage = observer(function CustomerRequireme
   const { workspaceUserInfo } = useUserPermissions();
   const { canView } = useCustomerRequirementPermissions(workspaceSlug, projectId);
   const moduleStore = useCustomerRequirementModules(workspaceSlug, projectId);
-  const [options, setOptions] = useState<TCustomerRequirementOptions>(EMPTY_OPTIONS);
+  const [options, setOptions] = useState<TCustomerRequirementOptions>(EMPTY_CUSTOMER_REQUIREMENT_OPTIONS);
   const modulePathMap = useMemo(() => buildCustomerRequirementModulePathMap(moduleStore.modules), [moduleStore.modules]);
 
   useEffect(() => {

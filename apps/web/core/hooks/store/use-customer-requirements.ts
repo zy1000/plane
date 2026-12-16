@@ -11,12 +11,16 @@ import type {
 
 const service = new CustomerRequirementService();
 
-const EMPTY_OPTIONS: TCustomerRequirementOptions = {
+export const EMPTY_CUSTOMER_REQUIREMENT_OPTIONS: TCustomerRequirementOptions = {
   source: null,
   requirement_type: null,
   priority: null,
   close_reason: null,
+  fields: [],
+  builtin_fields: [],
 };
+
+const EMPTY_OPTIONS = EMPTY_CUSTOMER_REQUIREMENT_OPTIONS;
 
 /** 后端的错误码 → 界面上的话；没有对应的回落到服务端原文 */
 const ERROR_MESSAGES: Record<string, string> = {
@@ -37,13 +41,29 @@ const ERROR_MESSAGES: Record<string, string> = {
  * 后端抛的是 `error?.response?.data`：领域错误是 `{error, code}`（error 已是中文），
  * 序列化器错误是 `{字段: ["码"]}`。归一成一句能直接给人看的话。
  */
+const extractFirstStringError = (node: unknown): string | null => {
+  if (typeof node === "string" && node.trim()) return ERROR_MESSAGES[node] ?? node;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = extractFirstStringError(item);
+      if (found) return found;
+    }
+  } else if (node && typeof node === "object") {
+    for (const val of Object.values(node as Record<string, unknown>)) {
+      const found = extractFirstStringError(val);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+
 export const getCustomerRequirementError = (error: unknown, fallback = "操作失败，请重试"): string => {
   if (error && typeof error === "object") {
     const payload = error as Record<string, unknown>;
     const message = payload.error ?? payload.detail;
     if (typeof message === "string") return message;
-    const entry = Object.values(payload).find((value) => Array.isArray(value)) as unknown[] | undefined;
-    if (entry && typeof entry[0] === "string") return ERROR_MESSAGES[entry[0]] ?? entry[0];
+    const nested = extractFirstStringError(payload);
+    if (nested) return nested;
   }
   if (error instanceof Error && error.message) return error.message;
   return fallback;
@@ -137,6 +157,17 @@ export const useCustomerRequirements = (workspaceSlug: string | undefined, proje
     [mutate, applyRequirements]
   );
 
+  /** 列表逐格行内即时编辑：单行 PATCH，不锁定整页 isMutating，成功后就地回灌 */
+  const updateRequirementRow = useCallback(
+    async (requirementId: string, payload: Partial<TCustomerRequirementWritePayload>) => {
+      if (!workspaceSlug || !projectId) throw new Error("Missing workspace or project.");
+      const updated = await service.update(workspaceSlug, projectId, requirementId, payload);
+      applyRequirements([updated]);
+      return updated;
+    },
+    [workspaceSlug, projectId, applyRequirements]
+  );
+
   /** 批量动作共用：把改了的行并回列表，原样把结果（含跳过的说明）交给调用方提示 */
   const runBulk = useCallback(
     (run: (slug: string, project: string) => Promise<TCustomerRequirementBulkResult>) =>
@@ -184,6 +215,7 @@ export const useCustomerRequirements = (workspaceSlug: string | undefined, proje
     error,
     refresh: fetchAll,
     createRequirement,
+    updateRequirementRow,
     setModule,
     setStatus,
     submitReview,

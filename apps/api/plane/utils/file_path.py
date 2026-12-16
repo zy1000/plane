@@ -200,11 +200,14 @@ class _Resolver:
             owner_id = getattr(asset, "entity_identifier", None)
             if not owner_id:
                 return self._temp_node(parent_for_category=ws_node, asset=asset)
-            from plane.db.models import Product, RequirementLibrary
+            from plane.db.models import Product, Project, RequirementLibrary
 
             owner = (
                 Product.objects.filter(id=owner_id, workspace=workspace).first()
                 or RequirementLibrary.objects.filter(
+                    id=owner_id, workspace=workspace
+                ).first()
+                or Project.objects.filter(
                     id=owner_id, workspace=workspace
                 ).first()
             )

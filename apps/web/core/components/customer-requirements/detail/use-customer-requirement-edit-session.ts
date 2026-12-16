@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { cloneDeep, isEqual } from "lodash-es";
+import type { TRequirementData, TRequirementField } from "@plane/types";
 import type { TCustomerRequirementDetail, TCustomerRequirementWritePayload } from "@/types/customer-requirement";
 import { isCustomerRequirementHtmlEmpty } from "../customer-requirement-rich-text";
+import { getCustomerCustomFieldErrors, splitActiveCustomerCustomFields } from "./customer-requirement-custom-fields";
 
 /** 详情里能改的字段。状态、评审不在这里：它们是动作，各有自己的按钮 */
 export type TCustomerRequirementDraft = {
   title: string;
   descriptionHtml: string;
   acceptanceHtml: string;
+  data: TRequirementData;
   moduleId: string | null;
   ownerId: string | null;
   sourceId: string | null;
@@ -18,6 +22,7 @@ const draftFromDetail = (detail: TCustomerRequirementDetail): TCustomerRequireme
   title: detail.title,
   descriptionHtml: detail.description_html ?? "",
   acceptanceHtml: detail.acceptance_criteria_html ?? "",
+  data: cloneDeep(detail.data ?? {}),
   moduleId: detail.module_id,
   ownerId: detail.owner_id,
   sourceId: detail.source_id,
@@ -38,6 +43,7 @@ const toUpdatePayload = (
   if (htmlOf(after.acceptanceHtml) !== htmlOf(before.acceptanceHtml)) {
     payload.acceptance_criteria_html = htmlOf(after.acceptanceHtml);
   }
+  if (!isEqual(after.data, before.data)) payload.data = after.data;
   if (after.moduleId !== before.moduleId) payload.module_id = after.moduleId;
   if (after.ownerId !== before.ownerId) payload.owner_id = after.ownerId;
   if (after.sourceId !== before.sourceId) payload.source_id = after.sourceId;
@@ -56,6 +62,7 @@ export type TCustomerRequirementEditSession = {
   patch: (next: Partial<TCustomerRequirementDraft>) => void;
   /** 点过保存后还空着的必填项，控件据此标红 */
   isMissing: (field: TCustomerRequirementRequiredField) => boolean;
+  getCustomFieldError: (fieldId: string) => string | undefined;
   start: () => void;
   cancel: () => void;
   /** 有必填项没填返回 "invalid"（不发请求），其余返回 "done" */
@@ -70,11 +77,13 @@ export type TCustomerRequirementEditSession = {
  */
 export const useCustomerRequirementEditSession = (
   detail: TCustomerRequirementDetail | null,
+  fields: TRequirementField[] | undefined,
   onSave: (payload: Partial<TCustomerRequirementWritePayload>) => Promise<TCustomerRequirementDetail | undefined>
 ): TCustomerRequirementEditSession => {
   const [draft, setDraft] = useState<TCustomerRequirementDraft | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [touched, setTouched] = useState(false);
+  const { activeFields } = useMemo(() => splitActiveCustomerCustomFields(fields), [fields]);
 
   const detailId = detail?.id;
   useEffect(() => {
@@ -97,12 +106,17 @@ export const useCustomerRequirementEditSession = (
     setDraft((current) => (current ? { ...current, ...next } : current));
   }, []);
 
+  const isContentLocked = detail?.review_status === "in_review";
   const missing = draft
     ? {
-        title: draft.title.trim().length === 0,
-        descriptionHtml: isCustomerRequirementHtmlEmpty(draft.descriptionHtml),
+        title: !isContentLocked && draft.title.trim().length === 0,
+        descriptionHtml: !isContentLocked && isCustomerRequirementHtmlEmpty(draft.descriptionHtml),
       }
     : null;
+  const customFieldErrors = useMemo(
+    () => (draft && !isContentLocked ? getCustomerCustomFieldErrors(activeFields, draft.data) : {}),
+    [activeFields, draft, isContentLocked]
+  );
 
   const save = async () => {
     if (!detail || !draft || !missing) return "done" as const;
@@ -112,7 +126,9 @@ export const useCustomerRequirementEditSession = (
       return "done" as const;
     }
     setTouched(true);
-    if (missing.title || missing.descriptionHtml) return "invalid" as const;
+    if (missing.title || missing.descriptionHtml || Object.keys(customFieldErrors).length > 0) {
+      return "invalid" as const;
+    }
     setIsSaving(true);
     try {
       // 失败时 onSave 已弹 toast 并返回 undefined：留在编辑态，草稿不丢
@@ -130,6 +146,7 @@ export const useCustomerRequirementEditSession = (
     value: draft ?? (detail ? draftFromDetail(detail) : null),
     patch,
     isMissing: (field) => Boolean(touched && missing?.[field]),
+    getCustomFieldError: (fieldId) => (touched ? customFieldErrors[fieldId] : undefined),
     start,
     cancel,
     save,
