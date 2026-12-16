@@ -42,7 +42,8 @@ from plane.app.views.qa.case_scope import (
 )
 from plane.app.serializers.qa import CaseAttachmentSerializer, IssueListSerializer, CaseIssueSerializer, \
     TestCaseCommentSerializer, TestCaseActivitySerializer, PlanCaseRecordSerializer, CaseListSerializer, \
-    CaseLabelListSerializer, IssueUnselectSerializer, ReviewCaseRecordsSerializer, ProjectCaseListSerializer
+    CaseLabelListSerializer, IssueUnselectSerializer, ReviewCaseRecordsSerializer, ProjectCaseListSerializer, \
+    ProjectCasePoolSerializer
 from plane.app.serializers.qa.case import CaseExecuteRecordSerializer
 from plane.app.views import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.app.views.qa.utils import UNASSIGNED_MODULE_ID, build_module_filter_q, expand_module_subtree_ids
@@ -1340,15 +1341,31 @@ class CaseAPI(ActionOnlyViewSet):
         if name__icontains:
             cases = cases.filter(name__icontains=name__icontains)
 
-        cases = cases.select_related('module', 'repository').only(
+        # 工时「选择任务」：项目关联了多个产品时按产品收窄，并顺带各产品条数（按产品筛选前算）
+        product_counts = None
+        if request.query_params.get('with_product_counts') == 'true':
+            product_counts = {
+                str(row['repository__product_id']): row['count']
+                for row in cases.order_by().values('repository__product_id').annotate(count=Count('id'))
+                if row['repository__product_id']
+            }
+        if repository_product_id := request.query_params.get('repository_product_id'):
+            cases = cases.filter(repository__product_id=repository_product_id)
+
+        cases = cases.select_related('module', 'repository', 'repository__product').only(
             'id', 'name', 'code', 'type', 'priority', 'created_at',
             'repository_id', 'repository__name',
+            'repository__product_id', 'repository__product__name',
             'module_id', 'module__name',
         ).order_by('-created_at')
 
         paginator = self.pagination_class()
         paginated_queryset = paginator.paginate_queryset(cases, request)
-        serializer = ProjectCaseListSerializer(paginated_queryset, many=True)
+        serializer = ProjectCasePoolSerializer(paginated_queryset, many=True)
+        if product_counts is not None:
+            return list_response(
+                data=serializer.data, count=paginator.page.paginator.count, product_counts=product_counts
+            )
         return list_response(data=serializer.data, count=paginator.page.paginator.count)
 
     @action(detail=False, methods=['get'], url_path='project-case-ids')

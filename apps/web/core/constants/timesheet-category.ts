@@ -4,8 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import type { TIssueTypeSystemKey } from "@/services/project/project-issue-type.service";
-
 /**
  * 工时类别前端统一常量。
  *
@@ -23,7 +21,7 @@ export const TIMESHEET_CATEGORY_KEY = {
   ISSUE: "ISSUE",
   TEST_CASE: "TEST_CASE",
   SAMPLE: "SAMPLE",
-  // 工作项工时拆分：按 issue type 路由（保持与后端 db/models/timesheet.py 常量一致）
+  // 已并回 ISSUE 并停用的历史子类别（后端迁移 0041），只为识别老数据保留
   REQUIREMENT: "REQUIREMENT",
   TASK: "TASK",
   BUG: "BUG",
@@ -54,26 +52,6 @@ export const CATEGORY_PANEL_KIND: Record<string, TTimesheetPanelKind> = {
 export function getCategoryPanelKind(key: string | undefined | null): TTimesheetPanelKind {
   if (!key) return "project";
   return CATEGORY_PANEL_KIND[key] ?? "project";
-}
-
-/**
- * 工作项工时子类别 → 允许的工作项类型系统标识列表。
- *
- * 与后端 apps/api/plane/db/models/timesheet.py::ISSUE_TYPE_KEY_TO_CATEGORY_KEY 对齐，
- * 前端在填报弹窗右侧请求 issue 列表时会把这份白名单作为 `type__system_key` 查询参数。
- * 按系统标识而不按名字：以前写死的「缺陷」对不上主流项目的「缺陷(软件)」。
- *
- * 未在映射中的 key 不做 type 筛选（兼容旧的通用 ISSUE 类别或未来新增的类别）。
- */
-export const CATEGORY_ISSUE_TYPE_KEYS: Record<string, TIssueTypeSystemKey[]> = {
-  [TIMESHEET_CATEGORY_KEY.REQUIREMENT]: ["epic", "feature", "story"],
-  [TIMESHEET_CATEGORY_KEY.TASK]: ["task"],
-  [TIMESHEET_CATEGORY_KEY.BUG]: ["bug"],
-};
-
-export function getCategoryIssueTypeKeys(key: string | undefined | null): TIssueTypeSystemKey[] | undefined {
-  if (!key) return undefined;
-  return CATEGORY_ISSUE_TYPE_KEYS[key];
 }
 
 /**

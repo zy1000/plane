@@ -364,6 +364,7 @@ export const TimesheetTableView = observer(function TimesheetTableView({
       <TimesheetRowAddModal
         open={addModalOpen}
         workspaceSlug={workspaceSlug}
+        lockedProjectId={timesheetPage.projectId}
         onAdd={addRow}
         onClose={() => setAddModalOpen(false)}
       />

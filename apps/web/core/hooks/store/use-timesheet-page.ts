@@ -450,6 +450,7 @@ export const useTimesheetPage = ({ workspaceSlug, memberId, projectId, projectNa
   );
 
   return {
+    projectId,
     timesheets,
     isLoading,
     isCopyingPreviousWeek,

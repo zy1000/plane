@@ -998,6 +998,7 @@ export const TimesheetTimelineView = observer(function TimesheetTimelineView({
       <TimesheetRowAddModal
         open={addModalOpen}
         workspaceSlug={workspaceSlug}
+        lockedProjectId={timesheetPage.projectId}
         onAdd={handleAddFromTimeline}
         onClose={() => { setAddModalOpen(false); pendingCreateRef.current = null; }}
       />

@@ -6,7 +6,7 @@ import uuid
 from typing import Optional, Union
 
 # Django imports
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 # Third party imports
 from rest_framework import status
@@ -285,6 +285,8 @@ class IssueSearchEndpoint(BaseAPIView):
         type_ids = request.query_params.get("type_ids", "")
         # 「添加工作项」表格弹窗用的参数
         paginated = request.query_params.get("paginated", "false")
+        # 工时「选择任务」：分页模式下顺带各类型条数（不含 type_ids 筛选，其余条件照算）
+        with_type_counts = paginated == "true" and request.query_params.get("with_type_counts") == "true"
         cycle_id = request.query_params.get("cycle_id")
         include_other_cycles = request.query_params.get("include_other_cycles", "false")
         release_id = request.query_params.get("release_id")
@@ -326,10 +328,9 @@ class IssueSearchEndpoint(BaseAPIView):
         if issue_type_id:
             issues = self.filter_issues_by_type(issues, issue_type_id, project_id)
 
-        if type_ids:
-            parsed_type_ids = [type_id.strip() for type_id in type_ids.split(",") if type_id.strip()]
-            if parsed_type_ids:
-                issues = issues.filter(type_id__in=parsed_type_ids)
+        parsed_type_ids = self.parse_csv_query_param(type_ids)
+        if parsed_type_ids and not with_type_counts:
+            issues = issues.filter(type_id__in=parsed_type_ids)
 
         if my_work_items == "true":
             issues = issues.filter(Q(created_by=self.request.user) | Q(assignees=self.request.user)).distinct()
@@ -383,10 +384,19 @@ class IssueSearchEndpoint(BaseAPIView):
             issues = self.filter_issues_by_id(issues, type_name, type_filter)
 
         if paginated == "true":
+            payload = {}
+            if with_type_counts:
+                payload["type_counts"] = {
+                    str(row["type_id"]): row["count"]
+                    for row in issues.order_by().values("type_id").annotate(count=Count("id", distinct=True))
+                    if row["type_id"]
+                }
+                if parsed_type_ids:
+                    issues = issues.filter(type_id__in=parsed_type_ids)
             issues = order_picker_issues(issues, order_by, order)
             page_ids = list(issues.values_list("id", flat=True)[offset : offset + limit])
             return Response(
-                {"results": build_picker_rows(page_ids), "total_count": issues.count()},
+                {"results": build_picker_rows(page_ids), "total_count": issues.count(), **payload},
                 status=status.HTTP_200_OK,
             )
 

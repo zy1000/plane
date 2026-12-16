@@ -745,6 +745,16 @@ class ProjectCaseListSerializer(serializers.ModelSerializer):
         ]
 
 
+class ProjectCasePoolSerializer(ProjectCaseListSerializer):
+    """项目用例池（project-cases）：多带用例库所属产品，工时「选择任务」按产品区分用"""
+
+    product_id = serializers.UUIDField(source="repository.product_id", read_only=True)
+    product_name = serializers.CharField(source="repository.product.name", read_only=True, default=None)
+
+    class Meta(ProjectCaseListSerializer.Meta):
+        fields = [*ProjectCaseListSerializer.Meta.fields, "product_id", "product_name"]
+
+
 def is_module_self_or_descendant(module_id, candidate):
     """candidate 是否为 module_id 自身或其子孙模块：沿 candidate 的父链向上找。"""
     visited = set()

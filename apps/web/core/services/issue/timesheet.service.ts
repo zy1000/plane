@@ -69,6 +69,8 @@ export type TTimesheetReportRow = {
   pms_project_name: string | null;
   project_name: string | null;
   issue_name: string | null;
+  /** 工作项自身的类型名；工时类别只分到「工作项」这一级，细分看这列 */
+  issue_type_name: string | null;
   case_name: string | null;
   member_name: string | null;
   date: string;
@@ -122,6 +124,32 @@ export type TTimeSheetCreatePayload = {
 
 export type TCopyPreviousWeekPayload = {
   week_start: string;
+};
+
+/** 选择任务弹窗里的工作项列表：复用 search-issues 的分页模式 */
+export type TTimesheetIssuePickerParams = {
+  search?: string;
+  /** 与我相关：我创建的或我负责的 */
+  my_work_items?: boolean;
+  type_ids?: string;
+  limit: number;
+  offset: number;
+};
+
+export type TTimesheetIssuePickerRow = {
+  id: string;
+  name: string;
+  sequence_id: number;
+  type_id: string | null;
+  state__name: string;
+  state__color: string;
+};
+
+export type TTimesheetIssuePickerResponse = {
+  results: TTimesheetIssuePickerRow[];
+  total_count: number;
+  /** 各工作项类型条数（不含 type_ids 筛选） */
+  type_counts?: Record<string, number>;
 };
 
 export type TCopyPreviousWeekResponse = {
@@ -226,6 +254,20 @@ export const getTimesheetErrorMessage = (
 export class TimesheetService extends APIService {
   constructor() {
     super(API_BASE_URL);
+  }
+
+  async issuePickerSearch(
+    workspaceSlug: string,
+    projectId: string,
+    params: TTimesheetIssuePickerParams
+  ): Promise<TTimesheetIssuePickerResponse> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/search-issues/`, {
+      params: { ...params, paginated: true, with_type_counts: true },
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
   }
 
   async list(

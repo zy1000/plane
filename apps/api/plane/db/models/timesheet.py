@@ -10,8 +10,6 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from plane.db.seed_data import issue_scheme as issue_type_keys
-
 from .base import BaseModel
 
 MIDNIGHT_END_SENTINEL = datetime.time(23, 59, 0)
@@ -22,12 +20,13 @@ TIMESHEET_CATEGORY_PROJECT = "PROJECT"
 TIMESHEET_CATEGORY_ISSUE = "ISSUE"
 TIMESHEET_CATEGORY_TEST_CASE = "TEST_CASE"
 TIMESHEET_CATEGORY_SAMPLE = "SAMPLE"
-# 工作项工时拆分：按 issue type 归类
-TIMESHEET_CATEGORY_REQUIREMENT = "REQUIREMENT"  # 史诗 / 特性 / 用户故事
-TIMESHEET_CATEGORY_TASK = "TASK"                # 任务
-TIMESHEET_CATEGORY_BUG = "BUG"                  # 缺陷
+# 历史子类别（需求 / 任务 / 缺陷）：2026-12 已并回 ISSUE 并停用（迁移 0041），
+# 只为识别老数据保留；新工时一律落 ISSUE，细分看工作项自身的类型。
+TIMESHEET_CATEGORY_REQUIREMENT = "REQUIREMENT"
+TIMESHEET_CATEGORY_TASK = "TASK"
+TIMESHEET_CATEGORY_BUG = "BUG"
 
-# 必须挂工作项的类别 key 集合（含拆分后的子类别与旧 ISSUE 兜底）
+# 必须挂工作项的类别 key 集合（含已停用的历史子类别）
 CATEGORY_KEYS_REQUIRE_ISSUE = {
     TIMESHEET_CATEGORY_ISSUE,
     TIMESHEET_CATEGORY_REQUIREMENT,
@@ -39,47 +38,13 @@ CATEGORY_KEYS_REQUIRE_TEST_CASE = {TIMESHEET_CATEGORY_TEST_CASE}
 # 仅挂项目（不允许挂 issue / test_case）的类别 key 集合，未来新增纯项目级类别时在此处追加
 CATEGORY_KEYS_PROJECT_ONLY = {TIMESHEET_CATEGORY_PROJECT, TIMESHEET_CATEGORY_SAMPLE}
 
-# 工作项类型系统标识 → 工时类别 key 的映射（seed_data/issue_scheme.py）。
-# 按标识而不按名字：「缺陷(软件)」以前对不上写死的「缺陷」，缺陷工时全落到了通用类别。
-# 自建类型（system_key 为空）落通用的 ISSUE。
-ISSUE_TYPE_KEY_TO_CATEGORY_KEY = {
-    issue_type_keys.EPIC: TIMESHEET_CATEGORY_REQUIREMENT,
-    issue_type_keys.FEATURE: TIMESHEET_CATEGORY_REQUIREMENT,
-    issue_type_keys.STORY: TIMESHEET_CATEGORY_REQUIREMENT,
-    issue_type_keys.TASK: TIMESHEET_CATEGORY_TASK,
-    issue_type_keys.BUG: TIMESHEET_CATEGORY_BUG,
-}
-
-
-def resolve_issue_category_key(issue) -> str:
-    """按 issue 的 type.system_key 解析出对应的工时类别 key。
-    未匹配到映射或未挂 type 时回落到通用的 ISSUE（保证始终有兜底）。
-    """
-    if issue is None:
-        return TIMESHEET_CATEGORY_ISSUE
-    system_key = None
-    type_obj = getattr(issue, "type", None)
-    if type_obj is not None:
-        system_key = getattr(type_obj, "system_key", None)
-    elif getattr(issue, "type_id", None):
-        # lazy 读取，避免调用方必须 select_related('type')
-        from .issue_type import IssueType
-
-        system_key = (
-            IssueType.objects.filter(pk=issue.type_id)
-            .values_list("system_key", flat=True)
-            .first()
-        )
-    return ISSUE_TYPE_KEY_TO_CATEGORY_KEY.get(system_key, TIMESHEET_CATEGORY_ISSUE)
-
-
 class TimesheetCategory(BaseModel):
     """
     工时类别字典：运行时用来决定工时条目的归类与填报面板。
 
-    当前内置四类：
+    当前启用四类：
       - PROJECT：项目工时（只挂 project）
-      - ISSUE：工作项工时（必须挂 issue）
+      - ISSUE：工作项工时（必须挂 issue，任何工作项类型都落这一类）
       - TEST_CASE：测试工时（必须挂 test_case）
       - SAMPLE：送样工时（只挂 project，与项目工时类似但类别独立）
 
@@ -345,11 +310,10 @@ class TimeSheet(BaseModel):
             if self.test_case_id:
                 fallback_key = TIMESHEET_CATEGORY_TEST_CASE
             elif self.issue_id:
-                # 工作项工时按 type.name 路由到拆分后的子类别（需求 / 任务 / 缺陷）
-                fallback_key = resolve_issue_category_key(self.issue)
+                fallback_key = TIMESHEET_CATEGORY_ISSUE
             else:
                 fallback_key = TIMESHEET_CATEGORY_PROJECT
-            # 先按 is_active 取；取不到（如拆分前的旧 ISSUE 被停用）再放开条件，
+            # 先按 is_active 取；取不到（目标类别被停用）再放开条件，
             # 以保证即使字典表有停用项、老客户端仍可保存。
             fallback_id = (
                 TimesheetCategory.objects.filter(key=fallback_key, is_active=True)

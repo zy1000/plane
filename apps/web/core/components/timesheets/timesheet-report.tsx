@@ -119,6 +119,7 @@ type TReportColumnKey =
   | "pms_project_name"
   | "project_name"
   | "issue_name"
+  | "issue_type_name"
   | "case_name"
   | "category_name"
   | "member_name"
@@ -138,6 +139,7 @@ const COLUMN_DEFS: TReportColumn[] = [
   { key: "pms_project_name", title: "项目编号", width: 280, render: (r) => r.pms_project_name || "-" },
   { key: "project_name", title: "项目", width: 160, render: (r) => r.project_name || "-" },
   { key: "issue_name", title: "工作项", width: 140, render: (r) => r.issue_name || "-" },
+  { key: "issue_type_name", title: "工作项类型", width: 110, render: (r) => r.issue_type_name || "-" },
   { key: "case_name", title: "测试用例", width: 160, render: (r) => r.case_name || "-" },
   { key: "category_name", title: "类别", width: 100, render: (r) => r.category_name || "-" },
   { key: "member_name", title: "成员", width: 120, render: (r) => r.member_name || "-" },

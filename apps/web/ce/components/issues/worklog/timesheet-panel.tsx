@@ -196,11 +196,7 @@ export const TimesheetPanel = observer(function TimesheetPanel(props: TTimesheet
   const { getCategoryByKey } = useTimesheetCategories();
   const { getDayTimesheets, ensureLoaded } = useUserDayTimesheets(workspaceSlug, currentUser?.id);
 
-  // 测试用例面板固定走 TEST_CASE 类别；
-  // 工作项（issue）面板不再硬编码 ISSUE 类别 —— 通用 ISSUE 已在工时类别拆分后停用，
-  // 真实类别（REQUIREMENT / TASK / BUG）需要后端根据 issue.type.name 推断，
-  // 所以这里保留 test_case 的显式绑定，工作项场景下 category 为 undefined，
-  // 由 TimeSheetSerializer 的 fallback 路由到对应子类别。
+  // 测试用例面板固定走 TEST_CASE 类别；工作项面板不传 category，由 TimeSheetSerializer 兜底落 ISSUE。
   const boundCategoryKey = testCaseId ? TIMESHEET_CATEGORY_KEY.TEST_CASE : undefined;
   const boundCategory = getCategoryByKey(boundCategoryKey);
 

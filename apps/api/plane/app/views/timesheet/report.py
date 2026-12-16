@@ -32,6 +32,7 @@ class TimeSheetReportViewSet(BaseViewSet):
         ("项目编号", "pms_project_name"),
         ("项目名称", "project_name"),
         ("工作项", "issue_name"),
+        ("工作项类型", "issue_type_name"),
         ("模块", "module_names"),
         ("测试用例", "case_name"),
         ("成员", "member_name"),
@@ -44,7 +45,7 @@ class TimeSheetReportViewSet(BaseViewSet):
         ("类别", "category_name"),
         ("描述", "description"),
     ]
-    export_widths = [16, 24, 30, 24, 30, 14, 14, 20, 12, 10, 10, 8, 14, 40]
+    export_widths = [16, 24, 30, 14, 24, 30, 14, 14, 20, 12, 10, 10, 8, 14, 40]
 
     def get_queryset(self):
         return (
@@ -53,6 +54,7 @@ class TimeSheetReportViewSet(BaseViewSet):
             .select_related(
                 "project",
                 "issue",
+                "issue__type",
                 "test_case",
                 "category",
                 "member",
@@ -146,6 +148,8 @@ class TimeSheetReportViewSet(BaseViewSet):
             return record.project.name or ""
         if key == "issue_name":
             return record.issue.name if record.issue_id else ""
+        if key == "issue_type_name":
+            return record.issue.type.name if record.issue_id and record.issue.type_id else ""
         if key == "module_names":
             return self._get_issue_module_names(record.issue)
         if key == "case_name":

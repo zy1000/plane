@@ -10,9 +10,9 @@ from plane.db.models import Issue, Project, TestCase, TimeSheet, TimesheetCatego
 from plane.db.models.timesheet import (
     CATEGORY_KEYS_REQUIRE_ISSUE,
     CATEGORY_KEYS_REQUIRE_TEST_CASE,
+    TIMESHEET_CATEGORY_ISSUE,
     TIMESHEET_CATEGORY_PROJECT,
     TIMESHEET_CATEGORY_TEST_CASE,
-    resolve_issue_category_key,
 )
 
 from .base import BaseSerializer
@@ -131,17 +131,13 @@ class TimeSheetSerializer(BaseSerializer):
         validators = []
 
     def _resolve_fallback_category_key(self, attrs, instance=None):
-        """当前端未传 category 时，按 issue / test_case 兜底推断类别 key。
-
-        工作项工时会进一步按 issue.type.name 路由到 REQUIREMENT / TASK / BUG；
-        无法识别的类型名保持为 ISSUE，保证老数据/新类型始终有落点。
-        """
+        """当前端未传 category 时，按 issue / test_case 兜底推断类别 key。"""
         issue = attrs.get("issue", getattr(instance, "issue", None))
         test_case = attrs.get("test_case", getattr(instance, "test_case", None))
         if test_case is not None:
             return TIMESHEET_CATEGORY_TEST_CASE
         if issue is not None:
-            return resolve_issue_category_key(issue)
+            return TIMESHEET_CATEGORY_ISSUE
         return TIMESHEET_CATEGORY_PROJECT
 
     def validate(self, attrs):
@@ -151,7 +147,7 @@ class TimeSheetSerializer(BaseSerializer):
         # 创建时兜底：缺省 category 按 issue/test_case 反推
         if category is None and self.instance is None and "category" not in attrs:
             fallback_key = self._resolve_fallback_category_key(attrs)
-            # 优先取启用项；若目标 key 被停用（如拆分后被停用的 ISSUE），
+            # 优先取启用项；若目标 key 被停用，
             # 放开 is_active 以保证兜底仍能命中。
             fallback_category = (
                     TimesheetCategory.objects.filter(key=fallback_key, is_active=True).first()
@@ -183,6 +179,7 @@ class TimeSheetCopyPreviousWeekSerializer(serializers.Serializer):
 class TimeSheetReportListSerializer(serializers.ModelSerializer):
     pms_project_name = serializers.CharField(source="project.pms_project_name", read_only=True)
     issue_name = serializers.CharField(source="issue.name", read_only=True)
+    issue_type_name = serializers.CharField(source="issue.type.name", read_only=True, default=None)
     case_name = serializers.CharField(source="test_case.name", read_only=True)
     project_name = serializers.CharField(source="project.name", read_only=True)
     member_name = serializers.CharField(source="member.display_name", read_only=True)
@@ -190,6 +187,6 @@ class TimeSheetReportListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TimeSheet
-        fields = ['id', 'pms_project_name', 'issue_name', 'case_name', 'project_name', 'member_name', 'date',
+        fields = ['id', 'pms_project_name', 'issue_name', 'issue_type_name', 'case_name', 'project_name', 'member_name', 'date',
                   'start_time', 'end_time', 'hours', 'description', 'category_name']
         read_only_fields = fields

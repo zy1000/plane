@@ -13,11 +13,11 @@ def _ensure_categories_seeded():
     """测试环境兜底，保证预置类别齐全（migration 已经执行过，此处仅作自愈）。"""
     seeds = [
         ("PROJECT", "项目工时", 10, True),
-        # ISSUE 在拆分 migration 中被置为 is_active=False，这里保持一致以贴近真实数据
-        ("ISSUE", "工作项工时", 20, False),
-        ("REQUIREMENT", "需求工时", 21, True),
-        ("TASK", "任务工时", 22, True),
-        ("BUG", "缺陷工时", 23, True),
+        # 0041 把需求 / 任务 / 缺陷并回 ISSUE：ISSUE 启用，三个子类别停用
+        ("ISSUE", "工作项", 20, True),
+        ("REQUIREMENT", "需求工时", 21, False),
+        ("TASK", "任务工时", 22, False),
+        ("BUG", "缺陷工时", 23, False),
         ("TEST_CASE", "测试工时", 30, True),
         ("SAMPLE", "送样工时", 40, True),
     ]
@@ -177,8 +177,8 @@ class TestTimeSheetModel:
                 )
 
     @pytest.mark.django_db
-    def test_fallback_routes_issue_to_subcategory_by_type_name(self):
-        """未显式传 category 时，挂 issue 的工时按 issue.type.name 路由到 REQUIREMENT/TASK/BUG。"""
+    def test_fallback_routes_issue_to_issue_category(self):
+        """未显式传 category 时，挂 issue 的工时不论工作项类型都落 ISSUE。"""
         from plane.db.models import Issue, IssueType, State
 
         _ensure_categories_seeded()
@@ -215,7 +215,7 @@ class TestTimeSheetModel:
             hours=Decimal("1.00"),
         )
         assert ts.category is not None
-        assert ts.category.key == "BUG"
+        assert ts.category.key == "ISSUE"
 
     @pytest.mark.django_db
     def test_project_category_forbids_issue_and_test_case(self):

@@ -104,7 +104,19 @@ export class CaseService extends APIService {
 
   async getProjectCases(
     workspaceSlug: string,
-    queries: { project_id?: string; product_id?: string; repository_id?: string; module_id?: string; page?: number; page_size?: number; name__icontains?: string }
+    queries: {
+      project_id?: string;
+      product_id?: string;
+      repository_id?: string;
+      module_id?: string;
+      page?: number;
+      page_size?: number;
+      name__icontains?: string;
+      /** 项目用例池内按用例库所属产品收窄（工时选择任务） */
+      repository_product_id?: string;
+      /** 顺带返回 product_counts（按产品筛选前的各产品条数） */
+      with_product_counts?: boolean;
+    }
   ): Promise<any> {
     return this.get(`/api/workspaces/${workspaceSlug}/test/case/project-cases/`, { params: queries })
       .then((response) => response?.data)
