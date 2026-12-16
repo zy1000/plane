@@ -13,7 +13,9 @@ from plane.app.permissions import PermissionKey, allow_fine_permission, allow_wo
 from plane.app.serializers.qa import CaseCreateUpdateSerializer, CaseListSerializer
 from plane.app.views import BaseAPIView
 from plane.app.views.qa.case import (
+    build_source_module_path_resolver,
     enqueue_case_asset_copy,
+    get_or_create_case_module,
     sync_case_labels_by_name,
 )
 from plane.app.views.qa.case_import_target import default_module_for
@@ -217,12 +219,13 @@ class TemplateCaseIdsAPIView(BaseAPIView):
 
 
 class TemplateCaseImportAPIView(BaseAPIView):
-    """从模板导入：把模板用例复制进目标库，平铺落到请求里的 module_id。
+    """从模板导入：把模板用例复制进目标库，落入指定 module_id（可选带入二级及以下子目录）。
 
     - 源用例必须属于本工作区的模板库；目标库属于本工作区（通常是产品下的用例库）。
     - 导入到产品下的用例库时，只能从产品模板与该产品相同的模板库导入（2026-12-03 起）。
-    - 模板库里的模块结构不带过来：全部落到 module_id（目标库的模块，用例页左侧当前选中的），
-      没传落目标库根。
+    - module_id 为空时落入未归类；module_id 非空且 include_submodules=True 时，剥离源模板库
+      的一级模块，将二级及以下相对路径挂载到目标模块下（已有同名子模块直接复用，缺失则自动创建）；
+      include_submodules=False 时全部平铺落到 module_id。
     - 复制语义与 copy_case / 模块复制一致：code 重新生成、标签按名同步、
       维护人改为当前用户、不复制评审/执行记录、不建版本不入活动流；
       附件与富文本图片由 copy_case_assets 任务异步跟随（on_commit 派发）。
@@ -234,6 +237,7 @@ class TemplateCaseImportAPIView(BaseAPIView):
     def post(self, request, slug):
         cases_id = request.data.get("cases_id") or []
         target_repository_id = request.data.get("repository_id")
+        include_submodules = bool(request.data.get("include_submodules", False))
 
         if not target_repository_id:
             return Response(
@@ -296,9 +300,37 @@ class TemplateCaseImportAPIView(BaseAPIView):
         created_ids = []
         copied_pairs = []
 
+        source_path_of = (
+            build_source_module_path_resolver({c.repository_id for c in source_cases})
+            if include_submodules and default_module is not None
+            else None
+        )
+        submodule_cache = {(): default_module}
+
+        def resolve_target_module(source_case):
+            if source_path_of is None or default_module is None:
+                return default_module
+            sub_path = tuple(source_path_of(source_case.module_id)[1:])
+            if sub_path in submodule_cache:
+                return submodule_cache[sub_path]
+            parent = default_module
+            for idx, seg_name in enumerate(sub_path, start=1):
+                prefix = sub_path[:idx]
+                if prefix in submodule_cache:
+                    parent = submodule_cache[prefix]
+                else:
+                    parent = get_or_create_case_module(
+                        target_repository.id,
+                        seg_name,
+                        parent,
+                        repository=target_repository,
+                    )
+                    submodule_cache[prefix] = parent
+            return parent
+
         with transaction.atomic():
             for source_case in source_cases:
-                target_module = default_module
+                target_module = resolve_target_module(source_case)
                 base_fields = dict(
                     name=source_case.name,
                     precondition=source_case.precondition,

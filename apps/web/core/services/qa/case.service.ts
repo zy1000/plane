@@ -321,10 +321,10 @@ export class CaseService extends APIService {
       });
   }
 
-  /** 从模板导入：复制用例进目标库，按源模块路径自动匹配/创建目标模块链 */
+  /** 从模板导入：复制用例进目标库，支持将源模板库二级及以下子目录挂载到目标模块下 */
   async importTemplateCases(
     workspaceSlug: string,
-    data: { cases_id: string[]; repository_id: string; module_id?: string }
+    data: { cases_id: string[]; repository_id: string; module_id?: string; include_submodules?: boolean }
   ): Promise<{ data: string[]; count: number }> {
     return this.post(`/api/workspaces/${workspaceSlug}/test/template-case/import/`, data)
       .then((response) => ({

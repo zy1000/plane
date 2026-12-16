@@ -275,3 +275,31 @@ def make_module_path_ensurer(*, scope_filter, workspace_id, actor=None):
         return module
 
     return ensure
+
+
+def make_submodule_path_ensurer(
+    *, scope_filter, workspace_id, base_module, actor=None
+):
+    """返回 `ensure(sub_path) -> RequirementModule | None`：以 base_module 为父起点逐级取或建子模块。
+
+    供「从标准库导入带入二级及以下目录」使用：空子路径直接返回 base_module；每级子路径
+    在 base_module 下按同级名称匹配已有模块或自动新建，前缀结果全部缓存。
+    """
+    cache = {(): base_module}
+
+    def ensure(sub_path):
+        sub_path = tuple(sub_path)
+        if sub_path in cache:
+            return cache[sub_path]
+        parent = ensure(sub_path[:-1])
+        module = get_or_create_requirement_module(
+            scope_filter=scope_filter,
+            workspace_id=workspace_id,
+            name=sub_path[-1],
+            parent=parent,
+            actor=actor,
+        )
+        cache[sub_path] = module
+        return module
+
+    return ensure

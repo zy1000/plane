@@ -1012,18 +1012,21 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     before_id=serializer.validated_data.get("before_id"),
                     after_id=serializer.validated_data.get("after_id"),
                     module_id=module_id,
+                    include_submodules=serializer.validated_data.get(
+                        "include_submodules", False
+                    ),
                 )
             except ValueError as exc:
                 return Response(
                     {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
                 )
 
+        created_rows = [row for _, row in created]
         context = {
             **self._serializer_context(layer, owner),
             # 来源编号跟随库条目当前的手填 code，须按 (库, 序号) 对反查一次
-            "source_display_ids": source_display_id_map(
-                [row for _, row in created]
-            ),
+            "source_display_ids": source_display_id_map(created_rows),
+            "module_names": module_name_map(created_rows),
         }
         return Response(
             {

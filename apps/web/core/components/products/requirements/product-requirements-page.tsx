@@ -767,6 +767,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
         productId={productId ?? ""}
         productTemplate={productTemplate}
         isTemplateLoading={!product || isProductTemplateLoading}
+        targetModules={moduleStore.modules}
         targetModuleId={assignableModuleId}
         targetModulePath={assignableModulePath}
         onSetTemplate={openSetProductTemplate}

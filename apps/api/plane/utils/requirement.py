@@ -1844,13 +1844,30 @@ def remap_imported_parents(*, model, created_rows, parent_by_client_id):
 
 
 def import_library_items(
-    *, scope, library, item_ids, actor=None, before_id=None, after_id=None, module_id=None
+    *,
+    scope,
+    library,
+    item_ids,
+    actor=None,
+    before_id=None,
+    after_id=None,
+    module_id=None,
+    include_submodules=False,
 ):
     """把标准库条目导入这个作用域的需求表。
 
-    2026-12-03 起不再照搬库里的模块结构：选中的条目平铺挂到 ``module_id``（产品页左侧当前
-    选中的模块，调用方已校验属于本产品；None = 未归类）。
+    - ``module_id`` 为空时统一落入未归类。
+    - ``module_id`` 非空且 ``include_submodules=False`` 时平铺落入该目标模块。
+    - ``module_id`` 非空且 ``include_submodules=True`` 时，剥离源库的一级模块，将二级及以下
+      相对路径挂载到目标模块下（同级同名模块直接复用，不存在则自动创建；源条目无模块或直属
+      一级模块时直接落入目标模块）。
     """
+    from plane.utils.requirement_module import (
+        make_submodule_path_ensurer,
+        module_path_index,
+        module_scope_filter,
+    )
+
     creates, parent_by_client_id = build_library_import_creates(
         library=library,
         item_ids=item_ids,
@@ -1858,8 +1875,35 @@ def import_library_items(
         after_id=after_id,
     )
     if module_id:
-        for item in creates:
-            item["module_id"] = module_id
+        scope_filter = module_scope_filter(scope)
+        base_module = (
+            RequirementModule.objects.filter(id=module_id, **scope_filter).first()
+            if include_submodules and scope_filter
+            else None
+        )
+        if include_submodules and base_module is not None:
+            source_module_by_item = dict(
+                Requirement.objects.filter(library=library, id__in=item_ids).values_list(
+                    "id", "module_id"
+                )
+            )
+            source_path_by_id, _ = module_path_index({"library_id": library.id})
+            ensure_submodule = make_submodule_path_ensurer(
+                scope_filter=scope_filter,
+                workspace_id=scope.workspace_id,
+                base_module=base_module,
+                actor=actor,
+            )
+            for item in creates:
+                src_mod_id = source_module_by_item.get(item["client_id"])
+                src_path = (
+                    source_path_by_id.get(str(src_mod_id), ()) if src_mod_id else ()
+                )
+                target_mod = ensure_submodule(src_path[1:])
+                item["module_id"] = target_mod.id if target_mod else module_id
+        else:
+            for item in creates:
+                item["module_id"] = module_id
     created_rows, updated_rows, deleted_ids = save_baseline_requirement_batch(
         scope=scope,
         creates=creates,

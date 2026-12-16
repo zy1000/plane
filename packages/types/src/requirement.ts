@@ -809,8 +809,10 @@ export type TRequirementImportPayload = {
   item_ids: string[];
   before_id?: string;
   after_id?: string;
-  /** 导入到哪个产品模块（产品页左侧当前选中的）；空 = 未归类。库里的模块结构不带过来 */
+  /** 导入到的目标产品模块；空 = 未归类 */
   module_id?: string | null;
+  /** 是否将源库二级及以下子目录挂载到目标模块下 */
+  include_submodules?: boolean;
 };
 
 /** 一条还没导进目标产品的库条目。module_id 为 null = 未归类 */
