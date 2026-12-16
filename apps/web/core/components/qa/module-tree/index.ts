@@ -4,6 +4,16 @@ export * from "./repository-module-nodes";
 export * from "./unassigned-node";
 export { ModuleTree, type TModuleTreeProps, type TModuleTreeRoot } from "./module-tree";
 export { ModuleTreePanel, type TModuleTreePanelProps } from "./module-tree-panel";
+export {
+  MODULE_TREE_DEFAULT_WIDTH,
+  MODULE_TREE_MAX_WIDTH,
+  MODULE_TREE_MIN_WIDTH,
+  MODULE_TREE_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  SCOPE_TREE_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+  type TUseModuleTreeResizeOptions,
+} from "./module-tree-resizer";
 export { MODULE_TREE_SKIN_CLASS, ModuleTreeSkinStyles, ModuleTreeTitle, moduleTreeSwitcherIcon } from "./antd-tree-skin";
 export * from "./module-bulk-utils";
 export { ModuleBulkCreateModal, type TModuleBulkCreateModalProps } from "./module-bulk-create-modal";

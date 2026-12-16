@@ -16,8 +16,10 @@ import { useTranslation } from "@plane/i18n";
 import { qaCaseErrorContent, qaCaseSetToastError, qaCaseSetToastSuccess, qaCaseSetToastWarning } from "@/utils/qa-case-error";
 import {
   MODULE_TREE_SKIN_CLASS,
+  ModuleTreeResizeHandle,
   ModuleTreeSkinStyles,
   moduleTreeSwitcherIcon,
+  useModuleTreeResize,
 } from "@/components/qa/module-tree";
 import { CASE_PICKER_MODAL_CLASS, CasePickerModalStyles, CaseTreeNodeTitle } from "../shared/case-picker-modal-styles";
 import { globalEnums } from "@/components/qa/shared/testhub/util";
@@ -123,34 +125,7 @@ export const PlanCasesModal: React.FC<Props> = ({
   /** 本次打开期间在这里新建的用例：排在列表最前、带「新建」标记，并自动勾选 */
   const [createdCases, setCreatedCases] = useState<{ productId: string; row: TestCase }[]>([]);
 
-  const [leftWidth, setLeftWidth] = useState<number>(280);
-  const isDraggingRef = useRef<boolean>(false);
-  const startXRef = useRef<number>(0);
-  const startWidthRef = useRef<number>(0);
-
-  const onMouseDownResize = (e: any) => {
-    isDraggingRef.current = true;
-    startXRef.current = e.clientX;
-    startWidthRef.current = leftWidth;
-    window.addEventListener("mousemove", onMouseMoveResize as any);
-    window.addEventListener("mouseup", onMouseUpResize as any);
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-    if (e && typeof e.preventDefault === "function") e.preventDefault();
-  };
-  const onMouseMoveResize = (e: MouseEvent) => {
-    if (!isDraggingRef.current) return;
-    const delta = e.clientX - startXRef.current;
-    const next = Math.min(320, Math.max(200, startWidthRef.current + delta));
-    setLeftWidth(next);
-  };
-  const onMouseUpResize = () => {
-    isDraggingRef.current = false;
-    window.removeEventListener("mousemove", onMouseMoveResize as any);
-    window.removeEventListener("mouseup", onMouseUpResize as any);
-    document.body.style.cursor = "auto";
-    document.body.style.userSelect = "auto";
-  };
+  const { width: leftWidth, isResizing, startResize } = useModuleTreeResize({ defaultWidth: 280 });
 
   const clearSearchDebounce = () => {
     if (searchDebounceRef.current) {
@@ -617,8 +592,8 @@ export const PlanCasesModal: React.FC<Props> = ({
           <div className="flex h-full overflow-hidden">
             {/* Left: tree */}
             <div
-              className="relative flex flex-col bg-layer-1/40"
-              style={{ width: leftWidth, minWidth: 200, maxWidth: 320 }}
+              className="relative flex shrink-0 flex-col border-r border-subtle bg-layer-1/40"
+              style={{ width: leftWidth }}
             >
               <div className="flex flex-col gap-2 px-3 pb-1.5 pt-3">
                 {linkedProducts.length > 0 && (
@@ -647,14 +622,11 @@ export const PlanCasesModal: React.FC<Props> = ({
                   className={MODULE_TREE_SKIN_CLASS}
                 />
               </div>
-              <div
-                onMouseDown={onMouseDownResize}
-                className="absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize border-r border-subtle transition-colors hover:border-accent-strong hover:bg-accent-subtle"
-              />
+              <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
             </div>
 
             {/* Right: search + table */}
-            <div className="flex flex-1 flex-col overflow-hidden">
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
               <div className="flex flex-nowrap items-center justify-between gap-3 border-b border-subtle px-4 py-3">
                 <div className="flex min-w-0 items-center gap-2">
                   <Input

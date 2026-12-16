@@ -16,9 +16,11 @@ import type { TableProps, TreeProps } from "antd";
 import { FolderInput, Layers, Library, Search, X } from "lucide-react";
 import {
   MODULE_TREE_SKIN_CLASS,
+  ModuleTreeResizeHandle,
   ModuleTreeSkinStyles,
   ModuleTreeTitle,
   moduleTreeSwitcherIcon,
+  useModuleTreeResize,
 } from "@/components/qa/module-tree";
 import { CaseService } from "@/services/qa/case.service";
 import type { ModuleCountResponse } from "@/services/qa/case.service";
@@ -185,6 +187,11 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
   templateIdRef.current = templateId;
 
   // 左侧：模板库 + 模块树
+  const {
+    width: leftWidth,
+    isResizing,
+    startResize,
+  } = useModuleTreeResize({ defaultWidth: 300, minWidth: 220, maxWidth: 450 });
   const [repos, setRepos] = useState<TemplateRepo[]>([]);
   const [repoLoading, setRepoLoading] = useState<boolean>(false);
   const [repoSearchInput, setRepoSearchInput] = useState<string>("");
@@ -829,7 +836,10 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
         ) : (
         <div className="flex h-[62vh] overflow-hidden">
           {/* Left: 模板库 + 模块树 */}
-          <div className="flex w-[300px] shrink-0 flex-col border-r border-subtle bg-layer-1/40">
+          <div
+            className="relative flex shrink-0 flex-col border-r border-subtle bg-layer-1/40"
+            style={{ width: leftWidth }}
+          >
             <div className="flex items-center justify-between px-3 pb-2 pt-3">
               <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-tertiary">
                 模板用例库
@@ -891,6 +901,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                 )}
               </div>
             </Spin>
+            <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
           </div>
 
           {/* Right: 模板用例列表 */}

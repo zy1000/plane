@@ -5,7 +5,9 @@ import type { TableProps } from "antd";
 import {
   MODULE_TREE_ROOT_KEY,
   ModuleTree,
+  ModuleTreeResizeHandle,
   collectBranchKeys,
+  useModuleTreeResize,
   type TModuleTreeNode,
 } from "@/components/qa/module-tree";
 import { CaseService as QaCaseService } from "@/services/qa/case.service";
@@ -96,10 +98,6 @@ export default function IssueCaseSelectionModal({
   } = useLinkedProductFilter(open ? workspaceSlug : undefined, projectId || undefined);
   const qaCaseService = useMemo(() => new QaCaseService(), []);
   const repositoryService = useMemo(() => new RepositoryService(), []);
-  const RESIZER_WIDTH = 8;
-  const MIN_LEFT_PANE_WIDTH = 240;
-  const MAX_LEFT_PANE_WIDTH = 640;
-  const MIN_RIGHT_PANE_WIDTH = 520;
 
   const emitIssueCasesRefresh = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -134,57 +132,20 @@ export default function IssueCaseSelectionModal({
   const [modules, setModules] = useState<TModuleTreeNode[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [leftPaneWidth, setLeftPaneWidth] = useState<number>(320);
-  const leftPaneWidthRef = useRef<number>(leftPaneWidth);
-  const resizeStateRef = useRef<{
-    move?: (ev: PointerEvent) => void;
-    up?: () => void;
-    prevUserSelect?: string;
-    prevCursor?: string;
-  } | null>(null);
   const leftPaneStorageKey = useMemo(
     () => `IssueCaseSelectionModal:leftPaneWidth:${workspaceSlug || "unknown"}`,
     [workspaceSlug]
   );
-
-  const getMaxLeftPaneWidth = useCallback(() => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    const contentWidth = rect?.width;
-    if (!contentWidth || Number.isNaN(contentWidth)) return MAX_LEFT_PANE_WIDTH;
-    return Math.min(MAX_LEFT_PANE_WIDTH, Math.max(MIN_LEFT_PANE_WIDTH, contentWidth - MIN_RIGHT_PANE_WIDTH - RESIZER_WIDTH));
-  }, [MAX_LEFT_PANE_WIDTH, MIN_LEFT_PANE_WIDTH, MIN_RIGHT_PANE_WIDTH, RESIZER_WIDTH]);
-
-  const clampLeftPaneWidth = useCallback(
-    (width: number) => Math.max(MIN_LEFT_PANE_WIDTH, Math.min(width, getMaxLeftPaneWidth())),
-    [MIN_LEFT_PANE_WIDTH, getMaxLeftPaneWidth]
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    try {
-      const raw = window.localStorage.getItem(leftPaneStorageKey);
-      const parsed = raw ? Number(raw) : NaN;
-      if (!Number.isFinite(parsed)) return;
-      setLeftPaneWidth(clampLeftPaneWidth(parsed));
-    } catch {}
-  }, [open, leftPaneStorageKey, clampLeftPaneWidth]);
-
-  useEffect(() => {
-    leftPaneWidthRef.current = leftPaneWidth;
-  }, [leftPaneWidth]);
-
-  useEffect(() => {
-    return () => {
-      const s = resizeStateRef.current;
-      if (!s) return;
-      if (s.move) window.removeEventListener("pointermove", s.move);
-      if (s.up) window.removeEventListener("pointerup", s.up);
-      if (typeof s.prevUserSelect === "string") document.body.style.userSelect = s.prevUserSelect;
-      if (typeof s.prevCursor === "string") document.body.style.cursor = s.prevCursor;
-      resizeStateRef.current = null;
-    };
-  }, []);
+  const {
+    width: leftPaneWidth,
+    isResizing,
+    startResize,
+  } = useModuleTreeResize({
+    defaultWidth: 280,
+    minWidth: 200,
+    maxWidth: 480,
+    storageKey: leftPaneStorageKey,
+  });
 
   useEffect(() => {
     if (!open || !workspaceSlug) return;
@@ -448,26 +409,12 @@ export default function IssueCaseSelectionModal({
       }
     >
       <div className={styles.modalBody} style={{ height: "calc(60vh + 50px)", maxHeight: "calc(60vh + 50px)" }}>
-        <div
-          className={styles.content}
-          ref={containerRef}
-          style={{
-            display: "grid",
-            gridTemplateColumns: `${leftPaneWidth}px ${RESIZER_WIDTH}px 1fr`,
-            gap: 0,
-          }}
-        >
+        <div className={styles.content}>
           <div
-            className={styles.leftPane}
-            style={{
-              width: leftPaneWidth,
-              minWidth: leftPaneWidth,
-              maxWidth: leftPaneWidth,
-              paddingTop: "12px",
-              borderRight: "none",
-            }}
+            className="relative flex h-full shrink-0 flex-col border-r border-subtle"
+            style={{ width: leftPaneWidth }}
           >
-            <div className="px-1.5">
+            <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-1.5 pt-3 pb-3">
               <ModuleTree
                 root={{ label: "全部模块" }}
                 nodes={modules}
@@ -477,67 +424,9 @@ export default function IssueCaseSelectionModal({
                 onExpandedKeysChange={setExpandedKeys}
               />
             </div>
+            <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
           </div>
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            tabIndex={0}
-            className="relative group"
-            style={{
-              width: RESIZER_WIDTH,
-              cursor: "col-resize",
-              touchAction: "none",
-              outline: "none",
-            }}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              const startX = e.clientX;
-              const startWidth = leftPaneWidth;
-              const prevUserSelect = document.body.style.userSelect;
-              const prevCursor = document.body.style.cursor;
-              document.body.style.userSelect = "none";
-              document.body.style.cursor = "col-resize";
-
-              const onMove = (ev: PointerEvent) => {
-                const next = clampLeftPaneWidth(startWidth + (ev.clientX - startX));
-                leftPaneWidthRef.current = next;
-                setLeftPaneWidth(next);
-              };
-
-              const onUp = () => {
-                window.removeEventListener("pointermove", onMove);
-                window.removeEventListener("pointerup", onUp);
-                document.body.style.userSelect = prevUserSelect;
-                document.body.style.cursor = prevCursor;
-                try {
-                  window.localStorage.setItem(leftPaneStorageKey, String(leftPaneWidthRef.current));
-                } catch {}
-                resizeStateRef.current = null;
-              };
-
-              resizeStateRef.current = { move: onMove, up: onUp, prevUserSelect, prevCursor };
-              window.addEventListener("pointermove", onMove);
-              window.addEventListener("pointerup", onUp);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-              e.preventDefault();
-              const delta = e.key === "ArrowLeft" ? -12 : 12;
-              const next = clampLeftPaneWidth(leftPaneWidth + delta);
-              leftPaneWidthRef.current = next;
-              setLeftPaneWidth(next);
-              try {
-                window.localStorage.setItem(leftPaneStorageKey, String(next));
-              } catch {}
-            }}
-          >
-            <div className="absolute inset-0 rounded group-hover:bg-layer-1-hover" />
-            <div
-              className="absolute inset-y-0 left-1/2 -translate-x-1/2"
-              style={{ width: 1, background: "var(--border-color-subtle)" }}
-            />
-          </div>
-          <div className={styles.rightPane}>
+          <div className={`${styles.rightPane} min-w-0`}>
             <div className="flex items-center justify-between mb-2">
               <Input
                 placeholder="按名称搜索"

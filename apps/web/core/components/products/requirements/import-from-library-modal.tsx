@@ -7,6 +7,7 @@ import { Button } from "@plane/propel/button";
 import type { TProductCategory, TRequirementImportPayload } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleTreeResizeHandle, useModuleTreeResize } from "@/components/qa/module-tree";
 import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementListPriority } from "@/components/requirements/requirement-list-cells";
 import { useImportableLibraryItems } from "@/hooks/store/use-importable-library-items";
@@ -101,6 +102,11 @@ export const RequirementImportFromLibraryModal = ({
   /** 「全部」分段：把已导入的条目也列出来（置灰、不可勾）；默认只列可导入的 */
   const [showImported, setShowImported] = useState(false);
   const [view, setView] = useState<"browse" | "selected">("browse");
+  const {
+    width: leftWidth,
+    isResizing,
+    startResize,
+  } = useModuleTreeResize({ defaultWidth: 296, minWidth: 220, maxWidth: 480 });
   const listRef = useRef<HTMLDivElement>(null);
   const libraryId = activeNode?.libraryId ?? null;
 
@@ -384,7 +390,10 @@ export const RequirementImportFromLibraryModal = ({
         ) : (
           <div className="flex min-h-0 flex-1">
             {/* 左：需求类型（分组小标题）→ 标准库 → 模块 的可勾选树，常驻 */}
-            <aside className="flex w-[296px] shrink-0 flex-col border-r border-subtle">
+            <aside
+              className="relative flex shrink-0 flex-col border-r border-subtle"
+              style={{ width: leftWidth }}
+            >
               {/* 本产品的产品模板：左侧只列打了这个模板的库 */}
               <div className="flex h-11 shrink-0 items-center gap-2 border-b border-subtle px-4 text-13">
                 <span className="shrink-0 text-tertiary">
@@ -441,6 +450,7 @@ export const RequirementImportFromLibraryModal = ({
                   />
                 )}
               </div>
+              <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
             </aside>
 
             {/* 右：所选节点（含其子模块）下的条目 */}

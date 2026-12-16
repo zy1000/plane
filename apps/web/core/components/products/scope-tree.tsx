@@ -7,6 +7,11 @@ import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { CustomMenu } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  ModuleTreeResizeHandle,
+  SCOPE_TREE_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 
 /*
  * 项目里「产品 › …」左栏树的共用画法：研发需求（产品 › 模块）、测试用例（产品 › 用例库 › 模块）、
@@ -287,7 +292,7 @@ type TScopeTreeAsideProps = {
   children: ReactNode;
 };
 
-/** 左栏外壳：260 宽，标题 + 全部收起，搜索框，下面是树 */
+/** 左栏外壳：默认 260 宽（200–480 可拖宽并记在 localStorage），标题 + 全部收起，搜索框，下面是树 */
 export const ScopeTreeAside = ({
   title,
   searchPlaceholder,
@@ -298,48 +303,62 @@ export const ScopeTreeAside = ({
   clearLabel = "清空",
   className,
   children,
-}: TScopeTreeAsideProps) => (
-  // font-body：有的页面左栏在 antd Row 里（字体族会被换成系统字体栈），钉住免得换页时字体跳
-  <aside className={cn("flex h-full w-[260px] shrink-0 flex-col border-r border-subtle bg-surface-1 font-body", className)}>
-    <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4">
-      <span className="text-14 font-semibold text-primary">{title}</span>
-      <IconButton
-        variant="ghost"
-        size="base"
-        icon={ChevronsDownUp}
-        aria-label={collapseAllLabel}
-        title={collapseAllLabel}
-        onClick={onCollapseAll}
-      />
-    </div>
-    <div className="shrink-0 px-3 pb-2">
-      <label className="flex h-8 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 text-placeholder focus-within:border-accent-strong">
-        <SearchIcon className="size-3.5 shrink-0" />
-        <input
-          type="text"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") onQueryChange("");
-          }}
-          placeholder={searchPlaceholder}
-          aria-label={searchPlaceholder}
-          className="min-w-0 flex-1 border-none bg-transparent text-13 text-primary placeholder:text-placeholder focus:outline-none"
+}: TScopeTreeAsideProps) => {
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 260,
+    storageKey: SCOPE_TREE_WIDTH_STORAGE_KEY,
+  });
+
+  return (
+    // font-body：有的页面左栏在 antd Row 里（字体族会被换成系统字体栈），钉住免得换页时字体跳
+    <aside
+      className={cn(
+        "relative flex h-full shrink-0 flex-col border-r border-subtle bg-surface-1 font-body",
+        className
+      )}
+      style={{ width }}
+    >
+      <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4">
+        <span className="text-14 font-semibold text-primary">{title}</span>
+        <IconButton
+          variant="ghost"
+          size="base"
+          icon={ChevronsDownUp}
+          aria-label={collapseAllLabel}
+          title={collapseAllLabel}
+          onClick={onCollapseAll}
         />
-        {query && (
-          <button
-            type="button"
-            aria-label={clearLabel}
-            onClick={() => onQueryChange("")}
-            className="grid shrink-0 place-items-center text-tertiary hover:text-primary"
-          >
-            <CloseIcon className="size-3" />
-          </button>
-        )}
-      </label>
-    </div>
-    <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-      <div className="flex flex-col gap-px">{children}</div>
-    </div>
-  </aside>
-);
+      </div>
+      <div className="shrink-0 px-3 pb-2">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 text-placeholder focus-within:border-accent-strong">
+          <SearchIcon className="size-3.5 shrink-0" />
+          <input
+            type="text"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onQueryChange("");
+            }}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+            className="min-w-0 flex-1 border-none bg-transparent text-13 text-primary placeholder:text-placeholder focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label={clearLabel}
+              onClick={() => onQueryChange("")}
+              className="grid shrink-0 place-items-center text-tertiary hover:text-primary"
+            >
+              <CloseIcon className="size-3" />
+            </button>
+          )}
+        </label>
+      </div>
+      <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+        <div className="flex flex-col gap-px">{children}</div>
+      </div>
+      <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
+    </aside>
+  );
+};

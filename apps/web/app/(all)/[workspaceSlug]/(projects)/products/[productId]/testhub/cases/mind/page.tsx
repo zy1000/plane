@@ -25,9 +25,12 @@ import { CaseModuleService } from "@/services/qa/case-module.service";
 import { CaseMindmap } from "@/components/qa/cases/case-mindmap";
 import {
   MODULE_TREE_SKIN_CLASS,
+  MODULE_TREE_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
   ModuleTreeSkinStyles,
   ModuleTreeTitle,
   moduleTreeSwitcherIcon,
+  useModuleTreeResize,
 } from "@/components/qa/module-tree";
 import type { MindElixirData, NodeObj, Operation, Topic } from "mind-elixir";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
@@ -69,7 +72,11 @@ export default function TestCasesMindPage() {
   const [treeData, setTreeData] = useState<any[]>([]);
   const [expandedKeys, setExpandedKeys] = useState<string[]>(["all"]);
   const [autoExpandParent, setAutoExpandParent] = useState<boolean>(true);
-  const [leftWidth, setLeftWidth] = useState<number>(250);
+  const {
+    width: leftWidth,
+    isResizing,
+    startResize,
+  } = useModuleTreeResize({ storageKey: MODULE_TREE_WIDTH_STORAGE_KEY });
   const [loadingMind, setLoadingMind] = useState<boolean>(false);
   const [mindData, setMindData] = useState<MindElixirData | null>(null);
   const caseMapRef = useRef<Record<string, any>>({});
@@ -946,32 +953,9 @@ export default function TestCasesMindPage() {
             <Col
               className="relative flex flex-col h-full border-r border-subtle"
               flex="0 0 auto"
-              style={{ width: leftWidth, minWidth: 200, maxWidth: 300 }}
+              style={{ width: leftWidth }}
             >
-              <div
-                onMouseDown={(e) => {
-                  const startX = (e as any).clientX;
-                  const startWidth = leftWidth;
-                  const onMove = (ev: MouseEvent) => {
-                    const delta = ev.clientX - startX;
-                    const next = Math.min(300, Math.max(200, startWidth + delta));
-                    setLeftWidth(next);
-                  };
-                  const onUp = () => {
-                    window.removeEventListener("mousemove", onMove);
-                    window.removeEventListener("mouseup", onUp);
-                    document.body.style.cursor = "auto";
-                    document.body.style.userSelect = "auto";
-                  };
-                  window.addEventListener("mousemove", onMove);
-                  window.addEventListener("mouseup", onUp);
-                  document.body.style.cursor = "col-resize";
-                  document.body.style.userSelect = "none";
-                  if (e && typeof (e as any).preventDefault === "function") (e as any).preventDefault();
-                }}
-                className="absolute right-0 top-0 h-full w-2"
-                style={{ cursor: "col-resize", zIndex: 10 }}
-              />
+              <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
               <ModuleTreeSkinStyles />
               <div className="flex-1 overflow-y-auto vertical-scrollbar scrollbar-sm px-1.5 pt-2 pb-3">
                 <Tree

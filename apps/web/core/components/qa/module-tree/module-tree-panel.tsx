@@ -1,20 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus, Search, X } from "lucide-react";
 import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
-import useLocalStorage from "@/hooks/use-local-storage";
 import { ModuleTree, type TModuleTreeProps } from "./module-tree";
-
-const DEFAULT_WIDTH = 240;
-const MIN_WIDTH = 200;
-const MAX_WIDTH = 360;
-/** 各页面共用一个宽度，切页不跳；默认宽从 264 改成 240 时换了键，旧值不再沿用 */
-const WIDTH_STORAGE_KEY = "module_tree_width";
-
-const clampWidth = (value: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, value));
+import {
+  MODULE_TREE_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "./module-tree-resizer";
 
 const IconButton = ({
   tip,
@@ -63,7 +59,7 @@ export type TModuleTreePanelProps = Omit<TModuleTreeProps, "query" | "className"
 
 /**
  * 左侧模块树的外壳：树头（小字标题 / 自定义左侧 + 搜索 / 新建 / 收起，无底边框，同项目研发需求页）、
- * 可拖宽（200–360，记在 localStorage）、可收成 36px 窄条、空态。树本身见 ModuleTree。
+ * 可拖宽（200–480，记在 localStorage）、可收成 36px 窄条、空态。树本身见 ModuleTree。
  */
 export const ModuleTreePanel = ({
   title = "模块",
@@ -80,45 +76,12 @@ export const ModuleTreePanel = ({
   className,
   ...treeProps
 }: TModuleTreePanelProps) => {
-  const { storedValue: storedWidth, setValue: storeWidth } = useLocalStorage<number>(
-    WIDTH_STORAGE_KEY,
-    DEFAULT_WIDTH
-  );
-  const [width, setWidth] = useState<number>(() => clampWidth(Number(storedWidth) || DEFAULT_WIDTH));
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    storageKey: MODULE_TREE_WIDTH_STORAGE_KEY,
+  });
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-
-  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
-  const widthRef = useRef(width);
-  widthRef.current = width;
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      if (!dragStartRef.current) return;
-      setWidth(clampWidth(dragStartRef.current.width + e.clientX - dragStartRef.current.x));
-    };
-    const onUp = () => {
-      if (!dragStartRef.current) return;
-      dragStartRef.current = null;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      storeWidth(widthRef.current);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [storeWidth]);
-
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    dragStartRef.current = { x: e.clientX, width: widthRef.current };
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-  };
 
   const closeSearch = () => {
     setSearchOpen(false);
@@ -236,11 +199,7 @@ export const ModuleTreePanel = ({
         {bottom}
       </div>
 
-      <div
-        role="presentation"
-        onMouseDown={startResize}
-        className="absolute top-0 -right-px z-10 h-full w-[5px] cursor-col-resize transition-colors hover:bg-accent-primary"
-      />
+      <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
     </div>
   );
 };
