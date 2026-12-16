@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import useSWR from "swr";
 import type { TProductSet, TProductSetPayload } from "@plane/types";
 import { ProductSetService } from "@/services/product-set.service";
 
 const productSetService = new ProductSetService();
+
+const EMPTY_PRODUCT_SETS: TProductSet[] = [];
+
+export const getProductSetsKey = (workspaceSlug: string) => `product-sets-${workspaceSlug}`;
 
 /** 后端的业务拒绝：{ error, code, ... } 或序列化器的 { 字段: [错误码] } */
 export type TProductSetRequestError = { error?: string; code?: string } & Record<string, unknown>;
@@ -12,61 +17,59 @@ export type TProductSetRequestError = { error?: string; code?: string } & Record
  * 不在本地拼；产品集数量少，重拉一次的代价可以忽略。
  */
 export const useProductSets = (workspaceSlug: string | undefined) => {
-  const [productSets, setProductSets] = useState<TProductSet[]>([]);
-  const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug));
-  const [hasError, setHasError] = useState(false);
+  const { data, error, isLoading, mutate } = useSWR(
+    workspaceSlug ? getProductSetsKey(workspaceSlug) : null,
+    workspaceSlug
+      ? async () => {
+          try {
+            return await productSetService.list(workspaceSlug);
+          } catch (requestError) {
+            throw requestError ?? new Error("Unable to load product sets.");
+          }
+        }
+      : null,
+    { revalidateOnFocus: false }
+  );
 
-  const fetchProductSets = useCallback(async () => {
-    if (!workspaceSlug) return [];
-    setHasError(false);
-    try {
-      const response = await productSetService.list(workspaceSlug);
-      setProductSets(response);
-      return response;
-    } catch (requestError) {
-      setHasError(true);
-      throw requestError;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [workspaceSlug]);
+  const productSets = data ?? EMPTY_PRODUCT_SETS;
 
-  useEffect(() => {
-    void fetchProductSets().catch(() => undefined);
-  }, [fetchProductSets]);
+  const fetchProductSets = useCallback(async () => (await mutate()) ?? EMPTY_PRODUCT_SETS, [mutate]);
 
   const createProductSet = useCallback(
     async (payload: TProductSetPayload) => {
       if (!workspaceSlug) throw new Error("Workspace is required.");
       const created = await productSetService.create(workspaceSlug, payload);
-      await fetchProductSets();
+      await mutate();
       return created;
     },
-    [fetchProductSets, workspaceSlug]
+    [mutate, workspaceSlug]
   );
 
   const updateProductSet = useCallback(
     async (productSetId: string, payload: Partial<TProductSetPayload>) => {
       if (!workspaceSlug) throw new Error("Workspace is required.");
       await productSetService.update(workspaceSlug, productSetId, payload);
-      await fetchProductSets();
+      await mutate();
     },
-    [fetchProductSets, workspaceSlug]
+    [mutate, workspaceSlug]
   );
 
   const deleteProductSet = useCallback(
     async (productSetId: string) => {
       if (!workspaceSlug) throw new Error("Workspace is required.");
       await productSetService.remove(workspaceSlug, productSetId);
-      setProductSets((current) => current.filter((productSet) => productSet.id !== productSetId));
+      await mutate(
+        (current) => (current ?? EMPTY_PRODUCT_SETS).filter((productSet) => productSet.id !== productSetId),
+        { revalidate: false }
+      );
     },
-    [workspaceSlug]
+    [mutate, workspaceSlug]
   );
 
   return {
     productSets,
     isLoading,
-    hasError,
+    hasError: Boolean(error),
     fetchProductSets,
     createProductSet,
     updateProductSet,

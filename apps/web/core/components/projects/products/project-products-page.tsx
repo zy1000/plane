@@ -16,6 +16,7 @@ import { useState } from "react";
 import { observer } from "mobx-react";
 import { ChevronDown, ChevronRight, FolderKanban, Link2, Package } from "lucide-react";
 import { Link, useParams } from "react-router";
+import useSWR from "swr";
 import {
   PERMISSION_KEYS,
   PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY,
@@ -48,6 +49,7 @@ import {
   REQUIREMENT_LIST_HEADER_CELL_CLASS,
 } from "@/components/requirements/requirement-grid-shared";
 import { RequirementListHeaderLabel } from "@/components/requirements/requirement-list-cells";
+import { PROJECT_ME_INFORMATION } from "@/constants/fetch-keys";
 import { useProducts } from "@/hooks/store/use-products";
 import { useProject } from "@/hooks/store/use-project";
 import { useProductSets } from "@/hooks/store/use-product-sets";
@@ -63,7 +65,13 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const project = projectId?.toString() ?? "";
 
   const { getProjectById } = useProject();
-  const { allowProjectPermissionKeys, allowWorkspacePermissionKeys, workspaceUserInfo } = useUserPermissions();
+  const { allowProjectPermissionKeys, allowWorkspacePermissionKeys, projectUserInfo, fetchUserProjectInfo } =
+    useUserPermissions();
+  const { error: projectMeError } = useSWR(
+    slug && project ? PROJECT_ME_INFORMATION(slug, project) : null,
+    slug && project ? () => fetchUserProjectInfo(slug, project) : null
+  );
+  const isProjectPermissionsLoaded = Boolean(projectUserInfo?.[slug]?.[project] || projectMeError);
 
   // 与后端 ProjectProductViewSet 同一组 key：list 放行 view / manage 任一，create 只认 manage
   const canView = allowProjectPermissionKeys(
@@ -119,6 +127,11 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     });
   const setLinks = links.filter((link) => link.product_is_set);
   const productLinks = links.filter((link) => !link.product_is_set);
+  // 产品集末尾「添加产品」行依赖 productSets 的 my_permission_keys；首次加载未就绪前先保持骨架屏，避免表格画出后再跳出一行
+  const isTableLoading =
+    !isProjectPermissionsLoaded ||
+    isLoading ||
+    (!error && canManage && setLinks.length > 0 && isProductSetsLoading);
   /**
    * 父子结构：已关联的产品集在上，本项目也关联了的集内产品挂在它下面；
    * 所属产品集没被本项目关联的产品，和不属于产品集的产品一样单独列出
@@ -240,8 +253,8 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
 
   if (!slug || !project) return null;
 
-  // workspaceUserInfo 还没回来时不要抢先渲染 403：权限是异步取的，先渲染会闪一下
-  if (workspaceUserInfo && !canView) {
+  // projectUserInfo 还没回来时不要抢先渲染 403：项目级权限是异步取的，先渲染会闪一下
+  if (isProjectPermissionsLoaded && !canView) {
     return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
   }
 
@@ -253,7 +266,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
         header={
           <Header>
             <Header.LeftItem>
-              {!isLoading && !error && (
+              {!isTableLoading && !error && (
                 <span className="text-13 text-tertiary">
                   {setLinks.length
                     ? t("project_products.sets.result_count", { sets: setLinks.length, products: productLinks.length })
@@ -261,7 +274,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                 </span>
               )}
             </Header.LeftItem>
-            {canManage && (
+            {isProjectPermissionsLoaded && canManage && (
               <Header.RightItem>
                 {/* 关联（产品 / 产品集同一个弹窗）是主操作；只能建产品集，产品来自简道云同步 */}
                 <Button variant="primary" size="lg" onClick={() => setIsModalOpen(true)}>
@@ -279,7 +292,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
       />
       <ContentWrapper>
         <div className="h-full overflow-auto bg-surface-1">
-          {isLoading ? (
+          {isTableLoading ? (
             <div className="p-4">
               <Loader className="space-y-2">
                 {Array.from({ length: 5 }, (_, index) => (
