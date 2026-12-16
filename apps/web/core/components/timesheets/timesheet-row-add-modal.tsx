@@ -167,6 +167,9 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
     if (!project) return null;
     const isActive = selectedProjectId === pid;
     const pickedCount = countBy((row) => row.projectId === pid);
+    const rdProjectNo = project.rd_project_no?.trim();
+    const primaryLabel = rdProjectNo || project.name;
+    const secondaryLabel = rdProjectNo ? project.name : null;
 
     return (
       <button
@@ -192,9 +195,9 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
                 "truncate text-13 font-medium",
                 isActive ? "font-semibold text-accent-primary" : "text-primary"
               )}
-              title={project.name}
+              title={primaryLabel}
             >
-              {project.name}
+              {primaryLabel}
             </span>
             <span className="ml-auto flex shrink-0 items-center">
               {pickedCount > 0 ? (
@@ -204,9 +207,9 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
               )}
             </span>
           </div>
-          {project.rd_project_no && (
-            <div className="truncate text-11 text-tertiary" title={project.rd_project_no}>
-              {project.rd_project_no}
+          {secondaryLabel && (
+            <div className="truncate text-11 text-tertiary" title={secondaryLabel}>
+              {secondaryLabel}
             </div>
           )}
         </div>
