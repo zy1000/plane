@@ -57,8 +57,22 @@ export class TitleSyncExtension implements Extension {
       const currentYjsTitle = document.isEmpty("title")
         ? null
         : extractTextFromHTML(titleFragment.toJSON() as string);
+      const normalizedYjsTitle = currentYjsTitle?.trim() ?? "";
+      const normalizedDbTitle = title.trim();
 
-      if (currentYjsTitle !== title) {
+      // 仅在 Yjs 标题为空时从 DB 补齐；若二者不一致且 Yjs 已有非空标题，则保留 Yjs。
+      // 否则在正文已落库但 title 仍 Debounce 写回 page.name 时，刷新/重连会把 DB 旧标题盖掉协同状态（数据丢失）。
+      // 侧栏/列表改名在文档已打开时走 property_updated 实时同步；关闭后重开时通常 Yjs 仍为空或仍为旧占位。
+      const shouldApplyDbTitle =
+        document.isEmpty("title") ||
+        !normalizedYjsTitle ||
+        normalizedYjsTitle === normalizedDbTitle;
+
+      if (!shouldApplyDbTitle) {
+        return;
+      }
+
+      if (normalizedYjsTitle !== normalizedDbTitle) {
         if (titleFragment.length > 0) {
           document.transact(() => {
             titleFragment.delete(0, titleFragment.length);

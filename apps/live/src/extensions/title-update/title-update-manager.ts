@@ -23,7 +23,7 @@ export class TitleUpdateManager {
   /**
    * Create a new TitleUpdateManager instance
    */
-  constructor(documentName: string, context: HocusPocusServerContext, wait: number = 5000) {
+  constructor(documentName: string, context: HocusPocusServerContext, wait: number = 1000) {
     this.documentName = documentName;
     this.context = context;
 
