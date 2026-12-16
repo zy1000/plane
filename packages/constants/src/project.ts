@@ -77,7 +77,8 @@ export const PROJECT_ORDER_BY_OPTIONS: {
 ];
 
 /**
- * 项目列表表格可开关的列，顺序即表格里的列序（名称列固定最前、操作列固定最后）。
+ * 项目列表表格可开关的列，顺序即「显示属性」面板与表格里的列序
+ * （研发项目编号、项目代号排在固定的项目名称列之前，其余列排在项目名称之后，操作列固定最后）。
  * 排序键为空的列表头不可点击排序。
  */
 export const PROJECT_DISPLAY_PROPERTIES: {
@@ -85,8 +86,8 @@ export const PROJECT_DISPLAY_PROPERTIES: {
   i18n_label: string;
   orderByKey?: Extract<TProjectOrderByOptions, "name" | "created_at" | "start_date" | "end_date" | "members_length">;
 }[] = [
-  { key: "code", i18n_label: "workspace_projects.fields.code" },
   { key: "rd_project_no", i18n_label: "workspace_projects.fields.rd_project_no" },
+  { key: "code", i18n_label: "workspace_projects.fields.code" },
   { key: "project_type", i18n_label: "workspace_projects.fields.project_type" },
   { key: "business_category", i18n_label: "workspace_projects.fields.business_category" },
   { key: "status", i18n_label: "workspace_projects.fields.status_short" },
@@ -103,8 +104,8 @@ export const PROJECT_DISPLAY_PROPERTIES: {
 ];
 
 export const DEFAULT_PROJECT_DISPLAY_PROPERTIES: TProjectDisplayProperties = {
-  code: true,
   rd_project_no: true,
+  code: true,
   project_type: true,
   business_category: false,
   status: true,
