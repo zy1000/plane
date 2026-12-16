@@ -20,6 +20,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProject, TProjectOrderByOptions } from "@plane/types";
 import { ContentWrapper, ERowVariant } from "@plane/ui";
 import { cn, copyUrlToClipboard, renderFormattedPayloadDate } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { ProjectsLoader } from "@/components/ui/loader/projects-loader";
 import { captureClick } from "@/helpers/event-tracker.helper";
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
@@ -39,7 +40,9 @@ import type { TProjectTableContext } from "./table/columns";
 import {
   ACTIONS_COLUMN_WIDTH,
   NAME_COLUMN_MIN_WIDTH,
-  PROJECT_COLUMN_WIDTH,
+  PROJECT_COLUMN_MIN_WIDTH,
+  PROJECT_DEFAULT_WIDTHS,
+  PROJECT_NAME_KEY,
   TABLE_HEADER_CELL_CLASS,
   isProjectClosed,
   renderProjectCell,
@@ -66,8 +69,14 @@ const DEFAULT_SORT_DIRECTION: Record<TSortKey, "asc" | "desc"> = {
 };
 
 const HEADER_CELL_CLASS = TABLE_HEADER_CELL_CLASS;
-/** 桌面宽屏下将研发项目编号、项目代号与项目名称列一并左固定；窄视口下退回整体横滚，避免固定区过宽挤占右侧列 */
-const STICKY_LEFT_CELL_CLASS = "xl:sticky z-[1]";
+/** 列之间的竖线（表头 + 表体，同产品列表），操作列在最右不画 */
+const COL_DIVIDER = "border-r border-subtle";
+/** 左固定列：横向滚动时 border 不跟着 sticky 走，改用内阴影画在单元格自身（窄屏未 sticky 时同样生效） */
+const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
+/** 桌面宽屏下将研发项目编号、项目代号与项目名称列一并左固定；relative 兜底窄屏非 sticky 时的拖宽热区定位 */
+const STICKY_LEFT_CELL_CLASS = "relative xl:sticky z-[1]";
+/** 非固定列的可拖宽表头格 */
+const RESIZABLE_TH_CLASS = `${HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
 
 export const ProjectTableList = observer(function ProjectTableList(props: Props) {
   const { totalProjectIds: totalProjectIdsProps, filteredProjectIds: filteredProjectIdsProps, lookups: lookupsProps } = props;
@@ -127,18 +136,22 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
     () => splitVisibleProjectColumns(currentWorkspaceDisplayProperties),
     [currentWorkspaceDisplayProperties]
   );
+  const { widthOf, setWidth } = useColumnWidths(
+    PROJECT_DEFAULT_WIDTHS,
+    workspaceSlugString ? `projects-column-widths:v1:${workspaceSlugString}` : undefined
+  );
   const { leadingStickyLefts, nameStickyLeft } = useMemo(() => {
     let offset = 0;
     const lefts = leadingColumns.map((column) => {
       const current = offset;
-      offset += PROJECT_COLUMN_WIDTH[column.key];
+      offset += widthOf(column.key);
       return current;
     });
     return { leadingStickyLefts: lefts, nameStickyLeft: offset };
-  }, [leadingColumns]);
+  }, [leadingColumns, widthOf]);
   const tableMinWidth =
-    NAME_COLUMN_MIN_WIDTH +
-    visibleColumns.reduce((sum, column) => sum + PROJECT_COLUMN_WIDTH[column.key], 0) +
+    widthOf(PROJECT_NAME_KEY) +
+    visibleColumns.reduce((sum, column) => sum + widthOf(column.key), 0) +
     ACTIONS_COLUMN_WIDTH;
 
   const cellContext = useMemo<TProjectTableContext>(
@@ -226,16 +239,20 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
 
   const renderSortIcon = useCallback(
     (key: TSortKey) => {
-      if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 text-placeholder" />;
-      if (sortDirection === "asc") return <ArrowUp className="h-3 w-3 text-primary" />;
-      return <ArrowDown className="h-3 w-3 text-primary" />;
+      if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 shrink-0 text-placeholder" />;
+      if (sortDirection === "asc") return <ArrowUp className="h-3 w-3 shrink-0 text-primary" />;
+      return <ArrowDown className="h-3 w-3 shrink-0 text-primary" />;
     },
     [sortDirection, sortKey]
   );
 
   const renderSortableHeader = (label: string, key: TSortKey) => (
-    <button type="button" className="flex items-center gap-1 transition-colors hover:text-primary" onClick={() => handleSort(key)}>
-      {label}
+    <button
+      type="button"
+      className="inline-flex max-w-full items-center gap-1 transition-colors hover:text-primary"
+      onClick={() => handleSort(key)}
+    >
+      <span className="truncate">{label}</span>
       {renderSortIcon(key)}
     </button>
   );
@@ -332,37 +349,60 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
       <ContentWrapper variant={ERowVariant.HUGGING} className="overflow-hidden">
         <div className="m-0 flex h-full w-full flex-col overflow-hidden rounded border border-subtle bg-surface-1">
           <div className="min-h-0 flex-1 overflow-auto vertical-scrollbar horizontal-scrollbar scrollbar-lg">
-            <table className="w-full table-fixed text-sm" style={{ minWidth: tableMinWidth }}>
+            <table className="w-full table-fixed text-13" style={{ minWidth: tableMinWidth }}>
               <colgroup>
                 {leadingColumns.map((column) => (
-                  <col key={column.key} style={{ width: PROJECT_COLUMN_WIDTH[column.key] }} />
+                  <col key={column.key} style={{ width: widthOf(column.key) }} />
                 ))}
-                <col />
+                <col style={{ width: widthOf(PROJECT_NAME_KEY) }} />
                 {trailingColumns.map((column) => (
-                  <col key={column.key} style={{ width: PROJECT_COLUMN_WIDTH[column.key] }} />
+                  <col key={column.key} style={{ width: widthOf(column.key) }} />
                 ))}
-                <col style={{ width: ACTIONS_COLUMN_WIDTH }} />
+                {/* 操作列不定宽：吃掉剩余宽度，拖动左侧任一列边缘才跟手 */}
+                <col />
               </colgroup>
               <thead className="sticky top-0 z-[2] border-b border-subtle bg-layer-1">
                 <tr>
                   {leadingColumns.map((column, index) => (
                     <th
                       key={column.key}
-                      className={cn(HEADER_CELL_CLASS, STICKY_LEFT_CELL_CLASS, "bg-layer-1")}
+                      className={cn(
+                        HEADER_CELL_CLASS,
+                        STICKY_LEFT_CELL_CLASS,
+                        STICKY_COL_DIVIDER,
+                        "group/header truncate bg-layer-1"
+                      )}
                       style={{ left: leadingStickyLefts[index] }}
                     >
                       {column.orderByKey ? renderSortableHeader(t(column.i18n_label), column.orderByKey) : t(column.i18n_label)}
+                      <ColumnResizeHandle
+                        minWidth={PROJECT_COLUMN_MIN_WIDTH}
+                        onResize={(width) => setWidth(column.key, width)}
+                      />
                     </th>
                   ))}
                   <th
-                    className={cn(HEADER_CELL_CLASS, STICKY_LEFT_CELL_CLASS, "bg-layer-1")}
+                    className={cn(
+                      HEADER_CELL_CLASS,
+                      STICKY_LEFT_CELL_CLASS,
+                      STICKY_COL_DIVIDER,
+                      "group/header truncate bg-layer-1"
+                    )}
                     style={{ left: nameStickyLeft }}
                   >
                     {renderSortableHeader(t("workspace_projects.fields.name"), "name")}
+                    <ColumnResizeHandle
+                      minWidth={NAME_COLUMN_MIN_WIDTH}
+                      onResize={(width) => setWidth(PROJECT_NAME_KEY, width)}
+                    />
                   </th>
                   {trailingColumns.map((column) => (
-                    <th key={column.key} className={HEADER_CELL_CLASS}>
+                    <th key={column.key} className={RESIZABLE_TH_CLASS}>
                       {column.orderByKey ? renderSortableHeader(t(column.i18n_label), column.orderByKey) : t(column.i18n_label)}
+                      <ColumnResizeHandle
+                        minWidth={PROJECT_COLUMN_MIN_WIDTH}
+                        onResize={(width) => setWidth(column.key, width)}
+                      />
                     </th>
                   ))}
                   <th className={HEADER_CELL_CLASS}>{t("workspace_projects.fields.actions")}</th>
@@ -409,7 +449,8 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                           key={column.key}
                           className={cn(
                             STICKY_LEFT_CELL_CLASS,
-                            "px-4 py-3 group-hover:bg-layer-1-hover",
+                            STICKY_COL_DIVIDER,
+                            "truncate px-4 py-3 group-hover:bg-layer-1-hover",
                             isArchived ? "bg-layer-1" : "bg-surface-1"
                           )}
                           style={{ left: leadingStickyLefts[index] }}
@@ -420,7 +461,8 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                       <td
                         className={cn(
                           STICKY_LEFT_CELL_CLASS,
-                          "px-4 py-3 group-hover:bg-layer-1-hover",
+                          STICKY_COL_DIVIDER,
+                          "truncate px-4 py-3 group-hover:bg-layer-1-hover",
                           isArchived ? "bg-layer-1" : "bg-surface-1"
                         )}
                         style={{ left: nameStickyLeft }}
@@ -444,14 +486,14 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                                 </div>
                               )}
                               <div className="flex min-w-0 flex-grow items-center gap-2">
-                                <p className="min-w-0 truncate text-sm font-medium text-primary">{project.name}</p>
+                                <p className="min-w-0 truncate text-13 text-primary">{project.name}</p>
                               </div>
                             </div>
                           </Link>
                         </div>
                       </td>
                       {trailingColumns.map((column) => (
-                        <td key={column.key} className="px-4 py-3">
+                        <td key={column.key} className={cn("truncate px-4 py-3", COL_DIVIDER)}>
                           {renderProjectCell(column.key, project, cellContext)}
                         </td>
                       ))}
@@ -479,7 +521,7 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
             </table>
           </div>
           <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-            <div className="flex items-center gap-4 text-sm">
+            <div className="flex items-center gap-4 text-13">
               <span className="text-secondary">{total > 0 ? `第 ${startIndex + 1}-${endIndex} 条，共 ${total} 条` : ""}</span>
             </div>
             <Pagination

@@ -14,8 +14,11 @@ import { resolveProjectStatusColor } from "../status-color";
 
 const I18N = "workspace_projects";
 
-/** 固定列：项目名称吃剩余宽度（下限见 NAME_COLUMN_MIN_WIDTH），操作列定宽 */
-export const NAME_COLUMN_MIN_WIDTH = 280;
+/** 名称列（左固定）与中间各列均可拖宽；操作列在最右吃剩余宽度（ACTIONS_COLUMN_WIDTH 作表格总最小宽度保底） */
+export const PROJECT_NAME_KEY = "name";
+export const NAME_COLUMN_WIDTH = 320;
+export const NAME_COLUMN_MIN_WIDTH = 200;
+export const PROJECT_COLUMN_MIN_WIDTH = 60;
 /** 6 个图标按钮（复制链接 / 收藏 / 发布 / 关闭或重开 / 归档或恢复 / 设置） */
 export const ACTIONS_COLUMN_WIDTH = 180;
 
@@ -26,15 +29,20 @@ export const PROJECT_COLUMN_WIDTH: Record<TProjectDisplayPropertyKey, number> = 
   business_category: 116,
   status: 112,
   business_unit: 112,
-  dev_mode: 112,
+  dev_mode: 124,
   lead: 140,
   product_manager: 140,
-  start_date: 112,
-  end_date: 132,
-  actual_end_date: 112,
-  duration: 80,
-  created_at: 112,
+  start_date: 120,
+  end_date: 136,
+  actual_end_date: 120,
+  duration: 84,
+  created_at: 120,
   members_count: 80,
+};
+
+export const PROJECT_DEFAULT_WIDTHS: Record<string, number> = {
+  [PROJECT_NAME_KEY]: NAME_COLUMN_WIDTH,
+  ...PROJECT_COLUMN_WIDTH,
 };
 
 export type TProjectTableContext = {
@@ -67,14 +75,14 @@ export const TABLE_HEADER_CELL_CLASS = "px-4 py-3 text-left text-xs font-medium 
 /** 名称列左侧固定；横向滚动时底色要自己画，否则后面的列会从它底下透出来 */
 export const TABLE_STICKY_CELL_CLASS = "sticky left-0 z-[1]";
 
-export const EmptyCell = () => <span className="text-placeholder">—</span>;
+export const EmptyCell = () => <span className="text-13 text-placeholder">—</span>;
 
 export const UserCell = ({ user, muted = false }: { user: IUserLite | null | undefined; muted?: boolean }) => {
   if (!user) return <EmptyCell />;
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Avatar name={user.display_name} src={getFileURL(user.avatar_url)} showTooltip={false} />
-      <span className={cn("truncate text-xs", muted ? "text-placeholder" : "text-primary")}>
+      <span className={cn("truncate text-13", muted ? "text-placeholder" : "text-primary")}>
         {user.display_name ?? user.email}
       </span>
     </div>
@@ -97,7 +105,13 @@ const DictionaryCell = ({
     field === "status"
       ? resolveProjectStatusColor(resolved.item, resolved.dictionary)
       : resolveDictionaryItemColor(resolved.item, resolved.dictionary);
-  return <DictionaryValueTag label={resolved.item.label} color={color} className="text-xs" />;
+  return (
+    <DictionaryValueTag
+      label={resolved.item.label}
+      color={color}
+      className={color ? "text-12" : "text-13 text-primary"}
+    />
+  );
 };
 
 const DevModeCell = ({ project }: { project: TProject }) => {
@@ -106,7 +120,7 @@ const DevModeCell = ({ project }: { project: TProject }) => {
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <TypeIcon iconProps={devMode.icon_props?.icon} className="size-5 shrink-0 rounded" iconClassName="size-3" />
-      <span className="truncate text-xs text-secondary">{devMode.name}</span>
+      <span className="truncate text-13 text-primary">{devMode.name}</span>
     </div>
   );
 };
@@ -114,7 +128,7 @@ const DevModeCell = ({ project }: { project: TProject }) => {
 export const DateCell = ({ value }: { value: string | Date | null | undefined }) => {
   const formatted = value ? renderFormattedPayloadDate(value) : undefined;
   if (!formatted) return <EmptyCell />;
-  return <span className="whitespace-nowrap tabular-nums text-xs text-secondary">{formatted}</span>;
+  return <span className="whitespace-nowrap tabular-nums text-13 text-primary">{formatted}</span>;
 };
 
 /** 状态是已完成 / 已取消（按字典值标签判断）→ 已关闭，行操作显示「重新开启」 */
@@ -135,8 +149,8 @@ const EndDateCell = ({ project, ctx }: { project: TProject; ctx: TProjectTableCo
   if (!isProjectOverdue(project, ctx)) return <DateCell value={project.end_date} />;
   return (
     <Tooltip tooltipContent={ctx.t(`${I18N}.filters.overdue_hint`)} position="top">
-      <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-xs font-medium text-danger-primary">
-        <AlertCircle className="size-3 shrink-0" />
+      <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-13 font-medium text-danger-primary">
+        <AlertCircle className="size-3.5 shrink-0" />
         {renderFormattedPayloadDate(project.end_date)}
       </span>
     </Tooltip>
@@ -149,18 +163,18 @@ const DurationCell = ({ project, ctx }: { project: TProject; ctx: TProjectTableC
   if (!start || !end) return <EmptyCell />;
   const days = differenceInCalendarDays(end, start) + 1;
   if (days <= 0) return <EmptyCell />;
-  return <span className="tabular-nums text-xs text-secondary">{ctx.t(`${I18N}.fields.duration_days`, { count: days })}</span>;
+  return <span className="tabular-nums text-13 text-primary">{ctx.t(`${I18N}.fields.duration_days`, { count: days })}</span>;
 };
 
 export const TextCell = ({
   value,
-  tone = "secondary",
+  tone = "primary",
 }: {
   value: string | null | undefined;
   tone?: "primary" | "secondary";
 }) =>
   value ? (
-    <span className={`block truncate text-xs ${tone === "primary" ? "text-primary" : "text-secondary"}`}>{value}</span>
+    <span className={`block truncate text-13 ${tone === "primary" ? "text-primary" : "text-secondary"}`}>{value}</span>
   ) : (
     <EmptyCell />
   );
@@ -179,7 +193,7 @@ export const renderProjectCell = (
             <Logo logo={project.logo_props} size={14} />
           </div>
           {project.rd_project_no ? (
-            <span className="min-w-0 truncate text-xs text-primary">{project.rd_project_no}</span>
+            <span className="min-w-0 truncate text-13 text-primary">{project.rd_project_no}</span>
           ) : (
             <EmptyCell />
           )}
@@ -223,7 +237,7 @@ export const renderProjectCell = (
     case "members_count":
       // 成员名单只有 details 接口才带，lite 先到时显示占位
       return project.members ? (
-        <span className="tabular-nums text-xs text-secondary">{project.members.length}</span>
+        <span className="tabular-nums text-13 text-primary">{project.members.length}</span>
       ) : (
         <EmptyCell />
       );
