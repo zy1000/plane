@@ -33,12 +33,13 @@ type Props = {
 
 const ROW_GRID = "grid grid-cols-[minmax(0,1fr)_96px_48px_150px_60px_28px] items-center gap-3.5";
 
-const ProductRow: FC<{ link: TProductProject; href: string; kind: "set" | "child" | "product"; isLast: boolean }> = ({
-  link,
-  href,
-  kind,
-  isLast,
-}) => {
+const ProductRow: FC<{
+  link: TProductProject;
+  href: string;
+  kind: "set" | "child" | "product";
+  isFirst: boolean;
+  isLast: boolean;
+}> = ({ link, href, kind, isFirst, isLast }) => {
   const { t } = useTranslation();
   const stage = link.product_stage_detail;
   const lead = link.product_project_lead_detail;
@@ -49,8 +50,8 @@ const ProductRow: FC<{ link: TProductProject; href: string; kind: "set" | "child
       className={cn(
         ROW_GRID,
         "group relative border-t py-3",
-        // 集内产品与它的产品集读作一组：组内不画分隔线
-        kind === "child" ? "border-transparent" : "border-subtle"
+        // 首行紧接表头底边线，集内产品与它的产品集读作一组：均不重复画顶边线
+        isFirst || kind === "child" ? "border-transparent" : "border-subtle"
       )}
     >
       {kind === "child" && <ProductSetTreeGuide left={16} isLast={isLast} />}
@@ -196,8 +197,13 @@ export const OverviewProductsCard: FC<Props> = observer(({ workspaceSlug, projec
     }
     return (
       <>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={cn(ROW_GRID, "pb-2 text-11 font-medium text-tertiary")}>
+        <div className="vertical-scrollbar scrollbar-sm -mr-2 max-h-[320px] min-h-0 overflow-y-auto pr-2">
+          <div
+            className={cn(
+              ROW_GRID,
+              "sticky top-0 z-10 border-b border-subtle bg-surface-1 pb-2 text-11 font-medium text-tertiary"
+            )}
+          >
             <span>{t("project_overview.products.columns.product")}</span>
             <span>{t("project_overview.products.columns.stage")}</span>
             <span>{t("project_overview.products.columns.requirements")}</span>
@@ -212,12 +218,13 @@ export const OverviewProductsCard: FC<Props> = observer(({ workspaceSlug, projec
               isSet: (link) => link.product_is_set,
               getSetId: (link) => link.product_set_id,
             })
-          ).map(({ item: link, kind, isLastChild }) => (
+          ).map(({ item: link, kind, isLastChild }, index) => (
             <ProductRow
               key={link.id}
               link={link}
               href={productHref(link.product)}
               kind={kind}
+              isFirst={index === 0}
               isLast={isLastChild}
             />
           ))}
