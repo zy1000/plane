@@ -20,6 +20,7 @@ from plane.db.models import (
     RequirementIssue,
     RequirementItemStatus,
     RequirementLibrary,
+    RequirementModule,
     RequirementPriority,
     RequirementProductScope,
     RequirementProject,
