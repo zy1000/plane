@@ -101,18 +101,63 @@ class RequirementFillError(Exception):
 def list_fill_candidates(user, *, target_product: Product) -> dict:
     """列出当前工作区内用户有「需求 · 查看」权限的其他产品/产品集及各需求类型计数与字段结构。"""
     workspace = target_product.workspace
+
+    # 1) 先按工作区聚合统计真正含有需求的产品及各需求类型条数，避免对工作区内数千个空产品全量实例化与算权限
+    counts_by_product_type: dict[str, dict[str, int]] = {}
+    own_rows = (
+        Requirement.objects.filter(
+            workspace_id=workspace.id,
+            product_id__isnull=False,
+            requirement_type_id__isnull=False,
+        )
+        .exclude(product_id=target_product.id)
+        .order_by()
+        .values("product_id", "requirement_type_id")
+        .annotate(count=Count("id"))
+    )
+    for entry in own_rows:
+        pid = str(entry["product_id"])
+        tid = str(entry["requirement_type_id"])
+        counts_by_product_type.setdefault(pid, {})[tid] = entry["count"]
+
+    ref_rows = (
+        RequirementProductScope.objects.filter(
+            workspace_id=workspace.id,
+            requirement__deleted_at__isnull=True,
+            requirement__requirement_type_id__isnull=False,
+        )
+        .exclude(product_id=target_product.id)
+        .order_by()
+        .values("product_id", "requirement__requirement_type_id")
+        .annotate(count=Count("id"))
+    )
+    for entry in ref_rows:
+        pid = str(entry["product_id"])
+        tid = str(entry["requirement__requirement_type_id"])
+        bucket = counts_by_product_type.setdefault(pid, {})
+        bucket[tid] = bucket.get(tid, 0) + entry["count"]
+
+    if not counts_by_product_type:
+        return {"products": [], "requirement_types": []}
+
+    # 2) 仅针对有需求的候选产品做可见性过滤与权限批量计算
     candidates_qs = (
         filter_visible_products(
-            Product.objects.filter(workspace_id=workspace.id).exclude(id=target_product.id),
+            Product.objects.filter(
+                workspace_id=workspace.id,
+                id__in=list(counts_by_product_type.keys()),
+            ),
             user,
             workspace,
         )
-        .select_related("workspace", "product_set")
         .order_by("is_set", "identifier", "name")
     )
     visible_products = list(candidates_qs)
     if not visible_products:
         return {"products": [], "requirement_types": []}
+
+    for product in visible_products:
+        product.workspace = workspace
 
     keys_by_product = bulk_product_permission_keys(user, visible_products)
     readable_products = [
@@ -123,46 +168,11 @@ def list_fill_candidates(user, *, target_product: Product) -> dict:
     if not readable_products:
         return {"products": [], "requirement_types": []}
 
-    readable_ids = [product.id for product in readable_products]
-
-    # 统计每个产品下各需求类型的行数（自有 + 产品集引用）
-    counts_by_product_type: dict[str, dict[str, int]] = {}
-    own_rows = (
-        Requirement.objects.filter(product_id__in=readable_ids)
-        .order_by()
-        .values("product_id", "requirement_type_id")
-        .annotate(count=Count("id"))
-    )
-    for entry in own_rows:
-        if not entry["requirement_type_id"]:
-            continue
-        pid = str(entry["product_id"])
-        tid = str(entry["requirement_type_id"])
-        counts_by_product_type.setdefault(pid, {})[tid] = entry["count"]
-
-    ref_rows = (
-        RequirementProductScope.objects.filter(
-            product_id__in=readable_ids,
-            requirement__deleted_at__isnull=True,
-        )
-        .order_by()
-        .values("product_id", "requirement__requirement_type_id")
-        .annotate(count=Count("id"))
-    )
-    for entry in ref_rows:
-        raw_tid = entry["requirement__requirement_type_id"]
-        if not raw_tid:
-            continue
-        pid = str(entry["product_id"])
-        tid = str(raw_tid)
-        bucket = counts_by_product_type.setdefault(pid, {})
-        bucket[tid] = bucket.get(tid, 0) + entry["count"]
-
     all_type_ids = sorted(
         {
             tid
-            for type_counts in counts_by_product_type.values()
-            for tid, count in type_counts.items()
+            for product in readable_products
+            for tid, count in counts_by_product_type.get(str(product.id), {}).items()
             if count > 0
         }
     )
@@ -194,6 +204,7 @@ def list_fill_candidates(user, *, target_product: Product) -> dict:
             {
                 "id": pid,
                 "name": product.name,
+                "short_name": product.short_name or "",
                 "identifier": product.identifier,
                 "is_set": bool(product.is_set),
                 "requirement_count": total_count,

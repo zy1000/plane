@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React from "react";
 import { Check, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -18,20 +18,18 @@ type TProps = {
   onClose: () => void;
   workspaceSlug: string;
   productId: string;
-  targetProductLabel: string;
   targetRequirementTypes: TRequirementTypeSchema[];
   defaultTargetTypeId?: string;
   onApplied?: (response: TRequirementFillApplyResponse) => void | Promise<void>;
 };
 
-const STEP_KEYS = ["requirement_fill.step_configure", "requirement_fill.step_preview"] as const;
+const STEP_LABELS = ["选择填充项", "确认预览"] as const;
 
 export function RequirementFillFromProductModal({
   isOpen,
   onClose,
   workspaceSlug,
   productId,
-  targetProductLabel,
   targetRequirementTypes,
   defaultTargetTypeId,
   onApplied,
@@ -49,35 +47,6 @@ export function RequirementFillFromProductModal({
 
   const activeStep = fill.step === "configure" ? 0 : 1;
 
-  const matchPairText = useMemo(() => {
-    const tName =
-      fill.targetMatchKeyOptions.find((item) => item.id === fill.targetMatchKey)?.name ?? fill.targetMatchKey;
-    const sName =
-      fill.sourceMatchKeyOptions.find((item) => item.id === fill.sourceMatchKey)?.name ?? fill.sourceMatchKey;
-    return `${tName} ← ${sName}`;
-  }, [fill.sourceMatchKey, fill.sourceMatchKeyOptions, fill.targetMatchKey, fill.targetMatchKeyOptions]);
-
-  const subformPairText = useMemo(() => {
-    const parts: string[] = [];
-    for (const tf of fill.targetSubforms) {
-      const cfg = fill.subformConfigs[tf.formId];
-      if (!cfg?.sourceFormId) continue;
-      const anyChildSelected = tf.children.some(
-        (c) => c.id !== cfg.targetKeyId && cfg.selectedChildren[c.id] && cfg.childMapping[c.id]
-      );
-      if (!anyChildSelected) continue;
-      const sf = fill.sourceSubforms.find((item) => item.formId === cfg.sourceFormId);
-      const tKeyName = tf.keyCandidates.find((k) => k.id === cfg.targetKeyId)?.name ?? "—";
-      const sKeyName = sf?.keyCandidates.find((k) => k.id === cfg.sourceKeyId)?.name ?? "—";
-      parts.push(`${tKeyName} ← ${sKeyName}`);
-    }
-    return parts.length ? parts.join("；") : null;
-  }, [fill.sourceSubforms, fill.subformConfigs, fill.targetSubforms]);
-
-  const sourceProductText = fill.selectedSourceProduct
-    ? `${fill.selectedSourceProduct.identifier} ${fill.selectedSourceProduct.name}`
-    : "—";
-
   const handleConfirm = async () => {
     const res = await fill.confirmApply();
     if (!res) return;
@@ -94,33 +63,33 @@ export function RequirementFillFromProductModal({
       isOpen={isOpen}
       position={EModalPosition.CENTER}
       width={EModalWidth.XXXXL}
-      className={fill.step === "configure" ? "sm:max-w-[900px]" : "sm:max-w-[1060px]"}
+      className={fill.step === "configure" ? "sm:max-w-[640px]" : "sm:max-w-[760px]"}
     >
       <div className="flex max-h-[90vh] flex-col">
         {/* 头部：标题 + 两步指示条 + 关闭图标（无副标题） */}
-        <div className="flex shrink-0 items-center gap-3 border-b border-subtle px-6 py-4">
+        <div className="flex shrink-0 items-center gap-3 border-b border-subtle px-5.5 py-3.5">
           <h2 className="shrink-0 text-16 font-semibold text-primary">{t("requirement_fill.modal_title")}</h2>
-          <ol className="ml-8 flex w-[260px] min-w-0 items-center">
-            {STEP_KEYS.map((key, index) => {
+          <ol className="ml-6 flex items-center gap-2.5">
+            {STEP_LABELS.map((label, index) => {
               const isActive = index === activeStep;
               const isDone = index < activeStep;
               return (
-                <React.Fragment key={key}>
-                  {index > 0 && <li aria-hidden className="mx-3 h-px min-w-4 flex-1 bg-layer-3" />}
+                <React.Fragment key={label}>
+                  {index > 0 && <li aria-hidden className="h-px w-7 bg-layer-3" />}
                   <li
                     onClick={() => isDone && !fill.isApplying && fill.setStep("configure")}
-                    className={`flex shrink-0 items-center gap-2 whitespace-nowrap text-13 ${
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap text-13 ${
                       isActive
                         ? "font-semibold text-primary"
                         : isDone
-                          ? "cursor-pointer text-secondary"
+                          ? "cursor-pointer text-secondary hover:text-primary"
                           : "text-tertiary"
                     }`}
                     aria-current={isActive ? "step" : undefined}
                   >
                     <span
                       className={cn(
-                        "grid size-[22px] place-items-center rounded-full text-12 font-semibold",
+                        "grid size-[21px] place-items-center rounded-full text-12 font-semibold",
                         isActive
                           ? "bg-accent-primary text-on-color"
                           : isDone
@@ -130,7 +99,7 @@ export function RequirementFillFromProductModal({
                     >
                       {isDone ? <Check className="size-3" strokeWidth={3} /> : index + 1}
                     </span>
-                    {t(key)}
+                    {label}
                   </li>
                 </React.Fragment>
               );
@@ -138,7 +107,7 @@ export function RequirementFillFromProductModal({
           </ol>
           <button
             type="button"
-            className="ml-auto grid size-8 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
+            className="ml-auto grid size-7.5 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
             onClick={onClose}
             aria-label={t("close")}
           >
@@ -147,76 +116,57 @@ export function RequirementFillFromProductModal({
         </div>
 
         {/* 主体 */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5.5 py-4.5">
           {fill.step === "configure" ? (
             <RequirementFillStepConfigure
               isLoadingCandidates={fill.isLoadingCandidates}
+              hasAnyCandidateProducts={fill.hasAnyCandidateProducts}
               error={fill.error}
-              targetProductLabel={targetProductLabel}
               targetRequirementTypes={targetRequirementTypes}
-              candidateProducts={fill.candidateProducts}
+              availableProducts={fill.availableProducts}
               selectedSourceProduct={fill.selectedSourceProduct}
               sourceProductId={fill.sourceProductId}
               targetTypeId={fill.targetTypeId}
-              sourceTypeId={fill.sourceTypeId}
-              targetMatchKey={fill.targetMatchKey}
-              sourceMatchKey={fill.sourceMatchKey}
+              matchKey={fill.matchKey}
               overwriteMode={fill.overwriteMode}
-              extraSubformRows={fill.extraSubformRows}
-              targetMatchKeyOptions={fill.targetMatchKeyOptions}
-              sourceMatchKeyOptions={fill.sourceMatchKeyOptions}
+              matchKeyOptions={fill.matchKeyOptions}
               targetRootRows={fill.targetRootRows}
-              sourceRootRows={fill.sourceRootRows}
               targetSubforms={fill.targetSubforms}
-              sourceSubforms={fill.sourceSubforms}
               selectedRoots={fill.selectedRoots}
               rootMapping={fill.rootMapping}
               subformConfigs={fill.subformConfigs}
               attrSelectionCounts={fill.attrSelectionCounts}
               onSourceProductChange={fill.handleSourceProductChange}
               onTargetTypeChange={fill.handleTargetTypeChange}
-              onSourceTypeChange={fill.handleSourceTypeChange}
-              onTargetMatchKeyChange={fill.setTargetMatchKey}
-              onSourceMatchKeyChange={fill.setSourceMatchKey}
+              onMatchKeyChange={fill.setMatchKey}
               onOverwriteModeChange={fill.setOverwriteMode}
-              onExtraSubformRowsChange={fill.setExtraSubformRows}
               onToggleRootAttr={fill.toggleRootAttr}
-              onChangeRootMapping={fill.changeRootMapping}
-              onUpdateSubformSourceForm={fill.updateSubformSourceForm}
-              onUpdateSubformTargetKey={fill.updateSubformTargetKey}
-              onUpdateSubformSourceKey={fill.updateSubformSourceKey}
+              onToggleAllRoots={fill.toggleAllRoots}
+              onUpdateSubformKey={fill.updateSubformKey}
               onToggleSubformChild={fill.toggleSubformChild}
               onToggleSubformAllChildren={fill.toggleSubformAllChildren}
-              onChangeSubformChildMapping={fill.changeSubformChildMapping}
-              onApplyAttrPreset={fill.applyAttrPreset}
+              onSetAllFields={fill.setAllFields}
             />
           ) : (
             <RequirementFillStepPreview
               error={fill.error}
-              sourceProductText={sourceProductText}
-              matchPairText={matchPairText}
-              subformPairText={subformPairText}
-              selectedAttrCount={fill.attrSelectionCounts.selected}
-              overwriteMode={fill.overwriteMode}
-              previewData={fill.previewData}
+              previewCounts={fill.previewCounts}
               previewTab={fill.previewTab}
               previewSearch={fill.previewSearch}
               filteredRows={fill.filteredPreviewRows}
               selectedRequirementIds={fill.selectedRequirementIds}
               expandedRequirementIds={fill.expandedRequirementIds}
-              showUnmatchedSourceDetail={fill.showUnmatchedSourceDetail}
               onPreviewTabChange={fill.setPreviewTab}
               onPreviewSearchChange={fill.setPreviewSearch}
               onToggleSelectRequirement={fill.toggleSelectRequirement}
               onToggleSelectAllVisible={fill.toggleSelectAllVisible}
               onToggleExpandRequirement={fill.toggleExpandRequirement}
-              onToggleUnmatchedSourceDetail={() => fill.setShowUnmatchedSourceDetail((prev) => !prev)}
             />
           )}
         </div>
 
         {/* 页脚（纯文字按钮，无图标） */}
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-subtle px-6 py-3.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-subtle px-5.5 py-3.5">
           {fill.step === "preview" && (
             <Button
               variant="secondary"
@@ -229,11 +179,8 @@ export function RequirementFillFromProductModal({
             </Button>
           )}
           {fill.step === "preview" && (
-            <span className="mr-1.5 text-13 text-secondary">
-              已选 <strong className="font-semibold text-primary tabular-nums">{fill.selectedRequirementIds.length}</strong>{" "}
-              条需求 · 填充{" "}
-              <strong className="font-semibold text-primary tabular-nums">{fill.attrSelectionCounts.selected}</strong>{" "}
-              项属性
+            <span className="mr-1.5 text-13 text-secondary tabular-nums">
+              已选 <strong className="font-semibold text-primary">{fill.selectedRequirementIds.length}</strong> 条需求
             </span>
           )}
           <Button variant="secondary" size="xl" onClick={onClose} disabled={fill.isApplying}>
@@ -247,7 +194,7 @@ export function RequirementFillFromProductModal({
               loading={fill.isPreviewing}
               onClick={() => void fill.requestPreview()}
             >
-              {t("requirement_fill.next_preview")}
+              下一步
             </Button>
           ) : (
             <Button

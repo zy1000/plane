@@ -1,17 +1,27 @@
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button, getButtonStyling } from "@plane/propel/button";
 import { CustomMenu } from "@plane/ui";
-import type { TRequirementExcelImportResponse, TRequirementFilter } from "@plane/types";
+import type { TRequirementExcelImportResponse, TRequirementFilter, TRequirementTypeSchema } from "@plane/types";
 import { cn } from "@plane/utils";
 import { RequirementExcelImportModal, useRequirementExcelActions } from "@/components/requirements/excel";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
+import { prefetchRequirementFillCandidates } from "@/hooks/store/use-requirement-fill";
+import type { TRequirementFillApplyResponse } from "@/services/requirement-fill.service";
+import { RequirementFillFromProductModal } from "./fill-from-product";
 
 type TRequirementCreateActionsProps = {
   onManualEntry: () => void;
   onImport: () => void;
-  /** 从其他产品填充需求值（需要编辑需求权限且当前产品已有需求） */
-  onFillFromProduct?: () => void;
+  /** 从其他产品填充需求值（在内部管理弹窗开关，避免点开时整页需求网格重渲染） */
+  fill?: {
+    workspaceSlug: string;
+    productId: string;
+    targetRequirementTypes: TRequirementTypeSchema[];
+    defaultTargetTypeId?: string;
+    onApplied?: (response: TRequirementFillApplyResponse) => void | Promise<void>;
+  };
   /** 是否允许新建（导入与新建需求均走 create 权限） */
   canCreate?: boolean;
   /** 是否允许导出 Excel（独立于新建权限） */
@@ -38,7 +48,7 @@ type TRequirementCreateActionsProps = {
 export function RequirementCreateActions({
   onManualEntry,
   onImport,
-  onFillFromProduct,
+  fill,
   canCreate = true,
   canExport = true,
   canImportFromLibrary = true,
@@ -46,6 +56,8 @@ export function RequirementCreateActions({
   excel,
 }: TRequirementCreateActionsProps) {
   const { t } = useTranslation();
+  const [isFillOpen, setIsFillOpen] = useState(false);
+
   const excelActions = useRequirementExcelActions({
     workspaceSlug: excel?.workspaceSlug ?? "",
     scope: "product",
@@ -56,15 +68,22 @@ export function RequirementCreateActions({
     onImported: excel?.onImported,
   });
 
+  const handlePrefetch = () => {
+    onImportPrefetch?.();
+    if (fill) {
+      prefetchRequirementFillCandidates(fill.workspaceSlug, fill.productId);
+    }
+  };
+
   const showLibraryImport = canCreate && canImportFromLibrary;
   const showExcelImport = canCreate && Boolean(excel);
-  const showFillFromProduct = Boolean(onFillFromProduct);
+  const showFillFromProduct = Boolean(fill);
   const importEntryCount = Number(showLibraryImport) + Number(showExcelImport) + Number(showFillFromProduct);
 
   if (!canCreate && !showFillFromProduct && !(canExport && excel)) return null;
 
   return (
-    <div className="flex items-center gap-2" onMouseEnter={onImportPrefetch} onFocus={onImportPrefetch}>
+    <div className="flex items-center gap-2" onMouseEnter={handlePrefetch} onFocus={handlePrefetch}>
       {importEntryCount > 1 ? (
         <CustomMenu
           placement="bottom-end"
@@ -93,7 +112,7 @@ export function RequirementCreateActions({
             <div className="my-1 border-t border-subtle" />
           )}
           {showFillFromProduct && (
-            <CustomMenu.MenuItem onClick={onFillFromProduct}>
+            <CustomMenu.MenuItem onClick={() => setIsFillOpen(true)}>
               {t("requirement_fill.menu_item")}
             </CustomMenu.MenuItem>
           )}
@@ -107,7 +126,7 @@ export function RequirementCreateActions({
           variant="secondary"
           size="xl"
           className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
-          onClick={onFillFromProduct}
+          onClick={() => setIsFillOpen(true)}
         >
           {t("requirement_fill.menu_item")}
         </Button>
@@ -132,6 +151,17 @@ export function RequirementCreateActions({
           entityId={excel.productId}
           requirementTypeIds={excel.requirementTypeIds}
           onImported={excel.onImported}
+        />
+      )}
+      {fill && (
+        <RequirementFillFromProductModal
+          isOpen={isFillOpen}
+          onClose={() => setIsFillOpen(false)}
+          workspaceSlug={fill.workspaceSlug}
+          productId={fill.productId}
+          targetRequirementTypes={fill.targetRequirementTypes}
+          defaultTargetTypeId={fill.defaultTargetTypeId}
+          onApplied={fill.onApplied}
         />
       )}
       {canCreate && (

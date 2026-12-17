@@ -2249,9 +2249,9 @@ export default {
   requirement_fill: {
     menu_item: "从其他产品填充",
     modal_title: "从其他产品填充",
-    step_configure: "填充配置",
-    step_preview: "匹配预览",
-    next_preview: "下一步：匹配预览",
+    step_configure: "选择填充项",
+    step_preview: "确认预览",
+    next_preview: "下一步",
     back: "上一步",
     confirm_with_count: "确认填充 ({count})",
     toast_applied: "已成功填充 {count} 条需求",

@@ -2051,9 +2051,9 @@ export default {
   requirement_fill: {
     menu_item: "Fill from another product",
     modal_title: "Fill from another product",
-    step_configure: "Configure",
-    step_preview: "Preview matches",
-    next_preview: "Next: preview matches",
+    step_configure: "Select fields",
+    step_preview: "Preview",
+    next_preview: "Next",
     back: "Back",
     confirm_with_count: "Confirm fill ({count})",
     toast_applied: "Filled {count} requirements",

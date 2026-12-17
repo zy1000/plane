@@ -14,6 +14,7 @@ export type TFillCandidateProductType = {
 export type TFillCandidateProduct = {
   id: string;
   name: string;
+  short_name?: string | null;
   identifier: string;
   is_set: boolean;
   requirement_count: number;

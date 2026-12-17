@@ -3,10 +3,9 @@ import type { TRequirementBuiltinFieldConfig, TRequirementField, TRequirementTyp
 import {
   RequirementFillService,
   type TFillCandidateProduct,
+  type TFillCandidatesResponse,
   type TFillPreviewRow,
-  type TFillPreviewRowCategory,
   type TRequirementFillApplyResponse,
-  type TRequirementFillExtraSubformMode,
   type TRequirementFillOverwriteMode,
   type TRequirementFillPreviewPayload,
   type TRequirementFillPreviewResponse,
@@ -14,16 +13,69 @@ import {
 
 const fillService = new RequirementFillService();
 
+const CANDIDATES_CACHE_TTL_MS = 60_000;
+
+type TCandidatesCacheEntry = {
+  data?: TFillCandidatesResponse;
+  fetchedAt?: number;
+  promise?: Promise<TFillCandidatesResponse>;
+};
+
+const candidatesCache = new Map<string, TCandidatesCacheEntry>();
+
+function getCandidatesCacheKey(workspaceSlug: string, productId: string): string {
+  return `${workspaceSlug}:${productId}`;
+}
+
+function peekFillCandidatesCache(workspaceSlug: string, productId: string): TFillCandidatesResponse | null {
+  const entry = candidatesCache.get(getCandidatesCacheKey(workspaceSlug, productId));
+  if (entry?.data && entry.fetchedAt && Date.now() - entry.fetchedAt < CANDIDATES_CACHE_TTL_MS) {
+    return entry.data;
+  }
+  return null;
+}
+
+function fetchFillCandidatesCached(workspaceSlug: string, productId: string): Promise<TFillCandidatesResponse> {
+  const cached = peekFillCandidatesCache(workspaceSlug, productId);
+  if (cached) return Promise.resolve(cached);
+
+  const key = getCandidatesCacheKey(workspaceSlug, productId);
+  const existing = candidatesCache.get(key);
+  if (existing?.promise) return existing.promise;
+
+  const reqPromise = fillService
+    .getCandidates(workspaceSlug, productId)
+    .then((res) => {
+      candidatesCache.set(key, { data: res, fetchedAt: Date.now() });
+      return res;
+    })
+    .catch((err) => {
+      const current = candidatesCache.get(key);
+      if (current?.promise === reqPromise) {
+        candidatesCache.delete(key);
+      }
+      throw err;
+    });
+
+  candidatesCache.set(key, { ...existing, promise: reqPromise });
+  return reqPromise;
+}
+
+/** 鼠标移入「导入」按钮时静默预热候选产品列表，点击打开弹窗即零等待直出表单 */
+export function prefetchRequirementFillCandidates(workspaceSlug: string, productId: string): void {
+  if (!workspaceSlug || !productId) return;
+  void fetchFillCandidatesCached(workspaceSlug, productId).catch(() => undefined);
+}
+
 export type TFillMatchKeyOption = {
   id: string;
+  sourceId: string;
   name: string;
 };
 
 export type TFillRootAttrRow = {
   key: string;
   name: string;
-  typeLabel: string;
-  fieldType: string;
   showInLibrary: boolean;
   isBuiltin: boolean;
 };
@@ -31,8 +83,6 @@ export type TFillRootAttrRow = {
 export type TFillSubformChildRow = {
   id: string;
   name: string;
-  typeLabel: string;
-  fieldType: string;
   showInLibrary: boolean;
 };
 
@@ -53,7 +103,12 @@ export type TSubformConfigState = {
   childMapping: Record<string, string>;
 };
 
-export type TFillPreviewFilterTab = "all" | TFillPreviewRowCategory;
+export type TFillAvailableProduct = TFillCandidateProduct & {
+  matchedSourceTypeId: string;
+  matchedTypeCount: number;
+};
+
+export type TFillPreviewFilterTab = "updatable" | "skipped";
 
 const BUILTIN_DEFAULT_IN_LIBRARY: Record<string, boolean> = {
   title: true,
@@ -64,40 +119,25 @@ const BUILTIN_DEFAULT_IN_LIBRARY: Record<string, boolean> = {
   target_date: false,
 };
 
-const FILLABLE_BUILTINS: { key: string; name: string; typeLabel: string; fieldType: string }[] = [
-  { key: "title", name: "标题", typeLabel: "文本", fieldType: "text" },
-  { key: "description_html", name: "描述", typeLabel: "富文本", fieldType: "rich_text" },
-  { key: "priority", name: "优先级", typeLabel: "单选", fieldType: "select" },
-  { key: "assignee_id", name: "负责人", typeLabel: "成员", fieldType: "member" },
-  { key: "start_date", name: "开始日期", typeLabel: "日期", fieldType: "date" },
-  { key: "target_date", name: "截止日期", typeLabel: "日期", fieldType: "date" },
+const FILLABLE_BUILTINS: { key: string; name: string }[] = [
+  { key: "title", name: "标题" },
+  { key: "description_html", name: "描述" },
+  { key: "priority", name: "优先级" },
+  { key: "assignee_id", name: "负责人" },
+  { key: "start_date", name: "开始日期" },
+  { key: "target_date", name: "截止日期" },
 ];
 
-function getFieldTypeLabel(field: TRequirementField): string {
-  switch (field.field_type) {
-    case "text":
-      return "文本";
-    case "rich_text":
-      return "富文本";
-    case "select":
-      return field.config?.selection_mode === "multiple" ? "多选" : "单选";
-    case "boolean":
-      return "布尔";
-    case "member":
-      return "成员";
-    case "attachment":
-      return "附件";
-    case "image":
-      return "图片";
-    case "rule":
-      return "取值规则";
-    case "rule_value":
-      return "动态取值";
-    case "form":
-      return "表单";
-    default:
-      return field.field_type;
-  }
+function findStrictCounterpart(
+  target: { id: string; name: string },
+  candidates: { id: string; name: string }[]
+): string {
+  if (!candidates.length) return "";
+  const sameId = candidates.find((c) => c.id === target.id);
+  if (sameId) return sameId.id;
+  const norm = target.name.trim().toLowerCase();
+  const sameName = candidates.find((c) => c.name.trim().toLowerCase() === norm);
+  return sameName?.id ?? "";
 }
 
 function isMatchKeyEligibleField(field: TRequirementField): boolean {
@@ -109,19 +149,31 @@ function isMatchKeyEligibleField(field: TRequirementField): boolean {
   );
 }
 
-function buildMatchKeyOptions(schema: TRequirementTypeSchema | undefined): TFillMatchKeyOption[] {
-  const base: TFillMatchKeyOption[] = [
-    { id: "source_display_id", name: "标准库编号" },
-    { id: "title", name: "标题" },
-    { id: "display_id", name: "需求编号" },
+function buildPairedMatchKeyOptions(
+  targetSchema: TRequirementTypeSchema | undefined,
+  sourceSchema: TRequirementTypeSchema | undefined
+): TFillMatchKeyOption[] {
+  const options: TFillMatchKeyOption[] = [
+    { id: "source_display_id", sourceId: "source_display_id", name: "标准库编号" },
+    { id: "title", sourceId: "title", name: "标题" },
+    { id: "display_id", sourceId: "display_id", name: "需求编号" },
   ];
-  if (!schema) return base;
-  for (const field of schema.fields) {
-    if (isMatchKeyEligibleField(field)) {
-      base.push({ id: field.id, name: field.name });
+  if (!targetSchema) return options;
+
+  const sourceEligible = (sourceSchema?.fields ?? [])
+    .filter(isMatchKeyEligibleField)
+    .map((f) => ({ id: f.id, name: f.name }));
+
+  for (const field of targetSchema.fields) {
+    if (!isMatchKeyEligibleField(field)) continue;
+    const sourceFieldId = sourceSchema
+      ? findStrictCounterpart({ id: field.id, name: field.name }, sourceEligible)
+      : field.id;
+    if (sourceFieldId) {
+      options.push({ id: field.id, sourceId: sourceFieldId, name: field.name });
     }
   }
-  return base;
+  return options;
 }
 
 function buildBuiltinInLibraryMap(layout?: TRequirementBuiltinFieldConfig[]): Record<string, boolean> {
@@ -141,8 +193,6 @@ function buildRootAttrRows(schema: TRequirementTypeSchema | undefined): TFillRoo
   const rows: TFillRootAttrRow[] = FILLABLE_BUILTINS.map((b) => ({
     key: b.key,
     name: b.name,
-    typeLabel: b.typeLabel,
-    fieldType: b.fieldType,
     showInLibrary: builtinInLib[b.key] ?? true,
     isBuiltin: true,
   }));
@@ -152,8 +202,6 @@ function buildRootAttrRows(schema: TRequirementTypeSchema | undefined): TFillRoo
     rows.push({
       key: field.id,
       name: field.name,
-      typeLabel: getFieldTypeLabel(field),
-      fieldType: field.field_type,
       showInLibrary: Boolean(field.show_in_library),
       isBuiltin: false,
     });
@@ -161,65 +209,60 @@ function buildRootAttrRows(schema: TRequirementTypeSchema | undefined): TFillRoo
   return rows;
 }
 
-function buildSubformGroups(schema: TRequirementTypeSchema | undefined): TFillSubformGroup[] {
+function buildRawSubforms(schema: TRequirementTypeSchema | undefined) {
   if (!schema) return [];
-  const groups: TFillSubformGroup[] = [];
+  const list: {
+    formId: string;
+    formName: string;
+    rawKeyCandidates: { id: string; name: string }[];
+    children: TFillSubformChildRow[];
+  }[] = [];
+
   for (const field of schema.fields) {
     if (!field.is_active || field.field_type !== "form") continue;
     const activeChildren = (field.children ?? []).filter((c) => c.is_active);
-    const keyCandidates = activeChildren
+    const rawKeyCandidates = activeChildren
       .filter((c) => c.field_type !== "attachment" && c.field_type !== "image")
       .map((c) => ({ id: c.id, name: c.name }));
-    groups.push({
+    list.push({
       formId: field.id,
       formName: field.name,
-      keyCandidates,
+      rawKeyCandidates,
       children: activeChildren.map((c) => ({
         id: c.id,
         name: c.name,
-        typeLabel: getFieldTypeLabel(c),
-        fieldType: c.field_type,
         showInLibrary: Boolean(c.show_in_library),
       })),
     });
   }
-  return groups;
+  return list;
 }
 
-function pickDefaultSubformKey(candidates: TFillMatchKeyOption[], preferred?: { id: string; name: string }): string {
-  if (!candidates.length) return "";
-  if (preferred) {
-    const sameId = candidates.find((c) => c.id === preferred.id);
-    if (sameId) return sameId.id;
-    const sameName = candidates.find((c) => c.name.trim().toLowerCase() === preferred.name.trim().toLowerCase());
-    if (sameName) return sameName.id;
-  }
+function pickDefaultSubformKeyOption(candidates: TFillMatchKeyOption[]): TFillMatchKeyOption | undefined {
+  if (!candidates.length) return undefined;
   const exactParamCode = candidates.find((c) => c.name.trim() === "参数编号" || c.name.trim() === "编号");
-  if (exactParamCode) return exactParamCode.id;
+  if (exactParamCode) return exactParamCode;
   const containsCode = candidates.find(
     (c) => c.name.includes("参数编号") || c.name.includes("编号") || c.name.includes("编码")
   );
-  if (containsCode) return containsCode.id;
-  return candidates[0].id;
+  if (containsCode) return containsCode;
+  return candidates[0];
 }
 
-function matchBestSourceField(
-  target: { key: string; name: string; fieldType: string },
-  sourceCandidates: { key: string; name: string; fieldType: string }[]
-): string {
-  if (!sourceCandidates.length) return "";
-  const sameId = sourceCandidates.find((s) => s.key === target.key);
-  if (sameId) return sameId.key;
-  const norm = target.name.trim().toLowerCase();
-  const sameName = sourceCandidates.find((s) => s.name.trim().toLowerCase() === norm);
-  if (sameName) return sameName.key;
-  const fuzzyName = sourceCandidates.find((s) => {
-    const sn = s.name.trim().toLowerCase();
-    return (sn.includes(norm) || norm.includes(sn)) && (s.fieldType === target.fieldType || target.fieldType === "text");
-  });
-  if (fuzzyName) return fuzzyName.key;
-  const sameType = sourceCandidates.find((s) => s.fieldType === target.fieldType);
-  return sameType?.key ?? sourceCandidates[0].key;
+function findMatchingSourceTypeEntry(
+  product: TFillCandidateProduct,
+  targetTypeId: string,
+  targetTypes: TRequirementTypeSchema[]
+): { id: string; count: number } | null {
+  if (!targetTypeId || !product.requirement_types.length) return null;
+  const exact = product.requirement_types.find((rt) => rt.id === targetTypeId);
+  if (exact && exact.count > 0) return { id: exact.id, count: exact.count };
+  const targetName = targetTypes.find((t) => t.id === targetTypeId)?.name?.trim().toLowerCase();
+  if (targetName) {
+    const byName = product.requirement_types.find((rt) => rt.name.trim().toLowerCase() === targetName && rt.count > 0);
+    if (byName) return { id: byName.id, count: byName.count };
+  }
+  return null;
 }
 
 type TUseRequirementFillParams = {
@@ -248,10 +291,8 @@ export function useRequirementFill({
   const [sourceProductId, setSourceProductId] = useState<string>("");
   const [targetTypeId, setTargetTypeId] = useState<string>("");
   const [sourceTypeId, setSourceTypeId] = useState<string>("");
-  const [targetMatchKey, setTargetMatchKey] = useState<string>("source_display_id");
-  const [sourceMatchKey, setSourceMatchKey] = useState<string>("source_display_id");
-  const [overwriteMode, setOverwriteMode] = useState<TRequirementFillOverwriteMode>("non_empty");
-  const [extraSubformRows, setExtraSubformRows] = useState<TRequirementFillExtraSubformMode>("ignore");
+  const [matchKey, setMatchKeyState] = useState<string>("source_display_id");
+  const [overwriteMode, setOverwriteMode] = useState<TRequirementFillOverwriteMode>("only_empty");
 
   /** rootTargetKey -> boolean */
   const [selectedRoots, setSelectedRoots] = useState<Record<string, boolean>>({});
@@ -264,20 +305,14 @@ export function useRequirementFill({
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
   const [previewData, setPreviewData] = useState<TRequirementFillPreviewResponse | null>(null);
-  const [previewTab, setPreviewTab] = useState<TFillPreviewFilterTab>("all");
+  const [previewTab, setPreviewTab] = useState<TFillPreviewFilterTab>("updatable");
   const [previewSearch, setPreviewSearch] = useState("");
   const [selectedRequirementIds, setSelectedRequirementIds] = useState<string[]>([]);
   const [expandedRequirementIds, setExpandedRequirementIds] = useState<string[]>([]);
-  const [showUnmatchedSourceDetail, setShowUnmatchedSourceDetail] = useState(false);
 
   const targetSchema = useMemo(
     () => targetRequirementTypes.find((t) => t.id === targetTypeId),
     [targetRequirementTypes, targetTypeId]
-  );
-
-  const selectedSourceProduct = useMemo(
-    () => candidateProducts.find((p) => p.id === sourceProductId),
-    [candidateProducts, sourceProductId]
   );
 
   const sourceSchema = useMemo(() => {
@@ -285,62 +320,106 @@ export function useRequirementFill({
     return sourceTypeSchemasById[sourceTypeId] ?? targetRequirementTypes.find((t) => t.id === sourceTypeId);
   }, [sourceTypeId, sourceTypeSchemasById, targetRequirementTypes]);
 
-  const targetMatchKeyOptions = useMemo(() => buildMatchKeyOptions(targetSchema), [targetSchema]);
-  const sourceMatchKeyOptions = useMemo(() => buildMatchKeyOptions(sourceSchema), [sourceSchema]);
+  /** 当前选定需求类型下包含同类型数据的候选来源产品 */
+  const availableProducts = useMemo<TFillAvailableProduct[]>(() => {
+    const result: TFillAvailableProduct[] = [];
+    for (const prod of candidateProducts) {
+      const matched = findMatchingSourceTypeEntry(prod, targetTypeId, targetRequirementTypes);
+      if (matched) {
+        result.push({
+          ...prod,
+          matchedSourceTypeId: matched.id,
+          matchedTypeCount: matched.count,
+        });
+      }
+    }
+    return result;
+  }, [candidateProducts, targetRequirementTypes, targetTypeId]);
+
+  const selectedSourceProduct = useMemo(
+    () => availableProducts.find((p) => p.id === sourceProductId),
+    [availableProducts, sourceProductId]
+  );
+
+  const matchKeyOptions = useMemo(
+    () => buildPairedMatchKeyOptions(targetSchema, sourceSchema),
+    [sourceSchema, targetSchema]
+  );
 
   const targetRootRows = useMemo(() => buildRootAttrRows(targetSchema), [targetSchema]);
-  const sourceRootRows = useMemo(() => buildRootAttrRows(sourceSchema), [sourceSchema]);
 
-  const targetSubforms = useMemo(() => buildSubformGroups(targetSchema), [targetSchema]);
-  const sourceSubforms = useMemo(() => buildSubformGroups(sourceSchema), [sourceSchema]);
+  const targetSubforms = useMemo<TFillSubformGroup[]>(() => {
+    const tRaw = buildRawSubforms(targetSchema);
+    const sRaw = buildRawSubforms(sourceSchema);
+    const sFormEntries = sRaw.map((sf) => ({ id: sf.formId, name: sf.formName }));
 
-  // 根据当前 targetSchema & sourceSchema 初始化默认属性配对与勾选
+    return tRaw.map((tf) => {
+      const matchedSourceFormId = findStrictCounterpart({ id: tf.formId, name: tf.formName }, sFormEntries);
+      const matchedSf = sRaw.find((sf) => sf.formId === matchedSourceFormId);
+      const pairedKeys: TFillMatchKeyOption[] = [];
+      for (const tk of tf.rawKeyCandidates) {
+        const skId = matchedSf ? findStrictCounterpart(tk, matchedSf.rawKeyCandidates) : "";
+        if (skId) {
+          pairedKeys.push({ id: tk.id, sourceId: skId, name: tk.name });
+        }
+      }
+      return {
+        formId: tf.formId,
+        formName: tf.formName,
+        keyCandidates: pairedKeys,
+        children: tf.children,
+      };
+    });
+  }, [sourceSchema, targetSchema]);
+
+  // 自动配对同名/同 ID 字段并初始化默认勾选
   const initializeMappings = useCallback(
     (nextTargetSchema: TRequirementTypeSchema | undefined, nextSourceSchema: TRequirementTypeSchema | undefined) => {
       const tRoots = buildRootAttrRows(nextTargetSchema);
       const sRoots = buildRootAttrRows(nextSourceSchema);
-      const tForms = buildSubformGroups(nextTargetSchema);
-      const sForms = buildSubformGroups(nextSourceSchema);
+      const sRootCandidates = sRoots.map((r) => ({ id: r.key, name: r.name }));
 
-      const sRootCandidates = sRoots.map((r) => ({ key: r.key, name: r.name, fieldType: r.fieldType }));
       const nextRootMap: Record<string, string> = {};
       for (const tr of tRoots) {
-        nextRootMap[tr.key] = matchBestSourceField(
-          { key: tr.key, name: tr.name, fieldType: tr.fieldType },
-          sRootCandidates
-        );
+        nextRootMap[tr.key] = nextSourceSchema
+          ? findStrictCounterpart({ id: tr.key, name: tr.name }, sRootCandidates)
+          : "";
       }
+
+      const tRawForms = buildRawSubforms(nextTargetSchema);
+      const sRawForms = buildRawSubforms(nextSourceSchema);
+      const sFormCandidates = sRawForms.map((sf) => ({ id: sf.formId, name: sf.formName }));
 
       const nextSubConfigs: Record<string, TSubformConfigState> = {};
       let nonLibraryCustomCount = tRoots.filter((r) => !r.isBuiltin && !r.showInLibrary && nextRootMap[r.key]).length;
 
-      for (const tf of tForms) {
-        const matchedSourceForm =
-          sForms.find((sf) => sf.formId === tf.formId) ??
-          sForms.find((sf) => sf.formName.trim().toLowerCase() === tf.formName.trim().toLowerCase()) ??
-          sForms[0];
+      for (const tf of tRawForms) {
+        const matchedSourceFormId = nextSourceSchema
+          ? findStrictCounterpart({ id: tf.formId, name: tf.formName }, sFormCandidates)
+          : "";
+        const matchedSf = sRawForms.find((sf) => sf.formId === matchedSourceFormId);
 
-        const tKeyId = pickDefaultSubformKey(tf.keyCandidates);
-        const tKeyMeta = tf.keyCandidates.find((k) => k.id === tKeyId);
-        const sKeyId = matchedSourceForm ? pickDefaultSubformKey(matchedSourceForm.keyCandidates, tKeyMeta) : "";
+        const pairedKeys: TFillMatchKeyOption[] = [];
+        for (const tk of tf.rawKeyCandidates) {
+          const skId = matchedSf ? findStrictCounterpart(tk, matchedSf.rawKeyCandidates) : "";
+          if (skId) pairedKeys.push({ id: tk.id, sourceId: skId, name: tk.name });
+        }
 
-        const sChildCandidates = (matchedSourceForm?.children ?? []).map((c) => ({
-          key: c.id,
-          name: c.name,
-          fieldType: c.fieldType,
-        }));
+        const pickedKey = pickDefaultSubformKeyOption(pairedKeys);
+        const tKeyId = pickedKey?.id ?? "";
+        const sKeyId = pickedKey?.sourceId ?? "";
+
+        const sChildCandidates = (matchedSf?.children ?? []).map((c) => ({ id: c.id, name: c.name }));
         const childMap: Record<string, string> = {};
         for (const tc of tf.children) {
-          childMap[tc.id] = matchedSourceForm
-            ? matchBestSourceField({ key: tc.id, name: tc.name, fieldType: tc.fieldType }, sChildCandidates)
-            : "";
+          childMap[tc.id] = matchedSf ? findStrictCounterpart({ id: tc.id, name: tc.name }, sChildCandidates) : "";
           if (tc.id !== tKeyId && !tc.showInLibrary && childMap[tc.id]) {
             nonLibraryCustomCount += 1;
           }
         }
 
         nextSubConfigs[tf.formId] = {
-          sourceFormId: matchedSourceForm?.formId ?? "",
+          sourceFormId: matchedSourceFormId,
           targetKeyId: tKeyId,
           sourceKeyId: sKeyId,
           selectedChildren: {},
@@ -348,7 +427,6 @@ export function useRequirementFill({
         };
       }
 
-      // 若存在未纳入标准库的自定义属性，默认勾选它们；否则勾选全部已匹配来源的自定义属性
       const preferNonLibraryOnly = nonLibraryCustomCount > 0;
       const nextSelectedRoots: Record<string, boolean> = {};
       for (const tr of tRoots) {
@@ -361,7 +439,7 @@ export function useRequirementFill({
         }
       }
 
-      for (const tf of tForms) {
+      for (const tf of tRawForms) {
         const cfg = nextSubConfigs[tf.formId];
         if (!cfg) continue;
         const sel: Record<string, boolean> = {};
@@ -384,22 +462,50 @@ export function useRequirementFill({
     []
   );
 
-  const pickBestSourceType = useCallback(
-    (prod: TFillCandidateProduct | undefined, currentTargetTypeId: string, tTypes: TRequirementTypeSchema[]) => {
-      if (!prod || !prod.requirement_types.length) return "";
-      const exact = prod.requirement_types.find((rt) => rt.id === currentTargetTypeId);
-      if (exact) return exact.id;
-      const targetName = tTypes.find((t) => t.id === currentTargetTypeId)?.name?.trim().toLowerCase();
-      if (targetName) {
-        const byName = prod.requirement_types.find((rt) => rt.name.trim().toLowerCase() === targetName);
-        if (byName) return byName.id;
+  const applyCandidatesPayload = useCallback(
+    (res: TFillCandidatesResponse, fallbackTypeId: string) => {
+      const schemasMap: Record<string, TRequirementTypeSchema> = {};
+      for (const item of res.requirement_types ?? []) {
+        schemasMap[item.id] = item;
       }
-      return prod.requirement_types[0].id;
+      const products = res.products ?? [];
+      setSourceTypeSchemasById(schemasMap);
+      setCandidateProducts(products);
+
+      // 若未指定固定类型，优先选一个在其他产品中已有数据的需求类型
+      let resolvedTargetTypeId = fallbackTypeId;
+      if (!defaultTargetTypeId || !targetRequirementTypes.some((t) => t.id === defaultTargetTypeId)) {
+        const typeWithData = targetRequirementTypes.find((rt) =>
+          products.some((p) => findMatchingSourceTypeEntry(p, rt.id, targetRequirementTypes) !== null)
+        );
+        if (typeWithData) resolvedTargetTypeId = typeWithData.id;
+      }
+      setTargetTypeId(resolvedTargetTypeId);
+
+      let pickedProdId = "";
+      let pickedSrcTypeId = "";
+      for (const p of products) {
+        const matched = findMatchingSourceTypeEntry(p, resolvedTargetTypeId, targetRequirementTypes);
+        if (matched) {
+          pickedProdId = p.id;
+          pickedSrcTypeId = matched.id;
+          break;
+        }
+      }
+
+      setSourceProductId(pickedProdId);
+      setSourceTypeId(pickedSrcTypeId);
+
+      const tSchema = targetRequirementTypes.find((t) => t.id === resolvedTargetTypeId);
+      const sSchema = pickedSrcTypeId
+        ? (schemasMap[pickedSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === pickedSrcTypeId))
+        : undefined;
+      initializeMappings(tSchema, sSchema);
     },
-    []
+    [defaultTargetTypeId, initializeMappings, targetRequirementTypes]
   );
 
-  // 打开弹窗时拉取候选产品并初始化默认状态
+  // 打开弹窗时优先同步读取预热缓存，零骨架屏直出；未命中时复用去重请求拉取
   useEffect(() => {
     if (!isOpen || !workspaceSlug || !productId) return;
     let cancelled = false;
@@ -407,46 +513,31 @@ export function useRequirementFill({
     setStep("configure");
     setError(null);
     setPreviewData(null);
-    setPreviewTab("all");
+    setPreviewTab("updatable");
     setPreviewSearch("");
     setSelectedRequirementIds([]);
     setExpandedRequirementIds([]);
-    setShowUnmatchedSourceDetail(false);
-    setTargetMatchKey("source_display_id");
-    setSourceMatchKey("source_display_id");
-    setOverwriteMode("non_empty");
-    setExtraSubformRows("ignore");
+    setMatchKeyState("source_display_id");
+    setOverwriteMode("only_empty");
 
-    const initTargetTypeId =
+    const fallbackTypeId =
       defaultTargetTypeId && targetRequirementTypes.some((t) => t.id === defaultTargetTypeId)
         ? defaultTargetTypeId
         : (targetRequirementTypes[0]?.id ?? "");
-    setTargetTypeId(initTargetTypeId);
 
+    const cached = peekFillCandidatesCache(workspaceSlug, productId);
+    if (cached) {
+      setIsLoadingCandidates(false);
+      applyCandidatesPayload(cached, fallbackTypeId);
+      return;
+    }
+
+    setTargetTypeId(fallbackTypeId);
     setIsLoadingCandidates(true);
-    fillService
-      .getCandidates(workspaceSlug, productId)
+    fetchFillCandidatesCached(workspaceSlug, productId)
       .then((res) => {
         if (cancelled) return;
-        const schemasMap: Record<string, TRequirementTypeSchema> = {};
-        for (const item of res.requirement_types ?? []) {
-          schemasMap[item.id] = item;
-        }
-        setSourceTypeSchemasById(schemasMap);
-        setCandidateProducts(res.products ?? []);
-
-        const bestProduct =
-          res.products.find((p) => p.requirement_types.some((rt) => rt.id === initTargetTypeId)) ??
-          res.products[0];
-        const nextSrcProdId = bestProduct?.id ?? "";
-        const nextSrcTypeId = pickBestSourceType(bestProduct, initTargetTypeId, targetRequirementTypes);
-
-        setSourceProductId(nextSrcProdId);
-        setSourceTypeId(nextSrcTypeId);
-
-        const tSchema = targetRequirementTypes.find((t) => t.id === initTargetTypeId);
-        const sSchema = schemasMap[nextSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSrcTypeId);
-        initializeMappings(tSchema, sSchema);
+        applyCandidatesPayload(res, fallbackTypeId);
       })
       .catch((err: any) => {
         if (!cancelled) {
@@ -460,7 +551,7 @@ export function useRequirementFill({
     return () => {
       cancelled = true;
     };
-    // 仅在弹窗打开瞬间初始化一次，避免父组件重绘重置用户正在编辑的表单
+    // 仅在弹窗打开瞬间初始化一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, workspaceSlug, productId]);
 
@@ -468,120 +559,101 @@ export function useRequirementFill({
     (nextProdId: string) => {
       setSourceProductId(nextProdId);
       const prod = candidateProducts.find((p) => p.id === nextProdId);
-      const nextSrcTypeId = pickBestSourceType(prod, targetTypeId, targetRequirementTypes);
+      const matched = prod ? findMatchingSourceTypeEntry(prod, targetTypeId, targetRequirementTypes) : null;
+      const nextSrcTypeId = matched?.id ?? "";
       setSourceTypeId(nextSrcTypeId);
+
       const tSchema = targetRequirementTypes.find((t) => t.id === targetTypeId);
-      const sSchema = sourceTypeSchemasById[nextSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSrcTypeId);
-      setSourceMatchKey("source_display_id");
+      const sSchema = nextSrcTypeId
+        ? (sourceTypeSchemasById[nextSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSrcTypeId))
+        : undefined;
+
+      const nextKeys = buildPairedMatchKeyOptions(tSchema, sSchema);
+      setMatchKeyState((prev) => (nextKeys.some((k) => k.id === prev) ? prev : "source_display_id"));
       initializeMappings(tSchema, sSchema);
     },
-    [candidateProducts, initializeMappings, pickBestSourceType, sourceTypeSchemasById, targetRequirementTypes, targetTypeId]
+    [candidateProducts, initializeMappings, sourceTypeSchemasById, targetRequirementTypes, targetTypeId]
   );
 
   const handleTargetTypeChange = useCallback(
     (nextTargetTypeId: string) => {
       setTargetTypeId(nextTargetTypeId);
-      const nextSrcTypeId = pickBestSourceType(selectedSourceProduct, nextTargetTypeId, targetRequirementTypes);
-      setSourceTypeId(nextSrcTypeId);
-      setTargetMatchKey("source_display_id");
-      setSourceMatchKey("source_display_id");
-      const tSchema = targetRequirementTypes.find((t) => t.id === nextTargetTypeId);
-      const sSchema = sourceTypeSchemasById[nextSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSrcTypeId);
-      initializeMappings(tSchema, sSchema);
-    },
-    [initializeMappings, pickBestSourceType, selectedSourceProduct, sourceTypeSchemasById, targetRequirementTypes]
-  );
 
-  const handleSourceTypeChange = useCallback(
-    (nextSourceTypeId: string) => {
-      setSourceTypeId(nextSourceTypeId);
-      setSourceMatchKey("source_display_id");
-      const tSchema = targetRequirementTypes.find((t) => t.id === targetTypeId);
-      const sSchema =
-        sourceTypeSchemasById[nextSourceTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSourceTypeId);
+      // 若当前选中的来源产品也包含新类型的需求，保持该产品；否则切到第一个包含新类型的产品
+      let nextProdId = "";
+      let nextSrcTypeId = "";
+      const currentProd = candidateProducts.find((p) => p.id === sourceProductId);
+      const currentMatched = currentProd
+        ? findMatchingSourceTypeEntry(currentProd, nextTargetTypeId, targetRequirementTypes)
+        : null;
+
+      if (currentProd && currentMatched) {
+        nextProdId = currentProd.id;
+        nextSrcTypeId = currentMatched.id;
+      } else {
+        for (const p of candidateProducts) {
+          const matched = findMatchingSourceTypeEntry(p, nextTargetTypeId, targetRequirementTypes);
+          if (matched) {
+            nextProdId = p.id;
+            nextSrcTypeId = matched.id;
+            break;
+          }
+        }
+      }
+
+      setSourceProductId(nextProdId);
+      setSourceTypeId(nextSrcTypeId);
+      setMatchKeyState("source_display_id");
+
+      const tSchema = targetRequirementTypes.find((t) => t.id === nextTargetTypeId);
+      const sSchema = nextSrcTypeId
+        ? (sourceTypeSchemasById[nextSrcTypeId] ?? targetRequirementTypes.find((t) => t.id === nextSrcTypeId))
+        : undefined;
       initializeMappings(tSchema, sSchema);
     },
-    [initializeMappings, sourceTypeSchemasById, targetRequirementTypes, targetTypeId]
+    [candidateProducts, initializeMappings, sourceProductId, sourceTypeSchemasById, targetRequirementTypes]
   );
 
   const toggleRootAttr = useCallback((key: string, checked: boolean) => {
     setSelectedRoots((prev) => ({ ...prev, [key]: checked }));
   }, []);
 
-  const changeRootMapping = useCallback((targetKey: string, sourceKey: string) => {
-    setRootMapping((prev) => ({ ...prev, [targetKey]: sourceKey }));
-  }, []);
+  const toggleAllRoots = useCallback(
+    (checked: boolean) => {
+      const next: Record<string, boolean> = {};
+      for (const tr of targetRootRows) {
+        next[tr.key] = Boolean(rootMapping[tr.key]) && checked;
+      }
+      setSelectedRoots(next);
+    },
+    [rootMapping, targetRootRows]
+  );
 
-  const updateSubformSourceForm = useCallback(
-    (targetFormId: string, nextSourceFormId: string) => {
+  const updateSubformKey = useCallback(
+    (targetFormId: string, nextTargetKeyId: string) => {
       const tf = targetSubforms.find((f) => f.formId === targetFormId);
-      const sf = sourceSubforms.find((f) => f.formId === nextSourceFormId);
-      if (!tf) return;
+      const keyOpt = tf?.keyCandidates.find((k) => k.id === nextTargetKeyId);
+      if (!keyOpt) return;
 
       setSubformConfigs((prev) => {
         const current = prev[targetFormId];
-        const tKeyId = current?.targetKeyId || pickDefaultSubformKey(tf.keyCandidates);
-        const tKeyMeta = tf.keyCandidates.find((k) => k.id === tKeyId);
-        const sKeyId = sf ? pickDefaultSubformKey(sf.keyCandidates, tKeyMeta) : "";
-        const sChildCandidates = (sf?.children ?? []).map((c) => ({
-          key: c.id,
-          name: c.name,
-          fieldType: c.fieldType,
-        }));
-        const childMap: Record<string, string> = {};
-        const sel: Record<string, boolean> = {};
-        for (const tc of tf.children) {
-          childMap[tc.id] = sf
-            ? matchBestSourceField({ key: tc.id, name: tc.name, fieldType: tc.fieldType }, sChildCandidates)
-            : "";
-          sel[tc.id] = Boolean(sf && tc.id !== tKeyId && childMap[tc.id] && !tc.showInLibrary);
-        }
+        if (!current) return prev;
         return {
           ...prev,
           [targetFormId]: {
-            sourceFormId: nextSourceFormId,
-            targetKeyId: tKeyId,
-            sourceKeyId: sKeyId,
-            selectedChildren: sel,
-            childMapping: childMap,
+            ...current,
+            targetKeyId: keyOpt.id,
+            sourceKeyId: keyOpt.sourceId,
+            selectedChildren: {
+              ...current.selectedChildren,
+              [keyOpt.id]: false,
+            },
           },
         };
       });
     },
-    [sourceSubforms, targetSubforms]
+    [targetSubforms]
   );
-
-  const updateSubformTargetKey = useCallback((targetFormId: string, nextTargetKeyId: string) => {
-    setSubformConfigs((prev) => {
-      const current = prev[targetFormId];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [targetFormId]: {
-          ...current,
-          targetKeyId: nextTargetKeyId,
-          selectedChildren: {
-            ...current.selectedChildren,
-            [nextTargetKeyId]: false,
-          },
-        },
-      };
-    });
-  }, []);
-
-  const updateSubformSourceKey = useCallback((targetFormId: string, nextSourceKeyId: string) => {
-    setSubformConfigs((prev) => {
-      const current = prev[targetFormId];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [targetFormId]: {
-          ...current,
-          sourceKeyId: nextSourceKeyId,
-        },
-      };
-    });
-  }, []);
 
   const toggleSubformChild = useCallback((targetFormId: string, childId: string, checked: boolean) => {
     setSubformConfigs((prev) => {
@@ -627,36 +699,11 @@ export function useRequirementFill({
     [targetSubforms]
   );
 
-  const changeSubformChildMapping = useCallback((targetFormId: string, targetChildId: string, sourceChildId: string) => {
-    setSubformConfigs((prev) => {
-      const current = prev[targetFormId];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [targetFormId]: {
-          ...current,
-          childMapping: {
-            ...current.childMapping,
-            [targetChildId]: sourceChildId,
-          },
-        },
-      };
-    });
-  }, []);
-
-  const applyAttrPreset = useCallback(
-    (preset: "non_library" | "all" | "none") => {
+  const setAllFields = useCallback(
+    (checked: boolean) => {
       const nextRoots: Record<string, boolean> = {};
       for (const tr of targetRootRows) {
-        if (!rootMapping[tr.key]) {
-          nextRoots[tr.key] = false;
-        } else if (preset === "all") {
-          nextRoots[tr.key] = true;
-        } else if (preset === "none") {
-          nextRoots[tr.key] = false;
-        } else {
-          nextRoots[tr.key] = !tr.showInLibrary;
-        }
+        nextRoots[tr.key] = Boolean(rootMapping[tr.key]) && checked;
       }
       setSelectedRoots(nextRoots);
 
@@ -669,12 +716,8 @@ export function useRequirementFill({
           for (const tc of tf.children) {
             if (tc.id === current.targetKeyId || !current.sourceFormId || !current.childMapping[tc.id]) {
               nextSel[tc.id] = false;
-            } else if (preset === "all") {
-              nextSel[tc.id] = true;
-            } else if (preset === "none") {
-              nextSel[tc.id] = false;
             } else {
-              nextSel[tc.id] = !tc.showInLibrary;
+              nextSel[tc.id] = checked;
             }
           }
           next[tf.formId] = { ...current, selectedChildren: nextSel };
@@ -685,7 +728,7 @@ export function useRequirementFill({
     [rootMapping, targetRootRows, targetSubforms]
   );
 
-  // 统计可选属性总数与当前已勾选属性数
+  // 统计可选字段总数与当前已勾选字段数
   const attrSelectionCounts = useMemo(() => {
     let total = 0;
     let selected = 0;
@@ -708,6 +751,10 @@ export function useRequirementFill({
 
   const buildPayload = useCallback((): TRequirementFillPreviewPayload | null => {
     if (!sourceProductId || !targetTypeId || !sourceTypeId) return null;
+
+    const pairedMatch = matchKeyOptions.find((item) => item.id === matchKey);
+    const resolvedTargetMatchKey = pairedMatch?.id ?? "source_display_id";
+    const resolvedSourceMatchKey = pairedMatch?.sourceId ?? "source_display_id";
 
     const fieldMappings = targetRootRows
       .filter((tr) => selectedRoots[tr.key] && rootMapping[tr.key])
@@ -743,23 +790,22 @@ export function useRequirementFill({
       source_product_id: sourceProductId,
       target_requirement_type_id: targetTypeId,
       source_requirement_type_id: sourceTypeId,
-      target_match_key: targetMatchKey,
-      source_match_key: sourceMatchKey,
+      target_match_key: resolvedTargetMatchKey,
+      source_match_key: resolvedSourceMatchKey,
       overwrite_mode: overwriteMode,
-      extra_subform_rows: extraSubformRows,
+      extra_subform_rows: "ignore",
       field_mappings: fieldMappings,
       subform_mappings: subformMappings,
     };
   }, [
-    extraSubformRows,
+    matchKey,
+    matchKeyOptions,
     overwriteMode,
     rootMapping,
     selectedRoots,
-    sourceMatchKey,
     sourceProductId,
     sourceTypeId,
     subformConfigs,
-    targetMatchKey,
     targetRootRows,
     targetSubforms,
     targetTypeId,
@@ -774,19 +820,21 @@ export function useRequirementFill({
     try {
       const res = await fillService.previewFill(workspaceSlug, productId, payload);
       setPreviewData(res);
-      const defaultSelected = res.results.filter((r) => r.selectable).map((r) => r.requirement_id);
-      setSelectedRequirementIds(defaultSelected);
-      // 默认展开第一条有部分子行未匹配或可更新的条目，方便用户直观核对新旧值
-      const firstInteresting =
-        res.results.find((r) => r.category === "partial" && (r.root_diffs.length || r.subform_diffs.length)) ??
-        res.results.find((r) => r.selectable && (r.root_diffs.length || r.subform_diffs.length));
-      setExpandedRequirementIds(firstInteresting ? [firstInteresting.requirement_id] : []);
-      setPreviewTab("all");
+      const updatableRows = res.results.filter((r) => r.selectable);
+      setSelectedRequirementIds(updatableRows.map((r) => r.requirement_id));
+
+      // 默认展开第一条有变更的可填充需求，方便直观核对新旧值
+      const firstExpandable = updatableRows.find(
+        (r) =>
+          r.root_diffs.some((d) => d.changed) ||
+          r.subform_diffs.some((g) => g.rows.some((sr) => sr.row_kind === "updated" || sr.row_kind === "source_append"))
+      );
+      setExpandedRequirementIds(firstExpandable ? [firstExpandable.requirement_id] : []);
+      setPreviewTab(updatableRows.length > 0 ? "updatable" : "skipped");
       setPreviewSearch("");
-      setShowUnmatchedSourceDetail(false);
       setStep("preview");
     } catch (err: any) {
-      setError(err?.error ?? "生成匹配预览失败，请检查字段配置后重试。");
+      setError(err?.error ?? "生成匹配预览失败，请检查字段选择后重试。");
     } finally {
       setIsPreviewing(false);
     }
@@ -813,13 +861,24 @@ export function useRequirementFill({
     }
   }, [buildPayload, onApplied, productId, selectedRequirementIds, workspaceSlug]);
 
+  const previewCounts = useMemo(() => {
+    const rows = previewData?.results ?? [];
+    const updatable = rows.filter((r) => r.selectable).length;
+    return {
+      updatable,
+      skipped: rows.length - updatable,
+    };
+  }, [previewData]);
+
   const filteredPreviewRows = useMemo<TFillPreviewRow[]>(() => {
     const rows = previewData?.results ?? [];
     const q = previewSearch.trim().toLowerCase();
     return rows.filter((row) => {
-      if (previewTab !== "all" && row.category !== previewTab) return false;
+      if (previewTab === "updatable" && !row.selectable) return false;
+      if (previewTab === "skipped" && row.selectable) return false;
       if (q) {
-        const hay = `${row.target_display_id} ${row.target_title} ${row.match_value} ${row.source_display_id ?? ""}`.toLowerCase();
+        const hay =
+          `${row.target_display_id} ${row.target_title} ${row.match_value} ${row.source_display_id ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -859,26 +918,20 @@ export function useRequirementFill({
     step,
     setStep,
     isLoadingCandidates,
-    candidateProducts,
+    hasAnyCandidateProducts: candidateProducts.length > 0,
+    availableProducts,
     selectedSourceProduct,
-    sourceTypeSchemasById,
     error,
     setError,
 
     sourceProductId,
     targetTypeId,
-    sourceTypeId,
-    targetMatchKey,
-    sourceMatchKey,
+    matchKey,
     overwriteMode,
-    extraSubformRows,
 
-    targetMatchKeyOptions,
-    sourceMatchKeyOptions,
+    matchKeyOptions,
     targetRootRows,
-    sourceRootRows,
     targetSubforms,
-    sourceSubforms,
 
     selectedRoots,
     rootMapping,
@@ -887,24 +940,18 @@ export function useRequirementFill({
 
     handleSourceProductChange,
     handleTargetTypeChange,
-    handleSourceTypeChange,
-    setTargetMatchKey,
-    setSourceMatchKey,
+    setMatchKey: setMatchKeyState,
     setOverwriteMode,
-    setExtraSubformRows,
     toggleRootAttr,
-    changeRootMapping,
-    updateSubformSourceForm,
-    updateSubformTargetKey,
-    updateSubformSourceKey,
+    toggleAllRoots,
+    updateSubformKey,
     toggleSubformChild,
     toggleSubformAllChildren,
-    changeSubformChildMapping,
-    applyAttrPreset,
+    setAllFields,
 
     isPreviewing,
     isApplying,
-    previewData,
+    previewCounts,
     previewTab,
     setPreviewTab,
     previewSearch,
@@ -912,8 +959,6 @@ export function useRequirementFill({
     filteredPreviewRows,
     selectedRequirementIds,
     expandedRequirementIds,
-    showUnmatchedSourceDetail,
-    setShowUnmatchedSourceDetail,
     toggleSelectRequirement,
     toggleSelectAllVisible,
     toggleExpandRequirement,

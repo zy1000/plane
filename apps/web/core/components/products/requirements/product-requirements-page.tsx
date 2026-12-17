@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Database, History, Layers } from "lucide-react";
@@ -40,7 +40,6 @@ import { ApprovalInboxModal } from "./approval/approval-inbox-modal";
 import { SubmitReviewModal } from "./approval/submit-review-modal";
 import { useRequirementApprovalActions } from "./approval/use-requirement-approval-actions";
 import { RequirementImportFromLibraryModal } from "./import-from-library-modal";
-import { RequirementFillFromProductModal } from "./fill-from-product";
 import { findModuleNamePath } from "./import-library-tree";
 import { RequirementCreateActions } from "./requirement-create-actions";
 import {
@@ -80,7 +79,6 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
   const { members: memberOptions } = useProductMemberCandidates(workspaceSlug, productId ? { id: productId } : null);
   const [dataToolbarHost, setDataToolbarHost] = useState<HTMLDivElement | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [isFillOpen, setIsFillOpen] = useState(false);
   /** 鼠标移到「导入」上就开始预热条目，点开时基本无等待 */
   const [shouldPrefetchImport, setShouldPrefetchImport] = useState(false);
   /** 总览视图的建行弹窗。类型在弹窗里选，不再有「先选类型」那一步；类型视图不走这条路 */
@@ -506,9 +504,26 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   canCreate={canCreate}
                   canExport={canExport}
                   canImportFromLibrary={canCreate}
-                  onImportPrefetch={() => setShouldPrefetchImport(true)}
+                  onImportPrefetch={() => {
+                    if (!shouldPrefetchImport) {
+                      startTransition(() => setShouldPrefetchImport(true));
+                    }
+                  }}
                   onImport={() => setIsImportOpen(true)}
-                  onFillFromProduct={canEdit ? () => setIsFillOpen(true) : undefined}
+                  fill={
+                    canEdit
+                      ? {
+                          workspaceSlug: workspaceSlug ?? "",
+                          productId: productId ?? "",
+                          targetRequirementTypes: requirementTypes,
+                          defaultTargetTypeId: activeType?.id,
+                          onApplied: () => {
+                            void store.fetchRequirements().catch(() => undefined);
+                            setPeekRefreshToken((token) => token + 1);
+                          },
+                        }
+                      : undefined
+                  }
                   onManualEntry={() =>
                     activeView.kind === "requirementType" ? gridRef.current?.addRow() : setIsCreateOpen(true)
                   }
@@ -798,21 +813,6 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
           return responses;
         }}
       />
-      {isFillOpen && (
-        <RequirementFillFromProductModal
-          isOpen
-          onClose={() => setIsFillOpen(false)}
-          workspaceSlug={workspaceSlug ?? ""}
-          productId={productId ?? ""}
-          targetProductLabel={product ? `${product.identifier} ${product.name}` : "当前产品"}
-          targetRequirementTypes={requirementTypes}
-          defaultTargetTypeId={activeType?.id}
-          onApplied={() => {
-            void store.fetchRequirements().catch(() => undefined);
-            setPeekRefreshToken((token) => token + 1);
-          }}
-        />
-      )}
       {/* 总览视图专用：类型在弹窗里选，字段跟着切，一次落库，人不用离开总览 */}
       {isCreateOpen && (
         <RequirementCreateModal
