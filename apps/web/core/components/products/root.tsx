@@ -83,16 +83,19 @@ export const ProductsRoot = observer(function ProductsRoot() {
   const canDeleteProduct = (product: TProduct) => hasProductPermission(product, PRODUCT_SETTINGS_DELETE_PERMISSION_KEY);
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
   const filteredProducts = useMemo(() => {
+    if (!normalizedSearch && !hasConditions) {
+      return orderProducts(products, productOrderBy);
+    }
     const matched = products.filter(
       (product) =>
         (!normalizedSearch ||
           [product.name, product.short_name, product.code, product.identifier].some((text) =>
             (text ?? "").toLocaleLowerCase().includes(normalizedSearch)
           )) &&
-        productMatchesConditions(product, conditions, currentUserId)
+        (!hasConditions || productMatchesConditions(product, conditions, currentUserId))
     );
     return orderProducts(matched, productOrderBy);
-  }, [normalizedSearch, products, conditions, currentUserId, productOrderBy]);
+  }, [normalizedSearch, hasConditions, products, conditions, currentUserId, productOrderBy]);
   const { key: sortKey, direction: sortDirection } = parseProductOrderBy(productOrderBy);
   const handleSortClick = useCallback(
     (key: TProductOrderByKey) => {
@@ -113,7 +116,10 @@ export const ProductsRoot = observer(function ProductsRoot() {
   const hasActiveQuery = Boolean(normalizedSearch) || hasConditions;
 
   // 名称、操作两列常驻，中间的列按「显示属性」开关；拖过的列宽按工作区记在本地
-  const visibleColumns = PRODUCT_COLUMNS.filter((column) => productDisplay.displayProperties[column.key]);
+  const visibleColumns = useMemo(
+    () => PRODUCT_COLUMNS.filter((column) => productDisplay.displayProperties[column.key]),
+    [productDisplay.displayProperties]
+  );
   const { widthOf, setWidth } = useColumnWidths(PRODUCT_DEFAULT_WIDTHS, `products-column-widths:v1:${slug}`);
   const tableMinWidth =
     widthOf(PRODUCT_NAME_KEY) +

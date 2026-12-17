@@ -512,10 +512,18 @@ export const ProductModalCore = observer(function ProductModalCore(props: TProdu
   );
 });
 
-/** 产品列表页 / 设置页用的弹窗：状态与增改都来自 ProductsProvider */
+/** 产品列表页 / 设置页用的弹窗：状态与增改都来自 ProductsProvider（首次打开前懒挂载，打开后保留关闭退场过渡） */
 export const ProductModal = observer(function ProductModal() {
   const { workspaceSlug, modal, isDetailLoading, createProduct, updateProduct, closeProductModal, openProductModal } =
     useProductsContext();
+  const [hasOpened, setHasOpened] = useState(modal.isOpen);
+
+  useEffect(() => {
+    if (modal.isOpen) setHasOpened(true);
+  }, [modal.isOpen]);
+
+  if (!modal.isOpen && !hasOpened) return null;
+
   return (
     <ProductModalCore
       workspaceSlug={workspaceSlug}

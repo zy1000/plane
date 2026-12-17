@@ -55,6 +55,8 @@ export const isValidProductOrderBy = (value: unknown): value is TProductOrderByO
   return VALID_KEYS.has(value.startsWith("-") ? value.slice(1) : value);
 };
 
+const ZH_COLLATOR = new Intl.Collator("zh-CN");
+
 /** 客户端按选定字段排序；日期缺失项统一排在末尾 */
 export const orderProducts = (
   products: TProduct[],
@@ -64,15 +66,16 @@ export const orderProducts = (
   const { key, direction } = parseProductOrderBy(orderBy);
   const factor = direction === "desc" ? -1 : 1;
 
+  if (key === "name") {
+    return [...products].sort((a, b) => ZH_COLLATOR.compare(a.name, b.name) * factor);
+  }
+
   return [...products].sort((a, b) => {
-    if (key === "name") {
-      return a.name.localeCompare(b.name, "zh-CN") * factor;
-    }
     const rawA = a[key] ?? "";
     const rawB = b[key] ?? "";
     if (!rawA && !rawB) return 0;
     if (!rawA) return 1;
     if (!rawB) return -1;
-    return rawA.localeCompare(rawB) * factor;
+    return (rawA < rawB ? -1 : rawA > rawB ? 1 : 0) * factor;
   });
 };

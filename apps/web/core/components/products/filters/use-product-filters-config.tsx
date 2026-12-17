@@ -26,6 +26,7 @@ import type {
   TDataDictionaryItemLite,
   TFilterConfig,
   TProduct,
+  TSupportedFilterFieldConfigs,
   TSupportedOperators,
 } from "@plane/types";
 import {
@@ -34,6 +35,7 @@ import {
   EProductDictionaryKey,
   EQUALITY_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  FILTER_FIELD_TYPE,
 } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import {
@@ -42,7 +44,6 @@ import {
   getDatePickerConfig,
   getDateRangePickerConfig,
   getFileURL,
-  getMultiSelectConfig,
 } from "@plane/utils";
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { useDataDictionaries } from "@/hooks/store/use-data-dictionaries";
@@ -51,6 +52,7 @@ import type { TProductFilterProperty } from "./types";
 import { PRODUCT_FILTER_ME, PRODUCT_FILTER_NONE } from "./types";
 
 const I18N = "workspace_products";
+const ZH_COLLATOR = new Intl.Collator("zh-CN");
 
 type TOption = { id: string; label: string; value: string; icon?: ReactNode };
 
@@ -84,23 +86,29 @@ const DATE_OPERATORS = new Set<TSupportedOperators>([
   EXTENDED_COMPARISON_OPERATOR.GT,
 ]);
 
-const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
-  new Map([
-    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
-      getMultiSelectConfig<TOption, string, TOption>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option,
-        },
+/**
+ * 惰性多选配置：仅当用户实际展开/渲染该筛选字段（调用 getOptions）时才遍历产品集合并创建选项与图标元素，
+ * 避免进入「全部产品」页签首帧同步遍历数千产品及创建上千个 React 头像元素。
+ */
+const lazyMultiSelect = (buildOptions: () => TOption[], params: TOperatorParams, operatorLabel: string) => {
+  let cached: TOption[] | null = null;
+  return new Map([
+    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) => {
+      const fieldConfig: TSupportedFilterFieldConfigs<string> = {
+        type: FILTER_FIELD_TYPE.MULTI_SELECT,
         // 只选一个值时也按 IN 显示，否则会落到 map 里没有的 EXACT、标签变成英文 "is"
-        { singleValueOperator: COLLECTION_OPERATOR.IN, isOperatorEnabled: updated.isOperatorEnabled, operatorLabel },
-        { getOptionIcon: (option) => option.icon }
-      )
-    ),
+        singleValueOperator: COLLECTION_OPERATOR.IN,
+        isOperatorEnabled: updated.isOperatorEnabled,
+        operatorLabel,
+        getOptions: () => {
+          if (!cached) cached = buildOptions();
+          return cached;
+        },
+      };
+      return fieldConfig;
+    }),
   ]);
+};
 
 const dateOperators = (
   params: TOperatorParams,
@@ -127,27 +135,29 @@ const avatar = (user: Pick<IUserLite, "display_name" | "avatar_url">) => (
   <Avatar name={user.display_name} src={getFileURL(user.avatar_url ?? "")} showTooltip={false} size="sm" />
 );
 
-const byLabel = (a: TOption, b: TOption) => a.label.localeCompare(b.label);
+const byLabel = (a: TOption, b: TOption) => ZH_COLLATOR.compare(a.label, b.label);
 
 /**
  * 产品列表筛选行可加的属性。
  *
  * - 六个字典字段列全部字典值，字典开了彩色就带色点；字典还没到时退回已加载产品的 `*_detail`；末尾「未设置」给存量空值用
- * - 项目代号 / 型号 / 外部型号从已加载的产品里收集去重
+ * - 项目代号 / 型号 / 外部型号从已加载的产品里按需收集去重
  * - 负责人 / 项目负责人 / 测试负责人 / 评审人只列真的带过产品的人，首项都是「我」
  */
 export const useProductFiltersConfig = ({
   workspaceSlug,
   products,
   currentUser,
+  shouldLoadDictionaries = false,
 }: {
   workspaceSlug: string;
   products: TProduct[];
   currentUser: Pick<IUserLite, "id" | "display_name" | "avatar_url"> | undefined;
+  shouldLoadDictionaries?: boolean;
 }) => {
   const { t } = useTranslation();
   const operatorConfigs = useFiltersOperatorConfigs({ workspaceSlug });
-  const { dictionaries } = useDataDictionaries(workspaceSlug);
+  const { dictionaries } = useDataDictionaries(workspaceSlug, { autoFetch: shouldLoadDictionaries });
 
   const configs = useMemo<TFilterConfig<TProductFilterProperty>[]>(() => {
     const params: TOperatorParams = {
@@ -167,11 +177,13 @@ export const useProductFiltersConfig = ({
       value: PRODUCT_FILTER_NONE,
       label: t(`${I18N}.fields.not_set`),
     };
-    const meOption: TOption[] = currentUser
-      ? [{ id: PRODUCT_FILTER_ME, value: PRODUCT_FILTER_ME, label: t(`${I18N}.filters.me`), icon: avatar(currentUser) }]
-      : [];
 
-    const dictionaryOptions = (field: TProductDictionaryField): TOption[] => {
+    const buildMeOption = (): TOption[] =>
+      currentUser
+        ? [{ id: PRODUCT_FILTER_ME, value: PRODUCT_FILTER_ME, label: t(`${I18N}.filters.me`), icon: avatar(currentUser) }]
+        : [];
+
+    const buildDictionaryOptions = (field: TProductDictionaryField): TOption[] => {
       const dictionary: TDataDictionary | undefined = dictionaries.find(
         (entry) => entry.key === DICTIONARY_KEY_BY_FIELD[field]
       );
@@ -179,13 +191,12 @@ export const useProductFiltersConfig = ({
       if (dictionary) {
         items = dictionary.items.map((item) => ({ ...item, is_colored: dictionary.is_colored }));
       } else {
-        // 字典接口还没回来（或失败）时，用产品自带的 detail 兜底，保证筛选可用
         const seen = new Map<string, TDataDictionaryItemLite>();
         for (const product of products) {
           const detail = product[`${field}_detail`];
           if (detail && !seen.has(detail.id)) seen.set(detail.id, detail);
         }
-        items = [...seen.values()].sort((a, b) => a.label.localeCompare(b.label));
+        items = [...seen.values()].sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
       }
       return [
         ...items.map((item) => {
@@ -201,7 +212,10 @@ export const useProductFiltersConfig = ({
       ];
     };
 
-    const textOptions = (pick: (product: TProduct) => string | null | undefined, withNone: boolean): TOption[] => {
+    const buildTextOptions = (
+      pick: (product: TProduct) => string | null | undefined,
+      withNone: boolean
+    ): TOption[] => {
       const values = new Set<string>();
       for (const product of products) {
         const value = pick(product)?.trim();
@@ -211,7 +225,10 @@ export const useProductFiltersConfig = ({
       return withNone ? [...options, noneOption] : options;
     };
 
-    const peopleOptions = (pick: (product: TProduct) => (IUserLite | null | undefined)[], withNone: boolean) => {
+    const buildPeopleOptions = (
+      pick: (product: TProduct) => (IUserLite | null | undefined)[],
+      withNone: boolean
+    ): TOption[] => {
       const users = new Map<string, IUserLite>();
       for (const product of products) {
         for (const user of pick(product)) {
@@ -221,6 +238,7 @@ export const useProductFiltersConfig = ({
       const options = [...users.values()]
         .map((user) => ({ id: user.id, value: user.id, label: user.display_name, icon: avatar(user) }))
         .sort(byLabel);
+      const meOption = buildMeOption();
       return withNone ? [...meOption, ...options, noneOption] : [...meOption, ...options];
     };
 
@@ -230,7 +248,7 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.${field}`),
         icon,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(dictionaryOptions(field), params, isLabel),
+        supportedOperatorConfigsMap: lazyMultiSelect(() => buildDictionaryOptions(field), params, isLabel),
       });
 
     const dateConfig = (
@@ -254,8 +272,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.code`),
         icon: Tag,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          textOptions((product) => product.code, false),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildTextOptions((product) => product.code, false),
           params,
           isLabel
         ),
@@ -271,8 +289,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.owner`),
         icon: UserCheck,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          peopleOptions((product) => [product.owner_detail], false),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildPeopleOptions((product) => [product.owner_detail], false),
           params,
           isLabel
         ),
@@ -282,8 +300,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.project_lead`),
         icon: UserCog,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          peopleOptions((product) => [product.project_lead_detail], true),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildPeopleOptions((product) => [product.project_lead_detail], true),
           params,
           isLabel
         ),
@@ -293,8 +311,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.test_lead`),
         icon: FlaskConical,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          peopleOptions((product) => [product.test_lead_detail], true),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildPeopleOptions((product) => [product.test_lead_detail], true),
           params,
           isLabel
         ),
@@ -304,8 +322,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.reviewers`),
         icon: Users,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          peopleOptions((product) => product.reviewer_details ?? [], true),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildPeopleOptions((product) => product.reviewer_details ?? [], true),
           params,
           isLabel
         ),
@@ -315,8 +333,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.model_number`),
         icon: Hash,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          textOptions((product) => product.model_number, true),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildTextOptions((product) => product.model_number, true),
           params,
           isLabel
         ),
@@ -326,8 +344,8 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.external_model`),
         icon: Barcode,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(
-          textOptions((product) => product.external_model, true),
+        supportedOperatorConfigsMap: lazyMultiSelect(
+          () => buildTextOptions((product) => product.external_model, true),
           params,
           isLabel
         ),

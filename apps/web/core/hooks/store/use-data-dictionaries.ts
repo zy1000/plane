@@ -15,12 +15,19 @@ import { DataDictionaryService } from "@/services/data-dictionary.service";
 const dataDictionaryService = new DataDictionaryService();
 
 const inFlightBySlug = new Map<string, Promise<TDataDictionary[]>>();
+const cachedDictionariesBySlug = new Map<string, TDataDictionary[]>();
 
 /** 同一工作区的列表请求还没回来时复用它：开发模式下 effect 执行两遍、同一页多处调用都只发一次 */
 const listDictionaries = (workspaceSlug: string) => {
   const pending = inFlightBySlug.get(workspaceSlug);
   if (pending) return pending;
-  const request = dataDictionaryService.list(workspaceSlug).finally(() => inFlightBySlug.delete(workspaceSlug));
+  const request = dataDictionaryService
+    .list(workspaceSlug)
+    .then((res) => {
+      cachedDictionariesBySlug.set(workspaceSlug, res);
+      return res;
+    })
+    .finally(() => inFlightBySlug.delete(workspaceSlug));
   inFlightBySlug.set(workspaceSlug, request);
   return request;
 };
@@ -93,18 +100,33 @@ type TUseDataDictionariesOptions = {
 
 export const useDataDictionaries = (workspaceSlug: string | undefined, options?: TUseDataDictionariesOptions) => {
   const autoFetch = options?.autoFetch ?? true;
-  const [dictionaries, setDictionaries] = useState<TDataDictionary[]>([]);
-  const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && autoFetch));
+  const [dictionaries, setDictionaries] = useState<TDataDictionary[]>(() =>
+    workspaceSlug ? (cachedDictionariesBySlug.get(workspaceSlug) ?? []) : []
+  );
+  const [isLoading, setIsLoading] = useState(
+    Boolean(workspaceSlug && autoFetch && !cachedDictionariesBySlug.has(workspaceSlug))
+  );
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const updateDictionariesState = useCallback(
+    (updater: TDataDictionary[] | ((current: TDataDictionary[]) => TDataDictionary[])) => {
+      setDictionaries((current) => {
+        const next = typeof updater === "function" ? updater(current) : updater;
+        if (workspaceSlug) cachedDictionariesBySlug.set(workspaceSlug, next);
+        return next;
+      });
+    },
+    [workspaceSlug]
+  );
+
   const fetchDictionaries = useCallback(async () => {
     if (!workspaceSlug) return [];
-    setIsLoading(true);
+    if (!cachedDictionariesBySlug.has(workspaceSlug)) setIsLoading(true);
     setError(null);
     try {
       const response = await listDictionaries(workspaceSlug);
-      setDictionaries(response);
+      updateDictionariesState(response);
       return response;
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -112,7 +134,7 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceSlug]);
+  }, [updateDictionariesState, workspaceSlug]);
 
   useEffect(() => {
     if (!autoFetch) return;
@@ -126,11 +148,11 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
 
   const patchDictionary = useCallback(
     (dictionaryId: string, patch: (dictionary: TDataDictionary) => TDataDictionary) => {
-      setDictionaries((current) =>
+      updateDictionariesState((current) =>
         current.map((dictionary) => (dictionary.id === dictionaryId ? patch(dictionary) : dictionary))
       );
     },
-    []
+    [updateDictionariesState]
   );
 
   const createDictionary = useCallback(
@@ -139,13 +161,13 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
       setIsMutating(true);
       try {
         const response = await dataDictionaryService.create(workspaceSlug, payload);
-        setDictionaries((current) => [...current, response]);
+        updateDictionariesState((current) => [...current, response]);
         return response;
       } finally {
         setIsMutating(false);
       }
     },
-    [workspaceSlug]
+    [updateDictionariesState, workspaceSlug]
   );
 
   const updateDictionary = useCallback(
@@ -175,12 +197,12 @@ export const useDataDictionaries = (workspaceSlug: string | undefined, options?:
       setIsMutating(true);
       try {
         await dataDictionaryService.deleteDictionary(workspaceSlug, dictionaryId);
-        setDictionaries((current) => current.filter((dictionary) => dictionary.id !== dictionaryId));
+        updateDictionariesState((current) => current.filter((dictionary) => dictionary.id !== dictionaryId));
       } finally {
         setIsMutating(false);
       }
     },
-    [workspaceSlug]
+    [updateDictionariesState, workspaceSlug]
   );
 
   const createItem = useCallback(

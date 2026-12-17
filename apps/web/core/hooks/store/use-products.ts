@@ -5,6 +5,7 @@ import { ProductService } from "@/services/product.service";
 const productService = new ProductService();
 
 const inFlightBySlug = new Map<string, Promise<TProduct[]>>();
+const cachedProductsBySlug = new Map<string, TProduct[]>();
 
 /** 同一工作区的列表请求还没回来时复用它：开发模式下 effect 执行两遍、多处同时调用都只发一次 */
 const listProducts = (workspaceSlug: string) => {
@@ -33,23 +34,40 @@ const getErrorMessage = (error: unknown) => {
 };
 
 export const useProducts = (workspaceSlug: string | undefined) => {
-  const [products, setProducts] = useState<TProduct[]>([]);
-  const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug));
+  const [products, setProducts] = useState<TProduct[]>(() =>
+    workspaceSlug ? (cachedProductsBySlug.get(workspaceSlug) ?? []) : []
+  );
+  const [isLoading, setIsLoading] = useState(
+    Boolean(workspaceSlug && !cachedProductsBySlug.has(workspaceSlug))
+  );
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailErrorProductId, setDetailErrorProductId] = useState<string | null>(null);
 
+  const commitProducts = useCallback(
+    (updater: (current: TProduct[]) => TProduct[]) => {
+      setProducts((current) => {
+        const next = updater(current);
+        if (workspaceSlug) cachedProductsBySlug.set(workspaceSlug, next);
+        return next;
+      });
+    },
+    [workspaceSlug]
+  );
+
   const fetchProducts = useCallback(async () => {
     if (!workspaceSlug) return [];
-    setIsLoading(true);
+    if (!cachedProductsBySlug.has(workspaceSlug)) {
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const response = await listProducts(workspaceSlug);
       // 列表接口不含产品集。详情页单独取回的产品集（fetchProduct）要留着，
       // 否则列表晚于详情返回时会把当前产品集冲掉，详情页一直停在加载态
-      setProducts((current) => [...current.filter((product) => product.is_set), ...response]);
+      commitProducts((current) => [...current.filter((product) => product.is_set), ...response]);
       return response;
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -57,11 +75,15 @@ export const useProducts = (workspaceSlug: string | undefined) => {
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceSlug]);
+  }, [commitProducts, workspaceSlug]);
 
   useEffect(() => {
+    if (workspaceSlug && cachedProductsBySlug.has(workspaceSlug)) {
+      setProducts(cachedProductsBySlug.get(workspaceSlug) ?? []);
+      setIsLoading(false);
+    }
     void fetchProducts().catch(() => undefined);
-  }, [fetchProducts]);
+  }, [fetchProducts, workspaceSlug]);
 
   const fetchProduct = useCallback(
     async (productId: string) => {
@@ -71,7 +93,7 @@ export const useProducts = (workspaceSlug: string | undefined) => {
       setDetailErrorProductId(null);
       try {
         const response = await productService.retrieve(workspaceSlug, productId);
-        setProducts((current) => upsertProduct(current, response));
+        commitProducts((current) => upsertProduct(current, response));
         return response;
       } catch (requestError) {
         setDetailError(getErrorMessage(requestError));
@@ -81,7 +103,7 @@ export const useProducts = (workspaceSlug: string | undefined) => {
         setIsDetailLoading(false);
       }
     },
-    [workspaceSlug]
+    [commitProducts, workspaceSlug]
   );
 
   const createProduct = useCallback(
@@ -90,13 +112,13 @@ export const useProducts = (workspaceSlug: string | undefined) => {
       setIsMutating(true);
       try {
         const response = await productService.create(workspaceSlug, payload);
-        setProducts((current) => [response, ...current.filter((product) => product.id !== response.id)]);
+        commitProducts((current) => [response, ...current.filter((product) => product.id !== response.id)]);
         return response;
       } finally {
         setIsMutating(false);
       }
     },
-    [workspaceSlug]
+    [commitProducts, workspaceSlug]
   );
 
   const updateProduct = useCallback(
@@ -105,13 +127,13 @@ export const useProducts = (workspaceSlug: string | undefined) => {
       setIsMutating(true);
       try {
         const response = await productService.update(workspaceSlug, productId, payload);
-        setProducts((current) => upsertProduct(current, response));
+        commitProducts((current) => upsertProduct(current, response));
         return response;
       } finally {
         setIsMutating(false);
       }
     },
-    [workspaceSlug]
+    [commitProducts, workspaceSlug]
   );
 
   const deleteProduct = useCallback(
@@ -120,14 +142,14 @@ export const useProducts = (workspaceSlug: string | undefined) => {
       setIsMutating(true);
       try {
         await productService.deleteProduct(workspaceSlug, productId);
-        setProducts((current) => current.filter((product) => product.id !== productId));
+        commitProducts((current) => current.filter((product) => product.id !== productId));
         setDetailError(null);
         setDetailErrorProductId(null);
       } finally {
         setIsMutating(false);
       }
     },
-    [workspaceSlug]
+    [commitProducts, workspaceSlug]
   );
 
   return {

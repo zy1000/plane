@@ -34,7 +34,13 @@ export const useProductListFilterInstance = (workspaceSlug: string): TProductRic
 export const useProductListFiltering = (workspaceSlug: string, filter: TProductRichFilter, products: TProduct[]) => {
   const { t } = useTranslation();
   const { data: currentUser } = useUser();
-  const configs = useProductFiltersConfig({ workspaceSlug, products, currentUser: currentUser ?? undefined });
+  const shouldLoadDictionaries = filter.isVisible || filter.allConditionsForDisplay.length > 0;
+  const configs = useProductFiltersConfig({
+    workspaceSlug,
+    products,
+    currentUser: currentUser ?? undefined,
+    shouldLoadDictionaries,
+  });
   const clearLabel = t("workspace_products.filters.clear_all");
 
   useEffect(() => {
@@ -42,9 +48,17 @@ export const useProductListFiltering = (workspaceSlug: string, filter: TProductR
   }, [filter, clearLabel]);
 
   useEffect(() => {
-    filter.configManager.registerAll(configs);
-    filter.configManager.setAreConfigsReady(true);
-  }, [filter, configs]);
+    if (shouldLoadDictionaries || filter.configManager.filterConfigs.size === 0) {
+      filter.configManager.registerAll(configs);
+      filter.configManager.setAreConfigsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      filter.configManager.registerAll(configs);
+      filter.configManager.setAreConfigsReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [filter, configs, shouldLoadDictionaries]);
 
   return { currentUserId: currentUser?.id };
 };

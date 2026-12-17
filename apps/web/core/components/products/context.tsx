@@ -99,12 +99,22 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
 
   const applyProductViewSnapshot = useCallback(
     (snapshot: TViewSnapshot | null) => {
-      const nextExpression = (snapshot?.rich_filters ?? {}) as unknown as TProductFilterExpression;
+      if (!snapshot) {
+        if (filter.hasActiveFilters) {
+          const emptyExpression = {} as unknown as TProductFilterExpression;
+          filter.resetExpression(emptyExpression);
+          setValueIntoLocalStorage(getFilterStorageKey(workspaceSlug), emptyExpression);
+        }
+        if (filter.isVisible) {
+          filter.toggleVisibility(false);
+        }
+        return;
+      }
+
+      const nextExpression = (snapshot.rich_filters ?? {}) as unknown as TProductFilterExpression;
       filter.resetExpression(nextExpression);
       filter.toggleVisibility(filter.hasActiveFilters);
       setValueIntoLocalStorage(getFilterStorageKey(workspaceSlug), nextExpression);
-
-      if (!snapshot) return;
 
       const orderBy = (snapshot.display_filters as Record<string, unknown> | undefined)?.order_by;
       if (isValidProductOrderBy(orderBy)) setProductOrderBy(orderBy);

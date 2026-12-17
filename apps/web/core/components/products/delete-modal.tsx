@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { AlertModalCore } from "@plane/ui";
@@ -8,6 +8,14 @@ export function DeleteProductModal({ onDeleted }: { onDeleted?: () => void } = {
   const { t } = useTranslation();
   const { productToDelete, setProductToDelete, deleteProduct } = useProductsContext();
   const [isDeleting, setIsDeleting] = useState(false);
+  const isOpen = Boolean(productToDelete);
+  const [hasOpened, setHasOpened] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) setHasOpened(true);
+  }, [isOpen]);
+
+  if (!isOpen && !hasOpened) return null;
 
   const handleClose = () => {
     if (isDeleting) return;

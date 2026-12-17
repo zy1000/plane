@@ -100,6 +100,7 @@ export const ProductsViewHeader = observer(function ProductsViewHeader() {
   const {
     products,
     sets,
+    searchQuery,
     setSearchQuery,
     filter,
     productOrderBy,
@@ -109,7 +110,10 @@ export const ProductsViewHeader = observer(function ProductsViewHeader() {
   const isSetsTab = useIsProductSetsTab();
   const slug = workspaceSlug?.toString() ?? "";
   const currentKind = isSetsTab ? "sets" : "products";
-  const productCount = products.filter((product) => !product.is_set).length;
+  const productCount = useMemo(
+    () => products.reduce((count, product) => count + (product.is_set ? 0 : 1), 0),
+    [products]
+  );
 
   // 地址显式带了 ?tab= 或用户手动切换过页签后，锁定当前分类，不让默认视图跨分类跳转
   const [hasExplicitTab] = useState(() => searchParams.has("tab"));
@@ -122,10 +126,10 @@ export const ProductsViewHeader = observer(function ProductsViewHeader() {
 
   const handleSwitchKind = useCallback(
     (nextKind: string) => {
-      setSearchQuery("");
-      setSearchParams(nextKind === "products" ? { tab: "products" } : {}, { replace: true });
+      if (searchQuery) setSearchQuery("");
+      setSearchParams({ tab: nextKind === "products" ? "products" : "sets" }, { replace: true });
     },
-    [setSearchParams, setSearchQuery]
+    [searchQuery, setSearchParams, setSearchQuery]
   );
 
   const viewKinds = useMemo<TViewKindsParams>(
