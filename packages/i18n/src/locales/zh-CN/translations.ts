@@ -2246,6 +2246,17 @@ export default {
    * 需求条目的 Excel 导入 / 导出。产品需求页与标准库条目页共用同一套文案 ——
    * 两边走的是同一组后端端点，措辞不该分叉。
    */
+  requirement_fill: {
+    menu_item: "从其他产品填充",
+    modal_title: "从其他产品填充",
+    step_configure: "填充配置",
+    step_preview: "匹配预览",
+    next_preview: "下一步：匹配预览",
+    back: "上一步",
+    confirm_with_count: "确认填充 ({count})",
+    toast_applied: "已成功填充 {count} 条需求",
+    toast_failed: "填充失败，请稍后重试",
+  },
   requirement_excel: {
     menu: {
       label: "Excel",

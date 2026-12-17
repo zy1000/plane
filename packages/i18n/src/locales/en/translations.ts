@@ -2048,6 +2048,17 @@ export default {
       page: "page",
     },
   },
+  requirement_fill: {
+    menu_item: "Fill from another product",
+    modal_title: "Fill from another product",
+    step_configure: "Configure",
+    step_preview: "Preview matches",
+    next_preview: "Next: preview matches",
+    back: "Back",
+    confirm_with_count: "Confirm fill ({count})",
+    toast_applied: "Filled {count} requirements",
+    toast_failed: "Failed to fill requirements. Please try again.",
+  },
   requirement_excel: {
     menu: {
       label: "Excel",

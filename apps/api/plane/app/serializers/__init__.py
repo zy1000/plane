@@ -211,3 +211,7 @@ from .requirement_change import (
     RequirementSchemaRevisionSerializer,
     RequirementVersionSerializer,
 )
+from .requirement_fill import (
+    RequirementFillApplySerializer,
+    RequirementFillPreviewSerializer,
+)

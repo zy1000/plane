@@ -270,6 +270,21 @@ urlpatterns = [
         name="product-requirement-excel-import",
     ),
     path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/fill/candidates/",
+        RequirementViewSet.as_view({"get": "fill_candidates"}),
+        name="product-requirement-fill-candidates",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/fill/preview/",
+        RequirementViewSet.as_view({"post": "preview_fill"}),
+        name="product-requirement-fill-preview",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/fill/apply/",
+        RequirementViewSet.as_view({"post": "apply_fill"}),
+        name="product-requirement-fill-apply",
+    ),
+    path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirement-modules/",
         RequirementModuleAPIView.as_view(),
         name="product-requirement-modules",

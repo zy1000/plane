@@ -29,6 +29,7 @@ from plane.app.views.requirement.row_base import (
     BaseRequirementRowViewSet,
     annotate_pending,
 )
+from plane.app.views.requirement.fill import RequirementFillMixin
 from plane.db.models import (
     Product,
     Requirement,
@@ -150,7 +151,7 @@ class RequirementConfigurationAPIView(BaseAPIView):
         )
 
 
-class RequirementViewSet(BaseRequirementRowViewSet):
+class RequirementViewSet(RequirementFillMixin, BaseRequirementRowViewSet):
     """产品下的需求条目。"""
 
     NOT_FOUND = "Product not found."
