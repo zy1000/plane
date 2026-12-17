@@ -1256,7 +1256,7 @@ class RequirementImportSerializer(serializers.Serializer):
     )
     before_id = serializers.UUIDField(required=False, allow_null=True)
     after_id = serializers.UUIDField(required=False, allow_null=True)
-    # 导入到的目标产品模块；空 = 未归类。include_submodules=True 时将源库二级及以下子目录挂到该模块下
+    # 导入到的目标产品模块；空 = 未归类。include_submodules=True 时将源库完整目录结构挂到该模块下
     module_id = serializers.UUIDField(required=False, allow_null=True)
     include_submodules = serializers.BooleanField(required=False, default=False)
 

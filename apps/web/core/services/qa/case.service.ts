@@ -321,7 +321,7 @@ export class CaseService extends APIService {
       });
   }
 
-  /** 从模板导入：复制用例进目标库，支持将源模板库二级及以下子目录挂载到目标模块下 */
+  /** 从模板导入：复制用例进目标库，支持将源模板库完整目录结构挂载到目标模块下 */
   async importTemplateCases(
     workspaceSlug: string,
     data: { cases_id: string[]; repository_id: string; module_id?: string; include_submodules?: boolean }

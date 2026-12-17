@@ -219,12 +219,12 @@ class TemplateCaseIdsAPIView(BaseAPIView):
 
 
 class TemplateCaseImportAPIView(BaseAPIView):
-    """从模板导入：把模板用例复制进目标库，落入指定 module_id（可选带入二级及以下子目录）。
+    """从模板导入：把模板用例复制进目标库，落入指定 module_id（可选带入完整源目录结构）。
 
     - 源用例必须属于本工作区的模板库；目标库属于本工作区（通常是产品下的用例库）。
     - 导入到产品下的用例库时，只能从产品模板与该产品相同的模板库导入（2026-12-03 起）。
-    - module_id 为空时落入未归类；module_id 非空且 include_submodules=True 时，剥离源模板库
-      的一级模块，将二级及以下相对路径挂载到目标模块下（已有同名子模块直接复用，缺失则自动创建）；
+    - module_id 为空时落入未归类；module_id 非空且 include_submodules=True 时，将源模板库的
+      完整模块路径挂载到目标模块下（已有同名子模块直接复用，缺失则自动创建；源用例无模块时直入目标模块）；
       include_submodules=False 时全部平铺落到 module_id。
     - 复制语义与 copy_case / 模块复制一致：code 重新生成、标签按名同步、
       维护人改为当前用户、不复制评审/执行记录、不建版本不入活动流；
@@ -310,7 +310,7 @@ class TemplateCaseImportAPIView(BaseAPIView):
         def resolve_target_module(source_case):
             if source_path_of is None or default_module is None:
                 return default_module
-            sub_path = tuple(source_path_of(source_case.module_id)[1:])
+            sub_path = tuple(source_path_of(source_case.module_id))
             if sub_path in submodule_cache:
                 return submodule_cache[sub_path]
             parent = default_module

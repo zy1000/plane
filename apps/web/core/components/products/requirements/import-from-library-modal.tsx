@@ -41,7 +41,7 @@ import { getSelectionState, useLibraryImportSelection } from "./use-library-impo
  * 从标准库导入条目到产品需求（同屏三栏：左源库模块树 + 中条目表/已选核对 + 右目标模块与目录结构预览）。
  *
  * - 只列与本产品产品大类（产品模板）相同的标准库；
- * - 默认将源库二级及以下相对目录挂载到目标模块下（同名模块直接复用，缺失则自动创建），也支持切换为平铺；
+ * - 默认将源库完整目录结构挂载到目标模块下（同名模块直接复用，缺失则自动创建），也支持切换为平铺；
  * - 打开弹窗时若页面左侧停在「全部 / 未归类」（targetModuleId 为 null），右侧目标模块保持待选必选态，
  *   用户可选择任意目标模块，或显式选择「未归类（平铺导入）」。
  */
@@ -238,7 +238,7 @@ export const RequirementImportFromLibraryModal = ({
     [itemsByLibrary, libraries, moduleTrees.treesByLibrary, selection.selected, t]
   );
 
-  /** 每本标准库的模块 id -> 完整路径映射，供中栏展示与右栏计算二级及以下子目录 */
+  /** 每本标准库的模块 id -> 完整路径映射，供中栏展示与右栏计算导入目录结构 */
   const sourceModulePathByLibrary = useMemo(() => {
     const byLib = new Map<string, Map<string, string[]>>();
     moduleTrees.treesByLibrary.forEach((tree, libId) => {
@@ -247,7 +247,7 @@ export const RequirementImportFromLibraryModal = ({
     return byLib;
   }, [moduleTrees.treesByLibrary]);
 
-  /** 已选需求条目在源库中的二级及以下模块路径集合 */
+  /** 已选需求条目在源库中的完整模块路径集合 */
   const pickedSubPaths = useMemo(() => {
     const paths: string[][] = [];
     selection.selected.forEach((pickedSet, selectedLibId) => {
@@ -261,7 +261,7 @@ export const RequirementImportFromLibraryModal = ({
       pickedSet.forEach((itemId) => {
         const modId = moduleByItemId.get(itemId);
         const fullPath = modId && pathMap ? pathMap.get(modId) : undefined;
-        paths.push(fullPath && fullPath.length > 1 ? fullPath.slice(1) : []);
+        paths.push(fullPath ?? []);
       });
     });
     return paths;

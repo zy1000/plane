@@ -5091,7 +5091,7 @@ export default {
         target_module_placeholder: "Select target module",
         target_unassigned_flat: "Unassigned (flat import, no submodules)",
         directory_mode: "Directory mode",
-        directory_mode_tree: "Keep level 2+ submodules",
+        directory_mode_tree: "Keep full directory",
         directory_mode_flat: "Flatten into target",
         preview_title: "Target directory preview",
         target_module_required_hint: "Select a target module on the right before importing",

@@ -23,10 +23,10 @@ export type TImportTargetModulePanelProps = {
   /** 当模块树尚未加载完时的默认模块名称兜底 */
   fallbackTargetName?: string;
   onSelectTarget: (nextTarget: string) => void;
-  /** 是否带入二级及以下子目录 */
+  /** 是否带入完整目录结构 */
   includeSubmodules: boolean;
   onChangeIncludeSubmodules: (next: boolean) => void;
-  /** 已选条目在源库的二级及以下相对路径集合 */
+  /** 已选条目在源库的完整模块路径集合 */
   pickedSubPaths: string[][];
   className?: string;
 };
@@ -264,7 +264,7 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
                   : "text-secondary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
               )}
             >
-              带入二级及以下目录
+              带入完整目录
             </button>
             <button
               type="button"
@@ -293,7 +293,7 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
           <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-1.5 px-4 text-center">
             <div className="text-13 font-medium text-secondary">请先选择目标模块</div>
             <div className="text-12 leading-relaxed text-tertiary">
-              选择目标模块后，源库二级及以下子目录将自动挂载到该模块下并在此预览；也可选择「未归类」平铺导入。
+              选择目标模块后，源库完整目录结构将自动挂载到该模块下并在此预览；也可选择「未归类」平铺导入。
             </div>
           </div>
         ) : !preview || preview.totalCount === 0 ? (

@@ -92,7 +92,7 @@ export const buildSourceModulePathMap = (
   return map;
 };
 
-/** 源模块列展示文本：超过 2 层时保留末尾二级及以下名称，悬停可看完整路径 */
+/** 源模块列展示文本：超过 2 层时保留末尾两级名称，悬停可看完整路径 */
 export const formatSourceModuleCell = (
   pathNames: string[] | undefined,
   unassignedLabel = "未归类"
@@ -114,13 +114,13 @@ type TInternalChildMapEntry = {
   childrenMap: Map<string, TInternalChildMapEntry>;
 };
 
-/** 计算导入后的目标目录结构预览树（剥离源库一级模块，保留二级及以下挂载到目标模块下） */
+/** 计算导入后的目标目录结构预览树（将源库完整目录结构挂载到目标模块下） */
 export const computeImportPreview = (params: {
   targetModules: TImportTargetModuleNode[];
   selectedTarget: string | null;
   fallbackTargetName?: string;
   includeSubmodules: boolean;
-  /** 每条已选记录在源库的二级及以下相对模块路径（如 ["有功计量", "费率时段"]；直属一级或无模块传 []） */
+  /** 每条已选记录在源库的完整模块路径（如 ["功能需求", "有功计量", "费率时段"]；无模块传 []） */
   pickedSubPaths: string[][];
   unassignedLabel?: string;
 }): TImportPreviewResult | null => {

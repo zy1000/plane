@@ -813,7 +813,7 @@ export type TRequirementImportPayload = {
   after_id?: string;
   /** 导入到的目标产品模块；空 = 未归类 */
   module_id?: string | null;
-  /** 是否将源库二级及以下子目录挂载到目标模块下 */
+  /** 是否将源库完整目录结构挂载到目标模块下 */
   include_submodules?: boolean;
 };
 

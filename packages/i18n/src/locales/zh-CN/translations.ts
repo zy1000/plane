@@ -5282,7 +5282,7 @@ export default {
         target_module_placeholder: "请选择目标模块",
         target_unassigned_flat: "未归类（平铺导入，不建子目录）",
         directory_mode: "目录结构方式",
-        directory_mode_tree: "带入二级及以下目录",
+        directory_mode_tree: "带入完整目录",
         directory_mode_flat: "平铺到目标模块",
         preview_title: "导入后目录结构",
         target_module_required_hint: "请在右侧选择目标模块后导入",

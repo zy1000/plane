@@ -1859,9 +1859,8 @@ def import_library_items(
 
     - ``module_id`` 为空时统一落入未归类。
     - ``module_id`` 非空且 ``include_submodules=False`` 时平铺落入该目标模块。
-    - ``module_id`` 非空且 ``include_submodules=True`` 时，剥离源库的一级模块，将二级及以下
-      相对路径挂载到目标模块下（同级同名模块直接复用，不存在则自动创建；源条目无模块或直属
-      一级模块时直接落入目标模块）。
+    - ``module_id`` 非空且 ``include_submodules=True`` 时，将源库的完整模块路径挂载到
+      目标模块下（同级同名模块直接复用，不存在则自动创建；源条目无模块时直接落入目标模块）。
     """
     from plane.utils.requirement_module import (
         make_submodule_path_ensurer,
@@ -1900,7 +1899,7 @@ def import_library_items(
                 src_path = (
                     source_path_by_id.get(str(src_mod_id), ()) if src_mod_id else ()
                 )
-                target_mod = ensure_submodule(src_path[1:])
+                target_mod = ensure_submodule(src_path)
                 item["module_id"] = target_mod.id if target_mod else module_id
         else:
             for item in creates:

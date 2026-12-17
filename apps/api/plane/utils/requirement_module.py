@@ -282,7 +282,7 @@ def make_submodule_path_ensurer(
 ):
     """返回 `ensure(sub_path) -> RequirementModule | None`：以 base_module 为父起点逐级取或建子模块。
 
-    供「从标准库导入带入二级及以下目录」使用：空子路径直接返回 base_module；每级子路径
+    供「从标准库导入带入完整目录结构」使用：空子路径直接返回 base_module；每级子路径
     在 base_module 下按同级名称匹配已有模块或自动新建，前缀结果全部缓存。
     """
     cache = {(): base_module}

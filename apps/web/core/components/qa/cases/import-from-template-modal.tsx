@@ -3,7 +3,7 @@
 // 从模板导入（同屏三栏）：把工作区级模板用例库（is_template=true）中的用例复制进目标用例库。
 // - 左栏：源模板用例库 + 模块树（只列与目标产品「产品大类」相同的模板库）；
 // - 中栏：当前节点下的模板用例列表；
-// - 右栏：目标产品/目标用例库（项目入口下可切）、目标模块选择、目录结构方式（带入二级及以下目录 / 平铺到目标模块）及实时目录预览树。
+// - 右栏：目标产品/目标用例库（项目入口下可切）、目标模块选择、目录结构方式（带入完整目录 / 平铺到目标模块）及实时目录预览树。
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, Input, Modal, Pagination, Select, Spin, Table, Tooltip, Tree, message } from "antd";
@@ -71,7 +71,7 @@ type TemplateCase = {
 
 type CaseScope = { repositoryId: string; moduleId: string | null };
 
-/** 选中用例的归属信息（用于树节点全选/半选统计及二级及以下目录结构推导） */
+/** 选中用例的归属信息（用于树节点全选/半选统计及完整目录结构推导） */
 type TSelectedCaseInfo = { repositoryId: string; moduleId: string | null };
 
 const caseService = new CaseService();
@@ -414,8 +414,7 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
     () =>
       Object.values(selected).map((info) => {
         if (!info.moduleId) return [];
-        const fullPath = sourceModulePathById.get(String(info.moduleId));
-        return fullPath && fullPath.length > 1 ? fullPath.slice(1) : [];
+        return sourceModulePathById.get(String(info.moduleId)) ?? [];
       }),
     [selected, sourceModulePathById]
   );
