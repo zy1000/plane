@@ -8,6 +8,7 @@
 候选池的第一道过滤就是它，见 utils/requirement_project.linkable_requirements_queryset。
 """
 
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -15,9 +16,9 @@ from plane.app.permissions import PermissionKey, allow_fine_permission
 from plane.app.serializers.product_project import ProductProjectSerializer
 from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.mixins import get_scoped_product
-from plane.db.models import ProductProject, Project
+from plane.db.models import Product, ProductProject, Project
 from plane.utils.visibility import visible_projects_q
-from plane.utils.product import can_manage_product
+from plane.utils.product import can_manage_product, filter_visible_products
 from plane.utils.requirement_project import (
     RequirementLinkError,
     resolve_linkable_products,
@@ -49,6 +50,7 @@ class ProjectProductViewSet(BaseViewSet):
                 project_id=self.kwargs.get("project_id"),
             )
             .select_related(
+                "workspace",
                 "product",
                 "product__product_set",
                 "product__stage__dictionary",
@@ -79,11 +81,34 @@ class ProjectProductViewSet(BaseViewSet):
         status_counts = status_counts_by_product(
             project_id=project_id, product_ids=[row.product_id for row in rows]
         )
+        set_ids = [row.product_id for row in rows if row.product.is_set]
+        set_member_counts = {}
+        if set_ids:
+            # 与产品集成员接口同口径：按当前用户可见范围统计集内总产品数，供前端展示「已关联 M / 共 N 个产品」
+            set_member_counts = {
+                str(item["product_set_id"]): item["count"]
+                for item in filter_visible_products(
+                    Product.objects.filter(
+                        workspace_id=rows[0].workspace_id,
+                        product_set_id__in=set_ids,
+                        is_set=False,
+                    ),
+                    request.user,
+                    rows[0].workspace,
+                )
+                .order_by()
+                .values("product_set_id")
+                .annotate(count=Count("id"))
+            }
         return Response(
             ProductProjectSerializer(
                 rows,
                 many=True,
-                context={"status_counts": status_counts, "status_counts_by": "product"},
+                context={
+                    "status_counts": status_counts,
+                    "status_counts_by": "product",
+                    "set_member_counts": set_member_counts,
+                },
             ).data,
             status=status.HTTP_200_OK,
         )
@@ -166,6 +191,7 @@ class ProductProjectViewSet(BaseViewSet):
             )
             .filter(visible_projects_q(request.user, slug, "project"))
             .select_related(
+                "workspace",
                 "product",
                 "product__product_set",
                 "product__stage__dictionary",

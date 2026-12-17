@@ -12,7 +12,7 @@
  * 产品集建成后自动关联到本项目，关联失败只提示、不回滚。
  * 产品集行可直接「添加产品」：加入产品集的同时关联到本项目，见 project-set-add-products-modal.tsx。
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { ChevronDown, ChevronRight, FolderKanban, Link2, Package } from "lucide-react";
 import { Link, useParams } from "react-router";
@@ -28,7 +28,7 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TProductProject } from "@plane/types";
-import { AlertModalCore, CustomMenu, Header, Loader } from "@plane/ui";
+import { CustomMenu, Header, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { AppHeader } from "@/components/core/app-header";
@@ -52,9 +52,14 @@ import { RequirementListHeaderLabel } from "@/components/requirements/requiremen
 import { PROJECT_ME_INFORMATION } from "@/constants/fetch-keys";
 import { useProducts } from "@/hooks/store/use-products";
 import { useProject } from "@/hooks/store/use-project";
+import { useProductSetMemberActions } from "@/hooks/store/use-product-set-members";
 import { useProductSets } from "@/hooks/store/use-product-sets";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
 import { useUserPermissions } from "@/hooks/store/user";
+import {
+  ProjectProductUnlinkModal,
+  type TPendingProjectProductUnlink,
+} from "./project-product-unlink-modal";
 import { ProjectProductsModal } from "./project-products-modal";
 import { ProjectSetAddProductsModal } from "./project-set-add-products-modal";
 
@@ -107,6 +112,10 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     fetchProductSets: refreshProductSets,
     createProductSet,
   } = useProductSets(canManage ? slug : undefined);
+  const { isMutating: isSetMemberMutating, removeMember } = useProductSetMemberActions(
+    canManage && slug ? slug : undefined
+  );
+  const linkedProductIds = useMemo(() => new Set(links.map((link) => link.product)), [links]);
   /**
    * 产品集行的「添加产品」：要能管本项目的关联，还要能改这个产品集（加入产品集接口认产品级的编辑权限）。
    * 权限读产品集列表上的 my_permission_keys，列表里没有的产品集（还没拉回来 / 看不见）不给按钮
@@ -176,8 +185,8 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
   ];
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateSetOpen, setIsCreateSetOpen] = useState(false);
-  /** 行级解除关联的二次确认对象。确认框里展示产品名，避免解错行 */
-  const [pendingUnlink, setPendingUnlink] = useState<TProductProject | null>(null);
+  /** 行级解除关联 / 移出产品集并解除关联的二次确认对象 */
+  const [pendingUnlink, setPendingUnlink] = useState<TPendingProjectProductUnlink | null>(null);
   /** 正在往哪个产品集里加产品（产品集那一行的关联记录） */
   const [addToSetLink, setAddToSetLink] = useState<TProductProject | null>(null);
 
@@ -202,14 +211,48 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
 
   const handleUnlinkConfirm = () => {
     if (!pendingUnlink) return;
+    const { link: targetLink, mode } = pendingUnlink;
     void (async () => {
+      // 第一步必须先解除项目关联：若该产品下仍有需求关联在本项目，后端直接 409 拦截，不会误把产品移出产品集
       try {
-        await updateProducts({ removed_products: [pendingUnlink.product] });
-        setPendingUnlink(null);
-        setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_products.toast_unlinked") });
+        await updateProducts({ removed_products: [targetLink.product] });
       } catch (error) {
         notifyLinkError(error);
+        return;
       }
+
+      if (mode === "remove-and-unlink" && targetLink.product_set_id) {
+        try {
+          await removeMember(targetLink.product_set_id, targetLink.product);
+          setPendingUnlink(null);
+          void refreshLinks().catch(() => undefined);
+          void refreshProducts().catch(() => undefined);
+          void refreshProductSets().catch(() => undefined);
+          setToast({
+            type: TOAST_TYPE.SUCCESS,
+            title: t("project_products.sets.toast_removed_from_set_and_unlinked"),
+          });
+        } catch {
+          setPendingUnlink(null);
+          void refreshLinks().catch(() => undefined);
+          setToast({
+            type: TOAST_TYPE.WARNING,
+            title: t("project_products.sets.unlinked_but_remove_set_failed_title"),
+            message: t("project_products.sets.unlinked_but_remove_set_failed"),
+          });
+        }
+        return;
+      }
+
+      setPendingUnlink(null);
+      setToast({
+        type: TOAST_TYPE.SUCCESS,
+        title: t(
+          mode === "unlink-child"
+            ? "project_products.sets.toast_unlinked_kept_in_set"
+            : "project_products.toast_unlinked"
+        ),
+      });
     })();
   };
 
@@ -428,12 +471,70 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                           <span className="shrink-0 font-mono text-[12.5px] font-medium text-tertiary">
                             {link.product_identifier}
                           </span>
-                          {/* 收起时也看得出集里挂了几个本项目的产品 */}
-                          {isSetRow && (
-                            <span className="shrink-0 text-[12.5px] whitespace-nowrap text-tertiary">
-                              · {t("project_products.sets.member_count", { count: childCount })}
-                            </span>
-                          )}
+                          {/* 产品集计数：集内存在未关联本项目的产品时，显式展示「已关联 M / 共 N 个产品」消除与弹窗的数字歧义 */}
+                          {isSetRow &&
+                            (() => {
+                              const totalSetMembers = Math.max(
+                                childCount,
+                                link.product_set_member_count ?? childCount
+                              );
+                              if (totalSetMembers <= childCount) {
+                                return (
+                                  <span className="shrink-0 text-[12.5px] whitespace-nowrap text-tertiary tabular-nums">
+                                    · {t("project_products.sets.member_count", { count: childCount })}
+                                  </span>
+                                );
+                              }
+                              const unlinkedCount = totalSetMembers - childCount;
+                              const unlinkedIdentifiers = products
+                                .filter(
+                                  (product) =>
+                                    !product.is_set &&
+                                    product.product_set === link.product &&
+                                    !linkedProductIds.has(product.id)
+                                )
+                                .map((product) => product.identifier)
+                                .join("、");
+                              const partialHint =
+                                canManage && unlinkedIdentifiers
+                                  ? t("project_products.sets.member_count_partial_hint_with_ids", {
+                                      total: totalSetMembers,
+                                      unlinked: unlinkedCount,
+                                      identifiers: unlinkedIdentifiers,
+                                    })
+                                  : t("project_products.sets.member_count_partial_hint", {
+                                      total: totalSetMembers,
+                                      unlinked: unlinkedCount,
+                                    });
+                              const badgeContent = (
+                                <>
+                                  <span>{t("project_products.sets.member_count_partial_prefix")}</span>
+                                  <strong className="font-semibold">{childCount}</strong>
+                                  <span>
+                                    {t("project_products.sets.member_count_partial_total", {
+                                      total: totalSetMembers,
+                                    })}
+                                  </span>
+                                </>
+                              );
+                              return (
+                                <Tooltip tooltipContent={partialHint}>
+                                  {canManage ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => (hasAddRow ? setAddToSetLink(link) : setIsModalOpen(true))}
+                                      className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] bg-accent-subtle px-2 text-12 font-medium whitespace-nowrap text-accent-strong tabular-nums transition-colors hover:bg-accent-primary/15"
+                                    >
+                                      {badgeContent}
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] bg-accent-subtle px-2 text-12 font-medium whitespace-nowrap text-accent-strong tabular-nums">
+                                      {badgeContent}
+                                    </span>
+                                  )}
+                                </Tooltip>
+                              );
+                            })()}
                         </div>
                       </td>
                       <td className={cellClass}>
@@ -477,15 +578,67 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                       </td>
                       {canManage && (
                         <td className={cellClass}>
-                          <CustomMenu placement="bottom-end" closeOnSelect ellipsis ariaLabel={t("project_products.unlink")}>
-                            <CustomMenu.MenuItem
-                              onClick={() => setPendingUnlink(link)}
-                              disabled={isMutating}
-                              className="text-danger-primary"
+                          {kind === "child" ? (
+                            (() => {
+                              const canEditParentSet = Boolean(
+                                link.product_set_id && canAddToSet(link.product_set_id)
+                              );
+                              return (
+                                <CustomMenu
+                                  placement="bottom-end"
+                                  closeOnSelect
+                                  ellipsis
+                                  menuItemsClassName="min-w-44"
+                                  ariaLabel={t("project_products.sets.unlink_project_only")}
+                                >
+                                  <CustomMenu.MenuItem
+                                    onClick={() =>
+                                      setPendingUnlink({ link, mode: "unlink-child", canEditParentSet })
+                                    }
+                                    disabled={isMutating || isSetMemberMutating}
+                                    className="whitespace-nowrap"
+                                  >
+                                    {t("project_products.sets.unlink_project_only")}
+                                  </CustomMenu.MenuItem>
+                                  {canEditParentSet && (
+                                    <>
+                                      <div className="my-1 border-t border-subtle" />
+                                      <CustomMenu.MenuItem
+                                        onClick={() =>
+                                          setPendingUnlink({
+                                            link,
+                                            mode: "remove-and-unlink",
+                                            canEditParentSet: true,
+                                          })
+                                        }
+                                        disabled={isMutating || isSetMemberMutating}
+                                        className="whitespace-nowrap text-danger-primary"
+                                      >
+                                        {t("project_products.sets.remove_from_set_and_unlink")}
+                                      </CustomMenu.MenuItem>
+                                    </>
+                                  )}
+                                </CustomMenu>
+                              );
+                            })()
+                          ) : (
+                            <CustomMenu
+                              placement="bottom-end"
+                              closeOnSelect
+                              ellipsis
+                              ariaLabel={t("project_products.unlink")}
                             >
-                              {t("project_products.unlink")}
-                            </CustomMenu.MenuItem>
-                          </CustomMenu>
+                              <CustomMenu.MenuItem
+                                onClick={() =>
+                                  setPendingUnlink({ link, mode: "unlink-generic", canEditParentSet: false })
+                                }
+                                disabled={isMutating || isSetMemberMutating}
+                                className="whitespace-nowrap text-danger-primary"
+                              >
+                                {t("project_products.unlink")}
+                              </CustomMenu.MenuItem>
+                            </CustomMenu>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -497,18 +650,11 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
         </div>
       </ContentWrapper>
 
-      <AlertModalCore
-        isOpen={pendingUnlink !== null}
-        isSubmitting={isMutating}
-        handleClose={() => setPendingUnlink(null)}
-        handleSubmit={handleUnlinkConfirm}
-        title={t("project_products.unlink_confirm_title")}
-        content={t("project_products.unlink_confirm_description", {
-          name: pendingUnlink?.product_name || pendingUnlink?.product_identifier || "",
-        })}
-        // AlertModalCore 的按钮默认是英文硬编码，本仓库其余调用点也都显式传
-        primaryButtonText={{ default: t("project_products.unlink"), loading: t("loading") }}
-        secondaryButtonText={t("cancel")}
+      <ProjectProductUnlinkModal
+        target={pendingUnlink}
+        isSubmitting={isMutating || isSetMemberMutating}
+        onClose={() => setPendingUnlink(null)}
+        onConfirm={handleUnlinkConfirm}
       />
 
       {canManage && (
@@ -530,10 +676,12 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
           workspaceSlug={slug}
           productSetLink={addToSetLink}
           products={products}
+          linkedProductIds={linkedProductIds}
           isLinking={isMutating}
           linkProducts={(productIds) => updateProducts({ products: productIds })}
           onClose={() => setAddToSetLink(null)}
           onMembersChanged={() => {
+            void refreshLinks().catch(() => undefined);
             void refreshProducts().catch(() => undefined);
             void refreshProductSets().catch(() => undefined);
           }}

@@ -21,6 +21,8 @@ type TProps = {
   productSetLink: TProductProject | null;
   /** 工作区里当前用户可见的产品（可能混有产品集，这里滤掉） */
   products: TProduct[];
+  /** 当前项目已关联的产品 id 集合：供弹框识别「已在本产品集中、但未关联本项目」的产品并显示对账状态 */
+  linkedProductIds: ReadonlySet<string>;
   isLinking: boolean;
   linkProducts: (productIds: string[]) => Promise<void>;
   onClose: () => void;
@@ -32,6 +34,7 @@ export function ProjectSetAddProductsModal({
   workspaceSlug,
   productSetLink,
   products,
+  linkedProductIds,
   isLinking,
   linkProducts,
   onClose,
@@ -40,6 +43,7 @@ export function ProjectSetAddProductsModal({
   const { t } = useTranslation();
   const { isMutating, addMembers } = useProductSetMemberActions(workspaceSlug || undefined);
   const candidates = useMemo(() => products.filter((product) => !product.is_set), [products]);
+  const candidateById = useMemo(() => new Map(candidates.map((product) => [product.id, product])), [candidates]);
   // 关闭动画期间 productSetLink 已是 null，留住上一次的产品集，免得列表和代号筛选在淡出时跳一下
   const [shownLink, setShownLink] = useState(productSetLink);
   if (productSetLink && productSetLink !== shownLink) setShownLink(productSetLink);
@@ -47,31 +51,40 @@ export function ProjectSetAddProductsModal({
   const handleSubmit = (productIds: string[]) => {
     const target = productSetLink;
     if (!target) return;
+    // 已在本产品集中的产品只需补建项目关联，未入集的才需要先调加入产品集接口
+    const toJoinSetIds = productIds.filter((id) => candidateById.get(id)?.product_set !== target.product);
     void (async () => {
-      try {
-        await addMembers(target.product, productIds);
-      } catch (requestError) {
-        const code = (requestError as TProductSetRequestError | undefined)?.code;
-        setToast({
-          type: TOAST_TYPE.ERROR,
-          title: t("error"),
-          message: t(
-            code === "PRODUCT_ALREADY_IN_SET"
-              ? "workspace_product_sets.errors.product_already_in_set"
-              : "workspace_product_sets.toast.failed"
-          ),
-        });
-        // 多半是别人刚把其中某个产品加进了别的产品集，重拉一次让候选列表回到真实状态
+      if (toJoinSetIds.length > 0) {
+        try {
+          await addMembers(target.product, toJoinSetIds);
+        } catch (requestError) {
+          const code = (requestError as TProductSetRequestError | undefined)?.code;
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: t(
+              code === "PRODUCT_ALREADY_IN_SET"
+                ? "workspace_product_sets.errors.product_already_in_set"
+                : "workspace_product_sets.toast.failed"
+            ),
+          });
+          // 多半是别人刚把其中某个产品加进了别的产品集，重拉一次让候选列表回到真实状态
+          onMembersChanged();
+          return;
+        }
         onMembersChanged();
-        return;
       }
-      onMembersChanged();
       try {
         await linkProducts(productIds);
         setToast({
           type: TOAST_TYPE.SUCCESS,
           title: t("success"),
-          message: t("project_products.sets.toast_products_added", { count: productIds.length }),
+          message: t(
+            toJoinSetIds.length > 0
+              ? "project_products.sets.toast_products_added"
+              : "project_products.sets.toast_products_linked_from_set",
+            { count: productIds.length }
+          ),
         });
       } catch {
         setToast({
@@ -90,6 +103,7 @@ export function ProjectSetAddProductsModal({
       productSetId={shownLink?.product ?? ""}
       productSetCode={shownLink?.product_code ?? ""}
       products={candidates}
+      linkedProductIds={linkedProductIds}
       isSubmitting={isMutating || isLinking}
       handleClose={onClose}
       onSubmit={handleSubmit}
@@ -110,6 +124,12 @@ export function ProjectSetAddProductsModal({
         <span className="flex min-w-0 items-center gap-1.5 text-12 text-tertiary">
           <Link2 className="size-3.5 shrink-0" />
           <span className="truncate">{t("project_products.sets.add_products_footer_note")}</span>
+        </span>
+      }
+      existingSetFooterNote={
+        <span className="flex min-w-0 items-center gap-1.5 text-12 text-tertiary">
+          <Link2 className="size-3.5 shrink-0" />
+          <span className="truncate">{t("project_products.sets.link_existing_footer_note")}</span>
         </span>
       }
     />

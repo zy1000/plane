@@ -667,6 +667,8 @@ export type TProductProject = {
   product_set_name: string | null;
   /** 普通产品所属产品集的 id；规则同 product_set_name */
   product_set_id: string | null;
+  /** 产品集在工作区当前可见范围内的总产品数；仅产品集行返回，普通产品为 null */
+  product_set_member_count?: number | null;
   /** 产品阶段字典值；老产品迁移后可能为空 */
   product_stage_detail: TDataDictionaryItemLite | null;
   /** 产品负责人（工作区成员，不要求是产品成员） */

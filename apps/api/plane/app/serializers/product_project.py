@@ -40,6 +40,8 @@ class ProductProjectSerializer(BaseSerializer):
     product_set_id = serializers.UUIDField(
         source="product.product_set_id", read_only=True, allow_null=True
     )
+    # 产品集在工作区可见范围内的总产品数（仅项目侧列表注入 set_member_counts 时返回，普通产品恒为 None）
+    product_set_member_count = serializers.SerializerMethodField()
     # 项目概览「关联产品」卡要一眼看到产品处在哪个阶段、谁在负责；老产品这两项
     # 可能为空（迁移后未补齐），前端按空处理。视图 select_related 到
     # product__stage__dictionary / product__project_lead，否则每行两次查询
@@ -70,6 +72,7 @@ class ProductProjectSerializer(BaseSerializer):
             "product_is_set",
             "product_set_name",
             "product_set_id",
+            "product_set_member_count",
             "product_stage_detail",
             "product_project_lead_detail",
             "project_detail",
@@ -101,6 +104,14 @@ class ProductProjectSerializer(BaseSerializer):
 
     def get_status_counts(self, obj):
         return self._counts(obj) or {}
+
+    def get_product_set_member_count(self, obj):
+        if not obj.product.is_set:
+            return None
+        counts = self.context.get("set_member_counts")
+        if counts is None:
+            return None
+        return counts.get(str(obj.product_id), 0)
 
     def get_requirement_count(self, obj):
         counts = self._counts(obj)
