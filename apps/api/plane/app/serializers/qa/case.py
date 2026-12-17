@@ -139,6 +139,7 @@ class CaseVersionCompareSerializer(serializers.Serializer):
                 'id',
                 'name',
                 'sequence_id',
+                'type__name',
                 'type__system_key',
                 'type__category__name',
                 'project_id',
@@ -153,6 +154,7 @@ class CaseVersionCompareSerializer(serializers.Serializer):
             result = []
             for i in id_list:
                 row = issue_by_id.get(i) or {}
+                type_name = row.get('type__name')
                 system_key = row.get('type__system_key')
                 category_name = row.get('type__category__name')
                 group = (
