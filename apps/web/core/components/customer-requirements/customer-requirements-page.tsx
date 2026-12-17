@@ -367,6 +367,13 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
             selectedModuleId={selectedModuleId}
             onSelect={setSelectedModuleId}
             readonly={!permissions.canManageModules}
+            lockedRootCategoryName={moduleStore.lockedByDevModeName ?? undefined}
+            lockedNote={
+              moduleStore.lockedByDevModeName
+                ? `由研发模式「${moduleStore.lockedByDevModeName}」统一维护`
+                : undefined
+            }
+            topLevelBlockedNote={moduleStore.lockedByDevModeName ? "一级由研发模式统一维护" : undefined}
             allLabel="全部需求"
             getDeleteConfirmContent={getModuleDeleteContent}
           />

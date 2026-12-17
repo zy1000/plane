@@ -47,8 +47,10 @@ export type TModuleBulkCreateModalProps = {
   nodes: TModuleTreeNode[];
   /** 打开时默认的上级；null = 顶级 */
   defaultParentKey: string | null;
-  /** 一级模块由产品分类管理时传 false：上级不能选「顶级」 */
+  /** 一级模块由模板管理时传 false：上级不能选「顶级」 */
   allowTopLevel?: boolean;
+  /** 禁用「顶级」时的右侧说明，默认「一级由产品分类管理」 */
+  topLevelBlockedNote?: string;
   onSubmit: (parentKey: string | null, items: TBulkModuleItem[]) => Promise<TBulkModuleResult>;
   /** 建完回调（父级 key 供调用方展开） */
   onCreated?: (parentKey: string | null, result: TBulkModuleResult) => void;
@@ -64,6 +66,7 @@ export const ModuleBulkCreateModal = ({
   nodes,
   defaultParentKey,
   allowTopLevel = true,
+  topLevelBlockedNote = "一级由产品分类管理",
   onSubmit,
   onCreated,
 }: TModuleBulkCreateModalProps) => {
@@ -107,7 +110,7 @@ export const ModuleBulkCreateModal = ({
         content: (
           <span className="flex w-full items-center gap-2">
             <span className="flex-1">顶级</span>
-            {!allowTopLevel && <span className="text-12 text-placeholder">一级由产品分类管理</span>}
+            {!allowTopLevel && <span className="text-12 text-placeholder">{topLevelBlockedNote}</span>}
           </span>
         ),
       },
@@ -124,7 +127,7 @@ export const ModuleBulkCreateModal = ({
         ),
       })),
     ],
-    [allowTopLevel, parentOptions]
+    [allowTopLevel, parentOptions, topLevelBlockedNote]
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {

@@ -47,6 +47,11 @@ class DevModeViewSet(BaseViewSet):
                     filter=Q(issue_type_links__issue_type__deleted_at__isnull=True),
                     distinct=True,
                 ),
+                customer_requirement_modules_count=Count(
+                    "customer_requirement_modules",
+                    filter=Q(customer_requirement_modules__deleted_at__isnull=True),
+                    distinct=True,
+                ),
                 templates_count=Count(
                     "stages__template_links",
                     filter=Q(

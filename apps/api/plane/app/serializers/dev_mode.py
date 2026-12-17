@@ -1,10 +1,12 @@
 from decimal import Decimal
 
+from django.db.models import Max
 from rest_framework import serializers
 
 from plane.app.serializers.stage_type import StageTypeLiteSerializer
 from plane.db.models import (
     DevMode,
+    DevModeCustomerRequirementModule,
     DevModeStage,
     Project,
     StageReviewTemplate,
@@ -12,6 +14,7 @@ from plane.db.models import (
 )
 from plane.db.models.dev_mode import MAX_WORKLOAD_RATIO_TOTAL
 from plane.db.seed_data.dev_modes import normalize_features
+from plane.utils.customer_requirement import expand_dev_mode_module_subtree_ids
 from plane.utils.dev_mode import check_workload_ratio
 
 from .base import BaseSerializer
@@ -61,6 +64,7 @@ class DevModeSerializer(BaseSerializer):
     project_count = serializers.SerializerMethodField()
     stage_brief = serializers.SerializerMethodField()
     issue_type_count = serializers.SerializerMethodField()
+    customer_requirement_module_count = serializers.SerializerMethodField()
 
     class Meta:
         model = DevMode
@@ -75,6 +79,7 @@ class DevModeSerializer(BaseSerializer):
             # 工作区的类型库方案 id（同工作区所有模式相同）
             "issue_scheme",
             "issue_type_count",
+            "customer_requirement_module_count",
             "stage_count",
             "template_count",
             "project_count",
@@ -88,6 +93,7 @@ class DevModeSerializer(BaseSerializer):
             "is_system",
             "issue_scheme",
             "issue_type_count",
+            "customer_requirement_module_count",
             "stage_count",
             "template_count",
             "project_count",
@@ -107,6 +113,12 @@ class DevModeSerializer(BaseSerializer):
         if annotated is not None:
             return annotated
         return obj.issue_type_links.filter(issue_type__deleted_at__isnull=True).count()
+
+    def get_customer_requirement_module_count(self, obj):
+        annotated = getattr(obj, "customer_requirement_modules_count", None)
+        if annotated is not None:
+            return annotated
+        return obj.customer_requirement_modules.count()
 
     def get_stage_count(self, obj):
         annotated = getattr(obj, "stages_count", None)
@@ -335,3 +347,88 @@ class DevModeDetailSerializer(DevModeSerializer):
         return DevModeStageSerializer(
             stages, many=True, context={**self.context, "dev_mode": obj}
         ).data
+
+
+class DevModeCustomerRequirementModuleSerializer(BaseSerializer):
+    """研发模式客户需求模块的平铺输出（创建 / 更新 / 移动响应）。树形读取走 ``build_dev_mode_module_tree_payload``。"""
+
+    dev_mode_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = DevModeCustomerRequirementModule
+        fields = ["id", "dev_mode_id", "name", "parent", "sort_order", "created_at", "updated_at"]
+        read_only_fields = fields
+
+
+class DevModeCustomerRequirementModuleWriteSerializer(serializers.ModelSerializer):
+    """研发模式客户需求模块的创建 / 重命名 / 换上级。"""
+
+    class Meta:
+        model = DevModeCustomerRequirementModule
+        fields = ["name", "parent", "sort_order"]
+
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("模块名称不能为空。")
+        return value
+
+    def validate_parent(self, value):
+        if value is None:
+            return value
+        if str(value.dev_mode_id) != str(self.context["dev_mode_id"]):
+            raise serializers.ValidationError("上级模块必须属于同一个研发模式。")
+        if self.instance is not None and str(value.id) in set(
+            expand_dev_mode_module_subtree_ids(self.instance.id)
+        ):
+            raise serializers.ValidationError("上级模块不能是自身或自己的子模块。")
+        return value
+
+    def update(self, instance, validated_data):
+        if "parent" in validated_data and "sort_order" not in validated_data:
+            new_parent = validated_data["parent"]
+            new_parent_id = new_parent.id if new_parent is not None else None
+            if new_parent_id != instance.parent_id:
+                last_sort = (
+                    DevModeCustomerRequirementModule.objects.filter(
+                        dev_mode_id=instance.dev_mode_id,
+                        parent_id=new_parent_id,
+                    )
+                    .exclude(id=instance.id)
+                    .aggregate(largest=Max("sort_order"))["largest"]
+                    or 0
+                )
+                validated_data["sort_order"] = last_sort + 65535
+        return super().update(instance, validated_data)
+
+
+class DevModeCustomerRequirementModuleMoveSerializer(serializers.Serializer):
+    """拖拽移动研发模式客户需求模块：改上级，并按锚点插入同级前 / 后。"""
+
+    module_id = serializers.UUIDField()
+    target_parent_id = serializers.UUIDField(required=False, allow_null=True)
+    anchor_id = serializers.UUIDField(required=False, allow_null=True)
+    placement = serializers.ChoiceField(choices=["before", "after"], required=False, default="after")
+
+    def _get_module(self, module_id, error):
+        module = DevModeCustomerRequirementModule.objects.filter(
+            id=module_id, dev_mode_id=self.context["dev_mode_id"]
+        ).first()
+        if module is None:
+            raise serializers.ValidationError({"error": error})
+        return module
+
+    def validate(self, attrs):
+        module = self._get_module(attrs["module_id"], "模块不存在。")
+        target_parent = None
+        if attrs.get("target_parent_id"):
+            target_parent = self._get_module(attrs["target_parent_id"], "目标模块不存在。")
+            if str(target_parent.id) in set(expand_dev_mode_module_subtree_ids(module.id)):
+                raise serializers.ValidationError({"error": "不能移动到自身或自己的子模块下。"})
+        anchor = None
+        if attrs.get("anchor_id"):
+            anchor = self._get_module(attrs["anchor_id"], "参照模块不存在。")
+            if anchor.id == module.id or anchor.parent_id != (target_parent.id if target_parent else None):
+                raise serializers.ValidationError({"error": "参照模块必须与目标位置同级。"})
+        attrs.update(module=module, target_parent=target_parent, anchor=anchor)
+        return attrs

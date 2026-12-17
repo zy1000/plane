@@ -128,6 +128,7 @@ export const DevModeDetailShell = observer(function DevModeDetailShell() {
             stageCount={devMode.stages.length}
             typeCount={devMode.issue_type_count}
             viewCount={schemeViewsStore.views?.length}
+            customerModuleCount={devMode.customer_requirement_module_count}
             featureOnCount={featureOnCount}
             featureTotal={DEV_MODE_FEATURE_KEYS.length}
           />

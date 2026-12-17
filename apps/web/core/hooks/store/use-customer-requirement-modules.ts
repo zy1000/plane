@@ -49,6 +49,7 @@ export const useCustomerRequirementModules = (workspaceSlug: string | undefined,
   const [modules, setModules] = useState<TRequirementModule[]>([]);
   const [total, setTotal] = useState(0);
   const [unassigned, setUnassigned] = useState(0);
+  const [lockedByDevModeName, setLockedByDevModeName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && projectId));
 
   const refresh = useCallback(async () => {
@@ -58,6 +59,7 @@ export const useCustomerRequirementModules = (workspaceSlug: string | undefined,
       setModules(response.modules);
       setTotal(response.total);
       setUnassigned(response.unassigned);
+      setLockedByDevModeName(response.locked_by_dev_mode_name ?? null);
     } finally {
       setIsLoading(false);
     }
@@ -129,6 +131,7 @@ export const useCustomerRequirementModules = (workspaceSlug: string | undefined,
     modules,
     total,
     unassigned,
+    lockedByDevModeName,
     isLoading,
     refresh,
     createModule,

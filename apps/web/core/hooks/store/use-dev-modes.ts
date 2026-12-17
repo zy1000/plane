@@ -100,6 +100,11 @@ export const useDevModes = (workspaceSlug: string | undefined) => {
     [workspaceSlug]
   );
 
+  /** 子页内局部变更（如客户需求模块数、关联类型数）同步到列表缓存，不重拉全表 */
+  const patchDevModeLocal = useCallback((devModeId: string, patch: Partial<TDevMode>) => {
+    setDevModes((current) => current.map((item) => (item.id === devModeId ? { ...item, ...patch } : item)));
+  }, []);
+
   return {
     devModes,
     isLoading,
@@ -109,6 +114,7 @@ export const useDevModes = (workspaceSlug: string | undefined) => {
     createDevMode,
     updateDevMode,
     deleteDevMode,
+    patchDevModeLocal,
   };
 };
 

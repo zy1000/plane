@@ -17,6 +17,10 @@ from plane.app.serializers.customer_requirement import (
 from plane.app.views.base import BaseAPIView
 from plane.db.models import CustomerRequirementModule, Project
 from plane.utils.customer_requirement import build_module_tree_payload
+from plane.utils.dev_mode_customer_module import (
+    CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE,
+    check_project_customer_module_lock,
+)
 from plane.utils.module_bulk import bulk_create_response
 
 DUPLICATE_NAME_MESSAGE = "同级模块名称已存在"
@@ -27,7 +31,14 @@ SORT_ORDER_STEP = 65535
 
 
 def _project(slug, project_id):
-    return Project.objects.filter(id=project_id, workspace__slug=slug).first()
+    return Project.objects.select_related("dev_mode").filter(id=project_id, workspace__slug=slug).first()
+
+
+def _lock_error_response(message):
+    return Response(
+        {"error": message, "code": CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 class CustomerRequirementModuleAPIView(BaseAPIView):
@@ -44,6 +55,9 @@ class CustomerRequirementModuleAPIView(BaseAPIView):
         project = _project(slug, project_id)
         if project is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)
+        lock_msg = check_project_customer_module_lock(project, data=request.data)
+        if lock_msg:
+            return _lock_error_response(lock_msg)
         serializer = CustomerRequirementModuleWriteSerializer(data=request.data, context={"project_id": project.id})
         serializer.is_valid(raise_exception=True)
         try:
@@ -58,15 +72,20 @@ class CustomerRequirementModuleDetailAPIView(BaseAPIView):
     model = CustomerRequirementModule
 
     def _module(self, slug, project_id, module_id):
-        return CustomerRequirementModule.objects.filter(
-            id=module_id, project_id=project_id, workspace__slug=slug
-        ).first()
+        return (
+            CustomerRequirementModule.objects.select_related("project__dev_mode")
+            .filter(id=module_id, project_id=project_id, workspace__slug=slug)
+            .first()
+        )
 
     @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def patch(self, request, slug, project_id, module_id):
         module = self._module(slug, project_id, module_id)
         if module is None:
             return Response({"error": NOT_FOUND_MODULE}, status=status.HTTP_404_NOT_FOUND)
+        lock_msg = check_project_customer_module_lock(module.project, module=module, data=request.data)
+        if lock_msg:
+            return _lock_error_response(lock_msg)
         serializer = CustomerRequirementModuleWriteSerializer(
             instance=module, data=request.data, partial=True, context={"project_id": module.project_id}
         )
@@ -83,6 +102,9 @@ class CustomerRequirementModuleDetailAPIView(BaseAPIView):
         module = self._module(slug, project_id, module_id)
         if module is None:
             return Response({"error": NOT_FOUND_MODULE}, status=status.HTTP_404_NOT_FOUND)
+        lock_msg = check_project_customer_module_lock(module.project, module=module, deleting=True)
+        if lock_msg:
+            return _lock_error_response(lock_msg)
         # 硬删：子模块跟着级联删（parent CASCADE），挂在上面的客户需求走 module 的 SET_NULL 回到「未归类」
         module.delete(soft=False)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -98,7 +120,8 @@ class CustomerRequirementModuleMoveAPIView(BaseAPIView):
 
     @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def post(self, request, slug, project_id):
-        if _project(slug, project_id) is None:
+        project = _project(slug, project_id)
+        if project is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)
         serializer = CustomerRequirementModuleMoveSerializer(data=request.data, context={"project_id": project_id})
         serializer.is_valid(raise_exception=True)
@@ -106,6 +129,21 @@ class CustomerRequirementModuleMoveAPIView(BaseAPIView):
         target_parent = serializer.validated_data["target_parent"]
         anchor = serializer.validated_data["anchor"]
         placement = serializer.validated_data["placement"]
+
+        lock_msg = check_project_customer_module_lock(
+            project,
+            module=module,
+            data={
+                "parent": target_parent.id if target_parent else None,
+                "sort_order": -1,
+            },
+        )
+        if lock_msg:
+            return _lock_error_response(lock_msg)
+        if target_parent is None:
+            root_lock_msg = check_project_customer_module_lock(project, data={"parent": None})
+            if root_lock_msg:
+                return _lock_error_response(root_lock_msg)
 
         siblings = list(
             CustomerRequirementModule.objects.filter(parent=target_parent, project_id=project_id)
@@ -140,11 +178,15 @@ class CustomerRequirementModuleBulkAPIView(BaseAPIView):
 
     @allow_fine_permission(PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE)
     def post(self, request, slug, project_id):
-        if _project(slug, project_id) is None:
+        project = _project(slug, project_id)
+        if project is None:
             return Response({"error": NOT_FOUND_PROJECT}, status=status.HTTP_404_NOT_FOUND)
+        parent_id = request.data.get("parent")
+        lock_msg = check_project_customer_module_lock(project, data={"parent": parent_id})
+        if lock_msg:
+            return _lock_error_response(lock_msg)
         scope = {"project_id": project_id}
         parent = None
-        parent_id = request.data.get("parent")
         if parent_id:
             parent = CustomerRequirementModule.objects.filter(id=parent_id, **scope).first()
             if parent is None:

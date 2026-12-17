@@ -83,10 +83,14 @@ type TProps = {
   /** 无写权限的成员仍可按模块过滤，只是没有增删改入口 */
   readonly?: boolean;
   /**
-   * 产品设置了产品模板时传模板名：第一层模块由产品模板统一维护，树头不再能建一级模块，
+   * 产品设置了产品模板或项目受研发模式管控时传来源名称：第一层模块由模板统一维护，树头不再能建一级模块，
    * locked 节点只能建子模块（标准库页不传，库的第一层自由维护）。
    */
   lockedRootCategoryName?: string;
+  /** 自定义受控锁定提示语（不传则按产品大类词条生成） */
+  lockedNote?: string;
+  /** 批量新建禁用「顶级」时的说明文案 */
+  topLevelBlockedNote?: string;
   /** 拖动模块成功后回调：选中的模块子树可能变了，页面据此重拉右侧列表 */
   onModuleMoved?: () => void;
   /** 「全部」行的文字，默认「全部需求」 */
@@ -125,6 +129,8 @@ export const RequirementModuleSidebar = (props: TProps) => {
     onSelect,
     readonly = false,
     lockedRootCategoryName,
+    lockedNote,
+    topLevelBlockedNote,
     onModuleMoved,
     allLabel: allLabelProp,
     getDeleteConfirmContent,
@@ -133,6 +139,8 @@ export const RequirementModuleSidebar = (props: TProps) => {
   } = props;
   const isRootLocked = Boolean(lockedRootCategoryName);
   const { t } = useTranslation();
+  const resolvedLockedNote =
+    lockedNote ?? t("requirement_modules.locked_by_category", { name: lockedRootCategoryName ?? "" });
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [editing, setEditing] = useState<TModuleTreeEditing>(null);
   const [deleteTarget, setDeleteTarget] = useState<TModuleTreeNode | null>(null);
@@ -258,7 +266,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
       setToast({
         type: TOAST_TYPE.ERROR,
         title: t("error"),
-        message: t("requirement_modules.locked_by_category", { name: lockedRootCategoryName ?? "" }),
+        message: resolvedLockedNote,
       });
       return;
     }
@@ -301,7 +309,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
         ...addChildItems,
         {
           key: "locked-note",
-          label: t("requirement_modules.locked_by_category", { name: lockedRootCategoryName ?? "" }),
+          label: resolvedLockedNote,
           icon: <Lock className="size-3" strokeWidth={1.75} />,
           note: true,
           onClick: () => undefined,
@@ -370,6 +378,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
           nodes={treeNodes}
           defaultParentKey={bulkParent ?? null}
           allowTopLevel={!isRootLocked}
+          topLevelBlockedNote={topLevelBlockedNote}
           onSubmit={store.bulkCreateModules}
           onCreated={(parentKey, result) =>
             // 展开上级和新建的模块，让新子树直接可见

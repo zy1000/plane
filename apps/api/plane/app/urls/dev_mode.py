@@ -1,6 +1,14 @@
 from django.urls import path
 
-from plane.app.views.dev_mode import DevModeStageViewSet, DevModeViewSet
+from plane.app.views.dev_mode import (
+    DevModeCustomerRequirementModuleAPIView,
+    DevModeCustomerRequirementModuleBulkAPIView,
+    DevModeCustomerRequirementModuleDeletePreviewAPIView,
+    DevModeCustomerRequirementModuleDetailAPIView,
+    DevModeCustomerRequirementModuleMoveAPIView,
+    DevModeStageViewSet,
+    DevModeViewSet,
+)
 
 urlpatterns = [
     path(
@@ -48,5 +56,31 @@ urlpatterns = [
         "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/stages/<uuid:pk>/templates/",
         DevModeStageViewSet.as_view({"get": "templates", "put": "set_templates"}),
         name="dev-mode-stage-templates",
+    ),
+    # --- 模式的客户需求模块 -------------------------------------------------
+    path(
+        "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/customer-requirement-modules/",
+        DevModeCustomerRequirementModuleAPIView.as_view(),
+        name="dev-mode-customer-requirement-modules",
+    ),
+    path(
+        "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/customer-requirement-modules/bulk/",
+        DevModeCustomerRequirementModuleBulkAPIView.as_view(),
+        name="dev-mode-customer-requirement-modules-bulk",
+    ),
+    path(
+        "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/customer-requirement-modules/move/",
+        DevModeCustomerRequirementModuleMoveAPIView.as_view(),
+        name="dev-mode-customer-requirement-modules-move",
+    ),
+    path(
+        "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/customer-requirement-modules/<uuid:module_id>/delete-preview/",
+        DevModeCustomerRequirementModuleDeletePreviewAPIView.as_view(),
+        name="dev-mode-customer-requirement-module-delete-preview",
+    ),
+    path(
+        "workspaces/<str:slug>/dev-modes/<uuid:dev_mode_id>/customer-requirement-modules/<uuid:module_id>/",
+        DevModeCustomerRequirementModuleDetailAPIView.as_view(),
+        name="dev-mode-customer-requirement-module-detail",
     ),
 ]

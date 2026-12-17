@@ -1,19 +1,26 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
+  TCreateDevModeCustomerRequirementModulePayload,
   TCreateDevModeIssueTypePayload,
   TCreateDevModePayload,
   TCreateDevModeStagePayload,
   TDevMode,
+  TDevModeCustomerRequirementModuleDeletePreview,
+  TDevModeCustomerRequirementModuleRecord,
+  TDevModeCustomerRequirementModuleTreeResponse,
   TDevModeDetail,
   TDevModeIssueType,
   TDevModeStage,
   TDevModeStageBulkCreateResult,
   TDevModeStageTemplateNode,
+  TMoveDevModeCustomerRequirementModulePayload,
   TSchemeView,
+  TUpdateDevModeCustomerRequirementModulePayload,
   TUpdateDevModePayload,
   TUpdateDevModeStagePayload,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
+import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
 
 /**
  * 研发模式：工作区级。列表一次返回全部（通常三五条），阶段挂在模式下。
@@ -244,6 +251,92 @@ export class DevModeService extends APIService {
     return this.put(`${this.base(workspaceSlug)}${devModeId}/stages/${stageId}/templates/`, {
       template_ids: templateIds,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  // ---- 客户需求模块模板 ----------------------------------------------------
+
+  private customerModulesBase(workspaceSlug: string, devModeId: string) {
+    return `${this.base(workspaceSlug)}${devModeId}/customer-requirement-modules/`;
+  }
+
+  async listCustomerRequirementModules(
+    workspaceSlug: string,
+    devModeId: string
+  ): Promise<TDevModeCustomerRequirementModuleTreeResponse> {
+    return this.get(this.customerModulesBase(workspaceSlug, devModeId))
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async createCustomerRequirementModule(
+    workspaceSlug: string,
+    devModeId: string,
+    payload: TCreateDevModeCustomerRequirementModulePayload
+  ): Promise<TDevModeCustomerRequirementModuleRecord> {
+    return this.post(this.customerModulesBase(workspaceSlug, devModeId), payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateCustomerRequirementModule(
+    workspaceSlug: string,
+    devModeId: string,
+    moduleId: string,
+    payload: TUpdateDevModeCustomerRequirementModulePayload
+  ): Promise<TDevModeCustomerRequirementModuleRecord> {
+    return this.patch(`${this.customerModulesBase(workspaceSlug, devModeId)}${moduleId}/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async deleteCustomerRequirementModule(workspaceSlug: string, devModeId: string, moduleId: string): Promise<void> {
+    return this.delete(`${this.customerModulesBase(workspaceSlug, devModeId)}${moduleId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async previewDeleteCustomerRequirementModule(
+    workspaceSlug: string,
+    devModeId: string,
+    moduleId: string
+  ): Promise<TDevModeCustomerRequirementModuleDeletePreview> {
+    return this.get(`${this.customerModulesBase(workspaceSlug, devModeId)}${moduleId}/delete-preview/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async moveCustomerRequirementModule(
+    workspaceSlug: string,
+    devModeId: string,
+    payload: TMoveDevModeCustomerRequirementModulePayload
+  ): Promise<TDevModeCustomerRequirementModuleRecord> {
+    return this.post(`${this.customerModulesBase(workspaceSlug, devModeId)}move/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async bulkCreateCustomerRequirementModules(
+    workspaceSlug: string,
+    devModeId: string,
+    payload: { parent: string | null; items: TBulkModuleItem[] }
+  ): Promise<TBulkModuleResult> {
+    return this.post(`${this.customerModulesBase(workspaceSlug, devModeId)}bulk/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

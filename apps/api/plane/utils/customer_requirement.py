@@ -13,6 +13,7 @@
 """
 
 from collections import defaultdict
+import uuid
 from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
@@ -32,6 +33,7 @@ from plane.db.models import (
     CustomerRequirementReviewRoundStatus,
     CustomerRequirementReviewStatus,
     CustomerRequirementStatus,
+    DevModeCustomerRequirementModule,
 )
 from plane.db.models.requirement import RequirementApprovalType
 from plane.utils.customer_requirement_notification import (
@@ -630,7 +632,13 @@ def expand_module_subtree_ids(module_id):
 
 
 def build_module_tree_payload(project_id):
-    """项目的客户需求模块树：节点带子树累加计数 + 「全部」总数 + 「未归类」数。形状同需求模块树。"""
+    """项目的客户需求模块树：节点带子树累加计数、受控锁定标记 + 「全部」总数 + 「未归类」数 + 受控研发模式名。"""
+    from plane.db.models import Project
+    from plane.utils.dev_mode_customer_module import project_controlling_dev_mode
+
+    project = Project.objects.select_related("dev_mode").filter(pk=project_id).first()
+    controlling_mode = project_controlling_dev_mode(project) if project is not None else None
+
     modules = list(
         CustomerRequirementModule.objects.filter(project_id=project_id)
         .annotate(direct_count=Count("requirements", filter=Q(requirements__deleted_at__isnull=True)))
@@ -656,6 +664,7 @@ def build_module_tree_payload(project_id):
             "name": module.name,
             "parent": str(module.parent_id) if module.parent_id else None,
             "sort_order": module.sort_order,
+            "locked": bool(module.dev_mode_module_id),
             "count": subtree_count(module),
             "children": [node_payload(child) for child in children_map.get(module.id, [])],
         }
@@ -665,5 +674,56 @@ def build_module_tree_payload(project_id):
         "modules": [node_payload(module) for module in modules if module.parent_id is None],
         "total": requirements.count(),
         "unassigned": requirements.filter(module_id__isnull=True).count(),
+        "locked_by_dev_mode_name": controlling_mode.name if controlling_mode is not None else None,
     }
+
+
+def expand_dev_mode_module_subtree_ids(module_id):
+    """研发模式客户需求模块 id 展开为含全部后代的 id 列表（BFS）。"""
+    expanded = {str(module_id)}
+    frontier = [str(module_id)]
+    while frontier:
+        children = DevModeCustomerRequirementModule.objects.filter(parent_id__in=frontier).values_list(
+            "id", flat=True
+        )
+        fresh = [str(child) for child in children if str(child) not in expanded]
+        if not fresh:
+            break
+        expanded.update(fresh)
+        frontier = fresh
+    return list(expanded)
+
+
+def build_dev_mode_module_tree_payload(dev_mode_id):
+    """研发模式下的客户需求模块树载荷：树形节点列表 + 模块总数。"""
+    modules = list(
+        DevModeCustomerRequirementModule.objects.filter(dev_mode_id=dev_mode_id).order_by(
+            "sort_order", "created_at", "id"
+        )
+    )
+    children_map = defaultdict(list)
+    for module in modules:
+        if module.parent_id:
+            children_map[module.parent_id].append(module)
+
+    def node_payload(module):
+        return {
+            "id": str(module.id),
+            "name": module.name,
+            "parent": str(module.parent_id) if module.parent_id else None,
+            "sort_order": module.sort_order,
+            "children": [node_payload(child) for child in children_map.get(module.id, [])],
+        }
+
+    return {
+        "modules": [node_payload(module) for module in modules if module.parent_id is None],
+        "total": len(modules),
+    }
+
+
+def copy_customer_requirement_modules_from_dev_mode(project, *, actor=None):
+    """新建项目时按项目所属研发模式同步受控客户需求模块树。"""
+    from plane.utils.dev_mode_customer_module import seed_project_customer_modules_from_dev_mode
+
+    return seed_project_customer_modules_from_dev_mode(project, actor=actor)
 

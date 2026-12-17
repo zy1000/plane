@@ -25,6 +25,10 @@ export const devModeIssueSchemePath = (workspaceSlug: string, devModeId: string)
 export const devModeViewsPath = (workspaceSlug: string, devModeId: string) =>
   `${devModeDetailPath(workspaceSlug, devModeId)}/views`;
 
+/** 「客户需求模块」页签：按研发模式预定义创建项目时拷贝的客户需求模块目录树 */
+export const devModeCustomerModulesPath = (workspaceSlug: string, devModeId: string) =>
+  `${devModeDetailPath(workspaceSlug, devModeId)}/customer-modules`;
+
 /** 研发模式视图「在项目中打开」：项目里对应页面，`?view=` 让页签直接停在这个视图 */
 export const projectViewPagePath = (
   workspaceSlug: string,

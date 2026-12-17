@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router";
 import { cn } from "@plane/utils";
 import {
+  devModeCustomerModulesPath,
   devModeFeaturesPath,
   devModeIssueSchemePath,
   devModeStagesPath,
@@ -30,6 +31,7 @@ export function DevModeSubNav({
   stageCount,
   typeCount,
   viewCount,
+  customerModuleCount,
   featureOnCount,
   featureTotal,
 }: {
@@ -39,6 +41,7 @@ export function DevModeSubNav({
   /** 关联的类型库类型数；后端没给时 undefined，不显示计数 */
   typeCount: number | undefined;
   viewCount: number | undefined;
+  customerModuleCount: number | undefined;
   featureOnCount: number;
   featureTotal: number;
 }) {
@@ -64,6 +67,13 @@ export function DevModeSubNav({
       label: "视图",
       href: devModeViewsPath(workspaceSlug, devModeId),
       count: viewCount === undefined ? "" : String(viewCount),
+      isIndex: false,
+    },
+    {
+      key: "customer_modules",
+      label: "客户需求模块",
+      href: devModeCustomerModulesPath(workspaceSlug, devModeId),
+      count: customerModuleCount === undefined ? "" : String(customerModuleCount),
       isIndex: false,
     },
     {

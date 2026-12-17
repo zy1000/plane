@@ -256,3 +256,71 @@ class DevModeIssueType(BaseModel):
 
     def __str__(self):
         return f"{self.dev_mode_id} - {self.issue_type_id}"
+
+
+class DevModeCustomerRequirementModule(BaseModel):
+    """研发模式预定义的客户需求模块（多级目录树，实时跟随锁定）。
+
+    新增 / 改名 / 排序 / 移动 / 删除均实时同步到所属研发模式下的全部项目：
+    受控模块在项目内锁定不可删改，项目成员可在受控模块下继续自建子模块；
+    研发模式未配置任何模块时项目内不受控。只硬删。
+    """
+
+    dev_mode = models.ForeignKey(
+        DevMode,
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_modules",
+        verbose_name="所属研发模式",
+    )
+    workspace = models.ForeignKey(
+        "db.Workspace",
+        on_delete=models.CASCADE,
+        related_name="dev_mode_customer_requirement_modules",
+        verbose_name="所属工作区",
+    )
+    name = models.CharField(max_length=30, verbose_name="模块名称")
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="children",
+        verbose_name="上级模块",
+    )
+    sort_order = models.FloatField(default=DEFAULT_SORT_ORDER, verbose_name="排序")
+
+    class Meta:
+        db_table = "dev_mode_customer_requirement_modules"
+        ordering = ("sort_order", "created_at", "id")
+        verbose_name = "Dev Mode Customer Requirement Module"
+        verbose_name_plural = "Dev Mode Customer Requirement Modules"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["dev_mode", "parent", "name"],
+                condition=Q(deleted_at__isnull=True, parent__isnull=False),
+                name="dev_mode_cust_req_mod_unique_child",
+            ),
+            models.UniqueConstraint(
+                fields=["dev_mode", "name"],
+                condition=Q(deleted_at__isnull=True, parent__isnull=True),
+                name="dev_mode_cust_req_mod_unique_root",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.dev_mode_id and not self.workspace_id:
+            self.workspace_id = self.dev_mode.workspace_id
+        if self._state.adding and self.sort_order == DEFAULT_SORT_ORDER:
+            last = DevModeCustomerRequirementModule.objects.filter(
+                dev_mode_id=self.dev_mode_id,
+                parent_id=self.parent_id,
+            ).aggregate(largest=models.Max("sort_order"))["largest"]
+            if last is not None:
+                self.sort_order = last + DEFAULT_SORT_ORDER
+        super().save(*args, **kwargs)
+
+    def delete(self, using=None, soft=False, *args, **kwargs):
+        return super().delete(using=using, soft=False, *args, **kwargs)
+
+    def __str__(self):
+        return f"{self.dev_mode_id} - {self.name}"

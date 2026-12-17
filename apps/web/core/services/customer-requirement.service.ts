@@ -38,6 +38,8 @@ export type TCustomerRequirementModuleTree = {
   total: number;
   /** 没挂模块的客户需求数，「未归类」的计数 */
   unassigned: number;
+  /** 受控时的研发模式名称；空表示该研发模式未配置任何模块、项目内可自由维护 */
+  locked_by_dev_mode_name?: string | null;
 };
 
 /**

@@ -22,8 +22,8 @@ import { getStageFamily, STAGE_FAMILY_SOFT } from "./stage-family";
 /** 对比的组件：模块已下线（全部项目、模式的开关都关了），这里不再占一列；组件页的开关仍保留 */
 const COMPARE_FEATURE_KEYS = DEV_MODE_FEATURE_KEYS.filter((key) => key !== "module_view");
 
-/** 对比表的列：模式 · 阶段 · 评审节点 · 在用项目 · 八个组件 · 进入 */
-const COMPARE_GRID = "grid grid-cols-[minmax(0,1fr)_56px_72px_76px_repeat(8,40px)_24px] items-center gap-x-1.5";
+/** 对比表的列：模式 · 阶段 · 评审节点 · 客户需求模块 · 在用项目 · 八个组件 · 进入 */
+const COMPARE_GRID = "grid grid-cols-[minmax(0,1fr)_56px_72px_88px_76px_repeat(8,40px)_24px] items-center gap-x-1.5";
 
 /**
  * 「全部模式对比」（方案 A）：原来的模式卡片列表改成一张对比表 + 阶段路线。
@@ -94,11 +94,12 @@ export const DevModesOverview = observer(function DevModesOverview() {
     return (
       <>
         <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto rounded-lg border border-subtle">
-          <div className="min-w-[800px]">
+          <div className="min-w-[880px]">
             <div className={cn(COMPARE_GRID, "h-10 bg-surface-2 pl-4 pr-3 text-13 font-medium text-secondary")}>
               <span>模式</span>
               <span className="text-right">阶段</span>
               <span className="text-right">评审节点</span>
+              <span className="text-right">客户需求模块</span>
               <span className="text-right">在用项目</span>
               {COMPARE_FEATURE_KEYS.map((key) => (
                 <span key={key} className="truncate text-center" title={t(`${DEV_MODE_I18N}.features.${key}`)}>
@@ -136,7 +137,12 @@ export const DevModesOverview = observer(function DevModesOverview() {
                       </span>
                     </span>
                   </span>
-                  {[mode.stage_count, mode.template_count, mode.project_count].map((value, index) => (
+                  {[
+                    mode.stage_count,
+                    mode.template_count,
+                    mode.customer_requirement_module_count ?? 0,
+                    mode.project_count,
+                  ].map((value, index) => (
                     <span
                       key={index}
                       className={cn(

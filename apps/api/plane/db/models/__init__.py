@@ -216,7 +216,13 @@ from .stage_review import (
 )
 from .stage_type import StageType
 from .product_category import ProductCategory, ProductCategoryModule
-from .dev_mode import DevMode, DevModeIssueType, DevModeStage, DevModeStageTemplate
+from .dev_mode import (
+    DevMode,
+    DevModeCustomerRequirementModule,
+    DevModeIssueType,
+    DevModeStage,
+    DevModeStageTemplate,
+)
 from .project_stage import ProjectStage, ProjectStageStatus
 from .risk import (
     Risk,

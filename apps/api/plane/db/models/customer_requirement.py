@@ -60,7 +60,11 @@ class CustomerRequirementReviewDecision(models.TextChoices):
 
 
 class CustomerRequirementModule(ProjectBaseModel):
-    """客户需求模块：每个项目一棵树，层级不限，同级不重名。只硬删。"""
+    """客户需求模块：每个项目一棵树，层级不限，同级不重名。只硬删。
+
+    ``dev_mode_module`` 非空表示该节点由项目所属研发模式统一维护并实时跟随（受控锁定：
+    项目内不可改名 / 移动 / 删除，但允许在其下继续自建项目私有子模块）。
+    """
 
     name = models.CharField(max_length=30, verbose_name="模块名称")
     parent = models.ForeignKey(
@@ -70,6 +74,14 @@ class CustomerRequirementModule(ProjectBaseModel):
         blank=True,
         related_name="children",
         verbose_name="上级模块",
+    )
+    dev_mode_module = models.ForeignKey(
+        "db.DevModeCustomerRequirementModule",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_modules",
+        verbose_name="来源研发模式模块",
     )
     sort_order = models.FloatField(default=65535, verbose_name="排序")
 
@@ -88,6 +100,11 @@ class CustomerRequirementModule(ProjectBaseModel):
                 fields=["project", "name"],
                 condition=Q(deleted_at__isnull=True, parent__isnull=True),
                 name="cust_req_module_unique_root_name",
+            ),
+            models.UniqueConstraint(
+                fields=["project", "dev_mode_module"],
+                condition=Q(deleted_at__isnull=True, dev_mode_module__isnull=False),
+                name="cust_req_module_unique_dev_mode_mod",
             ),
         ]
 

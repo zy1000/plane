@@ -289,6 +289,11 @@ export const coreRoutes: RouteConfigEntry[] = [
               ":workspaceSlug/templates/dev-modes/:devModeId/views",
               "./(all)/[workspaceSlug]/(projects)/templates/dev-modes/[devModeId]/views/page.tsx"
             ),
+            // 客户需求模块：按研发模式预定义创建项目时自动生成的客户需求模块树
+            route(
+              ":workspaceSlug/templates/dev-modes/:devModeId/customer-modules",
+              "./(all)/[workspaceSlug]/(projects)/templates/dev-modes/[devModeId]/customer-modules/page.tsx"
+            ),
           ]),
           route(
             ":workspaceSlug/templates/test-cases",

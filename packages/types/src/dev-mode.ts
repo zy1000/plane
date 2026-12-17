@@ -47,6 +47,8 @@ export type TDevMode = {
   issue_scheme?: string | null;
   /** 本模式关联的类型库类型数（模式页「工作项」页签计数） */
   issue_type_count: number;
+  /** 本模式预定义的客户需求模块总数（模式页「客户需求模块」页签计数） */
+  customer_requirement_module_count: number;
   /** 阶段数 */
   stage_count: number;
   /** 该模式下所有阶段勾选的评审节点总数 */
@@ -174,3 +176,59 @@ export const DEV_MODE_MAX_WORKLOAD_RATIO = 100;
  * 预置模式不许改名就是为了这个 —— 改了这里和迁移都会落空。
  */
 export const DEFAULT_DEV_MODE_NAME = "混合模型";
+
+export type TDevModeCustomerRequirementModuleNode = {
+  id: string;
+  name: string;
+  parent: string | null;
+  sort_order: number;
+  children: TDevModeCustomerRequirementModuleNode[];
+};
+
+export type TDevModeCustomerRequirementModuleTreeResponse = {
+  modules: TDevModeCustomerRequirementModuleNode[];
+  total: number;
+};
+
+export type TDevModeCustomerRequirementModuleRecord = {
+  id: string;
+  dev_mode_id: string;
+  name: string;
+  parent: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TCreateDevModeCustomerRequirementModulePayload = {
+  name: string;
+  parent?: string | null;
+  sort_order?: number;
+};
+
+export type TUpdateDevModeCustomerRequirementModulePayload = {
+  name?: string;
+  parent?: string | null;
+  sort_order?: number;
+};
+
+export type TMoveDevModeCustomerRequirementModulePayload = {
+  module_id: string;
+  target_parent_id?: string | null;
+  anchor_id?: string | null;
+  placement?: "before" | "after";
+};
+
+export type TDevModeCustomerRequirementModuleDeletePreview = {
+  template_child_count: number;
+  synced_project_count: number;
+  affected_project_count: number;
+  affected_requirement_count: number;
+  custom_child_module_count: number;
+  projects: {
+    id: string;
+    name: string;
+    requirement_count: number;
+    custom_module_count: number;
+  }[];
+};
