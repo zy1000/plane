@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { readLastRepository, type TScopeProductGroup } from "./project-case-scope";
 
+export type TCaseScopeProductOption = {
+  value: string;
+  label: string;
+  searchText: string;
+  disabled: boolean;
+  unavailableReason: string;
+  name: string;
+  shortName: string | null;
+  identifier: string;
+  isSet: boolean;
+  parentSetId: string | null;
+};
+
 type TOptions = {
   /** 项目入口传关联产品及各自用例库；不传（或为空）则不可改，目标就是当前所在的产品 / 测试库 */
   groups?: TScopeProductGroup[];
@@ -27,14 +40,21 @@ export const useCaseScopeTarget = ({ groups, productId, repositoryId, isOpen, on
   const targetProductId = enabled ? selectedProductId : productId;
   const targetRepositoryId = enabled ? selectedRepositoryId : repositoryId;
 
-  const productOptions = useMemo(
+  const productOptions = useMemo<TCaseScopeProductOption[]>(
     () =>
       (groups ?? []).map((group) => {
         const unavailable = group.failed ? "无权限" : group.repositories.length === 0 ? "暂无用例库" : "";
         return {
           value: group.productId,
           label: unavailable ? `${group.productName}（${unavailable}）` : group.productName,
+          searchText: `${group.productName} ${group.productShortName ?? ""} ${group.productIdentifier ?? ""}`,
           disabled: Boolean(unavailable),
+          unavailableReason: unavailable,
+          name: group.productName,
+          shortName: group.productShortName ?? null,
+          identifier: group.productIdentifier ?? "",
+          isSet: Boolean(group.productIsSet),
+          parentSetId: group.productSetId ?? null,
         };
       }),
     [groups]

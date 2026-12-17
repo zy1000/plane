@@ -10,6 +10,12 @@ import { TabNavigationItem, TabNavigationList } from "@plane/propel/tab-navigati
 import type { ICustomSearchSelectOption, TProduct } from "@plane/types";
 import { CustomSearchSelect, Header, Loader, Row, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  ProductCompactName,
+  ProductIdentifierBadge,
+  ProductInfoTooltip,
+  ProductOptionRow,
+} from "./product-display";
 import { useResponsiveTabLayout } from "@/components/navigation/use-responsive-tab-layout";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -48,22 +54,35 @@ function ProductIcon({ product, size }: { product: Pick<TProduct, "logo_props"> 
 
 function ProductSwitcherButton({ product }: { product: TProduct }) {
   return (
-    <Tooltip tooltipContent={product.name} position="bottom">
-      <div className="relative flex w-full max-w-48 items-center pr-1 text-left select-none">
+    <ProductInfoTooltip
+      position="bottom"
+      products={{
+        id: product.id,
+        name: product.name,
+        shortName: product.short_name,
+        identifier: product.identifier,
+        isSet: product.is_set,
+        logoProps: product.logo_props,
+      }}
+    >
+      <div className="relative flex w-full max-w-60 items-center gap-1.5 pr-1 text-left select-none">
         <div className="flex size-7 flex-shrink-0 items-center justify-center rounded-md text-secondary">
           <ProductIcon product={product} size={16} />
         </div>
-        <div className="relative min-w-0 flex-1 hover:rounded">
-          <p className="truncate px-2 text-14 font-medium text-secondary">{product.name}</p>
+        <ProductIdentifierBadge identifier={product.identifier} tone="accent" size="xs" />
+        <div className="relative flex min-w-0 flex-1 items-center overflow-hidden pr-5 hover:rounded">
+          <span className="flex min-w-0 flex-1 overflow-hidden text-13 font-medium text-secondary">
+            <ProductCompactName name={product.name} shortName={product.short_name} tailChars={7} />
+          </span>
           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center justify-end opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-            <div className="relative flex h-full w-8 items-center justify-end">
+            <div className="relative flex h-full w-6 items-center justify-end">
               <div className="absolute inset-0 rounded-r bg-gradient-to-r from-transparent to-surface-2" />
-              <ChevronDown className="relative z-10 size-4 text-tertiary" />
+              <ChevronDown className="relative z-10 size-3.5 text-tertiary" />
             </div>
           </div>
         </div>
       </div>
-    </Tooltip>
+    </ProductInfoTooltip>
   );
 }
 
@@ -174,16 +193,17 @@ const ProductNavigationRoot = observer(function ProductNavigationRoot(props: TPr
     );
     return rows.map(({ item: product, kind }) => ({
       value: product.id,
-      // 搜产品集名也能找到它的集内产品
-      query: `${product.name} ${product.identifier} ${product.product_set ? (setNameById.get(product.product_set) ?? "") : ""}`,
+      // 搜产品集名、简称、编号也能找到它的集内产品
+      query: `${product.name} ${product.short_name ?? ""} ${product.identifier} ${product.code ?? ""} ${product.product_set ? (setNameById.get(product.product_set) ?? "") : ""}`,
       content: (
-        <div className={cn("flex min-w-0 items-center gap-2", kind === "child" && "ml-2.5 border-l border-subtle-1 pl-2.5")}>
-          <span className="flex size-6 shrink-0 items-center justify-center rounded">
-            <ProductIcon product={product} size={14} />
-          </span>
-          <span className={`truncate text-12 text-primary ${kind === "set" ? "font-medium" : ""}`}>{product.name}</span>
-          <span className="ml-auto shrink-0 font-mono text-11 text-tertiary">{product.identifier}</span>
-        </div>
+        <ProductOptionRow
+          name={product.name}
+          shortName={product.short_name}
+          identifier={product.identifier}
+          isSet={Boolean(product.is_set)}
+          kind={kind}
+          logoProps={product.logo_props}
+        />
       ),
     }));
   }, [products, sets.productSets]);
@@ -226,7 +246,10 @@ const ProductNavigationRoot = observer(function ProductNavigationRoot(props: TPr
               customButton={<ProductSwitcherButton product={currentProduct} />}
               className="h-full rounded"
               customButtonClassName="group flex h-full cursor-pointer items-center gap-0.5 rounded-sm outline-none hover:bg-surface-2"
-              optionsClassName="min-w-64"
+              wrapOptions
+              maxHeight="lg"
+              optionsClassName="w-[min(34rem,calc(100vw-2rem))]"
+              searchPlaceholder="搜索产品名称、产品简称或开发编号"
               noResultsMessage={t(
                 isSet ? "workspace_product_sets.navigation.no_product_sets" : "workspace_products.navigation.no_products"
               )}

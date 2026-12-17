@@ -471,7 +471,6 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       name={requirement.product_name}
                       href={`/${workspaceSlug}/products/${requirement.product_id}/requirements`}
                       hideIcon
-                      hideIdentifier
                     />
                   ) : (
                     <span className="text-placeholder">—</span>

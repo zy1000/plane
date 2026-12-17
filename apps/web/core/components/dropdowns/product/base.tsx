@@ -4,6 +4,12 @@ import { observer } from "mobx-react";
 import type { TProductOption } from "@plane/types";
 import { ComboDropDown } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  PRODUCT_TOOLTIP_CLASSNAME,
+  ProductInfoTooltip,
+  ProductTooltipContent,
+  type TProductDisplayInfo,
+} from "@/components/products/product-display";
 import { useDropdown } from "@/hooks/use-dropdown";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 import { DropdownButton } from "../buttons";
@@ -43,7 +49,7 @@ export type TProductDropdownBaseProps = TDropdownProps &
     required?: boolean;
   };
 
-/** 工作项「产品」下拉（缺陷多选、其余单选），结构照 dropdowns/release/base.tsx。 */
+/** 工作项 / 迭代 / 发布「产品」下拉（缺陷多选、其余单选），结构照 dropdowns/release/base.tsx。 */
 export const ProductDropdownBase = observer(function ProductDropdownBase(props: TProductDropdownBaseProps) {
   const {
     button,
@@ -66,7 +72,7 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
     placement,
     renderByDefault = true,
     required = false,
-    showTooltip = false,
+    showTooltip,
     tabIndex,
     value,
     valueName,
@@ -103,35 +109,42 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
   }, [isOpen, isMobile]);
 
   const selectedIds = multiple ? ((value as string[] | null) ?? []) : value ? [value as string] : [];
-  const selectedNames = selectedIds.map(
-    (productId, index) => getProductById(productId)?.name ?? (index === 0 ? valueName : null) ?? ""
-  );
-  const selectedName = selectedNames[0] || null;
+  const selectedProducts: TProductDisplayInfo[] = selectedIds
+    .map((productId, index): TProductDisplayInfo | null => {
+      const prod = getProductById(productId);
+      const fallbackName = index === 0 ? valueName : null;
+      const name = prod?.name ?? fallbackName ?? "";
+      if (!prod && !name) return null;
+      return {
+        id: productId,
+        name,
+        shortName: prod?.short_name ?? null,
+        identifier: prod?.identifier ?? null,
+        isSet: Boolean(prod?.is_set),
+        logoProps: prod?.logo_props ?? null,
+      };
+    })
+    .filter((item): item is TProductDisplayInfo => item !== null);
+
+  const firstSelected = selectedProducts[0] ?? null;
   const extraCount = Math.max(selectedIds.length - 1, 0);
-  const tooltipContent =
-    selectedNames.length > 1 ? (
-      <span className="flex flex-col gap-0.5">
-        {selectedNames.map((name, index) => (
-          <span key={selectedIds[index]}>{name}</span>
-        ))}
-      </span>
-    ) : (
-      (selectedName ?? "")
-    );
+  const effectiveShowTooltip = (showTooltip ?? true) && selectedProducts.length > 0 && !isOpen;
 
   const comboButton = (
     <>
       {button ? (
-        <button
-          ref={setReferenceElement}
-          type="button"
-          className={cn("clickable block h-full w-full outline-none hover:bg-layer-1", buttonContainerClassName)}
-          onClick={handleOnClick}
-          disabled={disabled}
-          tabIndex={tabIndex}
-        >
-          {button}
-        </button>
+        <ProductInfoTooltip products={selectedProducts} disabled={!effectiveShowTooltip} isMobile={isMobile}>
+          <button
+            ref={setReferenceElement}
+            type="button"
+            className={cn("clickable block h-full w-full outline-none hover:bg-layer-1", buttonContainerClassName)}
+            onClick={handleOnClick}
+            disabled={disabled}
+            tabIndex={tabIndex}
+          >
+            {button}
+          </button>
+        </ProductInfoTooltip>
       ) : (
         <button
           ref={setReferenceElement}
@@ -151,9 +164,10 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
           <DropdownButton
             className={buttonClassName}
             isActive={isOpen}
-            tooltipHeading="产品"
-            tooltipContent={tooltipContent}
-            showTooltip={showTooltip}
+            tooltipHeading=""
+            tooltipClassName={PRODUCT_TOOLTIP_CLASSNAME}
+            tooltipContent={selectedProducts.length > 0 ? <ProductTooltipContent products={selectedProducts} /> : null}
+            showTooltip={effectiveShowTooltip}
             variant={buttonVariant}
             renderToolTipByDefault={renderByDefault}
           >
@@ -163,8 +177,10 @@ export const ProductDropdownBase = observer(function ProductDropdownBase(props: 
               hideIcon={hideIcon}
               hideText={BUTTON_VARIANTS_WITHOUT_TEXT.includes(buttonVariant)}
               placeholder={placeholder}
-              label={selectedName}
-              isSet={Boolean(selectedIds[0] && getProductById(selectedIds[0])?.is_set)}
+              label={firstSelected?.name ?? null}
+              identifier={firstSelected?.identifier ?? null}
+              shortName={firstSelected?.shortName ?? null}
+              isSet={Boolean(firstSelected?.isSet)}
               extraCount={extraCount}
               required={required}
             />

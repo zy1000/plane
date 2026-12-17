@@ -1,14 +1,20 @@
 import React, { useMemo, useRef, useState } from "react";
 import { differenceInCalendarDays } from "date-fns";
-import { ArrowRight, ChevronDown, ChevronUp, ClipboardCheck, Layers } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, ClipboardCheck } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { ChevronDownIcon, CloseIcon } from "@plane/propel/icons";
 import { CustomSearchSelect, EModalPosition, EModalWidth, ModalCore, TextArea } from "@plane/ui";
-import type { TProductProject } from "@plane/types";
 import { cn, renderFormattedPayloadDate } from "@plane/utils";
 import { FORM_VARIANT_STYLES, FormFieldGroup, FormFieldShell, getFormGridClassName } from "@/components/common/form-section";
 import { DateDropdown } from "@/components/dropdowns/date";
+import {
+  ProductCompactName,
+  ProductIdentifierBadge,
+  ProductInfoTooltip,
+  ProductInlineIcon,
+  ProductOptionRow,
+} from "@/components/products/product-display";
 import { buildProductSetTree, flattenProductSetTree } from "@/components/products/sets/product-set-tree";
 import { PlanReviewRuleFields } from "./plan-review-rule-fields";
 import { usePlanReviewRule } from "./use-plan-review-rule";
@@ -53,9 +59,6 @@ type Props = {
 
 type TSelectOption = { value: string; query: string; content: React.ReactNode };
 
-const productLinkLabel = (link: TProductProject) =>
-  link.product_identifier ? `${link.product_name}（${link.product_identifier}）` : link.product_name;
-
 const planService = new PlanService();
 const cycleService = new CycleService();
 
@@ -83,7 +86,9 @@ const SelectButton = ({
   onClear?: () => void;
 }) => (
   <div className={cn(styles.select, "justify-between gap-2")}>
-    <span className="min-w-0 flex-1 truncate">{label ?? <span className="text-placeholder">{placeholder}</span>}</span>
+    <span className="flex min-w-0 flex-1 items-center overflow-hidden">
+      {label ?? <span className="truncate text-placeholder">{placeholder}</span>}
+    </span>
     {label && onClear ? (
       // 外层 CustomSearchSelect 本身是 button，这里不能再嵌 button
       <span
@@ -176,7 +181,7 @@ export const CreateUpdatePlanModal: React.FC<Props> = (props) => {
     workspaceSlug: isOpen ? workspaceSlug : undefined,
     projectId: isOpen ? projectId : undefined,
   });
-  // 集内产品挂在本项目也关联了的产品集下面（产品集加粗 + 叠层图标，集内产品左边框缩进）
+  // 集内产品挂在本项目也关联了的产品集下面（宽幅浮层完整折行全名 + 简称标签 + 右侧固定编号）
   const productOptions = useMemo<TSelectOption[]>(
     () =>
       flattenProductSetTree(
@@ -187,18 +192,16 @@ export const CreateUpdatePlanModal: React.FC<Props> = (props) => {
         })
       ).map(({ item: link, kind }) => ({
         value: String(link.product),
-        query: `${link.product_name} ${link.product_identifier ?? ""}`,
+        query: `${link.product_name} ${link.product_short_name ?? ""} ${link.product_identifier ?? ""} ${link.product_code ?? ""}`,
         content: (
-          <span
-            className={cn(
-              "flex min-w-0 flex-grow items-center gap-1.5",
-              kind === "child" && "ml-1.5 border-l border-subtle-1 pl-2.5",
-              kind === "set" && "font-medium"
-            )}
-          >
-            {kind === "set" && <Layers className="size-3 shrink-0 text-label-indigo-icon" />}
-            <span className="truncate">{productLinkLabel(link)}</span>
-          </span>
+          <ProductOptionRow
+            name={link.product_name}
+            shortName={link.product_short_name}
+            identifier={link.product_identifier}
+            isSet={link.product_is_set}
+            kind={kind}
+            logoProps={link.product_logo_props}
+          />
         ),
       })),
     [productLinks]
@@ -472,19 +475,60 @@ export const CreateUpdatePlanModal: React.FC<Props> = (props) => {
                   }}
                   options={productOptions}
                   multiple={false}
+                  wrapOptions
+                  maxHeight="lg"
+                  optionsClassName="w-[min(35rem,calc(100vw-2rem))]"
+                  searchPlaceholder="搜索产品名称、产品简称或开发编号"
+                  noResultsMessage="无匹配产品"
                   customButtonClassName={selectButtonClassName}
                   customButton={
-                    <SelectButton
-                      // 选中框只放名称，不带下拉里的缩进
-                      label={
-                        selectedProductLink ? (
-                          <span className="flex-grow truncate">{productLinkLabel(selectedProductLink)}</span>
-                        ) : undefined
+                    <ProductInfoTooltip
+                      disabled={!selectedProductLink}
+                      products={
+                        selectedProductLink
+                          ? {
+                              id: selectedProductLink.product,
+                              name: selectedProductLink.product_name,
+                              shortName: selectedProductLink.product_short_name,
+                              identifier: selectedProductLink.product_identifier,
+                              isSet: selectedProductLink.product_is_set,
+                              logoProps: selectedProductLink.product_logo_props,
+                            }
+                          : []
                       }
-                      placeholder={
-                        !productsLoading && productOptions.length === 0 ? "本项目还没有关联产品" : "请选择产品"
-                      }
-                    />
+                    >
+                      <div className="w-full min-w-0">
+                        <SelectButton
+                          // 半列单行框回显：图标 + 固定开发编号 + 简称优先/首尾保留名称
+                          label={
+                            selectedProductLink ? (
+                              <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                                <ProductInlineIcon
+                                  isSet={selectedProductLink.product_is_set}
+                                  logoProps={selectedProductLink.product_logo_props}
+                                  size={14}
+                                />
+                                <ProductIdentifierBadge
+                                  identifier={selectedProductLink.product_identifier}
+                                  tone="accent"
+                                  size="xs"
+                                />
+                                <span className="flex min-w-0 flex-1 overflow-hidden">
+                                  <ProductCompactName
+                                    name={selectedProductLink.product_name}
+                                    shortName={selectedProductLink.product_short_name}
+                                    tailChars={8}
+                                  />
+                                </span>
+                              </span>
+                            ) : undefined
+                          }
+                          placeholder={
+                            !productsLoading && productOptions.length === 0 ? "本项目还没有关联产品" : "请选择产品"
+                          }
+                        />
+                      </div>
+                    </ProductInfoTooltip>
                   }
                 />
               </FormFieldShell>

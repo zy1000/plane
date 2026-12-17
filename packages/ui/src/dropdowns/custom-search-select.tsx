@@ -55,11 +55,12 @@ type TOptionListProps = {
   isSelected: (optionValue: unknown) => boolean;
   onSelect: (optionValue: unknown) => void;
   maxHeight: NonNullable<ICustomSearchSelectProps["maxHeight"]>;
+  wrapOptions?: boolean;
 };
 
 /** 只挂载可视区附近的选项，同时挂载的只有几十条 */
 function CustomSearchSelectOptionList(props: TOptionListProps) {
-  const { listboxId, options, active, onActivate, isSelected, onSelect, maxHeight } = props;
+  const { listboxId, options, active, onActivate, isSelected, onSelect, maxHeight, wrapOptions = false } = props;
   const listRef = useRef<HTMLDivElement | null>(null);
   const initialActiveIndexRef = useRef(active.index);
 
@@ -115,15 +116,18 @@ function CustomSearchSelectOptionList(props: TOptionListProps) {
             >
               <div
                 className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 truncate rounded-sm px-1 py-1.5 select-none",
+                  "flex w-full cursor-pointer justify-between gap-2 rounded-sm px-1.5 py-1.5 select-none",
+                  wrapOptions ? "items-start" : "items-center truncate",
                   {
                     "bg-layer-transparent-hover": isActive,
                     "cursor-not-allowed text-placeholder opacity-60": option.disabled,
                   }
                 )}
               >
-                <span className="flex-grow truncate">{option.content}</span>
-                {selected && <CheckIcon className="h-3.5 w-3.5 flex-shrink-0" />}
+                <span className={cn("min-w-0 flex-grow", wrapOptions ? "whitespace-normal" : "truncate")}>
+                  {option.content}
+                </span>
+                {selected && <CheckIcon className={cn("h-3.5 w-3.5 flex-shrink-0", wrapOptions && "mt-0.5 text-accent-primary")} />}
                 {option.tooltip && (
                   <>
                     {typeof option.tooltip === "string" ? (
@@ -169,6 +173,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
     noResultsMessage = "No matches found",
     searchPlaceholder = "Search",
     defaultOpen = false,
+    wrapOptions = false,
   } = props;
   const listboxId = useId();
   const [query, setQuery] = useState("");
@@ -183,6 +188,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
 
   const { styles, attributes } = usePopper(referenceElement, popperElement, {
     placement: placement ?? "bottom-start",
+    modifiers: [{ name: "preventOverflow", options: { padding: 12 } }],
   });
 
   // 引用稳定，避免父级每次渲染都让虚拟列表重算
@@ -337,11 +343,15 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
           <div
             data-prevent-outside-click
             className={cn(
-              "z-30 my-1 min-w-48 overflow-y-scroll rounded-md border-[0.5px] border-subtle-1 bg-surface-1 py-2.5 text-11 whitespace-nowrap focus:outline-none",
+              "z-30 my-1 min-w-48 overflow-y-auto rounded-md border-[0.5px] border-subtle-1 bg-surface-1 py-2.5 text-11 shadow-raised-200 focus:outline-none",
+              !wrapOptions && "whitespace-nowrap",
               optionsClassName
             )}
             ref={setPopperElement}
-            style={styles.popper}
+            style={{
+              ...styles.popper,
+              minWidth: referenceElement?.offsetWidth ? `${referenceElement.offsetWidth}px` : undefined,
+            }}
             {...attributes.popper}
           >
             <div className="mx-2 flex items-center gap-1.5 rounded-sm border border-subtle px-2">
@@ -377,6 +387,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
                   isSelected={isSelected}
                   onSelect={selectOption}
                   maxHeight={maxHeight}
+                  wrapOptions={wrapOptions}
                 />
               ) : (
                 <p className="mt-2 px-3.5 py-1 text-placeholder italic">{noResultsMessage}</p>

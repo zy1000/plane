@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Select } from "antd";
-import { Layers, Package, PackageOpen } from "lucide-react";
+import { PackageOpen } from "lucide-react";
 import type { TProductProject } from "@plane/types";
-import { cn } from "@plane/utils";
+import {
+  ProductCompactName,
+  ProductIdentifierBadge,
+  ProductInfoTooltip,
+  ProductInlineIcon,
+  ProductOptionRow,
+} from "@/components/products/product-display";
 import { buildProductSetTree, flattenProductSetTree } from "@/components/products/sets/product-set-tree";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
 
@@ -43,18 +49,12 @@ type TLinkedProductSelectProps = {
   className?: string;
 };
 
-/** 在项目已关联的产品里切换 */
+/** 在项目已关联的产品里切换（小框高辨识回显 + 宽幅自然折行下拉 + 悬停完整卡片） */
 export function LinkedProductSelect({ links, value, onChange, className }: TLinkedProductSelectProps) {
-  return (
-    <Select
-      size="small"
-      className={className}
-      value={value ?? undefined}
-      onChange={(next: string) => onChange(next)}
-      placeholder="选择产品"
-      popupMatchSelectWidth={false}
-      // 集内产品挂在本项目也关联了的产品集下面；label 仍是纯文字，选中框里不带缩进
-      options={flattenProductSetTree(
+  const selectedLink = useMemo(() => links.find((link) => link.product === value) ?? null, [links, value]);
+  const options = useMemo(
+    () =>
+      flattenProductSetTree(
         buildProductSetTree(links, {
           getId: (link) => link.product,
           isSet: (link) => link.product_is_set,
@@ -63,25 +63,83 @@ export function LinkedProductSelect({ links, value, onChange, className }: TLink
       ).map(({ item: link, kind }) => ({
         value: link.product,
         label: link.product_identifier ? `${link.product_name}（${link.product_identifier}）` : link.product_name,
+        searchText: `${link.product_name} ${link.product_short_name ?? ""} ${link.product_identifier ?? ""} ${link.product_code ?? ""}`,
+        link,
         kind,
-      }))}
-      optionRender={(option) => (
-        <span
-          className={cn(
-            "flex min-w-0 items-center gap-1.5",
-            option.data.kind === "child" && "ml-1.5 border-l border-subtle-1 pl-2.5",
-            option.data.kind === "set" && "font-medium"
-          )}
-        >
-          {option.data.kind === "set" ? (
-            <Layers className="size-3 shrink-0 text-label-indigo-icon" />
-          ) : (
-            <Package className="size-3 shrink-0 text-accent-primary" />
-          )}
-          <span className="truncate">{option.label}</span>
-        </span>
-      )}
-    />
+      })),
+    [links]
+  );
+
+  return (
+    <ProductInfoTooltip
+      disabled={!selectedLink}
+      products={
+        selectedLink
+          ? {
+              id: selectedLink.product,
+              name: selectedLink.product_name,
+              shortName: selectedLink.product_short_name,
+              identifier: selectedLink.product_identifier,
+              isSet: selectedLink.product_is_set,
+              logoProps: selectedLink.product_logo_props,
+            }
+          : []
+      }
+    >
+      <span className="inline-flex min-w-0">
+        <Select
+          size="small"
+          className={className}
+          value={value ?? undefined}
+          onChange={(next: string) => onChange(next)}
+          placeholder="选择产品"
+          showSearch
+          filterOption={(input, option) =>
+            String((option as any)?.searchText ?? option?.label ?? "")
+              .toLowerCase()
+              .includes(input.trim().toLowerCase())
+          }
+          popupMatchSelectWidth={false}
+          dropdownStyle={{ zIndex: 1200, width: 540, maxWidth: "calc(100vw - 32px)" }}
+          options={options}
+          labelRender={() =>
+            selectedLink ? (
+              <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                <ProductInlineIcon
+                  isSet={selectedLink.product_is_set}
+                  logoProps={selectedLink.product_logo_props}
+                  size={12}
+                />
+                <ProductIdentifierBadge identifier={selectedLink.product_identifier} tone="accent" size="xs" />
+                <span className="flex min-w-0 flex-1 overflow-hidden">
+                  <ProductCompactName
+                    name={selectedLink.product_name}
+                    shortName={selectedLink.product_short_name}
+                    tailChars={8}
+                  />
+                </span>
+              </span>
+            ) : null
+          }
+          optionRender={(option) => {
+            const link = option.data.link as TProductProject;
+            return (
+              <div className="py-0.5 whitespace-normal">
+                <ProductOptionRow
+                  name={link.product_name}
+                  shortName={link.product_short_name}
+                  identifier={link.product_identifier}
+                  isSet={link.product_is_set}
+                  kind={option.data.kind}
+                  logoProps={link.product_logo_props}
+                  selected={link.product === value}
+                />
+              </div>
+            );
+          }}
+        />
+      </span>
+    </ProductInfoTooltip>
   );
 }
 

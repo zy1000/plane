@@ -18,6 +18,12 @@ import { CheckIcon, SearchIcon } from "@plane/propel/icons";
 import type { TProduct } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  ProductCompactName,
+  ProductIdentifierBadge,
+  ProductInfoTooltip,
+  ProductOptionRow,
+} from "@/components/products/product-display";
 import { ProductPickTile } from "@/components/projects/products/project-products-table";
 
 const OPTION_ROW_HEIGHT = 36;
@@ -70,7 +76,10 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [referenceElement, setReferenceElement] = useState<HTMLButtonElement | null>(null);
   const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
-  const { styles, attributes } = usePopper(referenceElement, popperElement, { placement: "bottom-start" });
+  const { styles, attributes } = usePopper(referenceElement, popperElement, {
+    placement: "bottom-start",
+    modifiers: [{ name: "preventOverflow", options: { padding: 12 } }],
+  });
 
   const close = () => {
     setIsOpen(false);
@@ -83,7 +92,10 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
   const keyword = query.trim().toLowerCase();
   const { rows, optionIndexes } = useMemo(() => {
     const matches = (product: TProduct) =>
-      !keyword || `${product.name} ${product.identifier}`.toLowerCase().includes(keyword);
+      !keyword ||
+      `${product.name} ${product.short_name ?? ""} ${product.identifier} ${product.code ?? ""}`
+        .toLowerCase()
+        .includes(keyword);
     const visible = products.filter(matches);
     const linked = visible.filter((product) => linkedProductIds.has(product.id));
     const others = visible.filter((product) => !linkedProductIds.has(product.id));
@@ -197,39 +209,56 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
 
   return (
     <div ref={containerRef} className="relative w-full min-w-0">
-      <button
-        type="button"
-        ref={setReferenceElement}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        onClick={() => (isOpen ? close() : setIsOpen(true))}
-        className={cn(
-          "flex h-[38px] w-full items-center gap-2 rounded-md border-[0.5px] bg-layer-2 px-3 text-13 text-primary transition-colors duration-150 hover:bg-layer-1",
-          isOpen ? "border-accent-strong" : "border-subtle-1"
-        )}
+      <ProductInfoTooltip
+        disabled={!selected || isOpen}
+        products={
+          selected
+            ? {
+                id: selected.id,
+                name: selected.name,
+                shortName: selected.short_name,
+                identifier: selected.identifier,
+                isSet: selected.is_set,
+                logoProps: selected.logo_props,
+              }
+            : []
+        }
       >
-        {selected ? (
-          <>
-            <ProductPickTile logoProps={selected.logo_props ?? null} size="xs" />
-            <span className="min-w-0 truncate font-medium" title={selected.name}>
-              {selected.name || selected.identifier}
-            </span>
-            <span className="shrink-0 font-mono text-12 font-semibold tracking-wide text-placeholder">
-              {selected.identifier}
-            </span>
-            <span className="flex-1" />
-            {!linkedProductIds.has(selected.id) && <ProductUnlinkedBadge />}
-          </>
-        ) : (
-          <>
-            <Package className="size-3.5 shrink-0 text-placeholder" />
-            <span className="flex-1 truncate text-left text-placeholder">
-              {t("project_requirements.create_modal.product_placeholder")}
-            </span>
-          </>
-        )}
-        <ChevronDown className="size-3 shrink-0 text-tertiary" />
-      </button>
+        <button
+          type="button"
+          ref={setReferenceElement}
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          onClick={() => (isOpen ? close() : setIsOpen(true))}
+          className={cn(
+            "flex h-[38px] w-full items-center gap-2 rounded-md border-[0.5px] bg-layer-2 px-3 text-13 text-primary transition-colors duration-150 hover:bg-layer-1",
+            isOpen ? "border-accent-strong" : "border-subtle-1"
+          )}
+        >
+          {selected ? (
+            <>
+              <ProductPickTile logoProps={selected.logo_props ?? null} size="xs" />
+              <ProductIdentifierBadge identifier={selected.identifier} tone="accent" size="xs" />
+              <span className="flex min-w-0 flex-1 overflow-hidden font-medium">
+                <ProductCompactName
+                  name={selected.name || selected.identifier}
+                  shortName={selected.short_name}
+                  tailChars={8}
+                />
+              </span>
+              {!linkedProductIds.has(selected.id) && <ProductUnlinkedBadge />}
+            </>
+          ) : (
+            <>
+              <Package className="size-3.5 shrink-0 text-placeholder" />
+              <span className="flex-1 truncate text-left text-placeholder">
+                {t("project_requirements.create_modal.product_placeholder")}
+              </span>
+            </>
+          )}
+          <ChevronDown className="size-3 shrink-0 text-tertiary" />
+        </button>
+      </ProductInfoTooltip>
 
       {isOpen && (
         <div className="fixed z-20">
@@ -237,7 +266,7 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
             ref={setPopperElement}
             style={styles.popper}
             {...attributes.popper}
-            className="my-1 w-[28rem] max-w-[calc(100vw-2rem)] rounded-[10px] border border-subtle bg-surface-1 shadow-overlay-200 focus:outline-none"
+            className="my-1 w-[min(35rem,calc(100vw-2rem))] rounded-[10px] border border-subtle bg-surface-1 shadow-overlay-200 focus:outline-none"
           >
             <label className="flex h-10 items-center gap-2 border-b border-subtle px-3">
               <SearchIcon className="size-3.75 shrink-0 text-placeholder" />
@@ -279,8 +308,8 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
                 <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
                   {virtualizer.getVirtualItems().map((item) => {
                     const row = rows[item.index];
-                    const style = { height: item.size, transform: `translateY(${item.start}px)` };
                     if (row.type === "group") {
+                      const style = { height: item.size, transform: `translateY(${item.start}px)` };
                       return (
                         <div key={row.key} role="presentation" className="absolute top-0 left-0 w-full" style={style}>
                           <GroupLabel title={row.title} count={row.count} hint={row.hint} divider={row.divider} />
@@ -293,10 +322,12 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
                       <div
                         key={row.key}
                         id={`${listboxId}-${item.index}`}
+                        data-index={item.index}
+                        ref={virtualizer.measureElement}
                         role="option"
                         aria-selected={isSelected}
                         className="absolute top-0 left-0 w-full"
-                        style={style}
+                        style={{ transform: `translateY(${item.start}px)` }}
                         // 点选时不让搜索框失焦
                         onMouseDown={(event) => event.preventDefault()}
                         onMouseMove={() => {
@@ -306,19 +337,28 @@ export const ProjectRequirementProductSelect = ({ products, linkedProductIds, va
                       >
                         <div
                           className={cn(
-                            "flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-13 text-primary",
-                            effectiveActiveIndex === item.index && "bg-layer-transparent-hover"
+                            "flex min-h-9 cursor-pointer items-start justify-between gap-2.5 rounded-md px-2.5 py-1.5 text-13 text-primary",
+                            isSelected
+                              ? "bg-accent-subtle"
+                              : effectiveActiveIndex === item.index && "bg-layer-transparent-hover"
                           )}
                         >
-                          <ProductPickTile logoProps={product.logo_props ?? null} size="xs" />
-                          <span className={cn("min-w-0 truncate", isSelected && "font-semibold")} title={product.name}>
-                            {product.name || product.identifier}
+                          <span className="min-w-0 flex-1">
+                            <ProductOptionRow
+                              name={product.name || product.identifier}
+                              shortName={product.short_name}
+                              identifier={product.identifier}
+                              isSet={product.is_set}
+                              logoProps={product.logo_props}
+                              query={query}
+                              selected={isSelected}
+                            />
                           </span>
-                          <span className="shrink-0 font-mono text-12 font-semibold tracking-wide text-placeholder">
-                            {product.identifier}
-                          </span>
-                          <span className="flex-1" />
-                          {isSelected && <CheckIcon className="size-3.5 shrink-0 text-accent-primary" />}
+                          {isSelected ? (
+                            <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-accent-primary" />
+                          ) : (
+                            <span className="size-3.5 shrink-0" aria-hidden="true" />
+                          )}
                         </div>
                       </div>
                     );

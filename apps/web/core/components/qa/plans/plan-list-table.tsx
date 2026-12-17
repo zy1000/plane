@@ -4,13 +4,17 @@
  * See the LICENSE file for details.
  */
 
+import { useMemo } from "react";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 import { Avatar, CustomMenu } from "@plane/ui";
 import { cn, getFileURL, renderFormattedPayloadDate } from "@plane/utils";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
+import { ProductCompactName, ProductIdentifierBadge, ProductInfoTooltip } from "@/components/products/product-display";
 import { useMember } from "@/hooks/store/use-member";
+import { useProjectProducts } from "@/hooks/store/use-project-products";
 import { getPlanReviewRuleLabel, type TPlanListRow } from "@/services/qa/plan.service";
 import { PlanPassRate } from "./plan-pass-rate";
 import { PlanStateTag } from "./plan-case-tags";
@@ -82,6 +86,15 @@ type Props = {
  * 测试计划列表：点计划名称进计划用例页；编辑 / 删除收在名称格右端的「⋯」里，悬停该行才出现。
  */
 export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDelete }: Props) => {
+  const { workspaceSlug, projectId } = useParams();
+  const { links: productLinks } = useProjectProducts({
+    workspaceSlug: workspaceSlug?.toString(),
+    projectId: projectId?.toString(),
+  });
+  const productById = useMemo(
+    () => new Map(productLinks.map((link) => [String(link.product), link])),
+    [productLinks]
+  );
   const today = renderFormattedPayloadDate(new Date()) ?? "";
   const showMenu = canEdit || canDelete;
 
@@ -175,9 +188,30 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
               <ViewOnlyPeople userIds={reviewers} caption={ruleLabel || undefined} />
             </span>
             <span className={cn(CELL, "text-13 text-secondary")}>
-              <span className="truncate" title={plan.product_name ?? undefined}>
-                {plan.product_name}
-              </span>
+              {(() => {
+                const link = plan.product ? productById.get(String(plan.product)) : undefined;
+                const name = link?.product_name ?? plan.product_name ?? null;
+                if (!name && !link?.product_identifier) return <Empty />;
+                return (
+                  <ProductInfoTooltip
+                    products={{
+                      id: plan.product ?? undefined,
+                      name,
+                      shortName: link?.product_short_name,
+                      identifier: link?.product_identifier,
+                      isSet: link?.product_is_set,
+                      logoProps: link?.product_logo_props,
+                    }}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                      <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
+                      <span className="flex min-w-0 flex-1 overflow-hidden">
+                        <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
+                      </span>
+                    </span>
+                  </ProductInfoTooltip>
+                );
+              })()}
             </span>
             <span className={cn(CELL, "text-13 text-secondary")}>
               <span className="truncate" title={plan.cycle_name ?? undefined}>

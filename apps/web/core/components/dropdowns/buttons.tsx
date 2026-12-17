@@ -19,7 +19,8 @@ export type DropdownButtonProps = {
   className?: string;
   isActive: boolean;
   tooltipContent?: string | React.ReactNode | null;
-  tooltipHeading: string;
+  tooltipHeading?: string;
+  tooltipClassName?: string;
   showTooltip: boolean;
   variant: TButtonVariants;
   renderToolTipByDefault?: boolean;
@@ -30,7 +31,8 @@ type ButtonProps = {
   className?: string;
   isActive: boolean;
   tooltipContent?: string | React.ReactNode | null;
-  tooltipHeading: string;
+  tooltipHeading?: string;
+  tooltipClassName?: string;
   showTooltip: boolean;
   renderToolTipByDefault?: boolean;
 };
@@ -43,6 +45,7 @@ export function DropdownButton(props: DropdownButtonProps) {
     tooltipContent,
     renderToolTipByDefault = true,
     tooltipHeading,
+    tooltipClassName,
     showTooltip,
     variant,
   } = props;
@@ -58,6 +61,7 @@ export function DropdownButton(props: DropdownButtonProps) {
       isActive={isActive}
       tooltipContent={tooltipContent}
       tooltipHeading={tooltipHeading}
+      tooltipClassName={tooltipClassName}
       showTooltip={showTooltip}
       renderToolTipByDefault={renderToolTipByDefault}
     >
@@ -67,13 +71,14 @@ export function DropdownButton(props: DropdownButtonProps) {
 }
 
 function BorderButton(props: ButtonProps) {
-  const { children, className, isActive, tooltipContent, renderToolTipByDefault, tooltipHeading, showTooltip } = props;
+  const { children, className, isActive, tooltipContent, renderToolTipByDefault, tooltipHeading, tooltipClassName, showTooltip } = props;
   const { isMobile } = usePlatformOS();
 
   return (
     <Tooltip
       tooltipHeading={tooltipHeading}
       tooltipContent={<>{tooltipContent}</>}
+      className={tooltipClassName}
       disabled={!showTooltip}
       isMobile={isMobile}
       renderByDefault={renderToolTipByDefault}
@@ -96,12 +101,13 @@ function BorderButton(props: ButtonProps) {
 }
 
 function BackgroundButton(props: ButtonProps) {
-  const { children, className, tooltipContent, tooltipHeading, renderToolTipByDefault, showTooltip } = props;
+  const { children, className, tooltipContent, tooltipHeading, tooltipClassName, renderToolTipByDefault, showTooltip } = props;
   const { isMobile } = usePlatformOS();
   return (
     <Tooltip
       tooltipHeading={tooltipHeading}
       tooltipContent={<>{tooltipContent}</>}
+      className={tooltipClassName}
       disabled={!showTooltip}
       isMobile={isMobile}
       renderByDefault={renderToolTipByDefault}
@@ -121,12 +127,13 @@ function BackgroundButton(props: ButtonProps) {
 }
 
 function TransparentButton(props: ButtonProps) {
-  const { children, className, isActive, tooltipContent, tooltipHeading, renderToolTipByDefault, showTooltip } = props;
+  const { children, className, isActive, tooltipContent, tooltipHeading, tooltipClassName, renderToolTipByDefault, showTooltip } = props;
   const { isMobile } = usePlatformOS();
   return (
     <Tooltip
       tooltipHeading={tooltipHeading}
       tooltipContent={<>{tooltipContent}</>}
+      className={tooltipClassName}
       disabled={!showTooltip}
       isMobile={isMobile}
       renderByDefault={renderToolTipByDefault}

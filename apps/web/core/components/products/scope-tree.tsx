@@ -12,6 +12,7 @@ import {
   SCOPE_TREE_WIDTH_STORAGE_KEY,
   useModuleTreeResize,
 } from "@/components/qa/module-tree";
+import { ProductCompactName, ProductHighlightedText, ProductInfoTooltip } from "./product-display";
 
 /*
  * 项目里「产品 › …」左栏树的共用画法：研发需求（产品 › 模块）、测试用例（产品 › 用例库 › 模块）、
@@ -157,7 +158,7 @@ type TScopeProductRowProps = Omit<TScopeTreeRowProps, "icon" | "iconClassName" |
   titleSuffix?: string;
 };
 
-/** 产品 / 产品集行：同时展示产品名称与产品简称（编号挂在悬停提示里，搜索均可匹配） */
+/** 产品 / 产品集行：左侧编号徽标 + 简称优先/首尾保留名称，悬停弹出完整产品信息卡片（搜索均可匹配） */
 export const ScopeProductRow = ({
   isSet,
   name,
@@ -169,30 +170,40 @@ export const ScopeProductRow = ({
   ...rest
 }: TScopeProductRowProps) => {
   const Icon = isSet ? Layers : Package;
-  const metaParts = [shortName, identifier].filter(Boolean);
+  const cleanNote = titleSuffix.replace(/^[：:\s]+/, "").trim() || null;
   return (
-    <ScopeTreeRow
-      {...rest}
-      depth={depth}
-      strong
-      icon={<Icon className="size-3.5" />}
-      iconClassName={isSet ? "text-label-indigo-icon" : "text-accent-primary"}
-      label={
-        shortName ? (
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 truncate">
-              <ScopeTreeHighlight text={name} query={query} />
+    <ProductInfoTooltip
+      position="right"
+      products={{
+        name,
+        shortName,
+        identifier,
+        isSet,
+        note: cleanNote,
+      }}
+    >
+      <div className="w-full min-w-0">
+        <ScopeTreeRow
+          {...rest}
+          depth={depth}
+          strong
+          icon={<Icon className="size-3.5" />}
+          iconClassName={isSet ? "text-label-indigo-icon" : "text-accent-primary"}
+          label={
+            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              {identifier ? (
+                <span className="shrink-0 rounded bg-layer-1 px-1 font-mono text-11 font-semibold leading-[17px] text-secondary">
+                  <ProductHighlightedText text={identifier} query={query} />
+                </span>
+              ) : null}
+              <span className="flex min-w-0 flex-1 overflow-hidden">
+                <ProductCompactName name={name} shortName={shortName} tailChars={8} query={query} />
+              </span>
             </span>
-            <span className="max-w-[42%] shrink-0 truncate text-11 font-normal text-tertiary">
-              <ScopeTreeHighlight text={shortName} query={query} />
-            </span>
-          </span>
-        ) : (
-          <ScopeTreeHighlight text={name} query={query} />
-        )
-      }
-      title={`${metaParts.length > 0 ? `${name}（${metaParts.join(" · ")}）` : name}${titleSuffix}`}
-    />
+          }
+        />
+      </div>
+    </ProductInfoTooltip>
   );
 };
 

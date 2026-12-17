@@ -1,30 +1,20 @@
 "use client";
 
-import { Package } from "lucide-react";
+import { Layers, Package } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { Logo } from "@plane/propel/emoji-icon-picker";
-import { Tooltip } from "@plane/propel/tooltip";
 import type { TIdentifierTextVariant, TIssueIdentifierSize, TLogoProps } from "@plane/types";
 import { cn } from "@plane/utils";
 import { IdentifierText } from "@/components/issues/issue-detail/identifier-text";
-
-/**
- * 一个产品的展示单元：标识徽标 + 名称。
- *
- * 在此之前全仓库**没有任何地方渲染过产品标识** —— 产品列表、产品切换器都只有名字，
- * identifier 只在新建/编辑表单里出现过。但在项目侧，「这条需求来自哪个产品」是整个
- * 「需求进项目」链路里最需要一眼看到的信息，一段纯文本的产品名撑不起它。
- *
- * 复用工作项的 IdentifierText（纯展示、零 store 依赖），只把复制 toast 的文案换成
- * 产品语义 —— 那个组件的默认文案是硬编码的 "Work item ID copied to clipboard"。
- * 这与 RequirementIdentifier 是同一套做法。
- */
+import { ProductCompactName, ProductInfoTooltip } from "./product-display";
 
 type TProps = {
   identifier: string | null | undefined;
   name?: string | null;
-  /** 产品的 logo 配置；没有（或老产品未设置）时回落到 Package 图标 */
+  shortName?: string | null;
+  isSet?: boolean;
+  /** 产品的 logo 配置；没有（或老产品未设置）时回落到 Package / Layers 图标 */
   logoProps?: TLogoProps | null;
   /** 给了就整体变成链接，点进该产品的需求页 */
   href?: string;
@@ -49,6 +39,8 @@ export const ProductChip = (props: TProps) => {
   const {
     identifier,
     name,
+    shortName,
+    isSet = false,
     logoProps,
     href,
     size = "xs",
@@ -62,14 +54,15 @@ export const ProductChip = (props: TProps) => {
   } = props;
   const { t } = useTranslation();
 
-  if (!identifier && !name) return null;
+  if (!identifier && !name && !shortName) return null;
 
   const isProperty = appearance === "property";
+  const Icon = isSet ? Layers : Package;
 
   const body = (
     <span
       className={cn(
-        "inline-flex min-w-0 items-center gap-1.5",
+        "inline-flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden",
         isProperty &&
           "h-5 max-w-full whitespace-nowrap rounded-sm border-[0.5px] border-strong px-1.5 text-caption-md-medium text-secondary",
         className
@@ -81,34 +74,56 @@ export const ProductChip = (props: TProps) => {
             <Logo logo={logoProps} size={isProperty ? 12 : 14} />
           </span>
         ) : (
-          <Package className={cn("shrink-0 text-accent-primary", isProperty ? "size-3" : "size-3.5")} />
+          <Icon
+            className={cn(
+              "shrink-0",
+              isSet ? "text-label-indigo-icon" : "text-accent-primary",
+              isProperty ? "size-3" : "size-3.5"
+            )}
+          />
         ))}
       {!hideIdentifier && identifier && (
-        <IdentifierText
-          identifier={identifier}
-          size={size}
-          variant={variant}
-          // 链接态下不能再挂复制：点一下到底是复制还是跳转，用户猜不到
-          enableClickToCopyIdentifier={enableClickToCopy && !href}
-          copyToastTitle={t("workspace_products.identifier_copied")}
-        />
+        <span className="shrink-0">
+          <IdentifierText
+            identifier={identifier}
+            size={size}
+            variant={variant}
+            // 链接态下不能再挂复制：点一下到底是复制还是跳转，用户猜不到
+            enableClickToCopyIdentifier={enableClickToCopy && !href}
+            copyToastTitle={t("workspace_products.identifier_copied")}
+          />
+        </span>
       )}
-      {!hideName && name && (
-        <span className={cn("min-w-0 truncate", isProperty ? "text-caption-md-medium" : "text-13")}>{name}</span>
+      {!hideName && (name || shortName) && (
+        <span className={cn("flex min-w-0 flex-1 overflow-hidden", isProperty ? "text-caption-md-medium" : "text-13")}>
+          <ProductCompactName name={name} shortName={shortName} tailChars={9} />
+        </span>
       )}
     </span>
   );
 
-  const content = hideName && name ? <Tooltip tooltipContent={name}>{body}</Tooltip> : body;
-
-  if (!href) return content;
-
-  return (
+  const wrapped = href ? (
     <Link
       to={href}
-      className={cn("inline-flex min-w-0 items-center hover:text-accent-primary", isProperty && "h-5")}
+      className={cn("inline-flex min-w-0 max-w-full items-center hover:text-accent-primary", isProperty && "h-5")}
     >
-      {content}
+      {body}
     </Link>
+  ) : (
+    body
+  );
+
+  return (
+    <ProductInfoTooltip
+      products={{
+        name,
+        shortName,
+        identifier,
+        isSet,
+        logoProps,
+      }}
+    >
+      {wrapped}
+    </ProductInfoTooltip>
   );
 };

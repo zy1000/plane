@@ -28,6 +28,7 @@ import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { WorkItemSelectModal } from "./work-item-select-modal";
 import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
+import { CaseScopeProductSelect } from "@/components/qa/shared/testhub/case-scope-product-select";
 import { useCaseScopeTarget } from "@/components/qa/shared/testhub/use-case-scope-target";
 
 // 内联 AutoResizeTextarea
@@ -1461,13 +1462,11 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
             {scopeTarget.enabled ? (
               <>
                 <Form.Item label={<span className="font-bold">所属产品</span>} required className="mb-3">
-                  <Select
+                  <CaseScopeProductSelect
                     placeholder="请选择所属产品"
                     value={targetProductId}
                     options={scopeTarget.productOptions}
                     onChange={scopeTarget.changeProduct}
-                    showSearch
-                    filterOption={(input, option) => (option?.label ?? "").toLowerCase().includes(input.toLowerCase())}
                   />
                 </Form.Item>
                 <Form.Item label={<span className="font-bold">所属测试库</span>} required className="mb-3">

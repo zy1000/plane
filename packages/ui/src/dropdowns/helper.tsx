@@ -75,6 +75,8 @@ interface CustomSearchSelectProps {
   /** 下拉里搜索框的占位文字 */
   searchPlaceholder?: string;
   options?: ICustomSearchSelectOption[];
+  /** 允许选项内容多行自然折行（由虚拟列表动态测量行高），不强制单行截断 */
+  wrapOptions?: boolean;
 }
 
 interface SingleValueProps {

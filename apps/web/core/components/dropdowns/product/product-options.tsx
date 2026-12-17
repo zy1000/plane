@@ -3,21 +3,13 @@ import type { Placement } from "@popperjs/core";
 import { observer } from "mobx-react";
 import { usePopper } from "react-popper";
 import { Combobox } from "@headlessui/react";
-import { Layers, Package } from "lucide-react";
+import { Package } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { CheckIcon, SearchIcon } from "@plane/propel/icons";
-import { Tooltip } from "@plane/propel/tooltip";
 import type { TProductOption } from "@plane/types";
 import { cn } from "@plane/utils";
+import { ProductOptionRow } from "@/components/products/product-display";
 import { usePlatformOS } from "@/hooks/use-platform-os";
-
-type DropdownOptions =
-  | {
-      value: string | null;
-      query: string;
-      content: React.ReactNode;
-    }[]
-  | undefined;
 
 interface Props {
   getProductById: (productId: string) => TProductOption | null;
@@ -62,101 +54,125 @@ export const ProductOptions = observer(function ProductOptions(props: Props) {
     }
   };
 
+  const trimmedQuery = query.trim().toLowerCase();
   // productIds 已由 store 按父子排好（产品集后面紧跟集内产品）；这里只判断每项是父、子还是独立产品
-  const shownSetIds = new Set((productIds ?? []).filter((productId) => getProductById(productId)?.is_set));
-  const options: DropdownOptions = productIds?.map((productId) => {
-    const product = getProductById(productId);
-    const isSet = Boolean(product?.is_set);
-    const isChild = Boolean(product?.product_set_id && shownSetIds.has(product.product_set_id));
-    const parentName = isChild ? getProductById(product?.product_set_id ?? "")?.name : undefined;
-    return {
-      value: productId,
-      // 搜产品集名也能找到它的集内产品
-      query: `${product?.name} ${product?.identifier ?? ""} ${product?.code ?? ""} ${parentName ?? ""}`,
-      content: (
-        <div className={cn("flex min-w-0 items-center gap-2", isChild && "border-l border-subtle-1 pl-2.5 ml-1.5")}>
-          {isSet ? (
-            <Layers className="h-3 w-3 flex-shrink-0 text-label-indigo-icon" />
-          ) : (
-            <Package className="h-3 w-3 flex-shrink-0 text-accent-primary" />
-          )}
-          <Tooltip tooltipContent={product?.name} isMobile={isMobile}>
-            <span className={cn("flex-grow truncate", isSet && "font-medium text-primary")}>{product?.name}</span>
-          </Tooltip>
-        </div>
-      ),
-    };
-  });
+  const allRows = (productIds ?? [])
+    .map((productId) => {
+      const product = getProductById(productId);
+      if (!product) return null;
+      const parentName = product.product_set_id ? getProductById(product.product_set_id)?.name : undefined;
+      const searchText = `${product.name} ${product.short_name ?? ""} ${product.identifier ?? ""} ${product.code ?? ""} ${parentName ?? ""}`.toLowerCase();
+      return { productId, product, searchText };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+
+  const matchedRows = trimmedQuery === "" ? allRows : allRows.filter((row) => row.searchText.includes(trimmedQuery));
+  const shownSetIds = new Set(matchedRows.filter((row) => row.product.is_set).map((row) => row.productId));
 
   const noProductLabel = t("product_field.no_product");
-  if (!multiple && !hideNoneOption)
-    options?.unshift({
-    value: null,
-    query: noProductLabel,
-    content: (
-      <div className="flex items-center gap-2">
-        <Package className="h-3 w-3 flex-shrink-0" />
-        <span className="flex-grow truncate">{noProductLabel}</span>
-      </div>
-    ),
-  });
+  const showNoneOption =
+    !multiple && !hideNoneOption && (trimmedQuery === "" || noProductLabel.toLowerCase().includes(trimmedQuery));
 
-  // 不把选中项提到最前：会把集内产品从它的产品集下面拆出来
-  const filteredOptions =
-    query === "" ? options : options?.filter((o) => o.query.toLowerCase().includes(query.toLowerCase()));
+  const hasResults = productIds !== undefined && (showNoneOption || matchedRows.length > 0);
 
   return (
-    <Combobox.Options className="fixed z-10" static>
+    <Combobox.Options className="fixed z-30" static>
       <div
-        className="my-1 w-48 rounded-sm border-[0.5px] border-strong bg-surface-1 px-2 py-2.5 text-11 shadow-raised-200 focus:outline-none"
+        className="my-1 w-[min(34rem,calc(100vw-1.5rem))] rounded-lg border-[0.5px] border-strong bg-surface-1 p-2 text-13 shadow-raised-200 focus:outline-none"
         ref={setPopperElement}
         style={styles.popper}
         {...attributes.popper}
       >
-        <div className="flex items-center gap-1.5 rounded-sm border border-subtle bg-surface-2 px-2">
-          <SearchIcon className="h-3.5 w-3.5 text-placeholder" strokeWidth={1.5} />
+        <div className="flex items-center gap-2 rounded-md border border-subtle bg-surface-2 px-2.5">
+          <SearchIcon className="h-3.5 w-3.5 shrink-0 text-placeholder" strokeWidth={1.5} />
           <Combobox.Input
             as="input"
             ref={inputRef}
-            className="w-full bg-transparent py-1 text-11 text-secondary placeholder:text-placeholder focus:outline-none"
+            className="w-full bg-transparent py-1.5 text-12 text-primary placeholder:text-placeholder focus:outline-none"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("common.search.label")}
+            placeholder="搜索产品名称、产品简称或开发编号"
             displayValue={(assigned: any) => assigned?.name}
             onKeyDown={searchInputKeyDown}
           />
         </div>
-        <div className="mt-2 max-h-48 space-y-1 overflow-y-scroll">
-          {filteredOptions ? (
-            filteredOptions.length > 0 ? (
-              filteredOptions.map((option) => (
-                <Combobox.Option
-                  key={option.value ?? "none"}
-                  value={option.value}
-                  className={({ active, selected }) =>
-                    cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 truncate rounded-sm px-1 py-1.5 select-none",
-                      {
-                        "bg-layer-transparent-hover": active,
-                        "text-primary": selected,
-                        "text-secondary": !selected,
+        <div className="vertical-scrollbar scrollbar-xs mt-1.5 max-h-72 space-y-0.5 overflow-y-auto">
+          {productIds ? (
+            hasResults ? (
+              <>
+                {showNoneOption && (
+                  <Combobox.Option
+                    key="none"
+                    value={null}
+                    className={({ active, selected }) =>
+                      cn(
+                        "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-13 select-none",
+                        {
+                          "bg-layer-transparent-hover": active,
+                          "font-medium text-primary": selected,
+                          "text-secondary": !selected,
+                        }
+                      )
+                    }
+                  >
+                    {({ selected }) => (
+                      <>
+                        <span className="flex min-w-0 flex-grow items-center gap-2">
+                          <Package className="h-3.5 w-3.5 flex-shrink-0 text-placeholder" />
+                          <span className="truncate">{noProductLabel}</span>
+                        </span>
+                        {selected && <CheckIcon className="h-3.5 w-3.5 flex-shrink-0 text-accent-primary" />}
+                      </>
+                    )}
+                  </Combobox.Option>
+                )}
+                {matchedRows.map(({ productId, product }) => {
+                  const isSet = Boolean(product.is_set);
+                  const isChild = Boolean(product.product_set_id && shownSetIds.has(product.product_set_id));
+                  return (
+                    <Combobox.Option
+                      key={productId}
+                      value={productId}
+                      className={({ active, selected }) =>
+                        cn(
+                          "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2 py-1.5 select-none",
+                          {
+                            "bg-accent-subtle": selected,
+                            "bg-layer-transparent-hover": active && !selected,
+                          }
+                        )
                       }
-                    )
-                  }
-                >
-                  {({ selected }) => (
-                    <>
-                      <span className="flex-grow truncate">{option.content}</span>
-                      {selected && <CheckIcon className="h-3.5 w-3.5 flex-shrink-0" />}
-                    </>
-                  )}
-                </Combobox.Option>
-              ))
+                    >
+                      {({ selected }) => (
+                        <>
+                          <span className="min-w-0 flex-1">
+                            <ProductOptionRow
+                              name={product.name}
+                              shortName={product.short_name}
+                              identifier={product.identifier}
+                              isSet={isSet}
+                              kind={isSet ? "set" : isChild ? "child" : "standalone"}
+                              logoProps={product.logo_props}
+                              query={query}
+                              selected={selected}
+                            />
+                          </span>
+                          {selected ? (
+                            <CheckIcon className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-accent-primary" />
+                          ) : (
+                            <span className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+                          )}
+                        </>
+                      )}
+                    </Combobox.Option>
+                  );
+                })}
+              </>
             ) : (
-              <p className="px-1.5 py-1 text-placeholder italic">{t("common.search.no_matching_results")}</p>
+              <p className="px-2 py-3 text-center text-12 text-placeholder">{t("common.search.no_matching_results")}</p>
             )
           ) : (
-            <p className="px-1.5 py-1 text-placeholder italic">{t("common.loading")}</p>
+            <p className="px-2 py-3 text-center text-12 text-placeholder">{t("common.loading")}</p>
           )}
         </div>
       </div>

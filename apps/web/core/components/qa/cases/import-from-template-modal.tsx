@@ -28,6 +28,7 @@ import {
   useModuleTreeResize,
 } from "@/components/qa/module-tree";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
+import { CaseScopeProductSelect } from "@/components/qa/shared/testhub/case-scope-product-select";
 import { useCaseScopeTarget } from "@/components/qa/shared/testhub/use-case-scope-target";
 import { useRepositoryProductTemplate } from "@/hooks/store/use-repository-product-template";
 import { CaseService } from "@/services/qa/case.service";
@@ -991,14 +992,10 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
                         <span>目标产品</span>
                         <span className="ml-0.5 font-semibold text-danger-primary">*</span>
                       </label>
-                      <Select
+                      <CaseScopeProductSelect
                         value={scopeTarget.productId}
                         options={scopeTarget.productOptions}
                         onChange={scopeTarget.changeProduct}
-                        popupMatchSelectWidth={false}
-                        showSearch
-                        optionFilterProp="label"
-                        className="w-full"
                       />
                     </div>
                     <div className="flex min-w-0 flex-col gap-1.5">

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { useProjectProduct } from "@/hooks/store/use-project-product";
@@ -23,13 +24,20 @@ type TProductDropdownProps = TDropdownProps &
     required?: boolean;
   };
 
-/** 候选 = 项目关联产品池；打开时懒拉，照 ReleaseDropdown。 */
+/** 候选 = 项目关联产品池；有已选产品或点开下拉时自动拉取（store 内请求去重）。 */
 export const ProductDropdown = observer(function ProductDropdown(props: TProductDropdownProps) {
   const { projectId, excludeSets = false, ...rest } = props;
   const { workspaceSlug } = useParams();
   const { getProductById, getProjectProductIds, fetchProducts } = useProjectProduct();
   const pooledIds = projectId ? getProjectProductIds(projectId) : [];
   const productIds = excludeSets ? pooledIds?.filter((productId) => !getProductById(productId)?.is_set) : pooledIds;
+  const hasSelectedValue = rest.multiple ? (rest.value?.length ?? 0) > 0 : Boolean(rest.value);
+
+  useEffect(() => {
+    if (hasSelectedValue && !pooledIds && projectId && workspaceSlug) {
+      void fetchProducts(workspaceSlug.toString(), projectId);
+    }
+  }, [hasSelectedValue, pooledIds, projectId, workspaceSlug, fetchProducts]);
 
   const onDropdownOpen = () => {
     if (!pooledIds && projectId && workspaceSlug) fetchProducts(workspaceSlug.toString(), projectId);

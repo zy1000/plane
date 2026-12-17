@@ -8,10 +8,13 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, UIEvent } from "react";
+import { useParams } from "next/navigation";
 import { Popconfirm } from "antd";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { ProductCompactName, ProductIdentifierBadge, ProductInfoTooltip } from "@/components/products/product-display";
+import { useProjectProducts } from "@/hooks/store/use-project-products";
 import type { TPlanCaseItem } from "@/services/qa/plan.service";
 import type { TPlanCaseDisplayProperties, TPlanCaseDisplayPropertyKey } from "./plan-case-display-filters";
 import { isPlanCaseReviewable } from "./use-plan-case-review";
@@ -123,6 +126,15 @@ export const PlanCasesTable = ({
   selectedPlanCaseIds,
   setColumnWidth,
 }: TPlanCasesTableProps) => {
+  const { workspaceSlug } = useParams();
+  const { links: productLinks } = useProjectProducts({
+    workspaceSlug: workspaceSlug?.toString(),
+    projectId,
+  });
+  const productById = useMemo(
+    () => new Map(productLinks.map((link) => [String(link.product), link])),
+    [productLinks]
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState<{ atStart: boolean; atEnd: boolean }>({ atStart: true, atEnd: true });
 
@@ -251,12 +263,31 @@ export const PlanCasesTable = ({
             {record.case?.name || ""}
           </button>
         );
-      case "product":
+      case "product": {
+        const prodId = record.case?.product ? String(record.case.product) : undefined;
+        const link = prodId ? productById.get(prodId) : undefined;
+        const name = link?.product_name ?? record.case?.product_name ?? null;
+        if (!name && !link?.product_identifier) return null;
         return (
-          <span className="truncate text-13 text-secondary" title={record.case?.product_name || ""}>
-            {record.case?.product_name || ""}
-          </span>
+          <ProductInfoTooltip
+            products={{
+              id: prodId,
+              name,
+              shortName: link?.product_short_name,
+              identifier: link?.product_identifier,
+              isSet: link?.product_is_set,
+              logoProps: link?.product_logo_props,
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-13 text-secondary">
+              <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
+              <span className="flex min-w-0 flex-1 overflow-hidden">
+                <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
+              </span>
+            </span>
+          </ProductInfoTooltip>
         );
+      }
       case "repository":
         return (
           <span className="truncate text-13 text-secondary" title={record.case?.repository_name || ""}>
