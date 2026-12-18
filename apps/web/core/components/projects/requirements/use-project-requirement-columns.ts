@@ -1,32 +1,39 @@
-import { useCallback, useEffect, useState } from "react";
-import { getColumnStorageKey, readHiddenColumns } from "./project-requirements-columns";
+import { useCallback, useMemo } from "react";
+import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
+import { defaultHiddenColumns, getColumnStorageKey } from "./project-requirements-columns";
 import type { TProjectRequirementColumnKey } from "./project-requirements-columns";
 
 /**
- * 项目需求网格的列显隐。按项目存 localStorage；视图页签切视图时整份替换。
+ * 项目需求网格「全部」视图的列显隐与左侧固定偏好：
+ * 按工作区用户属性持久记忆（换浏览器/换电脑同一人保持习惯），同时兼容视图页签切换。
  */
-export const useProjectRequirementColumns = (projectId: string | undefined) => {
-  const [hiddenColumns, setHiddenColumns] = useState<TProjectRequirementColumnKey[]>(() =>
-    projectId ? readHiddenColumns(projectId) : []
+export const useProjectRequirementColumns = (workspaceSlug: string | undefined, projectId: string | undefined) => {
+  const defaults = useMemo(() => defaultHiddenColumns(), []);
+  const { hiddenIds, pinnedIds, setHiddenIds, setPinnedIds } = useRequirementColumnPreferences({
+    workspaceSlug,
+    scopeKey: "project:default",
+    defaultHiddenIds: defaults,
+    legacyHiddenStorageKey: projectId ? getColumnStorageKey(projectId) : null,
+  });
+
+  const hiddenColumns = hiddenIds as TProjectRequirementColumnKey[];
+
+  const setHiddenColumns = useCallback(
+    (next: TProjectRequirementColumnKey[] | ((current: TProjectRequirementColumnKey[]) => TProjectRequirementColumnKey[])) => {
+      if (typeof next === "function") {
+        setHiddenIds((current) => next(current as TProjectRequirementColumnKey[]));
+      } else {
+        setHiddenIds(next);
+      }
+    },
+    [setHiddenIds]
   );
-
-  // 切项目时要换成那个项目的偏好，否则会把上一个项目的勾选带过去
-  useEffect(() => {
-    if (projectId) setHiddenColumns(readHiddenColumns(projectId));
-  }, [projectId]);
-
-  useEffect(() => {
-    if (!projectId || typeof window === "undefined") return;
-    window.localStorage.setItem(getColumnStorageKey(projectId), JSON.stringify(hiddenColumns));
-  }, [hiddenColumns, projectId]);
 
   const toggleColumn = useCallback(
     (key: TProjectRequirementColumnKey) =>
-      setHiddenColumns((current) =>
-        current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
-      ),
-    []
+      setHiddenIds((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key])),
+    [setHiddenIds]
   );
 
-  return { hiddenColumns, setHiddenColumns, toggleColumn };
+  return { hiddenColumns, setHiddenColumns, toggleColumn, pinnedIds, setPinnedIds };
 };

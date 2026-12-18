@@ -106,7 +106,10 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const [perPage, setPerPage] = useState(20);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<TPendingAction>(null);
-  const { hiddenColumns, setHiddenColumns, toggleColumn } = useCustomerRequirementColumns(project);
+  const { hiddenColumns, setHiddenColumns, toggleColumn, pinnedIds, setPinnedIds } = useCustomerRequirementColumns(
+    slug,
+    project
+  );
 
   // ── 筛选 ─────────────────────────────────────────────────────────────────
   const filterConfigs = useCustomerRequirementFiltersConfig({
@@ -401,6 +404,8 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
               options={options}
               hiddenColumns={hiddenColumns}
               onToggleColumn={toggleColumn}
+              pinnedIds={pinnedIds}
+              onPinnedIdsChange={setPinnedIds}
               search={search}
               onSearchChange={setSearch}
               hasActiveFilter={hasActiveFilter}

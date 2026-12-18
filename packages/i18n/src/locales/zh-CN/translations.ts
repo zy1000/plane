@@ -2137,6 +2137,13 @@ export default {
     error_title: "无法加载需求数据",
     display: {
       locked_column: "固定列，不能隐藏",
+      min_one_column: "至少保留一列",
+      pin_section: "左侧固定",
+      pin_none: "不固定",
+      pin_to_column: "固定此列",
+      unpin_column: "取消固定",
+      unpin_all: "全部取消",
+      pin_too_wide: "固定列总宽不能超过表格宽度的 70%，请减少固定列数",
     },
     toast: {
       failed: "操作未能完成。",

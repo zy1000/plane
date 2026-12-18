@@ -1942,6 +1942,13 @@ export default {
     error_title: "Unable to load requirement data",
     display: {
       locked_column: "Fixed column, can't be hidden",
+      min_one_column: "Keep at least one column visible",
+      pin_section: "Pinned columns",
+      pin_none: "None",
+      pin_to_column: "Pin this column",
+      unpin_column: "Unpin",
+      unpin_all: "Clear all",
+      pin_too_wide: "Pinned columns cannot exceed 70% of the table width",
     },
     toast: {
       failed: "The action could not be completed.",

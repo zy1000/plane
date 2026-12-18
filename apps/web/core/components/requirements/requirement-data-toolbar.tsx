@@ -9,7 +9,10 @@ import { cn } from "@plane/utils";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { AddFilterButton } from "@/components/rich-filters/add-filters/button";
 import type { useRequirementGridFilter } from "./filters";
-import { RequirementDisplayProperties } from "./requirement-display-properties";
+import {
+  RequirementDisplayProperties,
+  type TRequirementDisplayColumn,
+} from "./requirement-display-properties";
 
 /**
  * 产品需求页（含三个页签、弹窗、审批条）统一的按钮外观：配合 propel `size="xl"` 用，
@@ -25,9 +28,13 @@ type TProps = {
   onSearchChange: (value: string) => void;
   searchPlaceholder: string;
   filter: TFilter;
-  displayColumns: { id: string; name: string; locked?: boolean }[];
+  displayColumns: TRequirementDisplayColumn[];
   hiddenIds: string[];
   onToggleDisplay: (id: string) => void;
+  pinnableColumns?: { id: string; label: string }[];
+  pinnedIds?: string[];
+  onTogglePin?: (id: string) => void;
+  onClearPinned?: () => void;
 };
 
 /**
@@ -38,7 +45,19 @@ type TProps = {
  * 已有条件时点它收放筛选行，并高亮提示「当前有筛选」。
  */
 export const RequirementDataToolbar = observer(function RequirementDataToolbar(props: TProps) {
-  const { search, onSearchChange, searchPlaceholder, filter, displayColumns, hiddenIds, onToggleDisplay } = props;
+  const {
+    search,
+    onSearchChange,
+    searchPlaceholder,
+    filter,
+    displayColumns,
+    hiddenIds,
+    onToggleDisplay,
+    pinnableColumns,
+    pinnedIds,
+    onTogglePin,
+    onClearPinned,
+  } = props;
   const { t } = useTranslation();
   const [searchInput, setSearchInput] = useState(search);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -138,7 +157,15 @@ export const RequirementDataToolbar = observer(function RequirementDataToolbar(p
           </span>
         }
       >
-        <RequirementDisplayProperties columns={displayColumns} hiddenIds={hiddenIds} onToggle={onToggleDisplay} />
+        <RequirementDisplayProperties
+          columns={displayColumns}
+          hiddenIds={hiddenIds}
+          onToggle={onToggleDisplay}
+          pinnableColumns={pinnableColumns}
+          pinnedIds={pinnedIds}
+          onTogglePin={onTogglePin}
+          onClearPinned={onClearPinned}
+        />
       </FiltersDropdown>
     </div>
   );

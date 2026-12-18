@@ -250,11 +250,19 @@ export interface IProjectUserPropertiesResponse extends IIssueFiltersResponse {
   };
 }
 
+export type TRequirementColumnPreferences = {
+  /** 隐藏的列 ID（内置列 key / 附加列 key / 字段或子字段 UUID） */
+  hidden_ids?: string[];
+  /** 用户独立固定的列 ID 列表（不连带前面的列）；空数组表示不固定 */
+  pinned_ids?: string[];
+};
+
 export interface IWorkspaceUserPropertiesResponse extends IIssueFiltersResponse {
   navigation_project_limit?: number;
   navigation_control_preference?: "ACCORDION" | "TABBED";
   preferences?: {
     views?: Partial<Record<TViewScope, TViewTabPreferences>>;
+    requirement_columns?: Record<string, TRequirementColumnPreferences>;
   };
   // Note: show_limited_projects is derived from navigation_project_limit (0 = false, >0 = true)
 }

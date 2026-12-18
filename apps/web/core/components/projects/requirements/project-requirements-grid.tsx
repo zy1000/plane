@@ -15,7 +15,7 @@
  */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader as LoaderIcon, Unlink } from "lucide-react";
+import { Loader as LoaderIcon, Maximize2, Unlink } from "lucide-react";
 import { useOutsideClickDetector } from "@plane/hooks";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -37,18 +37,25 @@ import { RequirementApprovalCell } from "@/components/products/requirements/appr
 import { ProductChip } from "@/components/products/product-chip";
 import { RequirementStatusCell } from "@/components/requirements";
 import { BuiltinCellValue, REQUIREMENT_BUILTIN_COLUMNS } from "@/components/requirements/requirement-builtin-fields";
-import { resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
+import { mergeBuiltinAndFields, resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
+import { RequirementColumnPinButton } from "@/components/requirements/requirement-grid-pin-controls";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import {
+  useRequirementColumnPinning,
+  type TPinningLeafColumn,
+} from "@/components/requirements/use-requirement-column-pinning";
+import {
   getCurrentPageOffset,
+  getPinnedBodyClass,
+  getPinnedCellStyle,
+  getPinnedHeaderClass,
   getRequirementColumnWidth,
   REQUIREMENT_GRID_COLUMN_WIDTH,
+  REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH,
   REQUIREMENT_GRID_ROW_CLASS,
   REQUIREMENT_GRID_ROW_SELECTED_CLASS,
   REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS,
-  REQUIREMENT_GRID_STICKY_BODY_CLASS,
-  REQUIREMENT_GRID_STICKY_HEADER_CLASS,
   REQUIREMENT_GRID_TABLE_CLASS,
   REQUIREMENT_LIST_BODY_CELL_CLASS,
   REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
@@ -122,6 +129,9 @@ type TProps = {
   /** 列显隐由页面持有：视图页签要把它和筛选一起记住 */
   hiddenColumns: TProjectRequirementColumnKey[];
   onToggleColumn: (key: TProjectRequirementColumnKey) => void;
+  /** 「全部」视图的独立固定列偏好（默认空数组 = 不固定） */
+  pinnedIds?: string[];
+  onPinnedIdsChange?: (columnIds: string[]) => void;
   /** 选中的需求类型：传了就换成该类型的字段视图 */
   activeRequirementType?: TRequirementTypeSchema | null;
   /** 类型视图里「所属产品」列只在跨产品浏览时出现 */
@@ -169,13 +179,15 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     onClearFilters,
     hiddenColumns,
     onToggleColumn,
+    pinnedIds = [],
+    onPinnedIdsChange,
     activeRequirementType = null,
     showProductColumn = true,
     editableProductIds = EMPTY_PRODUCT_IDS,
     onSaveRow,
   } = props;
   const { t } = useTranslation();
-  const typeColumns = useProjectRequirementTypeColumns(projectId, activeRequirementType?.id ?? null);
+  const typeColumns = useProjectRequirementTypeColumns(workspaceSlug, projectId, activeRequirementType?.id ?? null);
   /** 类型视图子表单行菜单的 portal 宿主，挂在滚动容器外 */
   const [menuPortalEl, setMenuPortalEl] = useState<HTMLDivElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -194,11 +206,17 @@ export const ProjectRequirementsGrid = (props: TProps) => {
   const isDisplayIdVisible = isVisible("display_id");
   // 模块与编号一样特殊：可见时紧跟编号钉在左侧，不进「标题之后」的普通列序
   const isModuleVisible = isVisible("module");
+  const isTitleVisible = isVisible("title");
+  const showFallbackLeadingColumn = !isDisplayIdVisible && !isModuleVisible && !isTitleVisible;
   const propertyColumns = useMemo(
     () =>
       TOGGLEABLE_COLUMNS.filter(
         (key) =>
-          key !== "display_id" && key !== "module" && (showProductColumn || key !== "product") && isVisible(key)
+          key !== "display_id" &&
+          key !== "module" &&
+          key !== "title" &&
+          (showProductColumn || key !== "product") &&
+          isVisible(key)
       ),
     [isVisible, showProductColumn]
   );
@@ -216,13 +234,13 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     [builtinByKey, t]
   );
 
-  /** 类型视图「显示」里的列：编号、标题固定；内置列、类型字段（子表字段单列一项）、项目侧列 */
+  /** 类型视图「显示」里的列：全部字段均可隐藏（至少保留一列） */
   const typeDisplayColumns = useMemo(() => {
     if (!activeRequirementType) return [];
     return [
-      { id: "display_id", name: t("requirements.identifier.column"), locked: true },
-      { id: "title", name: t("requirement_fields.builtin.title"), locked: true },
+      { id: "display_id", name: t("requirements.identifier.column") },
       { id: "module", name: t("requirement_modules.column") },
+      { id: "title", name: t("requirement_fields.builtin.title") },
       ...(showProductColumn ? [{ id: "product", name: columnLabel("product") }] : []),
       ...resolveBuiltinColumns("product", activeRequirementType.builtin_fields).map((entry) => ({
         id: entry.key,
@@ -236,7 +254,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                 { id: field.id, name: field.name },
                 ...field.children
                   .filter((child) => child.is_active)
-                  .map((child) => ({ id: child.id, name: `${field.name} / ${child.name}` })),
+                  .map((child) => ({ id: child.id, name: `${field.name} / ${child.name}`, parentId: field.id })),
               ]
             : [{ id: field.id, name: field.name }]
         ),
@@ -244,6 +262,45 @@ export const ProjectRequirementsGrid = (props: TProps) => {
       { id: "approval", name: columnLabel("approval") },
     ];
   }, [activeRequirementType, columnLabel, showProductColumn, t]);
+
+  /** 类型视图「显示」面板里供选择的可固定列（与 ProjectRequirementTypeTable 列序对齐） */
+  const typePinnableColumns = useMemo(() => {
+    if (!activeRequirementType) return [];
+    const hidden = typeColumns.hiddenIds;
+    const cols: { id: string; label: string }[] = [];
+    if (!hidden.includes("display_id")) cols.push({ id: "display_id", label: t("requirements.identifier.column") });
+    if (!hidden.includes("module")) cols.push({ id: "module", label: t("requirement_modules.column") });
+    if (!hidden.includes("title")) cols.push({ id: "title", label: t("requirement_fields.builtin.title") });
+    if (showProductColumn && !hidden.includes("product")) {
+      cols.push({ id: "product", label: columnLabel("product") });
+    }
+    const visibleRootFields = activeRequirementType.fields
+      .filter((field) => field.is_active && !hidden.includes(field.id))
+      .map((field) =>
+        field.field_type === "form"
+          ? { ...field, children: field.children.filter((child) => child.is_active && !hidden.includes(child.id)) }
+          : field
+      );
+    mergeBuiltinAndFields("product", activeRequirementType.builtin_fields, visibleRootFields)
+      .filter((descriptor) => descriptor.kind !== "builtin" || !hidden.includes(descriptor.entry.key))
+      .forEach((descriptor) => {
+        if (descriptor.kind === "builtin") {
+          cols.push({ id: descriptor.entry.key, label: t(descriptor.entry.column.labelKey) });
+          return;
+        }
+        const field = descriptor.field;
+        if (field.field_type !== "form" || !field.children.length) {
+          cols.push({ id: field.id, label: field.name });
+          return;
+        }
+        field.children.forEach((child) => {
+          cols.push({ id: child.id, label: `${field.name} / ${child.name}` });
+        });
+      });
+    if (!hidden.includes("issues")) cols.push({ id: "issues", label: columnLabel("issues") });
+    if (!hidden.includes("approval")) cols.push({ id: "approval", label: columnLabel("approval") });
+    return cols;
+  }, [activeRequirementType, columnLabel, showProductColumn, t, typeColumns.hiddenIds]);
 
   // --- 搜索 -----------------------------------------------------------
   const scheduleSearch = (value: string) => {
@@ -316,22 +373,25 @@ export const ProjectRequirementsGrid = (props: TProps) => {
   const defaultPropertyColumnsWidth = propertyColumns.reduce((total, key) => total + defaultColumnWidth(key), 0);
   const defaultDisplayIdWidth = isDisplayIdVisible ? defaultColumnWidth("display_id") : 0;
   const defaultModuleWidth = isModuleVisible ? defaultColumnWidth("module") : 0;
+  const fallbackLeadingWidth = showFallbackLeadingColumn ? REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH : 0;
   const showSelectColumn = canManage;
   /** 行尾「操作」列（解除关联），与勾选同一个权限 */
   const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
-  const selectHost = !showSelectColumn
-    ? null
-    : isDisplayIdVisible
-      ? "display_id"
-      : isModuleVisible
-        ? "module"
-        : "title";
+  const leadingActionHost: "display_id" | "module" | "title" | "fallback" = isDisplayIdVisible
+    ? "display_id"
+    : isModuleVisible
+      ? "module"
+      : isTitleVisible
+        ? "title"
+        : "fallback";
+  const selectHost = showSelectColumn ? leadingActionHost : null;
   const defaultTitleColumnWidth = resolveRequirementTitleColumnWidth(
     containerWidth,
-    defaultPropertyColumnsWidth + defaultDisplayIdWidth + defaultModuleWidth + actionColumnWidth
+    fallbackLeadingWidth + defaultPropertyColumnsWidth + defaultDisplayIdWidth + defaultModuleWidth + actionColumnWidth
   );
   const columnSnapshot = useMemo(() => {
-    const snapshot: Record<string, number> = { title: defaultTitleColumnWidth };
+    const snapshot: Record<string, number> = {};
+    if (isTitleVisible) snapshot.title = defaultTitleColumnWidth;
     if (isDisplayIdVisible) snapshot.display_id = defaultDisplayIdWidth;
     if (isModuleVisible) snapshot.module = defaultModuleWidth;
     propertyColumns.forEach((key) => {
@@ -345,20 +405,72 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     defaultTitleColumnWidth,
     isDisplayIdVisible,
     isModuleVisible,
+    isTitleVisible,
     propertyColumns,
   ]);
   const displayIdWidth = isDisplayIdVisible ? getWidth("display_id", defaultDisplayIdWidth) : 0;
   const moduleWidth = isModuleVisible ? getWidth("module", defaultModuleWidth) : 0;
-  const titleColumnWidth = getWidth("title", defaultTitleColumnWidth);
+  const titleColumnWidth = isTitleVisible ? getWidth("title", defaultTitleColumnWidth) : 0;
   const propertyColumnsWidth = propertyColumns.reduce(
     (total, key) => total + getWidth(key, defaultColumnWidth(key)),
     0
   );
-  const tableWidth = displayIdWidth + moduleWidth + titleColumnWidth + propertyColumnsWidth + actionColumnWidth;
-  const displayIdStickyLeft = 0;
-  // 模块列插在编号与标题之间，左固定簇 offset 逐列累加
-  const moduleStickyLeft = displayIdWidth;
-  const titleStickyLeft = displayIdWidth + moduleWidth;
+  const tableWidth =
+    fallbackLeadingWidth + displayIdWidth + moduleWidth + titleColumnWidth + propertyColumnsWidth + actionColumnWidth;
+
+  const allViewLeafColumns = useMemo<TPinningLeafColumn[]>(() => {
+    const cols: TPinningLeafColumn[] = [];
+    if (showFallbackLeadingColumn) cols.push({ id: "fallback", width: fallbackLeadingWidth, pinnable: false });
+    if (isDisplayIdVisible) cols.push({ id: "display_id", label: columnLabel("display_id"), width: displayIdWidth });
+    if (isModuleVisible) cols.push({ id: "module", label: columnLabel("module"), width: moduleWidth });
+    if (isTitleVisible) {
+      cols.push({
+        id: "title",
+        label: t(titleColumn?.labelKey ?? "requirement_fields.builtin.title"),
+        width: titleColumnWidth,
+      });
+    }
+    propertyColumns.forEach((key) => {
+      cols.push({
+        id: key,
+        label: columnLabel(key),
+        width: getWidth(key, defaultColumnWidth(key)),
+      });
+    });
+    if (canManage) cols.push({ id: "actions", width: actionColumnWidth, pinnable: false });
+    return cols;
+  }, [
+    actionColumnWidth,
+    canManage,
+    columnLabel,
+    defaultColumnWidth,
+    displayIdWidth,
+    fallbackLeadingWidth,
+    getWidth,
+    isDisplayIdVisible,
+    isModuleVisible,
+    isTitleVisible,
+    moduleWidth,
+    propertyColumns,
+    showFallbackLeadingColumn,
+    t,
+    titleColumn?.labelKey,
+    titleColumnWidth,
+  ]);
+
+  const handleAllPinnedChange = useCallback(
+    (columnIds: string[]) => {
+      onPinnedIdsChange?.(columnIds);
+    },
+    [onPinnedIdsChange]
+  );
+
+  const allPinning = useRequirementColumnPinning({
+    leafColumns: allViewLeafColumns,
+    pinnedIds,
+    onPinnedIdsChange: handleAllPinnedChange,
+    containerWidth,
+  });
 
   /**
    * 父项标题只从**本页已有的行**里解析，不额外发请求。
@@ -518,12 +630,24 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               columns={typeDisplayColumns}
               hiddenIds={typeColumns.hiddenIds}
               onToggle={typeColumns.toggleColumn}
+              pinnableColumns={typePinnableColumns}
+              pinnedIds={typeColumns.pinnedIds}
+              onTogglePin={typeColumns.togglePinColumn}
+              onClearPinned={typeColumns.clearPinnedColumns}
             />
           </div>
         ) : (
           <div className="vertical-scrollbar relative scrollbar-sm h-full w-full divide-y divide-subtle-1 overflow-hidden overflow-y-auto px-2.5">
             <div className="py-2">
-              <ProjectRequirementDisplayProperties hiddenColumns={hiddenColumns} onToggle={onToggleColumn} />
+              <ProjectRequirementDisplayProperties
+                hiddenColumns={hiddenColumns}
+                onToggle={onToggleColumn}
+                showProductColumn={showProductColumn}
+                pinnableColumns={allPinning.pinnableOptions}
+                pinnedIds={allPinning.activePinnedIds}
+                onTogglePin={onPinnedIdsChange ? allPinning.togglePinColumn : undefined}
+                onClearPinned={onPinnedIdsChange ? allPinning.clearPinnedColumns : undefined}
+              />
             </div>
           </div>
         )}
@@ -621,6 +745,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             requirementType={activeRequirementType}
             requirements={requirements}
             hiddenIds={typeColumns.hiddenIds}
+            pinnedIds={typeColumns.pinnedIds}
+            onPinnedIdsChange={typeColumns.setPinnedIds}
             showProductColumn={showProductColumn}
             canManage={canManage}
             selectedIds={selectedIds}
@@ -636,9 +762,10 @@ export const ProjectRequirementsGrid = (props: TProps) => {
         ) : (
           <table className={REQUIREMENT_GRID_TABLE_CLASS} style={{ width: tableWidth }}>
             <colgroup>
+              {showFallbackLeadingColumn && <col style={{ width: fallbackLeadingWidth }} />}
               {isDisplayIdVisible && <col style={{ width: displayIdWidth }} />}
               {isModuleVisible && <col style={{ width: moduleWidth }} />}
-              <col style={{ width: titleColumnWidth }} />
+              {isTitleVisible && <col style={{ width: titleColumnWidth }} />}
               {propertyColumns.map((key) => (
                 <col key={key} style={{ width: getWidth(key, defaultColumnWidth(key)) }} />
               ))}
@@ -646,113 +773,171 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             </colgroup>
             <thead className="sticky top-0 z-[12] text-13 font-medium">
               <tr>
-                {isDisplayIdVisible && (
-                  <th
-                    className={cn(
-                      "group/header relative",
-                      REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
-                      REQUIREMENT_GRID_STICKY_HEADER_CLASS
-                    )}
-                    style={{
-                      width: displayIdWidth,
-                      minWidth: displayIdWidth,
-                      maxWidth: displayIdWidth,
-                      left: displayIdStickyLeft,
-                    }}
-                  >
-                    <div
+                {showFallbackLeadingColumn && (() => {
+                  const pin = allPinning.getColumnPinState("fallback");
+                  return (
+                    <th
                       className={cn(
-                        "flex h-full w-full min-w-0 items-center gap-1.5",
-                        selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                        "group/header relative",
+                        REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
+                        getPinnedHeaderClass(pin)
                       )}
-                    >
-                      <RequirementListHeaderLabel label={columnLabel("display_id")} />
-                    </div>
-                    {selectHost === "display_id" &&
-                      renderHoverSelect({
-                        checked: allSelected,
-                        hoverGroup: "header",
-                        indeterminate: !allSelected && selectedIds.length > 0,
-                        onChange: toggleAll,
+                      style={getPinnedCellStyle(pin, {
+                        width: fallbackLeadingWidth,
+                        minWidth: fallbackLeadingWidth,
+                        maxWidth: fallbackLeadingWidth,
                       })}
-                    <RequirementGridColumnResizer
-                      onMouseDown={(event) => startResize("display_id", columnSnapshot, event)}
-                    />
-                  </th>
-                )}
-                {isModuleVisible && (
-                  <th
-                    className={cn(
-                      "group/header relative",
-                      REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
-                      REQUIREMENT_GRID_STICKY_HEADER_CLASS
-                    )}
-                    style={{
-                      width: moduleWidth,
-                      minWidth: moduleWidth,
-                      maxWidth: moduleWidth,
-                      left: moduleStickyLeft,
-                    }}
-                  >
-                    <div
+                    >
+                      <div className="flex h-full w-full min-w-0 items-center" />
+                      {selectHost === "fallback" &&
+                        renderHoverSelect({
+                          checked: allSelected,
+                          hoverGroup: "header",
+                          indeterminate: !allSelected && selectedIds.length > 0,
+                          onChange: toggleAll,
+                        })}
+                    </th>
+                  );
+                })()}
+                {isDisplayIdVisible && (() => {
+                  const pin = allPinning.getColumnPinState("display_id");
+                  return (
+                    <th
                       className={cn(
-                        "flex h-full w-full min-w-0 items-center gap-1.5",
-                        selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                        "group/header relative",
+                        REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
+                        getPinnedHeaderClass(pin)
                       )}
-                    >
-                      <RequirementListHeaderLabel label={columnLabel("module")} />
-                    </div>
-                    {selectHost === "module" &&
-                      renderHoverSelect({
-                        checked: allSelected,
-                        hoverGroup: "header",
-                        indeterminate: !allSelected && selectedIds.length > 0,
-                        onChange: toggleAll,
+                      style={getPinnedCellStyle(pin, {
+                        width: displayIdWidth,
+                        minWidth: displayIdWidth,
+                        maxWidth: displayIdWidth,
                       })}
-                    <RequirementGridColumnResizer
-                      onMouseDown={(event) => startResize("module", columnSnapshot, event)}
-                    />
-                  </th>
-                )}
-                <th
-                  data-requirement-sticky-cell
-                  className={cn(
-                    "group/header relative",
-                    REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
-                    REQUIREMENT_GRID_STICKY_HEADER_CLASS
-                  )}
-                  style={{
-                    width: titleColumnWidth,
-                    minWidth: titleColumnWidth,
-                    maxWidth: titleColumnWidth,
-                    left: titleStickyLeft,
-                  }}
-                >
-                  <div
-                    className={cn(
-                      "flex h-full w-full min-w-0 items-center gap-1.5",
-                      selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                    )}
-                  >
-                    <RequirementListHeaderLabel
-                      label={t(titleColumn?.labelKey ?? "requirement_fields.builtin.title")}
-                    />
-                  </div>
-                  {selectHost === "title" &&
-                    renderHoverSelect({
-                      checked: allSelected,
-                      hoverGroup: "header",
-                      indeterminate: !allSelected && selectedIds.length > 0,
-                      onChange: toggleAll,
-                    })}
-                  <RequirementGridColumnResizer onMouseDown={(event) => startResize("title", columnSnapshot, event)} />
-                </th>
-                {propertyColumns.map((key) => (
-                  <th key={key} className={REQUIREMENT_LIST_HEADER_CELL_CLASS}>
-                    <RequirementListHeaderLabel label={columnLabel(key)} />
-                    <RequirementGridColumnResizer onMouseDown={(event) => startResize(key, columnSnapshot, event)} />
-                  </th>
-                ))}
+                    >
+                      <div
+                        className={cn(
+                          "flex h-full w-full min-w-0 items-center gap-1.5",
+                          selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                        )}
+                      >
+                        <RequirementListHeaderLabel label={columnLabel("display_id")} />
+                      </div>
+                      {selectHost === "display_id" &&
+                        renderHoverSelect({
+                          checked: allSelected,
+                          hoverGroup: "header",
+                          indeterminate: !allSelected && selectedIds.length > 0,
+                          onChange: toggleAll,
+                        })}
+                      <RequirementColumnPinButton
+                        isPinned={pin.isPinned}
+                        onClick={() => allPinning.togglePinColumn("display_id")}
+                      />
+                      <RequirementGridColumnResizer
+                        onMouseDown={(event) => startResize("display_id", columnSnapshot, event)}
+                      />
+                    </th>
+                  );
+                })()}
+                {isModuleVisible && (() => {
+                  const pin = allPinning.getColumnPinState("module");
+                  return (
+                    <th
+                      className={cn(
+                        "group/header relative",
+                        REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
+                        getPinnedHeaderClass(pin)
+                      )}
+                      style={getPinnedCellStyle(pin, {
+                        width: moduleWidth,
+                        minWidth: moduleWidth,
+                        maxWidth: moduleWidth,
+                      })}
+                    >
+                      <div
+                        className={cn(
+                          "flex h-full w-full min-w-0 items-center gap-1.5",
+                          selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                        )}
+                      >
+                        <RequirementListHeaderLabel label={columnLabel("module")} />
+                      </div>
+                      {selectHost === "module" &&
+                        renderHoverSelect({
+                          checked: allSelected,
+                          hoverGroup: "header",
+                          indeterminate: !allSelected && selectedIds.length > 0,
+                          onChange: toggleAll,
+                        })}
+                      <RequirementColumnPinButton
+                        isPinned={pin.isPinned}
+                        onClick={() => allPinning.togglePinColumn("module")}
+                      />
+                      <RequirementGridColumnResizer
+                        onMouseDown={(event) => startResize("module", columnSnapshot, event)}
+                      />
+                    </th>
+                  );
+                })()}
+                {isTitleVisible && (() => {
+                  const pin = allPinning.getColumnPinState("title");
+                  return (
+                    <th
+                      className={cn(
+                        "group/header relative",
+                        REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
+                        getPinnedHeaderClass(pin)
+                      )}
+                      style={getPinnedCellStyle(pin, {
+                        width: titleColumnWidth,
+                        minWidth: titleColumnWidth,
+                        maxWidth: titleColumnWidth,
+                      })}
+                    >
+                      <div
+                        className={cn(
+                          "flex h-full w-full min-w-0 items-center gap-1.5",
+                          selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                        )}
+                      >
+                        <RequirementListHeaderLabel
+                          label={t(titleColumn?.labelKey ?? "requirement_fields.builtin.title")}
+                        />
+                      </div>
+                      {selectHost === "title" &&
+                        renderHoverSelect({
+                          checked: allSelected,
+                          hoverGroup: "header",
+                          indeterminate: !allSelected && selectedIds.length > 0,
+                          onChange: toggleAll,
+                        })}
+                      <RequirementColumnPinButton
+                        isPinned={pin.isPinned}
+                        onClick={() => allPinning.togglePinColumn("title")}
+                      />
+                      <RequirementGridColumnResizer
+                        onMouseDown={(event) => startResize("title", columnSnapshot, event)}
+                      />
+                    </th>
+                  );
+                })()}
+                {propertyColumns.map((key) => {
+                  const pin = allPinning.getColumnPinState(key);
+                  return (
+                    <th
+                      key={key}
+                      className={cn(REQUIREMENT_LIST_HEADER_CELL_CLASS, getPinnedHeaderClass(pin))}
+                      style={getPinnedCellStyle(pin)}
+                    >
+                      <RequirementListHeaderLabel label={columnLabel(key)} />
+                      <RequirementColumnPinButton
+                        isPinned={pin.isPinned}
+                        onClick={() => allPinning.togglePinColumn(key)}
+                      />
+                      <RequirementGridColumnResizer onMouseDown={(event) => startResize(key, columnSnapshot, event)} />
+                    </th>
+                  );
+                })}
                 {canManage && (
                   <th
                     className={cn(REQUIREMENT_LIST_HEADER_CELL_CLASS, PROJECT_REQUIREMENT_ACTION_HEADER_CLASS)}
@@ -775,118 +960,167 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       isSelected && REQUIREMENT_GRID_ROW_SELECTED_CLASS
                     )}
                   >
-                    {isDisplayIdVisible && (
-                      <td
-                        className={cn(
-                          "relative",
-                          REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
-                          REQUIREMENT_GRID_STICKY_BODY_CLASS
-                        )}
-                        style={{
-                          width: displayIdWidth,
-                          minWidth: displayIdWidth,
-                          maxWidth: displayIdWidth,
-                          left: displayIdStickyLeft,
-                        }}
-                      >
-                        <div
-                          className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                            isSelected
-                              ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                              : "group-hover/requirement:bg-layer-transparent-hover"
-                          )}
-                        >
-                          {renderCell("display_id", requirement)}
-                        </div>
-                        {selectHost === "display_id" &&
-                          renderHoverSelect({
-                            checked: isSelected,
-                            hoverGroup: "requirement",
-                            onChange: () => toggleOne(requirement.id),
+                    {showFallbackLeadingColumn && (() => {
+                      const pin = allPinning.getColumnPinState("fallback");
+                      return (
+                        <td
+                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          style={getPinnedCellStyle(pin, {
+                            width: fallbackLeadingWidth,
+                            minWidth: fallbackLeadingWidth,
+                            maxWidth: fallbackLeadingWidth,
                           })}
-                      </td>
-                    )}
-                    {isModuleVisible && (
-                      <td
-                        className={cn(
-                          "relative",
-                          REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
-                          REQUIREMENT_GRID_STICKY_BODY_CLASS
-                        )}
-                        style={{
-                          width: moduleWidth,
-                          minWidth: moduleWidth,
-                          maxWidth: moduleWidth,
-                          left: moduleStickyLeft,
-                        }}
-                      >
-                        <div
-                          className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                            isSelected
-                              ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                              : "group-hover/requirement:bg-layer-transparent-hover"
-                          )}
                         >
-                          {renderCell("module", requirement)}
-                        </div>
-                        {selectHost === "module" &&
-                          renderHoverSelect({
-                            checked: isSelected,
-                            hoverGroup: "requirement",
-                            onChange: () => toggleOne(requirement.id),
-                          })}
-                      </td>
-                    )}
-                    <td
-                      data-requirement-sticky-cell
-                      className={cn(
-                        "relative",
-                        REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
-                        REQUIREMENT_GRID_STICKY_BODY_CLASS
-                      )}
-                      style={{
-                        width: titleColumnWidth,
-                        minWidth: titleColumnWidth,
-                        maxWidth: titleColumnWidth,
-                        left: titleStickyLeft,
-                      }}
-                    >
-                      {/* 左固定列的底色必须不透明，所以着色铺在内层 div 而不是 <tr> 上 */}
-                      <div
-                        className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                            isSelected
-                              ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                              : "group-hover/requirement:bg-layer-transparent-hover"
-                          )}
-                        >
-                        {selectHost === "title" &&
-                          renderHoverSelect({
-                            checked: isSelected,
-                            hoverGroup: "requirement",
-                            onChange: () => toggleOne(requirement.id),
-                          })}
-                        <Tooltip tooltipContent={requirement.title}>
-                          <button
-                            type="button"
-                            onClick={() => onOpenDetail(requirement.id)}
-                            className="min-w-0 flex-1 truncate text-left font-medium hover:text-accent-primary"
+                          <div
+                            className={cn(
+                              "flex h-full w-full min-w-0 items-center justify-end gap-1 transition-colors duration-150 motion-reduce:transition-none",
+                              selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
+                              isSelected
+                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
+                                : "group-hover/requirement:bg-layer-transparent-hover"
+                            )}
                           >
-                            <BuiltinCellValue columnKey="title" values={requirement} />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </td>
-                    {propertyColumns.map((key) => (
-                      <td key={key} className={cn("truncate", REQUIREMENT_LIST_BODY_CELL_CLASS)}>
-                        {renderCell(key, requirement)}
-                      </td>
-                    ))}
+                            <button
+                              type="button"
+                              onClick={() => onOpenDetail(requirement.id)}
+                              title={t("requirement_detail.open")}
+                              className="grid size-6 shrink-0 place-items-center rounded text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
+                            >
+                              <Maximize2 className="size-3.5" />
+                            </button>
+                          </div>
+                          {selectHost === "fallback" &&
+                            renderHoverSelect({
+                              checked: isSelected,
+                              hoverGroup: "requirement",
+                              onChange: () => toggleOne(requirement.id),
+                            })}
+                        </td>
+                      );
+                    })()}
+                    {isDisplayIdVisible && (() => {
+                      const pin = allPinning.getColumnPinState("display_id");
+                      return (
+                        <td
+                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          style={getPinnedCellStyle(pin, {
+                            width: displayIdWidth,
+                            minWidth: displayIdWidth,
+                            maxWidth: displayIdWidth,
+                          })}
+                        >
+                          <div
+                            className={cn(
+                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
+                              selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
+                              isSelected
+                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
+                                : "group-hover/requirement:bg-layer-transparent-hover"
+                            )}
+                          >
+                            {renderCell("display_id", requirement)}
+                          </div>
+                          {selectHost === "display_id" &&
+                            renderHoverSelect({
+                              checked: isSelected,
+                              hoverGroup: "requirement",
+                              onChange: () => toggleOne(requirement.id),
+                            })}
+                        </td>
+                      );
+                    })()}
+                    {isModuleVisible && (() => {
+                      const pin = allPinning.getColumnPinState("module");
+                      return (
+                        <td
+                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          style={getPinnedCellStyle(pin, {
+                            width: moduleWidth,
+                            minWidth: moduleWidth,
+                            maxWidth: moduleWidth,
+                          })}
+                        >
+                          <div
+                            className={cn(
+                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
+                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
+                              isSelected
+                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
+                                : "group-hover/requirement:bg-layer-transparent-hover"
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate">{renderCell("module", requirement)}</span>
+                            {!isDisplayIdVisible && !isTitleVisible && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenDetail(requirement.id)}
+                                title={t("requirement_detail.open")}
+                                className="grid size-6 shrink-0 place-items-center rounded text-tertiary opacity-0 transition-opacity group-hover/requirement:opacity-100 hover:bg-layer-transparent-hover hover:text-primary focus-visible:opacity-100"
+                              >
+                                <Maximize2 className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {selectHost === "module" &&
+                            renderHoverSelect({
+                              checked: isSelected,
+                              hoverGroup: "requirement",
+                              onChange: () => toggleOne(requirement.id),
+                            })}
+                        </td>
+                      );
+                    })()}
+                    {isTitleVisible && (() => {
+                      const pin = allPinning.getColumnPinState("title");
+                      return (
+                        <td
+                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          style={getPinnedCellStyle(pin, {
+                            width: titleColumnWidth,
+                            minWidth: titleColumnWidth,
+                            maxWidth: titleColumnWidth,
+                          })}
+                        >
+                          <div
+                            className={cn(
+                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
+                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
+                              isSelected
+                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
+                                : "group-hover/requirement:bg-layer-transparent-hover"
+                            )}
+                          >
+                            {selectHost === "title" &&
+                              renderHoverSelect({
+                                checked: isSelected,
+                                hoverGroup: "requirement",
+                                onChange: () => toggleOne(requirement.id),
+                              })}
+                            <Tooltip tooltipContent={requirement.title}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenDetail(requirement.id)}
+                                className="min-w-0 flex-1 truncate text-left font-medium hover:text-accent-primary"
+                              >
+                                <BuiltinCellValue columnKey="title" values={requirement} />
+                              </button>
+                            </Tooltip>
+                          </div>
+                        </td>
+                      );
+                    })()}
+                    {propertyColumns.map((key) => {
+                      const pin = allPinning.getColumnPinState(key);
+                      return (
+                        <td
+                          key={key}
+                          className={cn("truncate", REQUIREMENT_LIST_BODY_CELL_CLASS, getPinnedBodyClass(pin))}
+                          style={getPinnedCellStyle(pin)}
+                        >
+                          {renderCell(key, requirement)}
+                        </td>
+                      );
+                    })}
                     {canManage && (
                       <ProjectRequirementActionCell
                         cellClassName={REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS}

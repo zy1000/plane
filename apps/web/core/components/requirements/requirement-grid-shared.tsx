@@ -24,11 +24,13 @@ import { cn, getEditorAssetDownloadSrc, getEditorAssetSrc, getFileURL, stripAndT
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import { useMember } from "@/hooks/store/use-member";
+import { RequirementColumnPinButton } from "./requirement-grid-pin-controls";
 import {
   RequirementRichTextCell,
   RequirementRichTextEditor,
   RequirementRichTextValue,
 } from "./requirement-rich-text";
+import type { TColumnPinState, TRequirementColumnPinning } from "./use-requirement-column-pinning";
 import { getRequirementSelectLabel, getRequirementSelectMode, getRequirementSelectOptions } from "./requirement-select";
 import { RequirementTextCell } from "./requirement-text-cell";
 import { asRuleValue, isRuleValue, resolveRule, ruleValueAssets } from "./rule/requirement-rule";
@@ -590,6 +592,12 @@ export const REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH = 216;
 export const REQUIREMENT_GRID_TITLE_MIN_WIDTH = 280;
 
 /**
+ * 编号 / 模块 / 标题三列全被隐藏时的左固定兜底操作槽宽度：
+ * 容纳勾选框占位 + 详情入口 + 行菜单，确保不因隐藏左固定字段而丢失整行操作。
+ */
+export const REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH = 96;
+
+/**
  * 子表单每组末尾那道操作沟槽：末行装「+ 新增子行」与「…」菜单，其余行只装「…」。
  * 56px 刚好并排放下两个 size-6 按钮 —— 「新增子行」原先独占一整行，那条按钮行
  * 让每条需求恒定多出 44px 高，用 20px 的横向宽度换掉它是划算的。
@@ -780,6 +788,30 @@ export const REQUIREMENT_GRID_TABLE_CLASS =
 export const REQUIREMENT_GRID_STICKY_HEADER_CLASS = "left-0 z-[15] md:sticky";
 export const REQUIREMENT_GRID_STICKY_BODY_CLASS = "left-0 z-10 bg-surface-1 md:sticky";
 
+/** 动态固定列样式：仅在用户固定某列时按列施加，默认不固定 */
+export const REQUIREMENT_GRID_PINNED_HEADER_CLASS = "bg-layer-1 md:sticky md:z-[15]";
+export const REQUIREMENT_GRID_PINNED_BODY_CLASS = "bg-surface-1 md:sticky md:z-10";
+export const REQUIREMENT_GRID_PINNED_EDGE_CLASS =
+  "[[data-grid-scrolled='true']_&]:md:shadow-[4px_0_4px_0_rgba(0,0,0,0.06)]";
+
+export const getPinnedHeaderClass = (pin: TColumnPinState | undefined) =>
+  pin?.isPinned ? cn(REQUIREMENT_GRID_PINNED_HEADER_CLASS, pin.isPinnedEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS) : "";
+
+export const getPinnedBodyClass = (pin: TColumnPinState | undefined) =>
+  pin?.isPinned ? cn(REQUIREMENT_GRID_PINNED_BODY_CLASS, pin.isPinnedEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS) : "";
+
+export const getPinnedCellStyle = (
+  pin: TColumnPinState | undefined,
+  baseStyle?: React.CSSProperties
+): React.CSSProperties | undefined => {
+  if (!pin?.isPinned) {
+    if (!baseStyle || baseStyle.left === undefined) return baseStyle;
+    const { left: _unused, ...rest } = baseStyle;
+    return rest;
+  }
+  return { ...baseStyle, left: pin.left };
+};
+
 /** 行底色。选中 / 悬停都不能撞上表头的 bg-layer-1，否则 sticky 表头会和行糊在一起 */
 export const REQUIREMENT_GRID_ROW_CLASS =
   "bg-surface-1 transition-colors duration-150 hover:bg-layer-transparent-hover motion-reduce:transition-none";
@@ -862,21 +894,23 @@ export const useRequirementGridScrollContainer = () => {
   useEffect(() => {
     if (!scrollContainer) return;
 
-    const handleScroll = () => {
+    const syncScrolled = () => {
       const hasScrolled = scrollContainer.scrollLeft > 0;
-      if (hasScrolled === isScrolled.current) return;
+      if (hasScrolled === isScrolled.current && scrollContainer.dataset.gridScrolled !== undefined) return;
       isScrolled.current = hasScrolled;
+      scrollContainer.dataset.gridScrolled = hasScrolled ? "true" : "false";
 
       scrollContainer.querySelectorAll<HTMLElement>("[data-requirement-sticky-cell]").forEach((cell) => {
         cell.style.boxShadow = hasScrolled ? "4px 0 4px 0 rgba(0, 0, 0, 0.05)" : "none";
       });
     };
 
-    scrollContainer.addEventListener("scroll", handleScroll);
-    return () => scrollContainer.removeEventListener("scroll", handleScroll);
+    syncScrolled();
+    scrollContainer.addEventListener("scroll", syncScrolled);
+    return () => scrollContainer.removeEventListener("scroll", syncScrolled);
   }, [scrollContainer]);
 
-  return { setScrollContainer, containerWidth };
+  return { scrollContainer, setScrollContainer, containerWidth };
 };
 
 /**
@@ -886,6 +920,8 @@ export const useRequirementGridScrollContainer = () => {
  */
 type TRequirementGridBuiltinHeader = {
   key: string;
+  /** 用于匹配 useRequirementColumnPinning 的叶子列 ID；省略时回退使用 key */
+  pinId?: string;
   className?: string;
   content: React.ReactNode;
   onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -908,6 +944,7 @@ export const RequirementGridHeader = ({
   extraHeaders,
   trailingHeader,
   onFieldResize,
+  pinning,
 }: {
   rootFields: TRequirementField[];
   showActionGutter: boolean;
@@ -924,11 +961,13 @@ export const RequirementGridHeader = ({
     content: React.ReactNode;
     style?: React.CSSProperties;
     stickyCell?: boolean;
+    pinId?: string;
     onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   };
-  /** 多列左固定（编号 + 标题）。有它时优先于 leadingHeader */
+  /** 多列左首簇（编号 / 模块 / 标题等）。有它时优先于 leadingHeader */
   leadingHeaders?: {
     key: string;
+    pinId?: string;
     className: string;
     content: React.ReactNode;
     style?: React.CSSProperties;
@@ -949,6 +988,7 @@ export const RequirementGridHeader = ({
   /** 字段列之后、操作列之前的附加列（产品需求的「变更 / 最后变更于」） */
   extraHeaders?: {
     key: string;
+    pinId?: string;
     className: string;
     content: React.ReactNode;
     onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -956,6 +996,8 @@ export const RequirementGridHeader = ({
   trailingHeader?: { className: string; content: React.ReactNode };
   /** 自定义字段 / 表单子字段的列宽拖拽。分组表头和操作沟槽不走这里 */
   onFieldResize?: (fieldId: string, event: ReactMouseEvent<HTMLDivElement>) => void;
+  /** 用户自定义左侧固定列引擎；传入后所有可固定表头自动支持图钉与动态 sticky */
+  pinning?: TRequirementColumnPinning;
 }) => {
   const { t } = useTranslation();
   const orderedRootFields = orderedColumns
@@ -976,67 +1018,143 @@ export const RequirementGridHeader = ({
       content
     );
 
-  const renderBuiltinHeader = (header: TRequirementGridBuiltinHeader) => (
-    <th
-      key={header.key}
-      rowSpan={spanRows}
-      className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, header.className, spannedHeaderClass)}
-    >
-      {renderSpannedContent(header.content)}
-      {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
-    </th>
-  );
-  const renderFieldHeader = (field: TRequirementField) =>
-    field.field_type === "form" ? (
+  const renderPinControl = (pinId: string, pin: TColumnPinState | undefined, alignBottom: boolean) =>
+    pinning && pin?.isPinnable ? (
+      <RequirementColumnPinButton
+        isPinned={pin.isPinned}
+        onClick={() => pinning.togglePinColumn(pinId)}
+        alignBottom={alignBottom}
+      />
+    ) : null;
+
+  const renderBuiltinHeader = (header: TRequirementGridBuiltinHeader) => {
+    const pinId = header.pinId ?? header.key;
+    const pin = pinning?.getColumnPinState(pinId);
+    return (
       <th
-        key={field.id}
-        colSpan={getFormColumnCount(field, showActionGutter, showFormRowNumber)}
-        className={cn(REQUIREMENT_GRID_HEADER_GROUP_CELL_CLASS, "px-page-x")}
+        key={header.key}
+        rowSpan={spanRows}
+        className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, header.className, spannedHeaderClass, getPinnedHeaderClass(pin))}
+        style={getPinnedCellStyle(pin)}
       >
-        <span className="truncate text-12 font-medium leading-none text-tertiary">{field.name}</span>
+        {renderSpannedContent(header.content)}
+        {renderPinControl(pinId, pin, spanRows > 1)}
+        {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
       </th>
-    ) : (
+    );
+  };
+
+  const renderFieldHeader = (field: TRequirementField) => {
+    if (field.field_type === "form") {
+      const leafIds = field.children.length
+        ? [
+            ...(showFormRowNumber ? [`${field.id}::row-number`] : []),
+            ...field.children.map((child) => child.id),
+            ...(showActionGutter ? [`${field.id}::gutter`] : []),
+          ]
+        : [field.id];
+      if (pinning) {
+        const segments = pinning.getGroupPinSegments(leafIds);
+        return (
+          <Fragment key={field.id}>
+            {segments.map((seg, segIndex) => (
+              <th
+                key={`${field.id}-seg-${segIndex}`}
+                colSpan={seg.colSpan}
+                className={cn(
+                  REQUIREMENT_GRID_HEADER_GROUP_CELL_CLASS,
+                  "px-page-x",
+                  seg.isPinned && REQUIREMENT_GRID_PINNED_HEADER_CLASS,
+                  seg.isPinned && seg.isEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS
+                )}
+                style={seg.isPinned ? { left: seg.left } : undefined}
+              >
+                {seg.showLabel && (
+                  <span
+                    className={cn(
+                      "truncate text-12 font-medium leading-none",
+                      seg.isPinned || segments.length === 1 ? "text-tertiary" : "text-placeholder"
+                    )}
+                  >
+                    {field.name}
+                  </span>
+                )}
+              </th>
+            ))}
+          </Fragment>
+        );
+      }
+      return (
+        <th
+          key={field.id}
+          colSpan={getFormColumnCount(field, showActionGutter, showFormRowNumber)}
+          className={cn(REQUIREMENT_GRID_HEADER_GROUP_CELL_CLASS, "px-page-x")}
+        >
+          <span className="truncate text-12 font-medium leading-none text-tertiary">{field.name}</span>
+        </th>
+      );
+    }
+    const pin = pinning?.getColumnPinState(field.id);
+    return (
       <th
         key={field.id}
         rowSpan={spanRows}
-        className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, spannedHeaderClass)}
+        className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, spannedHeaderClass, getPinnedHeaderClass(pin))}
+        style={getPinnedCellStyle(pin)}
       >
         {renderSpannedContent(
           <RequirementGridHeaderLabel label={field.name} isRequired={field.is_required} />
         )}
+        {renderPinControl(field.id, pin, spanRows > 1)}
         {onFieldResize && (
           <RequirementGridColumnResizer onMouseDown={(event) => onFieldResize(field.id, event)} />
         )}
       </th>
     );
+  };
 
   return (
     <thead className="sticky top-0 z-[12] text-12 font-medium">
       <tr>
-        {resolvedLeadingHeaders.map((header) => (
-          <th
-            key={header.key}
-            rowSpan={spanRows}
-            className={cn(header.className, spannedHeaderClass)}
-            style={header.style}
-            data-requirement-sticky-cell={header.stickyCell ? "" : undefined}
-          >
-            {renderSpannedContent(header.content)}
-            {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
-          </th>
-        ))}
+        {resolvedLeadingHeaders.map((header) => {
+          const pinId = header.pinId ?? header.key;
+          const pin = pinning?.getColumnPinState(pinId);
+          return (
+            <th
+              key={header.key}
+              rowSpan={spanRows}
+              className={cn(header.className, spannedHeaderClass, getPinnedHeaderClass(pin))}
+              style={pinning ? getPinnedCellStyle(pin, header.style) : header.style}
+              data-requirement-sticky-cell={!pinning && header.stickyCell ? "" : undefined}
+            >
+              {renderSpannedContent(header.content)}
+              {renderPinControl(pinId, pin, spanRows > 1)}
+              {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
+            </th>
+          );
+        })}
         {builtinHeaders?.map(renderBuiltinHeader)}
         {orderedColumns
           ? orderedColumns.map((column) =>
               column.kind === "builtin" ? renderBuiltinHeader(column.header) : renderFieldHeader(column.field)
             )
           : rootFields.map(renderFieldHeader)}
-        {extraHeaders?.map((header) => (
-          <th key={header.key} rowSpan={spanRows} className={cn(header.className, spannedHeaderClass)}>
-            {renderSpannedContent(header.content)}
-            {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
-          </th>
-        ))}
+        {extraHeaders?.map((header) => {
+          const pinId = header.pinId ?? header.key;
+          const pin = pinning?.getColumnPinState(pinId);
+          return (
+            <th
+              key={header.key}
+              rowSpan={spanRows}
+              className={cn(header.className, spannedHeaderClass, getPinnedHeaderClass(pin))}
+              style={getPinnedCellStyle(pin)}
+            >
+              {renderSpannedContent(header.content)}
+              {renderPinControl(pinId, pin, spanRows > 1)}
+              {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
+            </th>
+          );
+        })}
         {trailingHeader && (
           <th rowSpan={spanRows} className={cn(trailingHeader.className, spannedHeaderClass)}>
             {renderSpannedContent(trailingHeader.content)}
@@ -1048,48 +1166,82 @@ export const RequirementGridHeader = ({
           {formFields.map((field) =>
             field.children.length ? (
               <Fragment key={field.id}>
-                {showFormRowNumber && (
-                  <th
-                    className={cn(
-                      REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
-                      HEADER_FORM_LEAF_ROW_CLASS,
-                      "px-1 text-center font-medium text-tertiary"
-                    )}
-                  >
-                    {renderFormRowNumberHeader
-                      ? renderFormRowNumberHeader(field)
-                      : t("requirement_grid.data.row_number")}
-                  </th>
-                )}
-                {field.children.map((child) => (
-                  <th
-                    key={child.id}
-                    className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, HEADER_FORM_LEAF_ROW_CLASS, "font-normal")}
-                  >
-                    <RequirementGridHeaderLabel label={child.name} isRequired={child.is_required} />
-                    {onFieldResize && (
-                      <RequirementGridColumnResizer onMouseDown={(event) => onFieldResize(child.id, event)} />
-                    )}
-                  </th>
-                ))}
-                {showActionGutter && (
-                  <th
-                    aria-hidden
-                    className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, HEADER_FORM_LEAF_ROW_CLASS, "px-0.5")}
-                  />
-                )}
+                {showFormRowNumber &&
+                  (() => {
+                    const rowNumPin = pinning?.getColumnPinState(`${field.id}::row-number`);
+                    return (
+                      <th
+                        className={cn(
+                          REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
+                          HEADER_FORM_LEAF_ROW_CLASS,
+                          "px-1 text-center font-medium text-tertiary",
+                          getPinnedHeaderClass(rowNumPin)
+                        )}
+                        style={getPinnedCellStyle(rowNumPin)}
+                      >
+                        {renderFormRowNumberHeader
+                          ? renderFormRowNumberHeader(field)
+                          : t("requirement_grid.data.row_number")}
+                      </th>
+                    );
+                  })()}
+                {field.children.map((child) => {
+                  const childPin = pinning?.getColumnPinState(child.id);
+                  return (
+                    <th
+                      key={child.id}
+                      className={cn(
+                        REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                        HEADER_FORM_LEAF_ROW_CLASS,
+                        "font-normal",
+                        getPinnedHeaderClass(childPin)
+                      )}
+                      style={getPinnedCellStyle(childPin)}
+                    >
+                      <RequirementGridHeaderLabel label={child.name} isRequired={child.is_required} />
+                      {renderPinControl(child.id, childPin, false)}
+                      {onFieldResize && (
+                        <RequirementGridColumnResizer onMouseDown={(event) => onFieldResize(child.id, event)} />
+                      )}
+                    </th>
+                  );
+                })}
+                {showActionGutter &&
+                  (() => {
+                    const gutterPin = pinning?.getColumnPinState(`${field.id}::gutter`);
+                    return (
+                      <th
+                        aria-hidden
+                        className={cn(
+                          REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                          HEADER_FORM_LEAF_ROW_CLASS,
+                          "px-0.5",
+                          getPinnedHeaderClass(gutterPin)
+                        )}
+                        style={getPinnedCellStyle(gutterPin)}
+                      />
+                    );
+                  })()}
               </Fragment>
             ) : (
-              <th
-                key={`${field.id}-empty`}
-                className={cn(
-                  REQUIREMENT_GRID_HEADER_CELL_CLASS,
-                  HEADER_FORM_LEAF_ROW_CLASS,
-                  "font-normal text-placeholder"
-                )}
-              >
-                {t("requirement_fields.fields.no_children")}
-              </th>
+              (() => {
+                const emptyPin = pinning?.getColumnPinState(field.id);
+                return (
+                  <th
+                    key={`${field.id}-empty`}
+                    className={cn(
+                      REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                      HEADER_FORM_LEAF_ROW_CLASS,
+                      "font-normal text-placeholder",
+                      getPinnedHeaderClass(emptyPin)
+                    )}
+                    style={getPinnedCellStyle(emptyPin)}
+                  >
+                    {t("requirement_fields.fields.no_children")}
+                    {renderPinControl(field.id, emptyPin, false)}
+                  </th>
+                );
+              })()
             )
           )}
         </tr>

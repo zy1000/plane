@@ -258,6 +258,7 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
                 workspaceSlug={workspaceSlug}
                 entityId={libraryId ?? ""}
                 entityKind="library"
+                columnStorageId={store.requirementTypeId ?? undefined}
                 readOnly={!canManageLibraries}
                 canCreate={canManageLibraries}
                 canDelete={canManageLibraries}

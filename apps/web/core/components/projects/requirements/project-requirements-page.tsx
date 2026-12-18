@@ -106,7 +106,10 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
   const syncedFilterRef = useRef(serializeListQuery(initialListQuery));
   // 带着筛选参数进来（深链 / 前进后退）就以 URL 为准，不用记住的视图盖掉它
   const [hasInitialUrlFilters] = useState(() => Object.values(initialListQuery).some(Boolean));
-  const { hiddenColumns, setHiddenColumns, toggleColumn } = useProjectRequirementColumns(project);
+  const { hiddenColumns, setHiddenColumns, toggleColumn, pinnedIds, setPinnedIds } = useProjectRequirementColumns(
+    slug,
+    project
+  );
 
   // ?product= / ?moduleId= 的初值要同时喂给 store：页面与 store 各自从 null 起步再追平，
   // 首屏列表会多打一次。按已关联产品校验 URL 值的那一步在下面，初值只认 URL 原值（同 selectedProductId）
@@ -599,6 +602,8 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
               toolbarAfterSearch={<FiltersToggle filter={filter} />}
               hiddenColumns={hiddenColumns}
               onToggleColumn={toggleColumn}
+              pinnedIds={pinnedIds}
+              onPinnedIdsChange={setPinnedIds}
               activeRequirementType={displayedRequirementType}
               // 左栏选了具体产品（或其下模块）时整页只有一个产品，「所属产品」列是冗余的
               showProductColumn={!selectedProductId}

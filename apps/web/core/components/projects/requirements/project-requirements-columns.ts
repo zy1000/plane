@@ -22,10 +22,11 @@ export type TProjectRequirementColumnKey =
   | "requirement_type"
   | TRequirementBuiltinKey;
 
-/** 默认可见的列（标题是固定左列，不参与显隐，所以不在这里） */
+/** 默认可见的列 */
 export const DEFAULT_VISIBLE_COLUMNS: TProjectRequirementColumnKey[] = [
   "display_id",
   "module",
+  "title",
   "product",
   "status",
   "issues",
@@ -36,12 +37,13 @@ export const DEFAULT_VISIBLE_COLUMNS: TProjectRequirementColumnKey[] = [
 ];
 
 /**
- * 可勾选的全部列。display_id 可见时固定渲染在标题列之前（表格第一列），
- * module 可见时紧跟编号（同为左固定），其余按此顺序排在标题之后。
+ * 可勾选的全部列。display_id / module / title 可见时依次钉在左侧固定，
+ * 其余按此顺序排在后面。
  */
 export const TOGGLEABLE_COLUMNS: TProjectRequirementColumnKey[] = [
   "display_id",
   "module",
+  "title",
   "product",
   "status",
   "issues",
