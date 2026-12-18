@@ -704,6 +704,33 @@ class CaseListSerializer(ModelSerializer):
         fields = "__all__"
 
 
+class CaseTableLiteSerializer(CaseListSerializer):
+    """用例列表页轻量序列化器：跳过列表不展示的富文本/步骤/关联工作项"""
+
+    class Meta:
+        model = TestCase
+        fields = [
+            "id",
+            "code",
+            "name",
+            "type",
+            "priority",
+            "module",
+            "assignee",
+            "labels",
+            "repository",
+            "repository_name",
+            "product_id",
+            "version",
+            "review",
+            "latest_execution_result",
+            "latest_execution_plan_id",
+            "latest_execution_project_id",
+            "created_at",
+            "updated_at",
+        ]
+
+
 class _CaseModuleBriefSerializer(serializers.ModelSerializer):
     class Meta:
         model = CaseModule

@@ -10,7 +10,7 @@ from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 
 from plane.app.permissions import PermissionKey, allow_fine_permission, allow_workspace_member
-from plane.app.serializers.qa import CaseCreateUpdateSerializer, CaseListSerializer
+from plane.app.serializers.qa import CaseCreateUpdateSerializer, CaseListSerializer, CaseTableLiteSerializer
 from plane.app.views import BaseAPIView
 from plane.app.views.qa.case import (
     build_source_module_path_resolver,
@@ -60,21 +60,31 @@ class TemplateCaseAPIView(BaseAPIView):
     }
     ordering_fields = ["updated_at", "created_at", "code", "priority"]
 
-    def get_queryset(self):
-        return (
-            TestCase.objects.filter(
-                repository__workspace__slug=self.workspace_slug,
-                repository__is_template=True,
-            )
-            .select_related("repository", "module", "assignee")
-            .prefetch_related(
+    def get_queryset(self, *, is_lite=False, only_ids=False):
+        qs = TestCase.objects.filter(
+            repository__workspace__slug=self.workspace_slug,
+            repository__is_template=True,
+        )
+        if only_ids:
+            return qs
+        qs = qs.select_related("repository", "module", "assignee", "assignee__avatar_asset")
+        if is_lite:
+            return qs.defer(
+                "precondition", "steps", "text_description", "text_result", "remark"
+            ).prefetch_related(
                 "labels",
-                "issues",
                 Prefetch(
                     "versions",
                     queryset=TestCaseVersion.objects.only("id", "case", "version", "updated_at"),
                 ),
             )
+        return qs.prefetch_related(
+            "labels",
+            "issues",
+            Prefetch(
+                "versions",
+                queryset=TestCaseVersion.objects.only("id", "case", "version", "updated_at"),
+            ),
         )
 
     def _get_template_repository(self, slug, repository_id):
@@ -96,7 +106,9 @@ class TemplateCaseAPIView(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        queryset = self.get_queryset()
+        only_ids = request.query_params.get("only_ids") == "true"
+        is_lite = request.query_params.get("fields") == "lite"
+        queryset = self.get_queryset(is_lite=is_lite, only_ids=only_ids)
         # 按模块过滤时递归包含所有子模块，与模块树计数口径一致；"none" = 未归类。
         # module_id 是树上选中的节点，module_ids 是筛选器里选的模块，两者取交集
         for param in ("module_id", "module_ids"):
@@ -104,26 +116,29 @@ class TemplateCaseAPIView(BaseAPIView):
             if module_q is not None:
                 queryset = queryset.filter(module_q)
 
-        # 模板用例没有评审/执行语境，注解常量短路 serializer 的逐行评审与执行回查
-        queryset = queryset.annotate(
-            _latest_execution_result=Value(
-                PlanCase.Result.NOT_START, output_field=CharField()
-            ),
-            _latest_execution_plan_id=Value(None, output_field=UUIDField()),
-            _review_result=Value(
-                CaseReviewThrough.Result.NOT_START, output_field=CharField()
-            ),
-        )
+        if not only_ids:
+            # 模板用例没有评审/执行语境，注解常量短路 serializer 的逐行评审与执行回查
+            queryset = queryset.annotate(
+                _latest_execution_result=Value(
+                    PlanCase.Result.NOT_START, output_field=CharField()
+                ),
+                _latest_execution_plan_id=Value(None, output_field=UUIDField()),
+                _latest_execution_project_id=Value(None, output_field=UUIDField()),
+                _review_result=Value(
+                    CaseReviewThrough.Result.NOT_START, output_field=CharField()
+                ),
+            )
 
         cases = self.filter_queryset(queryset)
         # 「选择全部 N 条」：按当前模块与筛选返回全部 id，不分页
-        if request.query_params.get("only_ids") == "true":
+        if only_ids:
             ids = list(dict.fromkeys(str(i) for i in cases.values_list("id", flat=True)))
             return list_response(data=ids, count=len(ids))
         paginator = self.pagination_class()
         paginated_queryset = paginator.paginate_queryset(cases, request)
-        serializer = self.serializer_class(instance=paginated_queryset, many=True)
-        return list_response(data=serializer.data, count=cases.count())
+        serializer_cls = CaseTableLiteSerializer if is_lite else self.serializer_class
+        serializer = serializer_cls(instance=paginated_queryset, many=True)
+        return list_response(data=serializer.data, count=paginator.page.paginator.count)
 
     @allow_fine_permission(PermissionKey.WORKSPACE_CASE_TEMPLATE_MANAGE, level="WORKSPACE")
     def post(self, request, slug):

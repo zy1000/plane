@@ -223,9 +223,27 @@ def _get_workspace(workspace_or_slug, user=None):
     return workspace
 
 
+def _get_workspace_member(user, workspace):
+    if _is_anonymous(user) or workspace is None:
+        return None
+    cache = _cache(user)
+    cache_key = ("workspace_member", workspace.id)
+    if cache_key not in cache:
+        cache[cache_key] = WorkspaceMember.objects.filter(
+            member=user, workspace=workspace, is_active=True, deleted_at__isnull=True
+        ).first()
+    return cache[cache_key]
+
+
 def user_workspace_groups(user, workspace, workspace_member):
     """此人在工作区的权限组（工作区权限组 + 数据权限，模板不会出现）：
-    直绑 + 团队绑定 + 经角色（组绑了他挂着的工作区角色）。"""
+    直绑 + 团队绑定 + 经角色（组绑了他挂着的工作区角色）。请求级缓存。"""
+    if workspace_member is None:
+        return []
+    cache = _cache(user)
+    cache_key = ("workspace_groups", workspace.id, workspace_member.id)
+    if cache_key in cache:
+        return cache[cache_key]
     direct_ids = WorkspaceMemberRole.objects.filter(
         member=workspace_member,
         workspace=workspace,
@@ -244,11 +262,13 @@ def user_workspace_groups(user, workspace, workspace_member):
         role__kind__in=(WorkspaceRole.KIND_WORKSPACE, WorkspaceRole.KIND_DATA),
         job_role_id__in=WorkspaceMemberJobRole.objects.filter(member=workspace_member).values("job_role_id"),
     ).values_list("role_id", flat=True)
-    return list(
+    groups = list(
         WorkspaceRole.objects.filter(workspace=workspace, deleted_at__isnull=True)
         .filter(id__in=set(direct_ids) | set(team_ids) | set(job_role_group_ids))
         .distinct()
     )
+    cache[cache_key] = groups
+    return groups
 
 
 def workspace_context(user, workspace_or_slug) -> _WorkspaceContext:
@@ -272,9 +292,7 @@ def workspace_context(user, workspace_or_slug) -> _WorkspaceContext:
         cache[cache_key] = context
         return context
 
-    workspace_member = WorkspaceMember.objects.filter(
-        member=user, workspace=workspace, is_active=True, deleted_at__isnull=True
-    ).first()
+    workspace_member = _get_workspace_member(user, workspace)
     if workspace_member is None:
         context = _WorkspaceContext(workspace)
         cache[cache_key] = context

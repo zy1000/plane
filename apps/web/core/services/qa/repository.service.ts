@@ -23,6 +23,22 @@ export type TCaseRepositoryModuleTreeResponse = {
   case_total: number;
 };
 
+export type TProjectCaseScopeProductEntry = {
+  failed: boolean;
+  repositories: Array<{
+    id: string;
+    name: string;
+    module_id: string | null;
+    case_count: number;
+    module_count: number;
+  }>;
+  repository_modules: TCaseRepositoryModule[];
+};
+
+export type TProjectCaseScopeResponse = {
+  products: Record<string, TProjectCaseScopeProductEntry>;
+};
+
 export class RepositoryService extends APIService {
   constructor() {
     super(API_BASE_URL);
@@ -32,6 +48,15 @@ export class RepositoryService extends APIService {
     return this.get(`/api/workspaces/${workspaceSlug}/test/repository/`, {
       params: queries,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量获取项目所有关联产品的用例库与用例库模块树（替代逐产品 2N 并发请求） */
+  async getProjectCaseScope(workspaceSlug: string, projectId: string): Promise<TProjectCaseScopeResponse> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/test/case-scope/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

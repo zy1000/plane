@@ -16,7 +16,10 @@ export type TUseFiltersOperatorConfigsProps = {
   workspaceSlug: string;
 };
 
-export const useFiltersOperatorConfigs = (_props: TUseFiltersOperatorConfigsProps): TFiltersOperatorConfigs => ({
+const DEFAULT_FILTERS_OPERATOR_CONFIGS: TFiltersOperatorConfigs = {
   allowedOperators: new Set([...Object.values(CORE_OPERATORS), EXTENDED_EQUALITY_OPERATOR.CONTAINS]),
   allowNegative: false,
-});
+};
+
+export const useFiltersOperatorConfigs = (_props: TUseFiltersOperatorConfigsProps): TFiltersOperatorConfigs =>
+  DEFAULT_FILTERS_OPERATOR_CONFIGS;

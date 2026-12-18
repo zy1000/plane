@@ -53,6 +53,7 @@ from plane.app.views.qa.repository_module import (
     CaseRepositoryModuleAPIView,
     CaseRepositoryModuleDetailAPIView,
     CaseRepositoryModuleMoveAPIView,
+    ProjectCaseScopeAPIView,
 )
 from plane.app.views.qa.plan import (
     PlanModuleDetailAPIView,
@@ -265,6 +266,12 @@ urlpatterns = [
         "workspaces/<str:slug>/test/repository/",
         RepositoryAPIView.as_view(),
         name="test-repository",
+    ),
+    # 项目「测试用例」左栏批量范围：一次取回全部关联产品的用例库与用例库模块树
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/test/case-scope/",
+        ProjectCaseScopeAPIView.as_view(),
+        name="project-test-case-scope",
     ),
     # 用例库模块：产品下给用例库分组的树
     path(

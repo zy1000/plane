@@ -77,6 +77,8 @@ const getMultiSelectOperatorConfigs = (
     ),
   ]);
 
+const EMPTY_MEMBER_IDS: string[] = [];
+
 export const useCasesFiltersConfig = ({
   casePriorityEnums,
   caseTypeEnums,
@@ -93,11 +95,13 @@ export const useCasesFiltersConfig = ({
   const operatorConfigs = useFiltersOperatorConfigs({ workspaceSlug });
 
   // projectId 有值时用项目成员；为空（模板等无项目语境）时回退到工作区成员
-  const memberIds =
-    (projectId ? getProjectMemberIds(projectId, false) : getWorkspaceMemberIds(workspaceSlug)) ?? [];
+  const rawMemberIds = projectId ? getProjectMemberIds(projectId, false) : getWorkspaceMemberIds(workspaceSlug);
+  const memberIds = rawMemberIds ?? EMPTY_MEMBER_IDS;
+  const memberIdsKey = memberIds.join(",");
   const members = useMemo(
     () => memberIds.map((memberId) => getUserDetails(memberId)).filter((member) => member) as IUserLite[],
-    [getUserDetails, memberIds]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [getUserDetails, memberIdsKey]
   );
 
   const reviewOptions = useMemo<TSelectOption[]>(() => {
@@ -260,9 +264,8 @@ export const useCasesFiltersConfig = ({
     [moduleOptions, operatorConfigs]
   );
 
-  return {
-    areAllConfigsInitialized: true,
-    configs: [
+  const configs = useMemo(
+    () => [
       reviewFilterConfig,
       typeFilterConfig,
       priorityFilterConfig,
@@ -270,5 +273,18 @@ export const useCasesFiltersConfig = ({
       labelsFilterConfig,
       moduleFilterConfig,
     ],
+    [
+      reviewFilterConfig,
+      typeFilterConfig,
+      priorityFilterConfig,
+      assigneeFilterConfig,
+      labelsFilterConfig,
+      moduleFilterConfig,
+    ]
+  );
+
+  return {
+    areAllConfigsInitialized: true,
+    configs,
   };
 };

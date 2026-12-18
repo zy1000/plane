@@ -55,8 +55,11 @@ class ProjectProductViewSet(BaseViewSet):
                 "product__product_set",
                 "product__stage__dictionary",
                 "product__project_lead",
+                "product__project_lead__avatar_asset",
                 "project",
                 "project__project_lead",
+                "project__project_lead__avatar_asset",
+                "project__cover_image_asset",
             )
             .order_by("product__identifier")
         )
@@ -196,8 +199,11 @@ class ProductProjectViewSet(BaseViewSet):
                 "product__product_set",
                 "product__stage__dictionary",
                 "product__project_lead",
+                "product__project_lead__avatar_asset",
                 "project",
                 "project__project_lead",
+                "project__project_lead__avatar_asset",
+                "project__cover_image_asset",
             )
             .distinct()
             .order_by("project__name")

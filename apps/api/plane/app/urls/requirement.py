@@ -5,6 +5,7 @@ from plane.app.views.requirement import (
     IssueRequirementViewSet,
     ProjectRequirementModuleTreeAPIView,
     ProjectProductRequirementModuleTreeAPIView,
+    ProjectProductRequirementModuleBulkTreeAPIView,
     ProjectRequirementViewSet,
     ReleaseRequirementViewSet,
     RequirementApprovalInboxAPIView,
@@ -386,7 +387,12 @@ urlpatterns = [
         ProjectRequirementModuleTreeAPIView.as_view(),
         name="project-requirement-modules",
     ),
-    # 工作项「产品模块」选择器：项目关联产品的全量模块树
+    # 工作项「产品模块」选择器：项目关联产品的全量模块树（批量 + 单产品）
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/product-requirement-modules/",
+        ProjectProductRequirementModuleBulkTreeAPIView.as_view(),
+        name="project-product-requirement-modules-bulk",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/products/<uuid:product_id>/requirement-modules/",
         ProjectProductRequirementModuleTreeAPIView.as_view(),

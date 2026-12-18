@@ -10,10 +10,10 @@ import { useMemo, useRef } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Tag } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
-import { Checkbox } from "@plane/ui";
+import { Checkbox, Avatar } from "@plane/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
-import { cn } from "@plane/utils";
-import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { cn, getFileURL } from "@plane/utils";
+import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import type { TCaseDisplayProperties, TCaseDisplayPropertyKey } from "@/components/qa/cases/cases-display-filters";
 
 const SELECT_HOST_ORDER: TCaseDisplayPropertyKey[] = [
@@ -47,6 +47,11 @@ export type TCaseTableRecord = {
   id: string;
   assignee?: {
     id?: string;
+    display_name?: string;
+    first_name?: string;
+    last_name?: string;
+    avatar?: string;
+    avatar_url?: string;
   };
   code?: string;
   labels?: TLabel[];
@@ -512,19 +517,21 @@ export const CasesTable = ({
                 <TableCell className={hostCellClass("assignee", recordId)} style={getWidthStyle("assignee", 150)}>
                   {renderRowSelect("assignee", recordId)}
                   {record.assignee?.id ? (
-                    <MemberDropdown
-                      multiple={false}
-                      value={record.assignee.id}
-                      onChange={() => {}}
-                      disabled
-                      placeholder=""
-                      className="w-full text-sm"
-                      buttonContainerClassName="w-full text-left p-0 cursor-default"
-                      buttonVariant="transparent-with-text"
-                      buttonClassName="text-sm p-0 hover:bg-transparent hover:bg-inherit"
-                      showUserDetails
-                      optionsClassName="z-[60]"
-                    />
+                    <span
+                      className="flex min-w-0 items-center gap-1.5 text-sm text-secondary"
+                      title={record.assignee.display_name || record.assignee.first_name || ""}
+                    >
+                      <Avatar
+                        src={getFileURL(record.assignee.avatar_url ?? "")}
+                        name={record.assignee.display_name || record.assignee.first_name}
+                        size="md"
+                        showTooltip={false}
+                        fallbackBackgroundColor={getUserAvatarFallbackBackgroundColor(record.assignee)}
+                      />
+                      <span className="truncate">
+                        {record.assignee.display_name || record.assignee.first_name || "-"}
+                      </span>
+                    </span>
                   ) : (
                     "-"
                   )}

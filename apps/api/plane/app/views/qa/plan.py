@@ -3,6 +3,7 @@ import json
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.fields import DateTimeField
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.response import Response
 from yaml import serialize
@@ -35,6 +36,7 @@ from plane.app.serializers.qa import (
     CaseLabelCreateSerializer,
     CaseCreateUpdateSerializer,
     CaseListSerializer,
+    CaseTableLiteSerializer,
     CaseAttachmentSerializer,
     ReviewCaseRecordsSerializer,
     PlanListSerializer,
@@ -432,7 +434,7 @@ class RepositoryAPIView(BaseAPIView):
                 product = row.get("product")
                 product_id = product.get("id") if isinstance(product, dict) else product
                 row["is_reference"] = str(product_id) != str(reference_product.id)
-        return list_response(data=data, count=repositories.count(), **extra)
+        return list_response(data=data, count=paginator.page.paginator.count, **extra)
 
     def delete(self, request, slug):
         plan_ids = request.data.pop("ids")
@@ -2153,11 +2155,22 @@ class PlanView(ActionOnlyViewSet):
 class CaseAPIView(BaseAPIView):
     model = TestCase
     queryset = TestCase.objects.select_related(
-        "repository", "module", "assignee"
+        "repository", "module", "assignee", "assignee__avatar_asset"
     ).prefetch_related(
         "labels",
         "issues",
         # CaseListSerializer.get_version 只看版本号与更新时间，不拉整份快照
+        Prefetch(
+            "versions",
+            queryset=TestCaseVersion.objects.only("id", "case", "version", "updated_at"),
+        ),
+    )
+    lite_queryset = TestCase.objects.select_related(
+        "repository", "module", "assignee", "assignee__avatar_asset"
+    ).defer(
+        "precondition", "steps", "text_description", "text_result", "remark"
+    ).prefetch_related(
+        "labels",
         Prefetch(
             "versions",
             queryset=TestCaseVersion.objects.only("id", "case", "version", "updated_at"),
@@ -2184,69 +2197,36 @@ class CaseAPIView(BaseAPIView):
     }
     ordering_fields = ["updated_at", "created_at", "code", "priority"]
 
-    def product_queryset(self, slug, product_id):
-        return self.queryset.filter(
+    def product_queryset(self, slug, product_id, base_queryset=None):
+        qs = self.queryset if base_queryset is None else base_queryset
+        return qs.filter(
             repository__workspace__slug=slug, repository__product_id=product_id
         )
 
     @allow_product_scope(PermissionKey.PROJECT_TEST_CASE_VIEW)
     def get(self, request, slug, product_id):
         product = Product.objects.get(id=product_id, workspace__slug=slug)
+        only_ids = request.query_params.get("only_ids") == "true"
+        is_lite = request.query_params.get("fields") == "lite"
+        if only_ids:
+            base_qs = TestCase.objects.all()
+        elif is_lite:
+            base_qs = self.lite_queryset
+        else:
+            base_qs = self.queryset
         # 集内产品打开产品集的用例库（引用，utils/case_product_scope.py）：只列使用范围含本产品的用例，
         # 行上带 is_reference。只在显式指定了这个库时并入，产品级的其他列表不受影响
         reference_repo = reference_repository(product, request.query_params.get("repository_id"))
         if reference_repo is not None:
-            queryset = self.queryset.filter(repository__workspace__slug=slug).filter(referenced_case_q(product))
+            queryset = base_qs.filter(repository__workspace__slug=slug).filter(referenced_case_q(product))
         else:
-            queryset = self.product_queryset(slug, product_id)
+            queryset = self.product_queryset(slug, product_id, base_queryset=base_qs)
         # 按模块过滤时递归包含所有子模块，与模块树上的计数口径保持一致；"none" = 未归类。
         # module_id 是树上选中的节点，module_ids 是筛选器里选的模块，两者取交集。
         for param in ("module_id", "module_ids"):
             module_q = build_module_filter_q(request.query_params.get(param))
             if module_q is not None:
                 queryset = queryset.filter(module_q)
-
-        review_record_result_subquery = (
-            CaseReviewRecord.objects.filter(crt__case_id=OuterRef("pk"))
-            .order_by("-created_at")
-            .values("crt__result")[:1]
-        )
-        review_through_result_subquery = (
-            CaseReviewThrough.objects.filter(case_id=OuterRef("pk"))
-            .order_by("-created_at")
-            .values("result")[:1]
-        )
-        # 用例归产品后，「最近一次执行」取所有项目的计划
-        latest_execution_subquery = (
-            PlanCase.objects.filter(
-                case_id=OuterRef("pk"),
-                deleted_at__isnull=True,
-                plan__deleted_at__isnull=True,
-            )
-            .order_by("-updated_at", "-created_at")
-        )
-        queryset = queryset.annotate(
-            _review_result=Coalesce(
-                Subquery(review_record_result_subquery, output_field=CharField()),
-                Subquery(review_through_result_subquery, output_field=CharField()),
-                Value(CaseReviewThrough.Result.NOT_START, output_field=CharField()),
-                output_field=CharField(),
-            ),
-            _latest_execution_result=Coalesce(
-                Subquery(
-                    latest_execution_subquery.values("result")[:1],
-                    output_field=CharField(),
-                ),
-                Value(PlanCase.Result.NOT_START, output_field=CharField()),
-                output_field=CharField(),
-            ),
-            _latest_execution_plan_id=Subquery(
-                latest_execution_subquery.values("plan_id")[:1]
-            ),
-            _latest_execution_project_id=Subquery(
-                latest_execution_subquery.values("plan__project_id")[:1]
-            ),
-        )
 
         review_values: list[str] = []
         for raw in request.query_params.getlist("review__in"):
@@ -2256,17 +2236,65 @@ class CaseAPIView(BaseAPIView):
                 value = part.strip()
                 if value:
                     review_values.append(value)
+
+        if not only_ids or review_values:
+            review_record_result_subquery = (
+                CaseReviewRecord.objects.filter(crt__case_id=OuterRef("pk"))
+                .order_by("-created_at")
+                .values("crt__result")[:1]
+            )
+            review_through_result_subquery = (
+                CaseReviewThrough.objects.filter(case_id=OuterRef("pk"))
+                .order_by("-created_at")
+                .values("result")[:1]
+            )
+            queryset = queryset.annotate(
+                _review_result=Coalesce(
+                    Subquery(review_record_result_subquery, output_field=CharField()),
+                    Subquery(review_through_result_subquery, output_field=CharField()),
+                    Value(CaseReviewThrough.Result.NOT_START, output_field=CharField()),
+                    output_field=CharField(),
+                ),
+            )
+        if not only_ids:
+            # 用例归产品后，「最近一次执行」取所有项目的计划
+            latest_execution_subquery = (
+                PlanCase.objects.filter(
+                    case_id=OuterRef("pk"),
+                    deleted_at__isnull=True,
+                    plan__deleted_at__isnull=True,
+                )
+                .order_by("-updated_at", "-created_at")
+            )
+            queryset = queryset.annotate(
+                _latest_execution_result=Coalesce(
+                    Subquery(
+                        latest_execution_subquery.values("result")[:1],
+                        output_field=CharField(),
+                    ),
+                    Value(PlanCase.Result.NOT_START, output_field=CharField()),
+                    output_field=CharField(),
+                ),
+                _latest_execution_plan_id=Subquery(
+                    latest_execution_subquery.values("plan_id")[:1]
+                ),
+                _latest_execution_project_id=Subquery(
+                    latest_execution_subquery.values("plan__project_id")[:1]
+                ),
+            )
+
         if review_values:
             queryset = queryset.filter(_review_result__in=list(dict.fromkeys(review_values)))
 
         cases = self.filter_queryset(queryset)
         # 「选择全部 N 条」：按当前模块与筛选返回全部 id，不分页
-        if request.query_params.get("only_ids") == "true":
+        if only_ids:
             ids = list(dict.fromkeys(str(i) for i in cases.values_list("id", flat=True)))
             return list_response(data=ids, count=len(ids))
         paginator = self.pagination_class()
         paginated_queryset = paginator.paginate_queryset(cases, request)
-        serializer = self.serializer_class(instance=paginated_queryset, many=True)
+        serializer_cls = CaseTableLiteSerializer if is_lite else self.serializer_class
+        serializer = serializer_cls(instance=paginated_queryset, many=True)
         data = serializer.data
         if reference_repo is not None:
             for row in data:
@@ -2278,7 +2306,7 @@ class CaseAPIView(BaseAPIView):
             for row in data:
                 row["scope_product_ids"] = scopes.get(str(row["id"]), [])
 
-        return list_response(data=data, count=cases.count())
+        return list_response(data=data, count=paginator.page.paginator.count)
 
     @allow_product_scope(PermissionKey.PROJECT_TEST_CASE_CREATE)
     def post(self, request, slug, product_id):
@@ -2574,18 +2602,72 @@ class CaseModuleAPIView(BaseAPIView):
         )
         if error is not None:
             return error
+        # 单次 flat 查询 + 内存建树，取代 CaseModuleListSerializer 逐节点递归 N+1
+        fields = ("id", "name", "sort_order", "created_at", "updated_at", "repository_id", "parent_id")
+        has_root_attr_filter = any(
+            k in request.query_params for k in ("name", "name__icontains", "name__in", "id")
+        )
         if repository_ids_raw:
             ids = [r.strip() for r in repository_ids_raw.split(",") if r.strip()]
-            modules = self.get_queryset().filter(parent=None, repository_id__in=ids)
+            all_rows = list(
+                self.get_queryset()
+                .filter(repository_id__in=ids)
+                .order_by("sort_order", "-created_at")
+                .values(*fields)
+            )
+            root_rows = [row for row in all_rows if row["parent_id"] is None]
+        elif not has_root_attr_filter:
+            queryset = self.get_queryset()
+            if repository_ids:
+                queryset = queryset.filter(repository_id__in=repository_ids)
+            else:
+                queryset = queryset.filter(
+                    readable_repository_q(request, slug, field="repository_id")
+                )
+            all_rows = list(queryset.order_by("sort_order", "-created_at").values(*fields))
+            root_rows = [row for row in all_rows if row["parent_id"] is None]
         else:
             queryset = self.get_queryset().filter(parent=None)
             if not repository_ids:
                 queryset = queryset.filter(
                     readable_repository_q(request, slug, field="repository_id")
                 )
-            modules = self.filter_queryset(queryset)
-        serializer = CaseModuleListSerializer(instance=modules, many=True)
-        return Response(data=serializer.data)
+            root_rows = list(
+                self.filter_queryset(queryset)
+                .order_by("sort_order", "-created_at")
+                .values(*fields)
+            )
+            repo_ids_needed = {row["repository_id"] for row in root_rows}
+            all_rows = (
+                list(
+                    self.get_queryset()
+                    .filter(repository_id__in=repo_ids_needed)
+                    .order_by("sort_order", "-created_at")
+                    .values(*fields)
+                )
+                if repo_ids_needed
+                else []
+            )
+
+        children_by_parent = defaultdict(list)
+        for row in all_rows:
+            if row["parent_id"] is not None:
+                children_by_parent[row["parent_id"]].append(row)
+
+        dt_field = DateTimeField()
+
+        def serialize_node(row):
+            return {
+                "id": str(row["id"]),
+                "name": row["name"],
+                "sort_order": row["sort_order"],
+                "created_at": dt_field.to_representation(row["created_at"]) if row["created_at"] else None,
+                "updated_at": dt_field.to_representation(row["updated_at"]) if row["updated_at"] else None,
+                "children": [serialize_node(child) for child in children_by_parent.get(row["id"], ())],
+                "repository": str(row["repository_id"]),
+            }
+
+        return Response(data=[serialize_node(row) for row in root_rows])
 
     def post(self, request, slug):
         error = case_scope_error(

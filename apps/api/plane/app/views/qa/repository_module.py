@@ -4,10 +4,14 @@
 「未归类」数；新建 / 重命名 / 删除 / 拖拽移动。读要能看用例，写要有用例库管理权限。
 """
 
+from collections import defaultdict
+
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.response import Response
 
+from plane.app.permissions.base import bulk_product_permission_keys, workspace_context
 from plane.app.serializers.qa.repository_module import (
     CaseRepositoryModuleMoveSerializer,
     CaseRepositoryModuleSerializer,
@@ -16,7 +20,14 @@ from plane.app.serializers.qa.repository_module import (
 from plane.app.views.base import BaseAPIView
 from plane.app.views.qa.case_scope import CASE_REPOSITORY_MANAGE, CASE_VIEW
 from plane.app.views.qa.product_scope import allow_product_scope
-from plane.db.models import CaseRepositoryModule, Product
+from plane.db.models import (
+    CaseModule,
+    CaseRepositoryModule,
+    Product,
+    ProductProject,
+    TestCase,
+    TestCaseRepository,
+)
 from plane.utils.case_repository_module import build_repository_module_tree_payload
 from plane.utils.product_category import (
     CASE_REPO_ROOT_LOCKED_CODE,
@@ -24,6 +35,7 @@ from plane.utils.product_category import (
     case_repo_root_lock_violation,
     case_repository_owner_template,
 )
+from plane.utils.visibility import visible_product_scope, visible_project_scope
 
 DUPLICATE_NAME_MESSAGE = "同级模块名称已存在"
 NOT_FOUND_MODULE = "用例库模块不存在。"
@@ -157,3 +169,145 @@ class CaseRepositoryModuleMoveAPIView(BaseAPIView):
             return Response({"error": "目标位置已存在同名模块"}, status=status.HTTP_400_BAD_REQUEST)
         module.refresh_from_db()
         return Response(CaseRepositoryModuleSerializer(module).data, status=status.HTTP_200_OK)
+
+
+class ProjectCaseScopeAPIView(BaseAPIView):
+    """项目「测试用例」左栏批量范围接口：一次返回所有关联产品的用例库与用例库模块树。
+
+    权限与逐产品调用 GET /test/repository/?product_id=... + GET /products/<pid>/test/repository-modules/
+    完全同口径：每个产品独立校验 can_view_product + CASE_VIEW，无权的产品返回 failed=True 不影响其余产品。
+    """
+
+    def get(self, request, slug, project_id):
+        ctx = workspace_context(request.user, slug)
+        if not ctx.is_member:
+            return Response({"error": "您没有访问此工作区的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        if not visible_project_scope(request.user, slug).contains(project_id):
+            return Response({"error": "您没有所需的项目权限。"}, status=status.HTTP_403_FORBIDDEN)
+
+        links = list(
+            ProductProject.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                product__deleted_at__isnull=True,
+            ).select_related("product", "product__workspace")
+        )
+        products = [link.product for link in links]
+        if not products:
+            return Response({"products": {}}, status=status.HTTP_200_OK)
+
+        product_scope = visible_product_scope(request.user, slug)
+        perm_map = bulk_product_permission_keys(request.user, products)
+        wanted = {k.value if hasattr(k, "value") else str(k) for k in CASE_VIEW}
+
+        readable_pids = []
+        failed_pids = set()
+        for product in products:
+            if product_scope.contains(product.id) and bool(perm_map.get(product.id, frozenset()) & wanted):
+                readable_pids.append(product.id)
+            else:
+                failed_pids.add(product.id)
+
+        repos_by_product = defaultdict(list)
+        direct_repo_count_by_mod = defaultdict(int)
+        if readable_pids:
+            repo_rows = list(
+                TestCaseRepository.objects.filter(
+                    workspace__slug=slug,
+                    product_id__in=readable_pids,
+                    is_template=False,
+                )
+                .order_by("-created_at")
+                .values("id", "name", "product_id", "module_id")
+            )
+            repo_ids = [row["id"] for row in repo_rows]
+            case_counts = (
+                dict(
+                    TestCase.objects.filter(repository_id__in=repo_ids)
+                    .order_by()
+                    .values("repository_id")
+                    .annotate(total=Count("id"))
+                    .values_list("repository_id", "total")
+                )
+                if repo_ids
+                else {}
+            )
+            module_counts = (
+                dict(
+                    CaseModule.objects.filter(repository_id__in=repo_ids)
+                    .order_by()
+                    .values("repository_id")
+                    .annotate(total=Count("id"))
+                    .values_list("repository_id", "total")
+                )
+                if repo_ids
+                else {}
+            )
+            for row in repo_rows:
+                if row["module_id"] is not None:
+                    direct_repo_count_by_mod[row["module_id"]] += 1
+                repos_by_product[row["product_id"]].append(
+                    {
+                        "id": str(row["id"]),
+                        "name": row["name"] or "",
+                        "module_id": str(row["module_id"]) if row["module_id"] else None,
+                        "case_count": int(case_counts.get(row["id"], 0)),
+                        "module_count": int(module_counts.get(row["id"], 0)),
+                    }
+                )
+
+            mod_rows = list(
+                CaseRepositoryModule.objects.filter(product_id__in=readable_pids)
+                .order_by("sort_order", "created_at", "id")
+                .values("id", "name", "parent_id", "product_id", "sort_order", "category_module_id")
+            )
+        else:
+            mod_rows = []
+
+        mods_by_product = defaultdict(list)
+        children_by_parent = defaultdict(list)
+        for mod in mod_rows:
+            mods_by_product[mod["product_id"]].append(mod)
+            if mod["parent_id"] is not None:
+                children_by_parent[mod["parent_id"]].append(mod)
+
+        subtree_memo = {}
+
+        def subtree_count(mod_id):
+            if mod_id in subtree_memo:
+                return subtree_memo[mod_id]
+            total = int(direct_repo_count_by_mod.get(mod_id, 0))
+            for child in children_by_parent.get(mod_id, ()):
+                total += subtree_count(child["id"])
+            subtree_memo[mod_id] = total
+            return total
+
+        def mod_payload(mod):
+            return {
+                "id": str(mod["id"]),
+                "name": mod["name"],
+                "parent": str(mod["parent_id"]) if mod["parent_id"] else None,
+                "sort_order": mod["sort_order"],
+                "locked": bool(mod["category_module_id"]),
+                "count": subtree_count(mod["id"]),
+                "children": [mod_payload(child) for child in children_by_parent.get(mod["id"], ())],
+            }
+
+        result = {}
+        for product in products:
+            pid = product.id
+            if pid in failed_pids:
+                result[str(pid)] = {
+                    "failed": True,
+                    "repositories": [],
+                    "repository_modules": [],
+                }
+            else:
+                result[str(pid)] = {
+                    "failed": False,
+                    "repositories": repos_by_product.get(pid, []),
+                    "repository_modules": [
+                        mod_payload(mod) for mod in mods_by_product.get(pid, ()) if mod["parent_id"] is None
+                    ],
+                }
+        return Response({"products": result}, status=status.HTTP_200_OK)

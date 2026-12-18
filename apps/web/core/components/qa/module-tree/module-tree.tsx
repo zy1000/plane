@@ -109,6 +109,8 @@ export const ModuleTree = ({
 
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TDropTarget | null>(null);
+  // 仅在最近悬停/聚焦的那一行挂载 CustomMenu 与拖柄 Tooltip，避免整棵大树同时初始化上百个 Popper 与全局点击监听
+  const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
 
   const toggleExpand = useCallback(
     (key: string) => {
@@ -352,7 +354,9 @@ export const ModuleTree = ({
     const hasChildren = Boolean(node?.children?.length);
     const isSelected = selectedKey === key;
     const isMuted = Boolean(node?.muted) && !isSelected;
-    const menuItems = node && !node.virtual && getMenuItems ? getMenuItems(node) : [];
+    const isActiveRow = activeRowKey === key;
+    const canHaveMenu = Boolean(node && !node.virtual && getMenuItems);
+    const menuItems = isActiveRow && canHaveMenu ? getMenuItems!(node!) : [];
     const canDrag = !isRoot && dragMode !== "none" && !node?.virtual && node?.draggable !== false;
     const isDragging = dragKey === key;
     const dropHere = dropTarget?.key === key ? dropTarget.position : null;
@@ -366,6 +370,12 @@ export const ModuleTree = ({
         tabIndex={0}
         title={label}
         draggable={canDrag}
+        onMouseEnter={() => {
+          if ((canHaveMenu || canDrag) && activeRowKey !== key) setActiveRowKey(key);
+        }}
+        onFocus={() => {
+          if ((canHaveMenu || canDrag) && activeRowKey !== key) setActiveRowKey(key);
+        }}
         onClick={() => onSelect(key)}
         onKeyDown={(e) => handleRowKeyDown(e, node)}
         onDragStart={(e) => {
@@ -389,7 +399,7 @@ export const ModuleTree = ({
         )}
         style={{ paddingLeft: indent }}
       >
-        {canDrag && renderGrip(indent)}
+        {canDrag && isActiveRow && renderGrip(indent)}
         {renderChevron(node, expanded)}
         <div className="flex h-full min-w-0 flex-1 items-center gap-[7px]">
           {renderIcon(node, isSelected)}

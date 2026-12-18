@@ -9,13 +9,20 @@
 
 from django.db.models import Q
 
-from plane.app.permissions.base import _cache, _get_workspace, _is_anonymous, user_workspace_groups, workspace_context
+from plane.app.permissions.base import (
+    _cache,
+    _get_workspace,
+    _get_workspace_member,
+    _is_anonymous,
+    user_workspace_groups,
+    workspace_context,
+)
 from plane.db.models import Product, ProductProject, Project, ProjectMember, WorkspaceMember, WorkspaceRole
 from plane.utils.data_scope import ALL_SCOPE, EMPTY_SCOPE, ScopeResult, role_scope
 
 
 def _workspace_member(user, workspace):
-    return WorkspaceMember.objects.filter(member=user, workspace=workspace, is_active=True, deleted_at__isnull=True).first()
+    return _get_workspace_member(user, workspace)
 
 
 def _data_groups(user, workspace):

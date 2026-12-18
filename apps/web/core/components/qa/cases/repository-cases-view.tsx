@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { PageHead } from "@/components/core/page-title";
@@ -20,7 +20,6 @@ import type { TProductSet } from "@plane/types";
 import {
   prependUnassignedNode,
   MODULE_TREE_ROOT_KEY,
-  ModuleBulkCreateModal,
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
   type TBulkModuleItem,
@@ -30,19 +29,10 @@ import {
   type TModuleTreeProps,
 } from "@/components/qa/module-tree";
 import { CaseService } from "@/services/qa/case.service";
-import { CreateCaseModal } from "./create-modal";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
-import { ImportCaseModal } from "./import-modal";
-import { ImportFromTemplateModal } from "./import-from-template-modal";
-import { MoveCaseModal } from "./move-modal";
-import { CopyCaseModal } from "./copy-modal";
-import { CopyModuleModal } from "./copy-module-modal";
-import { ModulePickerModal } from "./module-picker-modal";
 import { useCaseModuleMove } from "./use-case-module-move";
-import CasesExportModal from "./cases-export-modal";
 import { CasesSearchInput } from "./cases-search";
 import { CaseModuleService } from "@/services/qa";
-import UpdateModal from "./update-modal";
 import { useQueryParams } from "@/hooks/use-query-params";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { CaseService as ReviewApiService } from "@/services/qa/review.service";
@@ -73,11 +63,33 @@ import { useCasesFilter } from "./filters/use-cases-filter";
 import { useCasesFiltersConfig } from "./filters/use-cases-filters-config";
 import type { TCaseFilterExpression } from "./filters/types";
 import { CaseScopeCell } from "./product-set/case-scope-cell";
-import { CaseScopeModal } from "./product-set/case-scope-modal";
 import type { TScopeCaseTarget } from "./product-set/case-scope-modal";
-import { CaseBulkScopeModal } from "./product-set/case-bulk-scope-modal";
-import { ConvertCasesModal } from "./product-set/convert-cases-modal";
 import type { TConvertCaseTarget } from "./product-set/convert-cases-modal";
+
+// 重型弹窗改为按需懒加载：首屏不打包、不挂载富文本编辑器 / 详情抽屉 / 导入导出等重依赖
+const CreateCaseModal = lazy(() => import("./create-modal").then((m) => ({ default: m.CreateCaseModal })));
+const ImportCaseModal = lazy(() => import("./import-modal").then((m) => ({ default: m.ImportCaseModal })));
+const ImportFromTemplateModal = lazy(() =>
+  import("./import-from-template-modal").then((m) => ({ default: m.ImportFromTemplateModal }))
+);
+const CasesExportModal = lazy(() => import("./cases-export-modal"));
+const UpdateModal = lazy(() => import("./update-modal"));
+const MoveCaseModal = lazy(() => import("./move-modal").then((m) => ({ default: m.MoveCaseModal })));
+const CopyCaseModal = lazy(() => import("./copy-modal").then((m) => ({ default: m.CopyCaseModal })));
+const CopyModuleModal = lazy(() => import("./copy-module-modal").then((m) => ({ default: m.CopyModuleModal })));
+const ModulePickerModal = lazy(() => import("./module-picker-modal").then((m) => ({ default: m.ModulePickerModal })));
+const ModuleBulkCreateModal = lazy(() =>
+  import("@/components/qa/module-tree/module-bulk-create-modal").then((m) => ({ default: m.ModuleBulkCreateModal }))
+);
+const CaseScopeModal = lazy(() =>
+  import("./product-set/case-scope-modal").then((m) => ({ default: m.CaseScopeModal }))
+);
+const CaseBulkScopeModal = lazy(() =>
+  import("./product-set/case-bulk-scope-modal").then((m) => ({ default: m.CaseBulkScopeModal }))
+);
+const ConvertCasesModal = lazy(() =>
+  import("./product-set/convert-cases-modal").then((m) => ({ default: m.ConvertCasesModal }))
+);
 
 type TCreator = {
   display_name?: string;
@@ -127,6 +139,32 @@ type TestCaseResponse = {
 type TCasesFilters = {
   search?: string;
 } & TCasesFilterQueryParams;
+
+const caseService = new CaseService();
+const caseModuleService = new CaseModuleService();
+const reviewService = new ReviewApiService();
+type TReviewEnumsMap = Record<string, Record<string, { label: string; color: string }>>;
+const reviewEnumsCache = new Map<string, TReviewEnumsMap>();
+const reviewEnumsInFlight = new Map<string, Promise<TReviewEnumsMap>>();
+
+const getCachedReviewEnums = (workspaceSlug: string): Promise<TReviewEnumsMap> => {
+  const cached = reviewEnumsCache.get(workspaceSlug);
+  if (cached) return Promise.resolve(cached);
+  const inflight = reviewEnumsInFlight.get(workspaceSlug);
+  if (inflight) return inflight;
+  const promise = reviewService
+    .getReviewEnums(workspaceSlug)
+    .then((data) => {
+      const value = data || {};
+      reviewEnumsCache.set(workspaceSlug, value);
+      return value;
+    })
+    .finally(() => {
+      reviewEnumsInFlight.delete(workspaceSlug);
+    });
+  reviewEnumsInFlight.set(workspaceSlug, promise);
+  return promise;
+};
 
 const EMPTY_CASE_FILTER_EXPRESSION: TCaseFilterExpression = {};
 const treeNodesFind = (nodes: TModuleTreeNode[], key: string): TModuleTreeNode | undefined => {
@@ -278,10 +316,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     onAllTotalChange?.(allTotal);
   }, [allTotal, onAllTotalChange]);
 
-  const caseService = new CaseService();
-  const caseModuleService = new CaseModuleService();
-  const reviewService = new ReviewApiService();
-  const [reviewEnums, setReviewEnums] = useState<Record<string, Record<string, { label: string; color: string }>>>({});
+  const [reviewEnums, setReviewEnums] = useState<TReviewEnumsMap>(
+    () => (workspaceSlug ? reviewEnumsCache.get(String(workspaceSlug)) : undefined) ?? {}
+  );
   const caseTypeEnums = useMemo(
     () =>
       Object.entries((globalEnums.Enums as any)?.case_type || {}).reduce(
@@ -315,8 +352,11 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const [copyingModule, setCopyingModule] = useState<{ id: string; name: string } | null>(null);
   const [movingModule, setMovingModule] = useState<{ id: string; name: string } | null>(null);
 
-  // 新增状态：选中模块（模块树数据 modules 在上方，筛选的模块选项要用）
-  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
+  // 新增状态：选中模块（直接用 URL 参数初始化，避免首屏先查全库再切模块二次拉取）
+  const initialModuleId = moduleIdFromUrl && moduleIdFromUrl !== "all" ? moduleIdFromUrl : null;
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(initialModuleId);
+  const prevSelectedModuleIdRef = useRef<string | null>(initialModuleId);
+  const fetchSeqRef = useRef(0);
   /** 选中「未归类」时不是真实模块：新建用例默认模块、脑图跳转等按「没选模块」处理 */
   const selectedRealModuleId = selectedModuleId === UNASSIGNED_MODULE_KEY ? null : selectedModuleId;
 
@@ -375,10 +415,21 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   useEffect(() => {
     // 模板模式不拉评审枚举：评审筛选会因 options 为空自动禁用
     if (!workspaceSlug || isTemplateMode) return;
-    reviewService
-      .getReviewEnums(String(workspaceSlug))
-      .then((data) => setReviewEnums(data || {}))
+    const slug = String(workspaceSlug);
+    const cached = reviewEnumsCache.get(slug);
+    if (cached) {
+      setReviewEnums(cached);
+      return;
+    }
+    let cancelled = false;
+    getCachedReviewEnums(slug)
+      .then((data) => {
+        if (!cancelled) setReviewEnums(data);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [workspaceSlug, isTemplateMode]);
 
   // 解析 URL 参数以自动打开用例模态框
@@ -390,14 +441,14 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     }
   }, [searchParams]);
 
-  // 新增：获取模块列表
+  // 新增：并发获取模块列表与计数
   const fetchModules = async () => {
     if (!workspaceSlug || !repositoryId) return;
     try {
-      const moduleData = await caseService.getModules(workspaceSlug as string, repositoryId as string, referenceProductId);
-
-      // 调用新接口获取 counts（引用的库只数本产品引用的用例）
-      const countsResponse = await caseService.getModulesCount(workspaceSlug as string, repositoryId, referenceProductId);
+      const [moduleData, countsResponse] = await Promise.all([
+        caseService.getModules(workspaceSlug as string, repositoryId as string, referenceProductId),
+        caseService.getModulesCount(workspaceSlug as string, repositoryId, referenceProductId),
+      ]);
 
       // 提取 total、未归类数 none 和模块 countsMap
       const { total = 0, none = 0, ...countsMap } = countsResponse;
@@ -559,6 +610,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   ) => {
     if (!workspaceSlug || !repositoryId) return;
     if (!isTemplateMode && !productId) return;
+    const requestSeq = ++fetchSeqRef.current;
     try {
       setError(null);
       setAccessDenied(false);
@@ -567,6 +619,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       const queryParams: any = {
         page,
         page_size: size,
+        fields: "lite",
         ...buildCaseQueryParams(filterParams),
       };
 
@@ -575,11 +628,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       const response: TestCaseResponse = isTemplateMode
         ? await caseService.getTemplateCases(workspaceSlugString, queryParams)
         : await caseService.getCases(workspaceSlug as string, String(productId), queryParams);
+      if (requestSeq !== fetchSeqRef.current) return;
       setCases(response?.data || []);
       setTotal(response?.count || 0); // 保留：用于当前查询的分页
       setCurrentPage(page);
       setPageSize(size);
     } catch (err) {
+      if (requestSeq !== fetchSeqRef.current) return;
       console.error("获取测试用例数据失败:", err);
       if (isProjectPermissionError(err)) {
         setAccessDenied(true);
@@ -589,7 +644,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         setError("获取测试用例数据失败，请稍后重试");
       }
     } finally {
-      setLoading(false);
+      if (requestSeq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -615,8 +672,10 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     onExpressionChange: handleRichFiltersChange,
   });
 
-  // 新增：监听模块选择变化，触发列表刷新（避免使用旧状态）
+  // 新增：监听模块选择变化，触发列表刷新（跳过首次挂载，避免与 [repositoryId] 双发）
   useEffect(() => {
+    if (prevSelectedModuleIdRef.current === selectedModuleId) return;
+    prevSelectedModuleIdRef.current = selectedModuleId;
     if (!repositoryId) return;
     // 切换模块时，从第一页开始刷新
     fetchCases(1, pageSize, filters);
@@ -626,7 +685,6 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const handleTreeSelect = (key: string) => {
     const nextModuleId = key === MODULE_TREE_ROOT_KEY ? null : key;
     if (nextModuleId === selectedModuleId) return;
-    fetchModules();
     setSelectedModuleId(nextModuleId);
     // 切换模块后重置选中
     setSelectedCaseIds([]);
@@ -1318,7 +1376,8 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         </div>
       </div>
 
-      {repositoryId && (
+      <Suspense fallback={null}>
+      {isCreateModalOpen && repositoryId && (
         <CreateCaseModal
           isOpen={isCreateModalOpen}
           handleClose={() => {
@@ -1332,16 +1391,15 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           templateMode={isTemplateMode}
           scopeGroups={createScope?.groups}
           onSuccess={async () => {
-            // 新增成功后刷新当前列表与分页/筛选状态
-            await fetchCases(currentPage, pageSize, filters);
+            // 新增成功后刷新当前列表与模块计数
             fetchModules();
-            fetchCases(1, pageSize, filters);
+            await fetchCases(1, pageSize, filters);
             createScope?.onCreated?.();
           }}
         />
       )}
 
-      {repositoryId && (
+      {isImportModalOpen && repositoryId && (
         <ImportCaseModal
           isOpen={isImportModalOpen}
           handleClose={() => setIsImportModalOpen(false)}
@@ -1358,7 +1416,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           }}
         />
       )}
-      {!isTemplateMode && repositoryId && (
+      {isTemplateImportOpen && !isTemplateMode && repositoryId && (
         <ImportFromTemplateModal
           isOpen={isTemplateImportOpen}
           handleClose={() => setIsTemplateImportOpen(false)}
@@ -1376,7 +1434,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           }}
         />
       )}
-      {repositoryId && (
+      {isExportModalOpen && repositoryId && (
         <CasesExportModal
           open={isExportModalOpen}
           onClose={() => setIsExportModalOpen(false)}
@@ -1386,46 +1444,48 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           selectedCaseIds={selectedCaseIds}
         />
       )}
-      <UpdateModal
-        open={isUpdateModalOpen}
-        canEdit={canEditCase}
-        templateMode={isTemplateMode}
-        onClose={() => {
-          setActiveCase(null);
-          fetchModules();
-          fetchCases(currentPage, pageSize, filters);
-          setIsUpdateModalOpen(false);
-          if (searchParams.get("peekCase")) {
-            const updatedRoute = updateQueryParams({ paramsToRemove: ["peekCase"] });
-            router.push(updatedRoute);
-          }
-        }}
-        caseId={activeCase?.id}
-      />
-
-      {setMembers && productId && (
-        <>
-          <CaseScopeModal
-            workspaceSlug={workspaceSlugString}
-            productSetId={productId}
-            target={scopeTarget}
-            handleClose={() => setScopeTarget(null)}
-            onSaved={(caseId, productIds) => applyScopeIds({ [caseId]: productIds }, [caseId])}
-          />
-          <CaseBulkScopeModal
-            workspaceSlug={workspaceSlugString}
-            productSetId={productId}
-            caseIds={bulkScopeIds}
-            members={setMembers}
-            handleClose={() => setBulkScopeIds([])}
-            onSaved={(scopes) => {
-              applyScopeIds(scopes, bulkScopeIds);
-              setSelectedCaseIds([]);
-            }}
-          />
-        </>
+      {isUpdateModalOpen && activeCase?.id && (
+        <UpdateModal
+          open={isUpdateModalOpen}
+          canEdit={canEditCase}
+          templateMode={isTemplateMode}
+          onClose={() => {
+            setActiveCase(null);
+            fetchModules();
+            fetchCases(currentPage, pageSize, filters);
+            setIsUpdateModalOpen(false);
+            if (searchParams.get("peekCase")) {
+              const updatedRoute = updateQueryParams({ paramsToRemove: ["peekCase"] });
+              router.push(updatedRoute);
+            }
+          }}
+          caseId={activeCase.id}
+        />
       )}
-      {reference && productId && (
+
+      {setMembers && productId && scopeTarget && (
+        <CaseScopeModal
+          workspaceSlug={workspaceSlugString}
+          productSetId={productId}
+          target={scopeTarget}
+          handleClose={() => setScopeTarget(null)}
+          onSaved={(caseId, productIds) => applyScopeIds({ [caseId]: productIds }, [caseId])}
+        />
+      )}
+      {setMembers && productId && bulkScopeIds.length > 0 && (
+        <CaseBulkScopeModal
+          workspaceSlug={workspaceSlugString}
+          productSetId={productId}
+          caseIds={bulkScopeIds}
+          members={setMembers}
+          handleClose={() => setBulkScopeIds([])}
+          onSaved={(scopes) => {
+            applyScopeIds(scopes, bulkScopeIds);
+            setSelectedCaseIds([]);
+          }}
+        />
+      )}
+      {reference && productId && convertTargets.length > 0 && (
         <ConvertCasesModal
           workspaceSlug={workspaceSlugString}
           productId={productId}
@@ -1441,7 +1501,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         />
       )}
 
-      {repositoryId && (
+      {isMoveModalOpen && repositoryId && (
         <MoveCaseModal
           isOpen={isMoveModalOpen}
           handleClose={() => setIsMoveModalOpen(false)}
@@ -1456,7 +1516,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         />
       )}
 
-      {repositoryId && (
+      {isCopyModalOpen && repositoryId && (
         <CopyCaseModal
           isOpen={isCopyModalOpen}
           handleClose={() => setIsCopyModalOpen(false)}
@@ -1489,7 +1549,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         />
       )}
 
-      {repositoryId && (
+      {bulkParent !== undefined && repositoryId && (
         <ModuleBulkCreateModal
           isOpen={bulkParent !== undefined}
           onClose={() => setBulkParent(undefined)}
@@ -1520,6 +1580,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
           }}
         />
       )}
+      </Suspense>
     </>
   );
 };

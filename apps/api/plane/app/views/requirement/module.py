@@ -470,3 +470,55 @@ class ProjectRequirementModuleTreeAPIView(BaseAPIView):
             {"products": groups, "total": len(linked)},
             status=status.HTTP_200_OK,
         )
+
+
+class ProjectProductRequirementModuleBulkTreeAPIView(BaseAPIView):
+    """项目作用域下全部关联产品的全量需求模块树（批量接口），供工作项「产品模块」候选池一次预热。
+
+    权限与 ProjectProductRequirementModuleTreeAPIView 完全一致，避免前端按关联产品数 N 路扇出请求。
+    """
+
+    @allow_fine_permission(
+        PermissionKey.PROJECT_REQUIREMENT_VIEW,
+        PermissionKey.PROJECT_PRODUCT_MANAGE,
+    )
+    def get(self, request, slug, project_id):
+        product_ids = list(
+            ProductProject.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                product__deleted_at__isnull=True,
+            ).values_list("product_id", flat=True)
+        )
+        if not product_ids:
+            return Response({"modules_by_product": {}}, status=status.HTTP_200_OK)
+
+        rows = list(
+            RequirementModule.objects.filter(product_id__in=product_ids)
+            .order_by("sort_order", "created_at", "id")
+            .values("id", "name", "parent_id", "product_id", "sort_order", "category_module_id")
+        )
+        mods_by_product = defaultdict(list)
+        children_by_parent = defaultdict(list)
+        for row in rows:
+            mods_by_product[row["product_id"]].append(row)
+            if row["parent_id"] is not None:
+                children_by_parent[row["parent_id"]].append(row)
+
+        def node_payload(row):
+            return {
+                "id": str(row["id"]),
+                "name": row["name"],
+                "parent": str(row["parent_id"]) if row["parent_id"] else None,
+                "sort_order": row["sort_order"],
+                "locked": bool(row["category_module_id"]),
+                "children": [node_payload(child) for child in children_by_parent.get(row["id"], ())],
+            }
+
+        modules_by_product = {
+            str(pid): [
+                node_payload(row) for row in mods_by_product.get(pid, ()) if row["parent_id"] is None
+            ]
+            for pid in product_ids
+        }
+        return Response({"modules_by_product": modules_by_product}, status=status.HTTP_200_OK)

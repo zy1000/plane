@@ -242,59 +242,67 @@ export const ProjectCaseScopeTree = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealSignature, expandMany]);
 
-  const repoMatches = (group: TScopeProductGroup, repository: TScopeRepository) =>
-    matches(repository.name) || (moduleMatched && isCurrentRepository(group, repository));
-
-  const filterBranches = (group: TScopeProductGroup, list: TRepoModuleBranch[]): TRepoModuleBranch[] =>
-    list.flatMap((branch) => {
-      if (matches(branch.name)) return [branch];
-      const children = filterBranches(group, branch.children);
-      const repositories = branch.repositories.filter((repo) => repoMatches(group, repo));
-      if (children.length > 0 || repositories.length > 0) {
-        return [{ ...branch, children, repositories }];
-      }
-      return [];
-    });
-
   // 搜索：产品名 / 编号命中保留整棵产品子树；模块名命中保留该模块整棵子树；否则只留命中库 / 用例模块所在的路径链
-  const visibleContentByProduct = new Map<string, { unassigned: TScopeRepository[]; branches: TRepoModuleBranch[] }>();
-  for (const group of groups) {
-    const content = contentByProduct.get(group.productId);
-    if (!content) continue;
-    if (
-      !searching ||
-      matches(group.productName) ||
-      matches(group.productShortName ?? undefined) ||
-      matches(group.productIdentifier)
-    ) {
-      visibleContentByProduct.set(group.productId, {
-        unassigned: content.unassignedRepositories,
-        branches: content.branches,
+  const { visibleContentByProduct, visibleGroups, productTree } = useMemo(() => {
+    const textMatches = (text?: string) => (text ?? "").toLowerCase().includes(q);
+    const repoMatches = (group: TScopeProductGroup, repository: TScopeRepository) =>
+      textMatches(repository.name) || (moduleMatched && group.productId === productId && repository.id === repositoryId);
+    const filterBranches = (group: TScopeProductGroup, list: TRepoModuleBranch[]): TRepoModuleBranch[] =>
+      list.flatMap((branch) => {
+        if (textMatches(branch.name)) return [branch];
+        const children = filterBranches(group, branch.children);
+        const repositories = branch.repositories.filter((repo) => repoMatches(group, repo));
+        if (children.length > 0 || repositories.length > 0) {
+          return [{ ...branch, children, repositories }];
+        }
+        return [];
       });
-      continue;
+
+    const nextVisibleContent = new Map<string, { unassigned: TScopeRepository[]; branches: TRepoModuleBranch[] }>();
+    for (const group of groups) {
+      const content = contentByProduct.get(group.productId);
+      if (!content) continue;
+      if (
+        !searching ||
+        textMatches(group.productName) ||
+        textMatches(group.productShortName ?? undefined) ||
+        textMatches(group.productIdentifier)
+      ) {
+        nextVisibleContent.set(group.productId, {
+          unassigned: content.unassignedRepositories,
+          branches: content.branches,
+        });
+        continue;
+      }
+      const unassigned = textMatches(UNASSIGNED_MODULE_LABEL)
+        ? content.unassignedRepositories
+        : content.unassignedRepositories.filter((repo) => repoMatches(group, repo));
+      const branches = filterBranches(group, content.branches);
+      if (unassigned.length > 0 || branches.length > 0) {
+        nextVisibleContent.set(group.productId, { unassigned, branches });
+      }
     }
-    const unassigned = matches(UNASSIGNED_MODULE_LABEL)
-      ? content.unassignedRepositories
-      : content.unassignedRepositories.filter((repo) => repoMatches(group, repo));
-    const branches = filterBranches(group, content.branches);
-    if (unassigned.length > 0 || branches.length > 0) {
-      visibleContentByProduct.set(group.productId, { unassigned, branches });
-    }
-  }
+
+    const nextVisibleGroups = groups.filter(
+      (group) =>
+        nextVisibleContent.has(group.productId) ||
+        (group.productIsSet &&
+          groups.some((item) => item.productSetId === group.productId && nextVisibleContent.has(item.productId)))
+    );
+    const nextProductTree = buildProductSetTree(nextVisibleGroups, {
+      getId: (group) => group.productId,
+      isSet: (group) => group.productIsSet,
+      getSetId: (group) => group.productSetId,
+    });
+    return {
+      visibleContentByProduct: nextVisibleContent,
+      visibleGroups: nextVisibleGroups,
+      productTree: nextProductTree,
+    };
+  }, [groups, contentByProduct, searching, q, moduleMatched, productId, repositoryId]);
 
   const hasChildIn = (group: TScopeProductGroup, list: TScopeProductGroup[]) =>
     group.productIsSet && list.some((item) => item.productSetId === group.productId);
-  const visibleGroups = groups.filter(
-    (group) =>
-      visibleContentByProduct.has(group.productId) ||
-      (group.productIsSet &&
-        groups.some((item) => item.productSetId === group.productId && visibleContentByProduct.has(item.productId)))
-  );
-  const productTree = buildProductSetTree(visibleGroups, {
-    getId: (group) => group.productId,
-    isSet: (group) => group.productIsSet,
-    getSetId: (group) => group.productSetId,
-  });
 
   const canDropToRoot = Boolean(tree && tree.dragMode && tree.dragMode !== "none");
   // 把用例模块拖到当前用例库那一行 = 移到一级（原来「全部用例」行的落点）

@@ -77,79 +77,45 @@ export const sortLinksByProductSetTree = (links: TProductProject[]): TProductPro
     })
   ).map(({ item }) => item);
 
-const fetchProductRepositories = async (
-  workspaceSlug: string,
-  link: TProductProject
-): Promise<TScopeProductGroup> => {
-  const base = {
-    productId: link.product,
-    productName: link.product_name,
-    productShortName: link.product_short_name ?? null,
-    productIdentifier: link.product_identifier ?? "",
-    productIsSet: link.product_is_set,
-    productSetId: link.product_set_id,
-  };
-  try {
-    // 逐个产品并发取用例库列表与用例库分组模块树：其中一个没权限不影响其他产品
-    const [resp, moduleTreeResp] = await Promise.all([
-      repositoryService.getRepositories(workspaceSlug, { product_id: link.product, page_size: 100 }),
-      repositoryService.listRepositoryModules(workspaceSlug, link.product),
-    ]);
-    const rows: any[] = Array.isArray(resp?.data) ? resp.data : [];
-    const repositoryModules: TCaseRepositoryModule[] = Array.isArray(moduleTreeResp?.modules)
-      ? moduleTreeResp.modules
-      : [];
-    return {
-      ...base,
-      failed: false,
-      repositoryModules,
-      repositories: rows.map((row) => ({
-        id: String(row.id),
-        name: String(row.name ?? ""),
-        moduleId: row.module_id ? String(row.module_id) : null,
-        caseCount: typeof row.case_count === "number" ? row.case_count : undefined,
-        moduleCount: typeof row.module_count === "number" ? row.module_count : undefined,
-      })),
-    };
-  } catch {
-    return { ...base, failed: true, repositoryModules: [], repositories: [] };
-  }
-};
-
 /** 项目已关联产品及各自的用例库（切换器、项目用例页共用一份 SWR 数据） */
 export const useLinkedProductRepositories = (workspaceSlug: string | undefined, projectId: string | undefined) => {
   const { links, isLoading: linksLoading, error: linksError } = useProjectProducts({ workspaceSlug, projectId });
   const orderedLinks = useMemo(() => sortLinksByProductSetTree(links), [links]);
-  const productIds = useMemo(() => orderedLinks.map((link) => link.product).join(","), [orderedLinks]);
 
+  // 与项目关联产品并行一次批量取回全部关联产品的用例库与用例库模块树（替代逐产品 2N 路扇出）
   const {
-    data,
+    data: scopeResp,
     isLoading: repositoriesLoading,
     mutate,
   } = useSWR(
-    workspaceSlug && projectId && links.length > 0
-      ? `testhub-linked-repositories-${workspaceSlug}-${projectId}-${productIds}`
-      : null,
-    workspaceSlug ? () => Promise.all(orderedLinks.map((link) => fetchProductRepositories(workspaceSlug, link))) : null,
+    workspaceSlug && projectId ? `testhub-project-case-scope-${workspaceSlug}-${projectId}` : null,
+    workspaceSlug && projectId ? () => repositoryService.getProjectCaseScope(workspaceSlug, projectId) : null,
     { revalidateOnFocus: false }
   );
 
-  const groups = useMemo<TScopeProductGroup[]>(
-    () =>
-      data ??
-      orderedLinks.map((link) => ({
+  const groups = useMemo<TScopeProductGroup[]>(() => {
+    const scopeProducts = scopeResp?.products;
+    return orderedLinks.map((link) => {
+      const entry = scopeProducts?.[link.product];
+      return {
         productId: link.product,
         productName: link.product_name,
         productShortName: link.product_short_name ?? null,
         productIdentifier: link.product_identifier ?? "",
         productIsSet: link.product_is_set,
         productSetId: link.product_set_id,
-        repositoryModules: [],
-        repositories: [],
-        failed: false,
-      })),
-    [data, orderedLinks]
-  );
+        failed: entry ? Boolean(entry.failed) : false,
+        repositoryModules: entry?.repository_modules ?? [],
+        repositories: (entry?.repositories ?? []).map((row) => ({
+          id: String(row.id),
+          name: String(row.name ?? ""),
+          moduleId: row.module_id ? String(row.module_id) : null,
+          caseCount: typeof row.case_count === "number" ? row.case_count : undefined,
+          moduleCount: typeof row.module_count === "number" ? row.module_count : undefined,
+        })),
+      };
+    });
+  }, [scopeResp, orderedLinks]);
 
   return {
     links,
@@ -157,7 +123,7 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
     linksLoading,
     linksError,
     /** 关联产品已取到、各产品的用例库还在取 */
-    repositoriesLoading: links.length > 0 && (repositoriesLoading || !data),
+    repositoriesLoading: links.length > 0 && (repositoriesLoading || !scopeResp),
     hasNoLinkedProduct: !linksLoading && !linksError && links.length === 0,
     refresh: mutate,
   };

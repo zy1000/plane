@@ -85,45 +85,73 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   );
   // fetching user project member information
   useSWR(PROJECT_ME_INFORMATION(workspaceSlug, projectId), () => fetchUserProjectInfo(workspaceSlug, projectId));
-  // fetching project member preferences
+  // fetching project member preferences（确认有项目访问权限后再发，避免冷启动权限未返回时按 false/true 双发整批 11 个请求）
   useSWR(
-    currentUserData?.id ? PROJECT_MEMBER_PREFERENCES(projectId, currentProjectRole) : null,
-    currentUserData?.id ? () => fetchProjectUserProperties(workspaceSlug, projectId) : null,
+    hasPermissionToCurrentProject && currentUserData?.id
+      ? PROJECT_MEMBER_PREFERENCES(projectId, currentProjectRole)
+      : null,
+    hasPermissionToCurrentProject && currentUserData?.id
+      ? () => fetchProjectUserProperties(workspaceSlug, projectId)
+      : null,
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
   // fetching project labels
-  useSWR(PROJECT_LABELS(projectId, currentProjectRole), () => fetchProjectLabels(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_LABELS(projectId, currentProjectRole) : null,
+    () => fetchProjectLabels(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project members
-  useSWR(PROJECT_MEMBERS(projectId, currentProjectRole), () => fetchProjectMembers(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_MEMBERS(projectId, currentProjectRole) : null,
+    () => fetchProjectMembers(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project states
-  useSWR(PROJECT_STATES(projectId, currentProjectRole), () => fetchProjectStates(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_STATES(projectId, currentProjectRole) : null,
+    () => fetchProjectStates(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project intake state
-  useSWR(PROJECT_INTAKE_STATE(projectId, currentProjectRole), () => fetchProjectIntakeState(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_INTAKE_STATE(projectId, currentProjectRole) : null,
+    () => fetchProjectIntakeState(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project estimates
-  useSWR(PROJECT_ESTIMATES(projectId, currentProjectRole), () => getProjectEstimates(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_ESTIMATES(projectId, currentProjectRole) : null,
+    () => getProjectEstimates(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project cycles
-  useSWR(PROJECT_ALL_CYCLES(projectId, currentProjectRole), () => fetchAllCycles(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_ALL_CYCLES(projectId, currentProjectRole) : null,
+    () => fetchAllCycles(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
   // fetching project modules
   useSWR(
-    PROJECT_MODULES(projectId, currentProjectRole),
+    hasPermissionToCurrentProject ? PROJECT_MODULES(projectId, currentProjectRole) : null,
     async () => {
       await Promise.all([fetchModulesSlim(workspaceSlug, projectId), fetchModules(workspaceSlug, projectId)]);
     },
@@ -131,7 +159,7 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   );
   // fetching project releases
   useSWR(
-    PROJECT_RELEASES(projectId, currentProjectRole),
+    hasPermissionToCurrentProject ? PROJECT_RELEASES(projectId, currentProjectRole) : null,
     async () => {
       await fetchReleases(workspaceSlug, projectId);
     },
@@ -139,7 +167,9 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   );
   // 工作项「产品 / 产品模块」的候选池：分组列 / 筛选项在非 hook 环境读 store，这里预热
   useSWR(
-    workspaceSlug && projectId ? `PROJECT_PRODUCT_POOL_${workspaceSlug}_${projectId}` : null,
+    hasPermissionToCurrentProject && workspaceSlug && projectId
+      ? `PROJECT_PRODUCT_POOL_${workspaceSlug}_${projectId}`
+      : null,
     async () => {
       await fetchProjectProductModules(workspaceSlug, projectId);
     },
@@ -147,17 +177,23 @@ export const ProjectAuthWrapper = observer(function ProjectAuthWrapper(props: IP
   );
   // 迭代 / 工作项「阶段」的候选池：分组列 / 筛选项在非 hook 环境读 store，这里预热
   useSWR(
-    workspaceSlug && projectId ? `PROJECT_STAGE_POOL_${workspaceSlug}_${projectId}` : null,
+    hasPermissionToCurrentProject && workspaceSlug && projectId
+      ? `PROJECT_STAGE_POOL_${workspaceSlug}_${projectId}`
+      : null,
     async () => {
       await fetchProjectStages(workspaceSlug, projectId);
     },
     { revalidateIfStale: false, revalidateOnFocus: false }
   );
   // fetching project views
-  useSWR(PROJECT_VIEWS(projectId, currentProjectRole), () => fetchViews(workspaceSlug, projectId), {
-    revalidateIfStale: false,
-    revalidateOnFocus: false,
-  });
+  useSWR(
+    hasPermissionToCurrentProject ? PROJECT_VIEWS(projectId, currentProjectRole) : null,
+    () => fetchViews(workspaceSlug, projectId),
+    {
+      revalidateIfStale: false,
+      revalidateOnFocus: false,
+    }
+  );
 
   const isProjectLoading = (isParentLoading || isProjectDetailsLoading) && !projectDetailsError;
 

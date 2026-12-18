@@ -52,6 +52,7 @@ export class ProjectProductStore implements IProjectProductStore {
   // 进行中的请求去重：分组列 / 下拉 / 筛选可能同时触发
   private pendingProducts: Record<string, Promise<TProductOption[]>> = {};
   private pendingModules: Record<string, Promise<TFlatProductModule[]>> = {};
+  private pendingProjectModules: Record<string, Promise<void>> = {};
 
   requirementService: RequirementService;
   rootStore: CoreRootStore;
@@ -144,15 +145,35 @@ export class ProjectProductStore implements IProjectProductStore {
     return request;
   };
 
-  /** 拉产品池 + 每个产品的模块树（分组 / 筛选需要整个项目的模块候选） */
+  /** 拉产品池 + 一次批量拉回所有关联产品的模块树（分组 / 筛选需要整个项目的模块候选） */
   fetchProjectProductModules = async (workspaceSlug: string, projectId: string) => {
-    const products = this.productIdsByProject[projectId]
-      ? (this.productIdsByProject[projectId] ?? []).map((id) => this.productMap[id])
-      : await this.fetchProducts(workspaceSlug, projectId);
-    await Promise.all(
-      products
-        .filter((product) => !this.moduleIdsByProduct[product.id])
-        .map((product) => this.fetchProductModules(workspaceSlug, projectId, product.id).catch(() => []))
-    );
+    const key = `${workspaceSlug}/${projectId}`;
+    if (this.pendingProjectModules[key]) return this.pendingProjectModules[key];
+    const request = (async () => {
+      const productsPromise = this.productIdsByProject[projectId]
+        ? Promise.resolve((this.productIdsByProject[projectId] ?? []).map((id) => this.productMap[id]))
+        : this.fetchProducts(workspaceSlug, projectId);
+      const bulkPromise = this.requirementService
+        .listProjectProductRequirementModulesBulk(workspaceSlug, projectId)
+        .catch(() => null);
+      const [products, bulk] = await Promise.all([productsPromise, bulkPromise]);
+      if (bulk?.modules_by_product) {
+        runInAction(() => {
+          for (const product of products) {
+            if (!product) continue;
+            const tree = bulk.modules_by_product[product.id] ?? [];
+            const modules = flattenProductModules(tree, product.id);
+            modules.forEach((module) => {
+              this.moduleMap[module.id] = module;
+            });
+            this.moduleIdsByProduct[product.id] = modules.map((module) => module.id);
+          }
+        });
+      }
+    })().finally(() => {
+      delete this.pendingProjectModules[key];
+    });
+    this.pendingProjectModules[key] = request;
+    return request;
   };
 }

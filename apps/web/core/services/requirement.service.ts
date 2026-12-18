@@ -789,6 +789,18 @@ export class RequirementService extends APIService {
       });
   }
 
+  /** 批量获取项目所有关联产品的全量需求模块树（替代逐产品 N 路请求） */
+  async listProjectProductRequirementModulesBulk(
+    workspaceSlug: string,
+    projectId: string
+  ): Promise<{ modules_by_product: Record<string, TRequirementModule[]> }> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/product-requirement-modules/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   /** 项目需求页左侧的只读模块树（按产品分组，只含已关联需求涉及的模块） */
   async listProjectRequirementModules(
     workspaceSlug: string,

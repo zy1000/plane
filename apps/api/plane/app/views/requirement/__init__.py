@@ -34,6 +34,7 @@ from .library_item import (
 from .module import (
     ProjectRequirementModuleTreeAPIView,
     ProjectProductRequirementModuleTreeAPIView,
+    ProjectProductRequirementModuleBulkTreeAPIView,
     RequirementModuleAPIView,
     RequirementModuleDetailAPIView,
     RequirementModuleMoveAPIView,
@@ -54,6 +55,7 @@ __all__ = [
     "IssueRequirementViewSet",
     "ProjectRequirementModuleTreeAPIView",
     "ProjectProductRequirementModuleTreeAPIView",
+    "ProjectProductRequirementModuleBulkTreeAPIView",
     "ProjectRequirementViewSet",
     "ReleaseRequirementViewSet",
     "RequirementApprovalInboxAPIView",
