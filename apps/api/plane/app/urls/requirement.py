@@ -153,6 +153,11 @@ urlpatterns = [
         RequirementLibraryItemViewSet.as_view({"post": "bulk_save"}),
         name="requirement-library-item-bulk-save",
     ),
+    path(
+        "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/items/bulk-update/",
+        RequirementLibraryItemViewSet.as_view({"post": "bulk_update_properties"}),
+        name="requirement-library-item-bulk-update",
+    ),
     # Excel 导入 / 导出。`excel/` 前缀是为了避开产品侧已被「从标准库导入」占用的
     # `.../requirements/import/`，两侧保持同名以便前端一套 service 分派
     path(
@@ -243,6 +248,11 @@ urlpatterns = [
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/bulk-save/",
         RequirementViewSet.as_view({"post": "bulk_save"}),
         name="product-requirement-bulk-save",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/bulk-update/",
+        RequirementViewSet.as_view({"post": "bulk_update_properties"}),
+        name="product-requirement-bulk-update",
     ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/import/",

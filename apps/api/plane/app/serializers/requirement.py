@@ -1298,6 +1298,260 @@ class RequirementSetModuleSerializer(serializers.Serializer):
         return list(dict.fromkeys(value))
 
 
+BULK_EDITABLE_CUSTOM_FIELD_TYPES = frozenset(
+    {
+        RequirementFieldType.TEXT,
+        RequirementFieldType.MEMBER,
+        RequirementFieldType.SELECT,
+        RequirementFieldType.BOOLEAN,
+    }
+)
+
+BULK_BUILTIN_FIELD_KEYS = (
+    "status",
+    "priority",
+    "assignee_id",
+    "start_date",
+    "target_date",
+)
+
+
+class RequirementSubformRowTargetSerializer(serializers.Serializer):
+    requirement_id = serializers.UUIDField()
+    row_ids = serializers.ListField(
+        child=serializers.UUIDField(), allow_empty=False, max_length=500
+    )
+
+    def validate_row_ids(self, value):
+        return [str(item) for item in dict.fromkeys(value)]
+
+
+class RequirementSubformBulkOperationSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["update", "delete"])
+    form_id = serializers.UUIDField()
+    targets = RequirementSubformRowTargetSerializer(
+        many=True, allow_empty=False, max_length=1000
+    )
+    values = serializers.DictField(required=False)
+
+
+class RequirementBulkUpdateSerializer(serializers.Serializer):
+    """需求网格勾选后的批量改属性（支持整条需求级修改 + 按子表单记录行单独勾选精准修改/删除）。
+
+    契约同用例批量面板：「出现即修改，未传保持不变」；可空列显式传 null 表示清空。
+    """
+
+    requirement_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=False, max_length=5000
+    )
+    visible_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, default=list, max_length=200
+    )
+    status = serializers.ChoiceField(
+        choices=RequirementItemStatus.choices, required=False
+    )
+    priority = serializers.ChoiceField(
+        choices=RequirementPriority.choices, required=False
+    )
+    assignee_id = serializers.UUIDField(required=False, allow_null=True)
+    start_date = serializers.DateField(required=False, allow_null=True)
+    target_date = serializers.DateField(required=False, allow_null=True)
+    custom_fields = serializers.DictField(required=False)
+    subform_fields = serializers.DictField(required=False)
+    subform_operation = RequirementSubformBulkOperationSerializer(required=False)
+
+    def validate_requirement_ids(self, value):
+        return list(dict.fromkeys(value))
+
+    def validate_visible_ids(self, value):
+        return list(dict.fromkeys(value))
+
+    def validate(self, attrs):
+        owner = self.context.get("owner")
+        fields = self.context.get("fields") or []
+
+        active_roots = {}
+        active_children_by_parent = {}
+        for field in fields:
+            if not bool(field_attr(field, "is_active", True)):
+                continue
+            parent_id = field_attr(field, "parent_field_id")
+            if parent_id is None:
+                active_roots[str(field_attr(field, "id"))] = field
+            else:
+                active_children_by_parent.setdefault(str(parent_id), {})[
+                    str(field_attr(field, "id"))
+                ] = field
+
+        def validate_child_values_map(form_key, raw_child_map):
+            form_field = active_roots.get(form_key)
+            if (
+                form_field is None
+                or field_attr(form_field, "field_type") != RequirementFieldType.FORM
+            ):
+                raise serializers.ValidationError(
+                    {"subform_fields": f"子表单字段不存在或已停用：{form_key}"}
+                )
+            if not isinstance(raw_child_map, dict) or not raw_child_map:
+                raise serializers.ValidationError(
+                    {"subform_fields": "请至少选择一项要修改的子表单字段。"}
+                )
+            child_lookup = active_children_by_parent.get(form_key, {})
+            canonical_children = {}
+            for raw_child_id, raw_val in raw_child_map.items():
+                child_key = str(raw_child_id)
+                child_field = child_lookup.get(child_key)
+                if child_field is None:
+                    raise serializers.ValidationError(
+                        {"subform_fields": f"子表单子字段不存在或已停用：{child_key}"}
+                    )
+                child_type = field_attr(child_field, "field_type")
+                child_name = field_attr(child_field, "name")
+                if child_type not in BULK_EDITABLE_CUSTOM_FIELD_TYPES:
+                    raise serializers.ValidationError(
+                        {"subform_fields": f"子字段「{child_name}」不支持批量修改。"}
+                    )
+                try:
+                    canonical_children[child_key] = validate_requirement_leaf_value(
+                        owner=owner,
+                        field=child_field,
+                        value=raw_val,
+                        enforce_required=True,
+                    )
+                except serializers.ValidationError as exc:
+                    raise serializers.ValidationError(
+                        {child_key: exc.detail}
+                    ) from exc
+            return form_field, canonical_children
+
+        # 模式 B：按子表单记录行单独勾选（精准批量修改或批量删除所选子记录）
+        subform_op = attrs.get("subform_operation")
+        if subform_op is not None:
+            form_key = str(subform_op["form_id"])
+            form_field = active_roots.get(form_key)
+            if (
+                form_field is None
+                or field_attr(form_field, "field_type") != RequirementFieldType.FORM
+            ):
+                raise serializers.ValidationError(
+                    {"subform_operation": "目标子表单不存在或已停用。"}
+                )
+            targets_by_req = {}
+            ordered_req_ids = []
+            for item in subform_op["targets"]:
+                req_id = item["requirement_id"]
+                if req_id not in targets_by_req:
+                    targets_by_req[req_id] = set()
+                    ordered_req_ids.append(req_id)
+                targets_by_req[req_id].update(item["row_ids"])
+
+            canonical_values = {}
+            if subform_op["action"] == "update":
+                _, canonical_values = validate_child_values_map(
+                    form_key, subform_op.get("values") or {}
+                )
+
+            attrs["requirement_ids"] = ordered_req_ids
+            attrs["subform_operation"] = {
+                "action": subform_op["action"],
+                "form_id": form_key,
+                "form_name": field_attr(form_field, "name"),
+                "form_is_required": bool(field_attr(form_field, "is_required", False)),
+                "targets_by_req": targets_by_req,
+                "values": canonical_values,
+            }
+            return attrs
+
+        # 模式 A：整条需求级勾选批量修改
+        if not attrs.get("requirement_ids"):
+            raise serializers.ValidationError({"requirement_ids": "请选择要修改的需求。"})
+
+        builtin_keys = [key for key in BULK_BUILTIN_FIELD_KEYS if key in attrs]
+        raw_custom = attrs.get("custom_fields") or {}
+        raw_subforms = attrs.get("subform_fields") or {}
+        if "custom_fields" in attrs and not isinstance(attrs["custom_fields"], dict):
+            raise serializers.ValidationError({"custom_fields": "自定义字段参数格式错误。"})
+        if "subform_fields" in attrs and not isinstance(attrs["subform_fields"], dict):
+            raise serializers.ValidationError({"subform_fields": "子表单字段参数格式错误。"})
+
+        if not builtin_keys and not raw_custom and not raw_subforms:
+            raise serializers.ValidationError("请至少选择一项要修改的属性。")
+
+        if isinstance(owner, RequirementLibrary):
+            hidden = set(library_hidden_builtin_columns(owner.requirement_type))
+            for key in builtin_keys:
+                if key in hidden:
+                    raise serializers.ValidationError(
+                        {key: "该属性未纳入当前标准需求库。"}
+                    )
+
+        start_date = attrs.get("start_date")
+        target_date = attrs.get("target_date")
+        if start_date and target_date and start_date > target_date:
+            raise serializers.ValidationError(
+                {"target_date": "截止日期不能早于开始日期。"}
+            )
+
+        if "assignee_id" in attrs and attrs["assignee_id"] is not None and owner is not None:
+            eligible_ids = get_requirement_eligible_user_ids(
+                workspace_id=owner.workspace_id,
+                user_ids=[attrs["assignee_id"]],
+            )
+            if attrs["assignee_id"] not in eligible_ids:
+                raise serializers.ValidationError(
+                    {"assignee_id": "所选负责人不是当前工作区的活跃成员。"}
+                )
+
+        if raw_custom:
+            canonical_custom = {}
+            for raw_field_id, raw_value in raw_custom.items():
+                field_key = str(raw_field_id)
+                field = active_roots.get(field_key)
+                if field is None:
+                    raise serializers.ValidationError(
+                        {"custom_fields": f"自定义字段不存在或已停用：{field_key}"}
+                    )
+                field_type = field_attr(field, "field_type")
+                field_name = field_attr(field, "name")
+                if field_type not in BULK_EDITABLE_CUSTOM_FIELD_TYPES:
+                    raise serializers.ValidationError(
+                        {"custom_fields": f"字段「{field_name}」不支持批量修改。"}
+                    )
+                try:
+                    canonical_custom[field_key] = validate_requirement_leaf_value(
+                        owner=owner,
+                        field=field,
+                        value=raw_value,
+                        enforce_required=True,
+                    )
+                except serializers.ValidationError as exc:
+                    raise serializers.ValidationError(
+                        {field_key: exc.detail}
+                    ) from exc
+            attrs["custom_fields"] = canonical_custom
+        else:
+            attrs.pop("custom_fields", None)
+
+        if raw_subforms:
+            canonical_subforms = {}
+            for raw_form_id, raw_child_map in raw_subforms.items():
+                if not raw_child_map:
+                    continue
+                form_key = str(raw_form_id)
+                _, canonical_children = validate_child_values_map(
+                    form_key, raw_child_map
+                )
+                canonical_subforms[form_key] = canonical_children
+            if canonical_subforms:
+                attrs["subform_fields"] = canonical_subforms
+            else:
+                attrs.pop("subform_fields", None)
+        else:
+            attrs.pop("subform_fields", None)
+
+        return attrs
+
+
 class RequirementRollbackSerializer(serializers.Serializer):
     """回滚到某个已通过版本。只收版本号 —— 内容一律由服务端从版本行里读。"""
 

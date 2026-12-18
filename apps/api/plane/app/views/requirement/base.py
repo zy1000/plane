@@ -198,6 +198,18 @@ class RequirementViewSet(RequirementFillMixin, BaseRequirementRowViewSet):
             return rows
         return mark_references(rows, owner.product.id)
 
+    def count_referenced_ids(self, owner, missing_ids):
+        if not owner.product.product_set_id or not missing_ids:
+            return 0
+        return (
+            referenced_requirement_ids(owner.product.id)
+            .filter(
+                requirement_id__in=set(missing_ids),
+                requirement__deleted_at__isnull=True,
+            )
+            .count()
+        )
+
     def _row_context(self, layer, owner, rows):
         context = super()._row_context(layer, owner, rows)
         product = owner.product

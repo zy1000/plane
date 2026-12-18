@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   TRequirement,
   TRequirementBatchSavePayload,
+  TRequirementBulkUpdatePayload,
   TRequirementData,
   TRequirementFilter,
   TRequirementsResponse,
@@ -217,6 +218,33 @@ export const useLibraryItems = ({
     [fetchConfiguration, fetchRequirements, libraryId, workspaceSlug]
   );
 
+  const fetchAllMatchingIds = useCallback(async () => {
+    if (!workspaceSlug || !libraryId) return [];
+    return requirementService.listLibraryItemSummaries(workspaceSlug, libraryId, {
+      search,
+      filters,
+      excludeImportedIntoProduct,
+      moduleId: moduleId ?? undefined,
+    });
+  }, [excludeImportedIntoProduct, filters, libraryId, moduleId, search, workspaceSlug]);
+
+  const bulkUpdateProperties = useCallback(
+    async (payload: TRequirementBulkUpdatePayload) => {
+      if (!workspaceSlug || !libraryId) throw new Error("Library is required.");
+      setIsMutating(true);
+      try {
+        const response = await requirementService.bulkUpdateLibraryItems(workspaceSlug, libraryId, payload);
+        if (response.updated_rows.length > 0) {
+          syncRequirements(response.updated_rows);
+        }
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [libraryId, syncRequirements, workspaceSlug]
+  );
+
   const updateSearch = useCallback((value: string) => {
     setCursor(undefined);
     setSearch(value);
@@ -262,5 +290,7 @@ export const useLibraryItems = ({
     deleteRequirements,
     saveRequirementBatch,
     syncRequirements,
+    fetchAllMatchingIds,
+    bulkUpdateProperties,
   };
 };

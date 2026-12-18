@@ -96,6 +96,7 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
 
   const urlPeekRequirementId = searchParams.get("peek");
   const [peekRequirementId, setPeekRequirement] = useState<string | null>(urlPeekRequirementId);
+  const [peekRefreshToken, setPeekRefreshToken] = useState(0);
   const syncedPeekRef = useRef(urlPeekRequirementId);
 
   useEffect(() => {
@@ -289,6 +290,19 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
                 createModuleName={selectedModuleName}
                 onMoveToModule={setMoveIds}
                 filterModules={moduleStore.modules}
+                onFetchAllIds={canManageLibraries ? store.fetchAllMatchingIds : undefined}
+                onBulkUpdateProperties={
+                  canManageLibraries
+                    ? async (payload) => {
+                        const res = await store.bulkUpdateProperties(payload);
+                        if (peekRequirementId && res.updated_ids.includes(peekRequirementId)) {
+                          setPeekRefreshToken((token) => token + 1);
+                        }
+                        return res;
+                      }
+                    : undefined
+                }
+                selectionResetKey={selectedModuleId ?? ""}
               />
             </div>
           </div>
@@ -310,6 +324,7 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
         requirementTypes={requirementTypes}
         rows={store.requirementsPage.results}
         canEdit={canManageLibraries}
+        refreshToken={peekRefreshToken}
         onClose={() => setPeekRequirement(null)}
         onOpenRequirement={setPeekRequirement}
         onRequirementUpdated={(requirement) => {

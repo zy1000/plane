@@ -1261,3 +1261,47 @@ export type TRequirementTrailResponse = TPaginatedResponse<TRequirementTrailEntr
 export type TRequirementVersionsResponse = TPaginatedResponse<TRequirementVersion[]>;
 export type TRequirementBaselinesResponse = TPaginatedResponse<TRequirementBaseline[]>;
 export type TRequirementBaselineEntriesResponse = TPaginatedResponse<TRequirementBaselineEntry[]>;
+
+export type TRequirementSubformRowTarget = {
+  requirement_id: string;
+  row_ids: string[];
+};
+
+export type TRequirementSubformBulkOperation = {
+  action: "update" | "delete";
+  form_id: string;
+  targets: TRequirementSubformRowTarget[];
+  values?: Record<string, TRequirementValue>;
+};
+
+export type TRequirementBulkChanges = {
+  status?: TRequirementItemStatus;
+  priority?: TRequirementPriority;
+  assignee_id?: string | null;
+  start_date?: string | null;
+  target_date?: string | null;
+  custom_fields?: Record<string, TRequirementValue>;
+  subform_fields?: Record<string, Record<string, TRequirementValue>>;
+};
+
+export type TRequirementBulkUpdatePayload = TRequirementBulkChanges & {
+  requirement_ids?: string[];
+  visible_ids?: string[];
+  subform_operation?: TRequirementSubformBulkOperation;
+};
+
+export type TRequirementBulkSkippedCounts = {
+  in_review: number;
+  closed: number;
+  reference: number;
+  date_conflict: number;
+  empty_subform?: number;
+};
+
+export type TRequirementBulkUpdateResponse = {
+  updated_count: number;
+  updated_subrow_count?: number;
+  updated_ids: string[];
+  updated_rows: TRequirement[];
+  skipped: TRequirementBulkSkippedCounts;
+};

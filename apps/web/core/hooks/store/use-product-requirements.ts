@@ -6,6 +6,7 @@ import type {
   TRequirementConfiguration,
   TRequirementBatchSavePayload,
   TRequirementBuiltinValues,
+  TRequirementBulkUpdatePayload,
   TRequirementData,
   TRequirementFilter,
   TRequirementImportPayload,
@@ -351,6 +352,34 @@ export const useProductRequirements = ({
     [configuration, fetchConfiguration, fetchRequirements, productId, syncRequirements, workspaceSlug]
   );
 
+  const fetchAllMatchingIds = useCallback(async () => {
+    if (!workspaceSlug || !productId) return [];
+    return requirementService.listRequirementIds(workspaceSlug, productId, {
+      search,
+      filters,
+      requirementTypeId: requirementTypeFilter,
+      moduleId: moduleId ?? undefined,
+      source,
+    });
+  }, [filters, moduleId, productId, requirementTypeFilter, search, source, workspaceSlug]);
+
+  const bulkUpdateProperties = useCallback(
+    async (payload: TRequirementBulkUpdatePayload) => {
+      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      setIsMutating(true);
+      try {
+        const response = await requirementService.bulkUpdateRequirements(workspaceSlug, productId, payload);
+        if (response.updated_rows.length > 0) {
+          syncRequirements(response.updated_rows);
+        }
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [productId, syncRequirements, workspaceSlug]
+  );
+
   const updateSearch = useCallback((value: string) => {
     setCursor(undefined);
     setSearch(value);
@@ -430,5 +459,7 @@ export const useProductRequirements = ({
     saveRequirementBatch,
     syncRequirements,
     importFromLibraries,
+    fetchAllMatchingIds,
+    bulkUpdateProperties,
   };
 };

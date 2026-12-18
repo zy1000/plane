@@ -56,3 +56,19 @@ def purge_notify_records():
     now = timezone.now()
     NotifyEvent.all_objects.filter(created_at__lt=now - timedelta(days=KEEP_EVENT_DAYS)).delete()
     NotifyMail.all_objects.filter(created_at__lt=now - timedelta(days=KEEP_MAIL_DAYS)).delete()
+
+
+@shared_task
+def emit_bulk_notify_events(events, actor_id=None, origin=""):
+    """后台批量入队通知事件，避免跨页大批量状态变更阻塞请求线程。"""
+    from plane.utils.notify import emit
+
+    for item in events or ():
+        emit(
+            item["event"],
+            item["entity_type"],
+            item["entity_id"],
+            actor_id=actor_id,
+            summary=item.get("summary", ""),
+            origin=origin,
+        )

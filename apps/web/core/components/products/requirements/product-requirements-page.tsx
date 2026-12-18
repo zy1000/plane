@@ -659,6 +659,19 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   onConvertReference={parentSet && canCreate ? openConvert : undefined}
                   onConvertReferences={parentSet && canCreate ? setConvertTargets : undefined}
                   onSetScope={onSetScope}
+                  onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
+                  onBulkUpdateProperties={
+                    canEdit
+                      ? async (payload) => {
+                          const res = await store.bulkUpdateProperties(payload);
+                          if (peekRequirementId && res.updated_ids.includes(peekRequirementId)) {
+                            setPeekRefreshToken((token) => token + 1);
+                          }
+                          return res;
+                        }
+                      : undefined
+                  }
+                  selectionResetKey={`${selectedModuleId ?? ""}:${store.source ?? ""}`}
                 />
               ) : (
                 <RequirementGrid
@@ -675,6 +688,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   canCreate={canCreate}
                   canDelete={canDelete}
                   createRequirementTypeId={activeView.requirementTypeId}
+                  createModalContext={{ entityName: product?.name, typeName: activeType?.name }}
                   columnStorageId={activeView.requirementTypeId}
                   builtinLayout={activeType?.builtin_fields ?? null}
                   fields={activeType?.fields ?? []}
@@ -718,6 +732,19 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   onConvertReference={parentSet && canCreate ? openConvert : undefined}
                   onConvertReferences={parentSet && canCreate ? setConvertTargets : undefined}
                   onSetScope={onSetScope}
+                  onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
+                  onBulkUpdateProperties={
+                    canEdit
+                      ? async (payload) => {
+                          const res = await store.bulkUpdateProperties(payload);
+                          if (peekRequirementId && res.updated_ids.includes(peekRequirementId)) {
+                            setPeekRefreshToken((token) => token + 1);
+                          }
+                          return res;
+                        }
+                      : undefined
+                  }
+                  selectionResetKey={`${selectedModuleId ?? ""}:${store.source ?? ""}`}
                 />
               )}
             </div>

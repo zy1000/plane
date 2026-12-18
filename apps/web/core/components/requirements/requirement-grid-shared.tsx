@@ -600,7 +600,7 @@ export const FORM_GUTTER_COLUMN_WIDTH = 56;
  * 子表单每组开头那列行号。照着测试用例详情的「测试步骤」表：编号本身就是拖拽把手。
  * 32px 装得下三位数加两侧 px-1，不参与列宽拖拽。
  */
-export const FORM_ROW_NUMBER_COLUMN_WIDTH = 48;
+export const FORM_ROW_NUMBER_COLUMN_WIDTH = 56;
 
 export const getRequirementColumnWidth = (columnKey: string) =>
   columnKey === "description_html" ? REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH : REQUIREMENT_GRID_COLUMN_WIDTH;
@@ -900,6 +900,7 @@ export const RequirementGridHeader = ({
   rootFields,
   showActionGutter,
   showFormRowNumber = false,
+  renderFormRowNumberHeader,
   leadingHeader,
   leadingHeaders,
   builtinHeaders,
@@ -916,6 +917,7 @@ export const RequirementGridHeader = ({
    * 但它的表体没有行号格，跟着长一列就会整片错位。
    */
   showFormRowNumber?: boolean;
+  renderFormRowNumberHeader?: (formField: TRequirementField) => React.ReactNode;
   /** 首列。stickyCell 让它参与左固定列的滚动投影（见 useRequirementGridScrollContainer） */
   leadingHeader?: {
     className: string;
@@ -1054,7 +1056,9 @@ export const RequirementGridHeader = ({
                       "px-1 text-center font-medium text-tertiary"
                     )}
                   >
-                    {t("requirement_grid.data.row_number")}
+                    {renderFormRowNumberHeader
+                      ? renderFormRowNumberHeader(field)
+                      : t("requirement_grid.data.row_number")}
                   </th>
                 )}
                 {field.children.map((child) => (

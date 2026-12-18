@@ -41,6 +41,8 @@ import type {
   TRequirementBatchSavePayload,
   TRequirementBatchSaveResponse,
   TRequirementBuiltinFieldConfig,
+  TRequirementBulkUpdatePayload,
+  TRequirementBulkUpdateResponse,
   TRequirementChangeType,
   TRequirementField,
   TRequirementFilter,
@@ -49,7 +51,7 @@ import type {
   TRequirementModule,
   TRequirementValue,
 } from "@plane/types";
-import { AlertModalCore, CustomMenu, Loader } from "@plane/ui";
+import { AlertModalCore, Checkbox, CustomMenu, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import {
@@ -118,6 +120,11 @@ import { SubformRowHandle } from "./subform-row-handle";
 import { getSubformDropEdgeClass, moveFormRow, useSubformRowDnd } from "./use-subform-row-dnd";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
 import { RequirementBulkOperationsBar } from "@/components/requirements/requirement-bulk-operations-bar";
+import {
+  buildSubRowSelectionKey,
+  RequirementBulkEditPanel,
+  useRequirementBulkEdit,
+} from "@/components/requirements/bulk-edit";
 import { RequirementDataToolbar } from "@/components/requirements/requirement-data-toolbar";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 const SKELETON_ROW_KEYS = ["one", "two", "three", "four", "five", "six", "seven"];
@@ -216,6 +223,12 @@ type TProps = {
   filterModules?: TRequirementModule[];
   /** 页面追加的只读列（产品集页的「使用范围」、产品页的「来源」），紧跟标题列 */
   extraColumns?: TRequirementGridExtraColumn[];
+  /** 跨页「选择全部 N 条」：按当前筛选拉取全部匹配需求轻量摘要 */
+  onFetchAllIds?: () => Promise<import("@/services/requirement.service").TRequirementSelectionSummary[]>;
+  /** 批量修改属性写入口 */
+  onBulkUpdateProperties?: (payload: TRequirementBulkUpdatePayload) => Promise<TRequirementBulkUpdateResponse>;
+  /** 外部筛选范围（模块 / 自有引用分段）切换时重置选区 */
+  selectionResetKey?: string;
 };
 
 export type TRequirementGridExtraColumn = {
@@ -279,6 +292,9 @@ export const RequirementGrid = observer(
       onConvertReferences,
       filterModules,
       extraColumns = NO_EXTRA_COLUMNS,
+      onFetchAllIds,
+      onBulkUpdateProperties,
+      selectionResetKey,
     } = props;
     const { t } = useTranslation();
     const [searchInput, setSearchInput] = useState(search);
@@ -468,10 +484,42 @@ export const RequirementGrid = observer(
       window.localStorage.setItem(storageKey, JSON.stringify(hiddenFieldIds));
     }, [hiddenFieldIds, storageKey]);
 
+    const filtersSignature = useMemo(() => JSON.stringify(filters), [filters]);
+
+    const canSubmitReviewByIdRef = useRef<Map<string, boolean>>(new Map());
+    const deletableByIdRef = useRef<Map<string, boolean>>(new Map());
+    const referenceByIdRef = useRef<Map<string, boolean>>(new Map());
+    const versionByIdRef = useRef<Map<string, number>>(new Map());
+    for (const item of requirements) {
+      canSubmitReviewByIdRef.current.set(item.id, Boolean(item.can_submit_review));
+      deletableByIdRef.current.set(item.id, !item.is_locked && !item.is_reference && item.approved_version === null);
+      referenceByIdRef.current.set(item.id, Boolean(item.is_reference));
+      versionByIdRef.current.set(item.id, item.version);
+    }
+
+    const bulkEdit = useRequirementBulkEdit({
+      requirements,
+      selectedIds,
+      onSelectIds: setSelectedIds,
+      onClearSelection: () => setSelectedIds([]),
+      customFields: activeFields,
+      onFetchAllIds,
+      onSelectAllLoaded: (items) => {
+        for (const item of items) {
+          canSubmitReviewByIdRef.current.set(item.id, item.can_submit_review);
+          deletableByIdRef.current.set(item.id, item.deletable);
+          referenceByIdRef.current.set(item.id, item.is_reference);
+          versionByIdRef.current.set(item.id, item.version);
+        }
+      },
+      onBulkUpdate: onBulkUpdateProperties,
+    });
+
+    const { clearSubRowSelection } = bulkEdit;
     useEffect(() => {
-      const visibleDetailIds = new Set(requirements.map((requirement) => requirement.id));
-      setSelectedIds((current) => current.filter((id) => visibleDetailIds.has(id)));
-    }, [requirements]);
+      setSelectedIds([]);
+      clearSubRowSelection();
+    }, [search, filtersSignature, selectionResetKey, clearSubRowSelection]);
 
     // Preserve configured root-field order; only filter visibility / inactive children.
     const visibleRootFields = useMemo(
@@ -528,6 +576,23 @@ export const RequirementGrid = observer(
     const toggleDisplayColumn = (id: string) =>
       setHiddenFieldIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
     const formFields = visibleRootFields.filter((field) => field.field_type === "form");
+    /** 当前页每个子表单下所有可编辑子记录的有序选择键（供表头全选与 Shift 区间连选用） */
+    const selectableSubRowKeysByForm = useMemo(() => {
+      const map: Record<string, string[]> = {};
+      if (readOnly) return map;
+      for (const form of formFields) {
+        const keys: string[] = [];
+        for (const req of requirements) {
+          if (!canEditRequirementContent(req, true)) continue;
+          const localData = autosave.getRow(req.id)?.data ?? req.data ?? {};
+          for (const sr of getFormRows(localData, form.id)) {
+            keys.push(buildSubRowSelectionKey(req.id, sr.id));
+          }
+        }
+        map[form.id] = keys;
+      }
+      return map;
+    }, [autosave, formFields, readOnly, requirements]);
     // 子表单每组末尾的操作沟槽：只读视图里没有可点的东西，收起来
     const showActionGutter = !readOnly;
 
@@ -735,7 +800,7 @@ export const RequirementGrid = observer(
      */
     const confirmDelete = async () => {
       const targets = idsToDelete
-        .map((id) => ({ id, version: autosave.getRow(id)?.version }))
+        .map((id) => ({ id, version: autosave.getRow(id)?.version ?? versionByIdRef.current.get(id) }))
         .filter((item): item is { id: string; version: number } => typeof item.version === "number");
       if (!targets.length) return;
       try {
@@ -1108,7 +1173,15 @@ export const RequirementGrid = observer(
                   </td>
                 )}
                 {isFirstRow && showApprovalColumn && (
-                  <td rowSpan={totalRows} className={cn(REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass)}>
+                  <td
+                    rowSpan={totalRows}
+                    className={cn(
+                      REQUIREMENT_GRID_BODY_CELL_CLASS,
+                      groupCellClass,
+                      "duration-700",
+                      bulkEdit.isCellFlashed(requirement.id, "approval") && "!bg-success-subtle"
+                    )}
+                  >
                     <RequirementApprovalCell requirement={requirement} onOpenChangeRequest={onOpenChangeRequest} />
                   </td>
                 )}
@@ -1129,7 +1202,9 @@ export const RequirementGrid = observer(
                         className={cn(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                           groupCellClass,
-                          isRowEditable && column.key !== "status" && REQUIREMENT_GRID_CELL_EDITABLE_CLASS
+                          "duration-700",
+                          isRowEditable && column.key !== "status" && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                          bulkEdit.isCellFlashed(requirement.id, column.key) && "!bg-success-subtle"
                         )}
                       >
                         {column.key === "status" ? (
@@ -1182,7 +1257,9 @@ export const RequirementGrid = observer(
                         className={cn(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                           groupCellClass,
-                          isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS
+                          "duration-700",
+                          isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                          bulkEdit.isCellFlashed(requirement.id, field.id) && "!bg-success-subtle"
                         )}
                       >
                         {isRowEditable ? (
@@ -1223,6 +1300,8 @@ export const RequirementGrid = observer(
                   }
                   const formRows = getFormRows(data, form.id);
                   const row = formRows[rowIndex];
+                  const isSubRowChecked = Boolean(row && bulkEdit.isSubRowSelected(form.id, key, row.id));
+                  const subRowSelectedTintClass = isSubRowChecked ? "bg-accent-primary/[0.06]" : "";
                   // 「新增子行」挂在本组末行的沟槽上。组是空的时候末行就是第 0 行
                   const isLastFormRow = rowIndex === Math.max(0, formRows.length - 1);
                   const isRowDraggable = Boolean(row) && isRowEditable && showActionGutter;
@@ -1235,6 +1314,9 @@ export const RequirementGrid = observer(
                   const dragPayload = { groupId: dragGroupId, rowId: row?.id ?? "", rowKey: dragRowKey };
                   const childCells = form.children.map((child) => {
                     const currentValue = row?.values[child.id];
+                    const isChildFlashed = Boolean(
+                      row && bulkEdit.isSubformCellFlashed(key, form.id, row.id, child.id)
+                    );
                     return (
                       <td
                         key={`${form.id}-${child.id}`}
@@ -1244,7 +1326,10 @@ export const RequirementGrid = observer(
                         className={cn(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                           groupCellClass,
+                          "duration-700",
                           row && isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                          subRowSelectedTintClass,
+                          isChildFlashed && "!bg-success-subtle",
                           dragCellClass
                         )}
                       >
@@ -1288,6 +1373,7 @@ export const RequirementGrid = observer(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         "relative px-1 text-center tabular-nums",
                         isRowDraggable && "cursor-grab active:cursor-grabbing",
+                        subRowSelectedTintClass,
                         groupCellClass,
                         dragCellClass
                       )}
@@ -1297,6 +1383,19 @@ export const RequirementGrid = observer(
                           index={rowIndex + 1}
                           label={t("requirement_grid.data.reorder_child")}
                           draggable={isRowDraggable}
+                          selectable={!readOnly}
+                          checked={isSubRowChecked}
+                          selectDisabled={!isRowEditable}
+                          selectLabel={t("requirement_grid.bulk_edit.select_subrow")}
+                          onSelectChange={(shiftKey) =>
+                            bulkEdit.toggleSubRow(
+                              form.id,
+                              key,
+                              row.id,
+                              selectableSubRowKeysByForm[form.id] ?? [],
+                              shiftKey
+                            )
+                          }
                         />
                       )}
                     </td>
@@ -1308,6 +1407,7 @@ export const RequirementGrid = observer(
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_CLASS,
                         "px-0.5 text-center",
+                        subRowSelectedTintClass,
                         groupCellClass,
                         dragCellClass
                       )}
@@ -1382,21 +1482,17 @@ export const RequirementGrid = observer(
     const showSelectionActions = !readOnly && selectedIds.length > 0;
     /** 可提交的选中行。撤回不做批量 —— 撤回作用在变更单上，一个选区可能跨多张单 */
     const submittableSelectedIds = useMemo(
-      () => selectedIds.filter((id) => requirements.find((item) => item.id === id)?.can_submit_review),
+      () => selectedIds.filter((id) => canSubmitReviewByIdRef.current.get(id)),
       [requirements, selectedIds]
     );
     /** 只有从未通过审批的草稿能直接删；已确认的走「申请删除」评审 */
     const deletableSelectedIds = useMemo(
-      () =>
-        selectedIds.filter((id) => {
-          const row = requirements.find((item) => item.id === id);
-          return row ? !row.is_locked && !row.is_reference && row.approved_version === null : false;
-        }),
+      () => selectedIds.filter((id) => deletableByIdRef.current.get(id) && versionByIdRef.current.has(id)),
       [requirements, selectedIds]
     );
     // 引用行的模块归产品集，后端整批拒绝：「移动到模块」只带本产品自己的行
     const movableSelectedIds = useMemo(
-      () => selectedIds.filter((id) => !requirements.find((item) => item.id === id)?.is_reference),
+      () => selectedIds.filter((id) => !referenceByIdRef.current.get(id)),
       [requirements, selectedIds]
     );
     /** 选中的产品集引用行（转换确认框要列出编号和标题） */
@@ -1589,6 +1685,32 @@ export const RequirementGrid = observer(
                 rootFields={visibleRootFields}
                 showActionGutter={showActionGutter}
                 showFormRowNumber={showActionGutter}
+                renderFormRowNumberHeader={
+                  !readOnly
+                    ? (formField) => {
+                        const pageKeys = selectableSubRowKeysByForm[formField.id] ?? [];
+                        const selectedForForm =
+                          bulkEdit.selectedSubRows?.formId === formField.id ? bulkEdit.selectedSubRows.keys : [];
+                        const allFormSelected =
+                          pageKeys.length > 0 && pageKeys.every((k) => selectedForForm.includes(k));
+                        const someFormSelected = !allFormSelected && pageKeys.some((k) => selectedForForm.includes(k));
+                        return (
+                          <span className="inline-flex items-center justify-center gap-1.5">
+                            <Checkbox
+                              className="size-3.5 !outline-none"
+                              iconClassName="size-3"
+                              checked={allFormSelected}
+                              indeterminate={someFormSelected}
+                              disabled={!pageKeys.length}
+                              aria-label={t("requirement_grid.bulk_edit.select_all_subrows")}
+                              onChange={() => bulkEdit.toggleAllSubRowsInForm(formField.id, pageKeys)}
+                            />
+                            <span>{t("requirement_grid.data.row_number")}</span>
+                          </span>
+                        );
+                      }
+                    : undefined
+                }
                 /*
                  * 编号 / 标题依次左固定。勾选叠在编号列上。
                  * 与项目需求网格、与「编号在标题前面」的阅读顺序一致。
@@ -1629,14 +1751,15 @@ export const RequirementGrid = observer(
                               !selectableRequirementIds.every((id) => selectedIds.includes(id))
                             }
                             disabled={!selectableRequirementIds.length}
-                            onChange={() =>
+                            onChange={() => {
+                              const visibleSet = new Set(selectableRequirementIds);
                               setSelectedIds((current) =>
                                 selectableRequirementIds.length > 0 &&
                                 selectableRequirementIds.every((id) => current.includes(id))
-                                  ? []
-                                  : selectableRequirementIds
-                              )
-                            }
+                                  ? current.filter((id) => !visibleSet.has(id))
+                                  : Array.from(new Set([...current, ...selectableRequirementIds]))
+                              );
+                            }}
                             ariaLabel={t("requirement_grid.data.select_all")}
                             hoverGroup="header"
                             forceVisible={selectedIds.length > 0}
@@ -1780,29 +1903,88 @@ export const RequirementGrid = observer(
         </div>
 
         <div className="relative shrink-0">
-          {showSelectionActions && (
+          {!readOnly && bulkEdit.activeSubformInfo ? (
             <RequirementBulkOperationsBar
-              selectedCount={selectedIds.length}
-              disabled={isMutating}
-              onClearSelection={() => setSelectedIds([])}
-              submitReviewCount={submittableSelectedIds.length}
-              onSubmitReview={onSubmitReview ? () => onSubmitReview(submittableSelectedIds) : undefined}
-              deleteCount={deletableSelectedIds.length}
-              onDelete={canDelete ? () => setIdsToDelete(deletableSelectedIds) : undefined}
-              onMoveToModule={
-                onMoveToModule && movableSelectedIds.length > 0 ? () => onMoveToModule(movableSelectedIds) : undefined
+              selectedCount={bulkEdit.activeSubformInfo.selectedCount}
+              selectedLabelOverride={t("requirement_grid.bulk_edit.subrow_selected_count", {
+                count: bulkEdit.activeSubformInfo.selectedCount,
+              })}
+              subformBadge={bulkEdit.activeSubformInfo.formField.name}
+              disabled={isMutating || bulkEdit.isSubmitting}
+              onClearSelection={bulkEdit.clearSubRowSelection}
+              isEditPanelOpen={bulkEdit.isPanelOpen}
+              onToggleEditPanel={onBulkUpdateProperties ? bulkEdit.togglePanel : undefined}
+              editPanel={
+                onBulkUpdateProperties ? (
+                  <RequirementBulkEditPanel
+                    key={`subrow:${bulkEdit.activeSubformInfo.formField.id}`}
+                    entityKind={entityKind}
+                    selectedCount={bulkEdit.activeSubformInfo.selectedCount}
+                    knownRows={null}
+                    subformRowMode={{
+                      formField: bulkEdit.activeSubformInfo.formField,
+                      selectedSubRows: bulkEdit.activeSubformInfo.resolvedSubRows,
+                      touchedRequirementCount: bulkEdit.activeSubformInfo.touchedRequirementCount,
+                      onApplySubRows: (values) => void bulkEdit.applySubformRowsUpdate(values),
+                    }}
+                    submitting={bulkEdit.isSubmitting}
+                    onCancel={() => bulkEdit.setIsPanelOpen(false)}
+                    onApply={bulkEdit.requestApply}
+                  />
+                ) : undefined
               }
-              onSetScope={onSetScope ? () => onSetScope(selectedIds) : undefined}
-              convertCount={referenceSelectedRows.length}
-              onConvertReferences={
-                onConvertReferences
-                  ? () => {
-                      onConvertReferences(referenceSelectedRows);
-                      setSelectedIds([]);
-                    }
-                  : undefined
-              }
+              deleteCount={bulkEdit.activeSubformInfo.selectedCount}
+              deleteLabelOverride={t("requirement_grid.bulk_edit.delete_subrows")}
+              onDelete={onBulkUpdateProperties ? bulkEdit.requestDeleteSelectedSubRows : undefined}
             />
+          ) : (
+            showSelectionActions && (
+              <RequirementBulkOperationsBar
+                selectedCount={selectedIds.length}
+                totalCount={totalCount}
+                isSelectingAll={bulkEdit.isSelectingAll}
+                onSelectAll={onFetchAllIds ? () => void bulkEdit.handleSelectAll() : undefined}
+                disabled={isMutating || bulkEdit.isSubmitting}
+                onClearSelection={() => setSelectedIds([])}
+                isEditPanelOpen={bulkEdit.isPanelOpen}
+                onToggleEditPanel={onBulkUpdateProperties ? bulkEdit.togglePanel : undefined}
+                editPanel={
+                  onBulkUpdateProperties ? (
+                    <RequirementBulkEditPanel
+                      key="requirement"
+                      entityKind={entityKind}
+                      selectedCount={selectedIds.length}
+                      knownRows={bulkEdit.knownRows}
+                      builtinLayout={builtinLayout}
+                      typeName={createModalContext?.typeName}
+                      customFields={activeFields}
+                      submitting={bulkEdit.isSubmitting}
+                      onCancel={() => bulkEdit.setIsPanelOpen(false)}
+                      onApply={bulkEdit.requestApply}
+                    />
+                  ) : undefined
+                }
+                submitReviewCount={submittableSelectedIds.length}
+                onSubmitReview={onSubmitReview ? () => onSubmitReview(submittableSelectedIds) : undefined}
+                deleteCount={deletableSelectedIds.length}
+                onDelete={canDelete ? () => setIdsToDelete(deletableSelectedIds) : undefined}
+                onMoveToModule={
+                  onMoveToModule && movableSelectedIds.length > 0
+                    ? () => onMoveToModule(movableSelectedIds)
+                    : undefined
+                }
+                onSetScope={onSetScope ? () => onSetScope(selectedIds) : undefined}
+                convertCount={referenceSelectedRows.length}
+                onConvertReferences={
+                  onConvertReferences
+                    ? () => {
+                        onConvertReferences(referenceSelectedRows);
+                        setSelectedIds([]);
+                      }
+                    : undefined
+                }
+              />
+            )
           )}
           <RequirementGridPagination
             totalCount={totalCount}
@@ -1812,6 +1994,40 @@ export const RequirementGrid = observer(
             onPerPageChange={onPerPageChange}
           />
         </div>
+
+        <AlertModalCore
+          isOpen={bulkEdit.isConfirmingSubRowDelete && bulkEdit.activeSubformInfo !== null}
+          isSubmitting={bulkEdit.isSubmitting}
+          handleClose={bulkEdit.cancelDeleteSelectedSubRows}
+          handleSubmit={() => void bulkEdit.confirmDeleteSelectedSubRows()}
+          title={t("requirement_grid.bulk_edit.delete_subrows_title", {
+            count: bulkEdit.activeSubformInfo?.selectedCount ?? 0,
+            name: bulkEdit.activeSubformInfo?.formField.name ?? "",
+          })}
+          content={t("requirement_grid.bulk_edit.delete_subrows_desc", {
+            count: bulkEdit.activeSubformInfo?.selectedCount ?? 0,
+            name: bulkEdit.activeSubformInfo?.formField.name ?? "",
+          })}
+          primaryButtonText={{ default: t("delete"), loading: t("deleting") }}
+          secondaryButtonText={t("cancel")}
+        />
+
+        <AlertModalCore
+          isOpen={bulkEdit.pendingBeyondPageChanges !== null}
+          isSubmitting={bulkEdit.isSubmitting}
+          handleClose={bulkEdit.cancelBeyondPageApply}
+          handleSubmit={bulkEdit.confirmBeyondPageApply}
+          title={t("requirement_grid.bulk_edit.confirm_beyond_page_title", { count: selectedIds.length })}
+          content={t("requirement_grid.bulk_edit.confirm_beyond_page_desc", {
+            count: selectedIds.length,
+            fields: bulkEdit.pendingFieldsSummary,
+          })}
+          primaryButtonText={{
+            default: t("requirement_grid.bulk_edit.confirm_action"),
+            loading: t("saving"),
+          }}
+          secondaryButtonText={t("cancel")}
+        />
 
         <RequirementCreateModal
           isOpen={createSeed !== null}

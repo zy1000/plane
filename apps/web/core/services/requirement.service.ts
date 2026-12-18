@@ -27,6 +27,8 @@ import type {
   TRequirementBatchSavePayload,
   TRequirementBatchSaveResponse,
   TRequirementBuiltinValues,
+  TRequirementBulkUpdatePayload,
+  TRequirementBulkUpdateResponse,
   TRequirementChangeItemsResponse,
   TRequirementChangeRequest,
   TRequirementChangeRequestDetail,
@@ -114,6 +116,15 @@ async function unwrapBlobError(error: any) {
 
 /** 需求接口的作用域。product = 归属（可写），project = 引用（只读） */
 export type TRequirementScope = { kind: "product" | "project"; id: string };
+
+/** 跨页「选择全部 N 条」带回的单行轻量门控摘要，供同操作栏的移动 / 删除 / 提审直接判定 */
+export type TRequirementSelectionSummary = {
+  id: string;
+  version: number;
+  is_reference: boolean;
+  deletable: boolean;
+  can_submit_review: boolean;
+};
 
 /** 项目需求配置：在产品配置的形状上多一份「当前用户能改哪些产品的需求内容」 */
 export type TProjectRequirementConfiguration = TRequirementConfiguration & {
@@ -510,16 +521,22 @@ export class RequirementService extends APIService {
       });
   }
 
-  /** 与 listLibraryItems 同样的筛选口径，只回命中的 id、不分页（导入弹窗「全选匹配结果」用） */
+  /** 与 listLibraryItems 同样的筛选口径，只回命中的 id、不分页（导入弹窗跨页全选用） */
   async listLibraryItemIds(
     workspaceSlug: string,
     libraryId: string,
-    params: { search?: string; moduleId?: string; excludeImportedIntoProduct?: string } = {}
+    params: {
+      search?: string;
+      filters?: TRequirementFilter[];
+      moduleId?: string;
+      excludeImportedIntoProduct?: string;
+    } = {}
   ): Promise<string[]> {
     return this.get(`/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/items/`, {
       params: {
         ids_only: "true",
         ...(params.search ? { search: params.search } : {}),
+        ...(params.filters?.length ? { filters: JSON.stringify(params.filters) } : {}),
         ...(params.excludeImportedIntoProduct
           ? { exclude_imported_into_product: params.excludeImportedIntoProduct }
           : {}),
@@ -527,6 +544,34 @@ export class RequirementService extends APIService {
       },
     })
       .then((response) => (response?.data?.ids ?? []) as string[])
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 与 listLibraryItemIds 同端点，返回带门控摘要的 items（标准库列表底栏「选择全部 N 条」用） */
+  async listLibraryItemSummaries(
+    workspaceSlug: string,
+    libraryId: string,
+    params: {
+      search?: string;
+      filters?: TRequirementFilter[];
+      moduleId?: string;
+      excludeImportedIntoProduct?: string;
+    } = {}
+  ): Promise<TRequirementSelectionSummary[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/items/`, {
+      params: {
+        ids_only: "true",
+        ...(params.search ? { search: params.search } : {}),
+        ...(params.filters?.length ? { filters: JSON.stringify(params.filters) } : {}),
+        ...(params.excludeImportedIntoProduct
+          ? { exclude_imported_into_product: params.excludeImportedIntoProduct }
+          : {}),
+        ...(params.moduleId ? { module_id: params.moduleId } : {}),
+      },
+    })
+      .then((response) => (response?.data?.items ?? []) as TRequirementSelectionSummary[])
       .catch((error) => {
         throw error?.response?.data;
       });
@@ -599,6 +644,21 @@ export class RequirementService extends APIService {
   ): Promise<TRequirementBatchSaveResponse> {
     return this.post(
       `/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/items/bulk-save/`,
+      payload
+    )
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async bulkUpdateLibraryItems(
+    workspaceSlug: string,
+    libraryId: string,
+    payload: TRequirementBulkUpdatePayload
+  ): Promise<TRequirementBulkUpdateResponse> {
+    return this.post(
+      `/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/items/bulk-update/`,
       payload
     )
       .then((response) => response?.data)
@@ -795,6 +855,47 @@ export class RequirementService extends APIService {
         ...(params.source ? { source: params.source } : {}),
       },
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 与 listRequirements 同筛选口径，返回全部命中行的轻量门控摘要，供底部批量条「选择全部 N 条」跨页全选用 */
+  async listRequirementIds(
+    workspaceSlug: string,
+    productId: string,
+    params: {
+      search?: string;
+      filters?: TRequirementFilter[];
+      requirementTypeId?: string;
+      moduleId?: string;
+      source?: TRequirementSource;
+    } = {}
+  ): Promise<TRequirementSelectionSummary[]> {
+    return this.get(`${this.requirementsRoot(workspaceSlug, productId)}/`, {
+      params: {
+        ids_only: "true",
+        ...(params.search ? { search: params.search } : {}),
+        ...(params.filters?.length ? { filters: JSON.stringify(params.filters) } : {}),
+        ...(params.requirementTypeId ? { requirement_type_id: params.requirementTypeId } : {}),
+        ...(params.moduleId ? { module_id: params.moduleId } : {}),
+        ...(params.source ? { source: params.source } : {}),
+      },
+    })
+      .then((response) => (response?.data?.items ?? []) as TRequirementSelectionSummary[])
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量修改产品需求的公共属性及单类型自定义字段 */
+  async bulkUpdateRequirements(
+    workspaceSlug: string,
+    productId: string,
+    payload: TRequirementBulkUpdatePayload
+  ): Promise<TRequirementBulkUpdateResponse> {
+    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/bulk-update/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

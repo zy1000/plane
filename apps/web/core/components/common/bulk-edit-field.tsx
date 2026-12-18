@@ -5,10 +5,20 @@ import { X } from "lucide-react";
 import { cn } from "@plane/utils";
 
 /** 批量「修改属性」面板的一行：左侧固定宽标签 + 右侧字段 */
-export function BulkEditFieldRow({ label, children }: { label: string; children: ReactNode }) {
+export function BulkEditFieldRow({
+  label,
+  labelClassName,
+  children,
+}: {
+  label: string;
+  labelClassName?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex items-center gap-3">
-      <span className="w-[72px] shrink-0 text-13 text-secondary">{label}</span>
+      <span title={label} className={cn("w-[72px] shrink-0 text-13 text-secondary", labelClassName)}>
+        {label}
+      </span>
       {children}
     </div>
   );

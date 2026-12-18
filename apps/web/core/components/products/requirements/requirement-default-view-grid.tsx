@@ -10,6 +10,8 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type {
   TRequirement,
+  TRequirementBulkUpdatePayload,
+  TRequirementBulkUpdateResponse,
   TRequirementChangeType,
   TRequirementData,
   TRequirementField,
@@ -59,6 +61,7 @@ import {
   useRequirementGridScrollContainer,
 } from "@/components/requirements/requirement-grid-shared";
 import { RequirementBulkOperationsBar } from "@/components/requirements/requirement-bulk-operations-bar";
+import { RequirementBulkEditPanel, useRequirementBulkEdit } from "@/components/requirements/bulk-edit";
 import { copyRequirementData } from "@/components/requirements/requirement-row-data";
 import { RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
@@ -107,6 +110,8 @@ type TProps = {
   isMutating: boolean;
   error: string | null;
   readOnly?: boolean;
+  canCreate?: boolean;
+  canDelete?: boolean;
   /** 基线快照没有搜索 / 筛选接口，整排工具栏都不渲染 */
   hideToolbar?: boolean;
   /** 父项标题只在当前页解析，不 ids= 去拉活需求 */
@@ -149,6 +154,12 @@ type TProps = {
   onConvertReference?: (requirement: TRequirement) => void;
   /** 勾选行里有产品集引用的行时，批量条多一个「转为自有」 */
   onConvertReferences?: (requirements: TRequirement[]) => void;
+  /** 跨页「选择全部 N 条」：按当前筛选拉取全部匹配需求轻量摘要 */
+  onFetchAllIds?: () => Promise<import("@/services/requirement.service").TRequirementSelectionSummary[]>;
+  /** 批量修改属性写入口 */
+  onBulkUpdateProperties?: (payload: TRequirementBulkUpdatePayload) => Promise<TRequirementBulkUpdateResponse>;
+  /** 外部筛选范围（模块 / 自有引用分段）切换时重置选区 */
+  selectionResetKey?: string;
 };
 
 export type TRequirementExtraColumn = {
@@ -178,6 +189,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     isMutating,
     error,
     readOnly = false,
+    canDelete = true,
     hideToolbar = false,
     skipRemoteParentTitles = false,
     emptyText,
@@ -202,6 +214,9 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     extraColumns = NO_EXTRA_COLUMNS,
     onConvertReference,
     onConvertReferences,
+    onFetchAllIds,
+    onBulkUpdateProperties,
+    selectionResetKey,
   } = props;
   const { t } = useTranslation();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -432,7 +447,35 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     [requirements, selectedIds]
   );
 
-  const toggleAll = () => setSelectedIds(allSelected ? [] : visibleIds);
+  const filtersSignature = useMemo(() => JSON.stringify(filters), [filters]);
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [search, filtersSignature, selectionResetKey]);
+
+  const bulkEdit = useRequirementBulkEdit({
+    requirements,
+    selectedIds,
+    onSelectIds: setSelectedIds,
+    onClearSelection: () => setSelectedIds([]),
+    onFetchAllIds,
+    onSelectAllLoaded: (items) => {
+      for (const item of items) {
+        canSubmitReviewByIdRef.current.set(item.id, item.can_submit_review);
+        deletableByIdRef.current.set(item.id, item.deletable);
+        referenceByIdRef.current.set(item.id, item.is_reference);
+      }
+    },
+    onBulkUpdate: onBulkUpdateProperties,
+  });
+
+  const toggleAll = () => {
+    const visibleSet = new Set(visibleIds);
+    setSelectedIds((current) =>
+      allSelected
+        ? current.filter((id) => !visibleSet.has(id))
+        : Array.from(new Set([...current, ...visibleIds]))
+    );
+  };
   const toggleOne = (id: string) =>
     setSelectedIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
@@ -891,12 +934,24 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     </td>
                   )}
                   {isApprovalVisible && (
-                    <td className={BODY_CELL_CLASS}>
+                    <td
+                      className={cn(
+                        BODY_CELL_CLASS,
+                        "transition-colors duration-700",
+                        bulkEdit.isCellFlashed(requirement.id, "approval") && "!bg-success-subtle"
+                      )}
+                    >
                       <RequirementApprovalCell requirement={requirement} onOpenChangeRequest={onOpenChangeRequest} />
                     </td>
                   )}
                   {!hiddenFieldIds.includes("status") && statusColumn && (
-                    <td className={BODY_CELL_CLASS}>
+                    <td
+                      className={cn(
+                        BODY_CELL_CLASS,
+                        "transition-colors duration-700",
+                        bulkEdit.isCellFlashed(requirement.id, "status") && "!bg-success-subtle"
+                      )}
+                    >
                       {/*
                         总览只读，状态格是唯一能改的格：它不跟行级 is_locked / closed 走
                         （closed 行要能重开、评审中也能改状态），只看页面级写权限
@@ -916,7 +971,14 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   )}
                   {remainingBuiltinColumns.map((column) =>
                     !hiddenFieldIds.includes(column.key) ? (
-                      <td key={column.key} className={`${BODY_CELL_CLASS} truncate`}>
+                      <td
+                        key={column.key}
+                        className={cn(
+                          BODY_CELL_CLASS,
+                          "truncate transition-colors duration-700",
+                          bulkEdit.isCellFlashed(requirement.id, column.key) && "!bg-success-subtle"
+                        )}
+                      >
                         {column.key === "priority" ? (
                           <RequirementListPriority priority={requirement.priority} />
                         ) : column.key === "assignee_id" ? (
@@ -990,8 +1052,25 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
         {!readOnly && (
           <RequirementBulkOperationsBar
             selectedCount={selectedIds.length}
-            disabled={isMutating}
+            totalCount={totalCount}
+            isSelectingAll={bulkEdit.isSelectingAll}
+            onSelectAll={onFetchAllIds ? () => void bulkEdit.handleSelectAll() : undefined}
+            disabled={isMutating || bulkEdit.isSubmitting}
             onClearSelection={() => setSelectedIds([])}
+            isEditPanelOpen={bulkEdit.isPanelOpen}
+            onToggleEditPanel={onBulkUpdateProperties ? bulkEdit.togglePanel : undefined}
+            editPanel={
+              onBulkUpdateProperties ? (
+                <RequirementBulkEditPanel
+                  entityKind="product"
+                  selectedCount={selectedIds.length}
+                  knownRows={bulkEdit.knownRows}
+                  submitting={bulkEdit.isSubmitting}
+                  onCancel={() => bulkEdit.setIsPanelOpen(false)}
+                  onApply={bulkEdit.requestApply}
+                />
+              ) : undefined
+            }
             submitReviewCount={submittableSelectedIds.length}
             onSubmitReview={onSubmitReview ? () => onSubmitReview(submittableSelectedIds) : undefined}
             onMoveToModule={
@@ -1008,7 +1087,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                 : undefined
             }
             deleteCount={deletableSelectedIds.length}
-            onDelete={() => setIdsToDelete(deletableSelectedIds)}
+            onDelete={canDelete ? () => setIdsToDelete(deletableSelectedIds) : undefined}
           />
         )}
         <RequirementGridPagination
@@ -1020,6 +1099,23 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
           onPerPageChange={onPerPageChange}
         />
       </div>
+
+      <AlertModalCore
+        isOpen={bulkEdit.pendingBeyondPageChanges !== null}
+        isSubmitting={bulkEdit.isSubmitting}
+        handleClose={bulkEdit.cancelBeyondPageApply}
+        handleSubmit={bulkEdit.confirmBeyondPageApply}
+        title={t("requirement_grid.bulk_edit.confirm_beyond_page_title", { count: selectedIds.length })}
+        content={t("requirement_grid.bulk_edit.confirm_beyond_page_desc", {
+          count: selectedIds.length,
+          fields: bulkEdit.pendingFieldsSummary,
+        })}
+        primaryButtonText={{
+          default: t("requirement_grid.bulk_edit.confirm_action"),
+          loading: t("saving"),
+        }}
+        secondaryButtonText={t("cancel")}
+      />
 
       <AlertModalCore
         isOpen={idsToDelete.length > 0}

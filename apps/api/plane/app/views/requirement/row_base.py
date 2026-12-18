@@ -14,12 +14,14 @@ from typing import NamedTuple
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework import status
 from rest_framework import serializers as drf_serializers
 from rest_framework.response import Response
 
 from plane.app.serializers.requirement import (
     RequirementBatchSaveSerializer,
+    RequirementBulkUpdateSerializer,
     RequirementCreateSerializer,
     RequirementFilterSerializer,
     RequirementImportSerializer,
@@ -36,6 +38,7 @@ from plane.db.models import (
     RequirementItemStatus,
     RequirementModule,
 )
+from plane.bgtasks.notify_task import emit_bulk_notify_events
 from plane.utils.asset_zip import build_assets_zip_response
 from plane.utils.notify import emit
 from plane.utils.network_zone import (
@@ -47,6 +50,7 @@ from plane.utils.network_zone import (
 from plane.utils.requirement import (
     ROW_WRITABLE_BUILTIN_COLUMNS,
     RequirementBatchConflict,
+    field_attr,
     filter_requirement_row_ids,
     requirement_content_values,
     resync_approved_row_version,
@@ -393,13 +397,64 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             queryset, layer, prepare_rows=lambda rows: self.prepare_rows(owner, rows)
         )
 
-        # 只要命中的 id、不分页：导入弹窗「全选 N 条匹配结果」要跨页勾选，
-        # 分页拉整行再凑 id 太重
+        # 只要命中的 id、不分页：导入弹窗「全选 N 条匹配结果」与列表底栏「选择全部 N 条」跨页勾选共用；
+        # 顺带吐单表标量门控摘要（items），让跨页全选后的移动/删除/提审按钮无需拉整行也能判定门控
         if request.query_params.get("ids_only") in ("true", "1"):
-            return Response(
-                {"ids": [str(row_id) for row_id in queryset.values_list("id", flat=True)]},
-                status=status.HTTP_200_OK,
-            )
+            can_write = self.can_write(owner)
+            owner_product_id = getattr(owner, "product_id", None)
+            ids = []
+            items = []
+            for (
+                row_id,
+                product_id,
+                library_id,
+                version,
+                approved_version,
+                approved_row_version,
+                pending_change_item_id,
+                row_status,
+            ) in queryset.values_list(
+                "id",
+                "product_id",
+                "library_id",
+                "version",
+                "approved_version",
+                "approved_row_version",
+                "pending_change_item_id",
+                "status",
+            ):
+                rid = str(row_id)
+                is_reference = bool(
+                    owner_product_id and product_id != owner_product_id
+                )
+                is_locked = pending_change_item_id is not None
+                is_approved = (
+                    not is_locked
+                    and approved_version is not None
+                    and version == approved_row_version
+                )
+                deletable = (
+                    not is_locked and not is_reference and approved_version is None
+                )
+                can_submit_review = bool(
+                    can_write
+                    and not library_id
+                    and not is_locked
+                    and row_status != RequirementItemStatus.CLOSED
+                    and not is_reference
+                    and not is_approved
+                )
+                ids.append(rid)
+                items.append(
+                    {
+                        "id": rid,
+                        "version": version,
+                        "is_reference": is_reference,
+                        "deletable": deletable,
+                        "can_submit_review": can_submit_review,
+                    }
+                )
+            return Response({"ids": ids, "items": items}, status=status.HTTP_200_OK)
 
         return self.paginate(
             request=request,
@@ -926,6 +981,390 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
         )
         return Response(
             {"updated_ids": [str(rid) for rid in requirement_ids]},
+            status=status.HTTP_200_OK,
+        )
+
+    def count_referenced_ids(self, owner, missing_ids):
+        """写路径未命中的 ID 里有多少是产品集引用进本产品的只读行。默认 0。"""
+        return 0
+
+    def bulk_update_properties(self, request, *args, **kwargs):
+        """勾选后的批量修改属性（支持整条需求级修改 + 按子表单记录行单独勾选精准修改/批量删除）。
+
+        只读行（产品集引用 / 评审中 / 未同时重开的已关闭 / 单边日期冲突）自动跳过并计数返回：
+        - 状态轴与评审轴正交：评审中、已关闭的行也能改状态；引用行整条只读跳过。
+        - 已关闭的行若同时将状态改为非 closed 值（重开），排期与自定义字段一并放行写入。
+        - 已通过（approved）的行只改状态或排期四列时经 resync_approved_row_version 保住 approved；
+          改动根自定义字段或子表单记录实质值则自动进入 modified（已改动）。
+        """
+        owner, error = self._owner_or_error(
+            permission_key=PermissionKey.PROJECT_REQUIREMENT_EDIT
+        )
+        if error is not None:
+            return error
+        layer = self.resolve_layer(owner)
+
+        serializer = RequirementBulkUpdateSerializer(
+            data=request.data,
+            context={"owner": owner, "fields": layer.fields},
+        )
+        serializer.is_valid(raise_exception=True)
+        validated = serializer.validated_data
+
+        requirement_ids = validated["requirement_ids"]
+        visible_id_set = set(validated.get("visible_ids") or [])
+        subform_op = validated.get("subform_operation")
+        has_status = "status" in validated
+        target_status = validated.get("status")
+        planning_keys = [
+            key
+            for key in ("priority", "assignee_id", "start_date", "target_date")
+            if key in validated
+        ]
+        custom_changes = validated.get("custom_fields") or {}
+        subform_changes = validated.get("subform_fields") or {}
+        has_row_write = bool(
+            planning_keys or custom_changes or subform_changes or subform_op
+        )
+
+        type_field_ids = {
+            str(type_id): {
+                str(field_attr(field, "id"))
+                for field in type_fields
+                if field_attr(field, "parent_field_id") is None
+                and bool(field_attr(field, "is_active", True))
+            }
+            for type_id, type_fields in (layer.fields_by_requirement_type or {}).items()
+        }
+
+        now = timezone.now()
+        actor_id = request.user.id
+        status_labels = dict(RequirementItemStatus.choices)
+
+        with transaction.atomic():
+            rows = list(
+                layer.queryset.select_for_update().filter(id__in=requirement_ids)
+            )
+            found_ids = {row.id for row in rows}
+            missing_ids = [rid for rid in requirement_ids if rid not in found_ids]
+            skipped_reference = (
+                self.count_referenced_ids(owner, missing_ids) if missing_ids else 0
+            )
+
+            skipped_in_review = 0
+            skipped_closed = 0
+            skipped_date_conflict = 0
+            skipped_empty_subform = 0
+            updated_subrow_count = 0
+            updated_ids = []
+            status_only_ids = []
+            status_changed_pairs = []
+            rows_to_bulk_update = []
+
+            if subform_op is not None:
+                op_action = subform_op["action"]
+                op_form_id = subform_op["form_id"]
+                op_form_name = subform_op["form_name"]
+                op_form_required = subform_op["form_is_required"]
+                op_targets = subform_op["targets_by_req"]
+                op_values = subform_op["values"]
+
+                for row in rows:
+                    if row.pending_change_item_id is not None:
+                        skipped_in_review += 1
+                        continue
+                    if row.status == RequirementItemStatus.CLOSED:
+                        skipped_closed += 1
+                        continue
+                    allowed_ids = type_field_ids.get(
+                        str(row.requirement_type_id), set()
+                    )
+                    if op_form_id not in allowed_ids:
+                        continue
+
+                    target_sub_ids = op_targets.get(row.id, set())
+                    if not target_sub_ids:
+                        continue
+                    existing_subrows = list((row.data or {}).get(op_form_id) or [])
+
+                    if op_action == "delete":
+                        kept_subrows = [
+                            sub_row
+                            for sub_row in existing_subrows
+                            if not (
+                                isinstance(sub_row, dict)
+                                and str(sub_row.get("id")) in target_sub_ids
+                            )
+                        ]
+                        removed_count = len(existing_subrows) - len(kept_subrows)
+                        if removed_count == 0:
+                            continue
+                        if op_form_required and len(kept_subrows) == 0:
+                            transaction.set_rollback(True)
+                            return Response(
+                                {
+                                    "error": f"「{op_form_name}」为必填子表单，每条需求至少需保留 1 条子记录。"
+                                },
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+                        before = requirement_content_values(row)
+                        was_approved = row_was_approved(row)
+                        next_data = dict(row.data or {})
+                        next_data[op_form_id] = kept_subrows
+                        row.data = next_data
+                        updated_subrow_count += removed_count
+                    else:
+                        matched_count = 0
+                        next_subrows = []
+                        for sub_row in existing_subrows:
+                            if (
+                                isinstance(sub_row, dict)
+                                and str(sub_row.get("id")) in target_sub_ids
+                            ):
+                                matched_count += 1
+                                next_vals = dict(sub_row.get("values") or {})
+                                for cid, next_val in op_values.items():
+                                    cur_val = next_vals.get(cid)
+                                    if cur_val in (None, "", []) and next_val in (
+                                        None,
+                                        "",
+                                        [],
+                                    ):
+                                        continue
+                                    next_vals[cid] = next_val
+                                next_subrows.append(
+                                    {**sub_row, "values": next_vals}
+                                )
+                            else:
+                                next_subrows.append(sub_row)
+                        if matched_count == 0:
+                            continue
+                        before = requirement_content_values(row)
+                        was_approved = row_was_approved(row)
+                        next_data = dict(row.data or {})
+                        next_data[op_form_id] = next_subrows
+                        row.data = next_data
+                        updated_subrow_count += matched_count
+
+                    row.version += 1
+                    resync_approved_row_version(
+                        row, before=before, was_approved=was_approved
+                    )
+                    row.updated_at = now
+                    row.updated_by_id = actor_id
+                    rows_to_bulk_update.append(row)
+                    updated_ids.append(row.id)
+            else:
+                only_subform_requested = (
+                    bool(subform_changes)
+                    and not has_status
+                    and not planning_keys
+                    and not custom_changes
+                )
+                for row in rows:
+                    is_in_review = row.pending_change_item_id is not None
+                    was_closed = row.status == RequirementItemStatus.CLOSED
+                    is_reopening = (
+                        has_status and target_status != RequirementItemStatus.CLOSED
+                    )
+
+                    can_write_row = False
+                    if has_row_write:
+                        if is_in_review:
+                            skipped_in_review += 1
+                        elif was_closed and not is_reopening:
+                            skipped_closed += 1
+                        else:
+                            next_start = (
+                                validated["start_date"]
+                                if "start_date" in validated
+                                else row.start_date
+                            )
+                            next_target = (
+                                validated["target_date"]
+                                if "target_date" in validated
+                                else row.target_date
+                            )
+                            if (
+                                next_start
+                                and next_target
+                                and next_start > next_target
+                            ):
+                                skipped_date_conflict += 1
+                            else:
+                                can_write_row = True
+
+                    if not can_write_row:
+                        if has_status and row.status != target_status:
+                            status_changed_pairs.append((row.id, row.status))
+                            status_only_ids.append(row.id)
+                            updated_ids.append(row.id)
+                        continue
+
+                    allowed_ids = type_field_ids.get(
+                        str(row.requirement_type_id), set()
+                    )
+                    applicable_subforms = {
+                        fid: cmap
+                        for fid, cmap in subform_changes.items()
+                        if fid in allowed_ids
+                    }
+                    if only_subform_requested:
+                        has_any_subrows = any(
+                            bool((row.data or {}).get(fid))
+                            for fid in applicable_subforms
+                        )
+                        if not has_any_subrows:
+                            skipped_empty_subform += 1
+                            continue
+
+                    before = requirement_content_values(row)
+                    was_approved = row_was_approved(row)
+
+                    if has_status:
+                        if row.status != target_status:
+                            status_changed_pairs.append((row.id, row.status))
+                        row.status = target_status
+
+                    for key in planning_keys:
+                        setattr(row, key, validated[key])
+
+                    if custom_changes or applicable_subforms:
+                        next_data = dict(row.data or {})
+                        for fid, next_val in custom_changes.items():
+                            if fid not in allowed_ids:
+                                continue
+                            cur_val = next_data.get(fid)
+                            if cur_val in (None, "", []) and next_val in (
+                                None,
+                                "",
+                                [],
+                            ):
+                                continue
+                            next_data[fid] = next_val
+
+                        for fid, child_map in applicable_subforms.items():
+                            existing_subrows = list(next_data.get(fid) or [])
+                            if not existing_subrows:
+                                continue
+                            next_subrows = []
+                            for sub_row in existing_subrows:
+                                if not isinstance(sub_row, dict):
+                                    next_subrows.append(sub_row)
+                                    continue
+                                updated_subrow_count += 1
+                                next_vals = dict(sub_row.get("values") or {})
+                                for cid, next_val in child_map.items():
+                                    cur_val = next_vals.get(cid)
+                                    if cur_val in (None, "", []) and next_val in (
+                                        None,
+                                        "",
+                                        [],
+                                    ):
+                                        continue
+                                    next_vals[cid] = next_val
+                                next_subrows.append({**sub_row, "values": next_vals})
+                            next_data[fid] = next_subrows
+
+                        row.data = next_data
+
+                    row.version += 1
+                    resync_approved_row_version(
+                        row, before=before, was_approved=was_approved
+                    )
+                    row.updated_at = now
+                    row.updated_by_id = actor_id
+                    rows_to_bulk_update.append(row)
+                    updated_ids.append(row.id)
+
+            if status_only_ids:
+                Requirement.objects.filter(id__in=status_only_ids).update(
+                    status=target_status,
+                    updated_at=now,
+                    updated_by_id=actor_id,
+                )
+
+            if rows_to_bulk_update:
+                update_fields = list(
+                    dict.fromkeys(
+                        [
+                            "version",
+                            "approved_row_version",
+                            "updated_at",
+                            "updated_by_id",
+                            *planning_keys,
+                            *(
+                                ["data"]
+                                if (
+                                    custom_changes
+                                    or subform_changes
+                                    or subform_op is not None
+                                )
+                                else []
+                            ),
+                            *(["status"] if has_status else []),
+                        ]
+                    )
+                )
+                Requirement.objects.bulk_update(
+                    rows_to_bulk_update, update_fields, batch_size=500
+                )
+
+            if status_changed_pairs and getattr(owner, "product_id", None):
+                origin = request.META.get("HTTP_ORIGIN") or ""
+                notify_events = [
+                    {
+                        "event": "requirement.status_changed",
+                        "entity_type": "requirement",
+                        "entity_id": str(req_id),
+                        "summary": (
+                            f"状态 {status_labels.get(old_status, old_status)} → "
+                            f"{status_labels.get(target_status, target_status)}"
+                        ),
+                    }
+                    for req_id, old_status in status_changed_pairs
+                ]
+                transaction.on_commit(
+                    lambda events=notify_events, actor=str(actor_id), req_origin=origin: (
+                        emit_bulk_notify_events.delay(
+                            events, actor_id=actor, origin=req_origin
+                        )
+                    )
+                )
+
+        updated_id_set = set(updated_ids)
+        return_row_ids = (
+            (updated_id_set & visible_id_set)
+            if visible_id_set
+            else (updated_id_set if len(updated_id_set) <= 100 else set())
+        )
+        serialized_rows = []
+        if return_row_ids:
+            refreshed = list(
+                self.annotate_extra(annotate_pending(layer.queryset)).filter(
+                    id__in=return_row_ids
+                )
+            )
+            serialized_rows = RequirementSerializer(
+                refreshed,
+                many=True,
+                context=self._row_context(layer, owner, refreshed),
+            ).data
+
+        return Response(
+            {
+                "updated_count": len(updated_ids),
+                "updated_subrow_count": updated_subrow_count,
+                "updated_ids": [str(rid) for rid in updated_ids],
+                "updated_rows": serialized_rows,
+                "skipped": {
+                    "in_review": skipped_in_review,
+                    "closed": skipped_closed,
+                    "reference": skipped_reference,
+                    "date_conflict": skipped_date_conflict,
+                    "empty_subform": skipped_empty_subform,
+                },
+            },
             status=status.HTTP_200_OK,
         )
 
