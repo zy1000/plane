@@ -1259,12 +1259,25 @@ class RequirementImportSerializer(serializers.Serializer):
     # 导入到的目标产品模块；空 = 未归类。include_submodules=True 时将源库完整目录结构挂到该模块下
     module_id = serializers.UUIDField(required=False, allow_null=True)
     include_submodules = serializers.BooleanField(required=False, default=False)
+    # 批量导入时统一设置的负责人；不传或空则沿用默认导入逻辑
+    assignee_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs.get("before_id") and attrs.get("after_id"):
             raise serializers.ValidationError(
                 "Only one insertion anchor can be provided."
             )
+        assignee_id = attrs.get("assignee_id")
+        owner = self.context.get("owner")
+        if assignee_id and owner is not None:
+            eligible_ids = get_requirement_eligible_user_ids(
+                workspace_id=owner.workspace_id,
+                user_ids=[assignee_id],
+            )
+            if assignee_id not in eligible_ids:
+                raise serializers.ValidationError(
+                    {"assignee_id": "The selected member is not active in this workspace."}
+                )
         attrs["item_ids"] = list(dict.fromkeys(attrs["item_ids"]))
         return attrs
 

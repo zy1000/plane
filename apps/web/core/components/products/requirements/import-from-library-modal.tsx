@@ -25,6 +25,7 @@ import { useLibraryItems } from "@/hooks/store/use-library-items";
 import { useLibraryModuleTrees } from "@/hooks/store/use-library-module-trees";
 import { useRequirementLibraries } from "@/hooks/store/use-requirement-libraries";
 import { ProductTemplateEmptyState } from "../product-template-empty-state";
+import { RequirementImportAssigneeField } from "./import-assignee-field";
 import {
   collectModuleIds,
   findModuleNamePath,
@@ -89,6 +90,7 @@ export const RequirementImportFromLibraryModal = ({
   const [view, setView] = useState<"browse" | "selected">("browse");
   const [selectedTarget, setSelectedTarget] = useState<string | null>(targetModuleId);
   const [includeSubmodules, setIncludeSubmodules] = useState<boolean>(true);
+  const [assigneeId, setAssigneeId] = useState<string | null>(null);
 
   const {
     width: leftWidth,
@@ -130,6 +132,7 @@ export const RequirementImportFromLibraryModal = ({
     setError(null);
     setView("browse");
     setShowImported(false);
+    setAssigneeId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -306,6 +309,7 @@ export const RequirementImportFromLibraryModal = ({
       ...payload,
       module_id: resolvedSubmission.moduleId,
       include_submodules: resolvedSubmission.includeSubmodules,
+      ...(assigneeId ? { assignee_id: assigneeId } : {}),
     }));
     if (!payloads.length) return;
     setError(null);
@@ -695,6 +699,9 @@ export const RequirementImportFromLibraryModal = ({
             includeSubmodules={includeSubmodules}
             onChangeIncludeSubmodules={setIncludeSubmodules}
             pickedSubPaths={pickedSubPaths}
+            bottomSlot={
+              <RequirementImportAssigneeField value={assigneeId} onChange={setAssigneeId} disabled={isMutating} />
+            }
           />
         </div>
 

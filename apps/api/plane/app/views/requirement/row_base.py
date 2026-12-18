@@ -973,7 +973,9 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 return error
             layer = self.resolve_layer(owner)
 
-            serializer = RequirementImportSerializer(data=request.data)
+            serializer = RequirementImportSerializer(
+                data=request.data, context={"owner": owner}
+            )
             serializer.is_valid(raise_exception=True)
 
             library = self.resolve_library(serializer.validated_data["library_id"])
@@ -1015,6 +1017,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     include_submodules=serializer.validated_data.get(
                         "include_submodules", False
                     ),
+                    assignee_id=serializer.validated_data.get("assignee_id"),
                 )
             except ValueError as exc:
                 return Response(

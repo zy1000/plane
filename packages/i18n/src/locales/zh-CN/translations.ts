@@ -2247,7 +2247,7 @@ export default {
    * 两边走的是同一组后端端点，措辞不该分叉。
    */
   requirement_fill: {
-    menu_item: "从其他产品填充",
+    button: "填充",
     modal_title: "从其他产品填充",
     step_configure: "选择填充项",
     step_preview: "确认预览",

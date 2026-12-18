@@ -815,6 +815,8 @@ export type TRequirementImportPayload = {
   module_id?: string | null;
   /** 是否将源库完整目录结构挂载到目标模块下 */
   include_submodules?: boolean;
+  /** 批量导入时统一设置的负责人；不传或空则不覆盖 */
+  assignee_id?: string | null;
 };
 
 /** 一条还没导进目标产品的库条目。module_id 为 null = 未归类 */

@@ -15,6 +15,8 @@ import {
 export type TImportTargetModulePanelProps = {
   /** 顶部扩展表单项（例如项目测试用例入口的「目标产品 / 目标用例库」选择器） */
   topSlot?: React.ReactNode;
+  /** 上半区底部扩展表单项（例如需求导入的「负责人」统一设置选择器） */
+  bottomSlot?: React.ReactNode;
   /** 目标容器的模块树 */
   targetModules: TImportTargetModuleNode[];
   /** 目标模块树是否正在加载 */
@@ -62,6 +64,7 @@ const renderPreviewNodes = (nodes: TImportPreviewChildNode[], depth = 1): React.
 
 export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = ({
   topSlot,
+  bottomSlot,
   targetModules,
   isTargetModulesLoading = false,
   selectedTarget,
@@ -285,6 +288,8 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
             </button>
           </div>
         </div>
+
+        {bottomSlot}
       </div>
 
       {/* 下半区：导入后目录结构预览 */}

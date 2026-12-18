@@ -42,8 +42,8 @@ type TRequirementCreateActionsProps = {
 };
 
 /**
- * 「导入」「导出」「添加需求」三个一级按钮，主按钮放最右。
- * 导入有标准库 / Excel / 从其他产品填充 三条路，收进同一个「导入」按钮，避免多个按钮并排。
+ * 「导入」「导出」「填充」「添加需求」四个一级按钮，主按钮放最右。
+ * 导入有标准库 / Excel 两条路，收进同一个「导入」按钮。
  */
 export function RequirementCreateActions({
   onManualEntry,
@@ -68,69 +68,49 @@ export function RequirementCreateActions({
     onImported: excel?.onImported,
   });
 
-  const handlePrefetch = () => {
-    onImportPrefetch?.();
+  const handleFillPrefetch = () => {
     if (fill) {
       prefetchRequirementFillCandidates(fill.workspaceSlug, fill.productId);
     }
   };
 
-  const showLibraryImport = canCreate && canImportFromLibrary;
-  const showExcelImport = canCreate && Boolean(excel);
   const showFillFromProduct = Boolean(fill);
-  const importEntryCount = Number(showLibraryImport) + Number(showExcelImport) + Number(showFillFromProduct);
 
   if (!canCreate && !showFillFromProduct && !(canExport && excel)) return null;
 
   return (
-    <div className="flex items-center gap-2" onMouseEnter={handlePrefetch} onFocus={handlePrefetch}>
-      {importEntryCount > 1 ? (
-        <CustomMenu
-          placement="bottom-end"
-          closeOnSelect
-          maxHeight="lg"
-          customButtonClassName={cn(getButtonStyling("secondary", "xl"), REQUIREMENT_TOOLBAR_BUTTON_CLASS)}
-          customButton={
-            <>
-              {t("common.import")}
-              <ChevronDown className="size-3.5 shrink-0 text-placeholder" />
-            </>
-          }
-          ariaLabel={t("common.import")}
-        >
-          {showLibraryImport && (
-            <CustomMenu.MenuItem onClick={onImport}>
-              {t("workspace_products.requirements.data.import_from_library_full")}
-            </CustomMenu.MenuItem>
-          )}
-          {showExcelImport && (
+    <div className="flex items-center gap-2" onMouseEnter={onImportPrefetch} onFocus={onImportPrefetch}>
+      {canCreate &&
+        (excel ? (
+          <CustomMenu
+            placement="bottom-end"
+            closeOnSelect
+            maxHeight="lg"
+            customButtonClassName={cn(getButtonStyling("secondary", "xl"), REQUIREMENT_TOOLBAR_BUTTON_CLASS)}
+            customButton={
+              <>
+                {t("common.import")}
+                <ChevronDown className="size-3.5 shrink-0 text-placeholder" />
+              </>
+            }
+            ariaLabel={t("common.import")}
+          >
+            {canImportFromLibrary && (
+              <CustomMenu.MenuItem onClick={onImport}>
+                {t("workspace_products.requirements.data.import_from_library_full")}
+              </CustomMenu.MenuItem>
+            )}
             <CustomMenu.MenuItem onClick={excelActions.openImport}>
               {t("requirement_excel.menu.import")}
             </CustomMenu.MenuItem>
-          )}
-          {showFillFromProduct && (showLibraryImport || showExcelImport) && (
-            <div className="my-1 border-t border-subtle" />
-          )}
-          {showFillFromProduct && (
-            <CustomMenu.MenuItem onClick={() => setIsFillOpen(true)}>
-              {t("requirement_fill.menu_item")}
-            </CustomMenu.MenuItem>
-          )}
-        </CustomMenu>
-      ) : showLibraryImport ? (
-        <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
-          {t("common.import")}
-        </Button>
-      ) : showFillFromProduct ? (
-        <Button
-          variant="secondary"
-          size="xl"
-          className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
-          onClick={() => setIsFillOpen(true)}
-        >
-          {t("requirement_fill.menu_item")}
-        </Button>
-      ) : null}
+          </CustomMenu>
+        ) : (
+          canImportFromLibrary && (
+            <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
+              {t("common.import")}
+            </Button>
+          )
+        ))}
       {canExport && excel && (
         <Button
           variant="secondary"
@@ -140,6 +120,18 @@ export function RequirementCreateActions({
           onClick={() => void excelActions.handleExport()}
         >
           {t("export")}
+        </Button>
+      )}
+      {showFillFromProduct && (
+        <Button
+          variant="secondary"
+          size="xl"
+          className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
+          onMouseEnter={handleFillPrefetch}
+          onFocus={handleFillPrefetch}
+          onClick={() => setIsFillOpen(true)}
+        >
+          {t("requirement_fill.button")}
         </Button>
       )}
       {canCreate && excel && (

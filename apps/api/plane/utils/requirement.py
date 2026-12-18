@@ -1765,7 +1765,9 @@ def save_baseline_requirement_batch(
     )
 
 
-def build_library_import_creates(*, library, item_ids, before_id=None, after_id=None):
+def build_library_import_creates(
+    *, library, item_ids, before_id=None, after_id=None, assignee_id=None
+):
     """把选中的库条目整理成 (creates, 源父项映射)。
 
     库条目所在的模块不带过来：导入的需求统一落到调用方指定的产品模块（见 import_library_items）。
@@ -1800,6 +1802,8 @@ def build_library_import_creates(*, library, item_ids, before_id=None, after_id=
         builtin[BUILTIN_PARENT_COLUMN] = None
         for column in hidden_columns:
             builtin[column] = BUILTIN_COLUMN_DEFAULTS[column]
+        if assignee_id is not None:
+            builtin["assignee_id"] = assignee_id
         creates.append(
             {
                 "client_id": item_id,
@@ -1854,6 +1858,7 @@ def import_library_items(
     after_id=None,
     module_id=None,
     include_submodules=False,
+    assignee_id=None,
 ):
     """把标准库条目导入这个作用域的需求表。
 
@@ -1873,6 +1878,7 @@ def import_library_items(
         item_ids=item_ids,
         before_id=before_id,
         after_id=after_id,
+        assignee_id=assignee_id,
     )
     if module_id:
         scope_filter = module_scope_filter(scope)

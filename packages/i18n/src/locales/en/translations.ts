@@ -2049,7 +2049,7 @@ export default {
     },
   },
   requirement_fill: {
-    menu_item: "Fill from another product",
+    button: "Fill",
     modal_title: "Fill from another product",
     step_configure: "Select fields",
     step_preview: "Preview",
