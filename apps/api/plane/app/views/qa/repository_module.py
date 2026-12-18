@@ -18,6 +18,12 @@ from plane.app.views.qa.case_scope import CASE_REPOSITORY_MANAGE, CASE_VIEW
 from plane.app.views.qa.product_scope import allow_product_scope
 from plane.db.models import CaseRepositoryModule, Product
 from plane.utils.case_repository_module import build_repository_module_tree_payload
+from plane.utils.product_category import (
+    CASE_REPO_ROOT_LOCKED_CODE,
+    case_repo_root_lock_message,
+    case_repo_root_lock_violation,
+    case_repository_owner_template,
+)
 
 DUPLICATE_NAME_MESSAGE = "同级模块名称已存在"
 NOT_FOUND_MODULE = "用例库模块不存在。"
@@ -25,6 +31,18 @@ NOT_FOUND_MODULE = "用例库模块不存在。"
 SORT_ORDER_STEP = 65535
 
 MODULE_WRITE = CASE_REPOSITORY_MANAGE
+
+
+def _get_product(slug, product_id):
+    return Product.objects.select_related("product_template").get(id=product_id, workspace__slug=slug)
+
+
+def _root_locked_response(product, **kwargs):
+    """设置了产品模板的产品：用例库模块第一层受控，碰到就 400（规则在 utils.product_category）。"""
+    message = case_repo_root_lock_violation(product, **kwargs)
+    if message is None:
+        return None
+    return Response({"error": message, "code": CASE_REPO_ROOT_LOCKED_CODE}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CaseRepositoryModuleAPIView(BaseAPIView):
@@ -36,7 +54,10 @@ class CaseRepositoryModuleAPIView(BaseAPIView):
 
     @allow_product_scope(*MODULE_WRITE)
     def post(self, request, slug, product_id):
-        product = Product.objects.get(id=product_id, workspace__slug=slug)
+        product = _get_product(slug, product_id)
+        locked = _root_locked_response(product, data=request.data)
+        if locked is not None:
+            return locked
         serializer = CaseRepositoryModuleWriteSerializer(data=request.data, context={"product_id": product.id})
         serializer.is_valid(raise_exception=True)
         try:
@@ -52,9 +73,13 @@ class CaseRepositoryModuleDetailAPIView(BaseAPIView):
 
     @allow_product_scope(*MODULE_WRITE)
     def patch(self, request, slug, product_id, module_id):
-        module = CaseRepositoryModule.objects.filter(id=module_id, product_id=product_id).first()
+        product = _get_product(slug, product_id)
+        module = CaseRepositoryModule.objects.filter(id=module_id, product_id=product.id).first()
         if module is None:
             return Response({"error": NOT_FOUND_MODULE}, status=status.HTTP_404_NOT_FOUND)
+        locked = _root_locked_response(product, module=module, data=request.data)
+        if locked is not None:
+            return locked
         serializer = CaseRepositoryModuleWriteSerializer(
             instance=module, data=request.data, partial=True, context={"product_id": module.product_id}
         )
@@ -68,9 +93,13 @@ class CaseRepositoryModuleDetailAPIView(BaseAPIView):
 
     @allow_product_scope(*MODULE_WRITE)
     def delete(self, request, slug, product_id, module_id):
-        module = CaseRepositoryModule.objects.filter(id=module_id, product_id=product_id).first()
+        product = _get_product(slug, product_id)
+        module = CaseRepositoryModule.objects.filter(id=module_id, product_id=product.id).first()
         if module is None:
             return Response({"error": NOT_FOUND_MODULE}, status=status.HTTP_404_NOT_FOUND)
+        locked = _root_locked_response(product, module=module, deleting=True)
+        if locked is not None:
+            return locked
         # 硬删：collector 级联硬删子树（parent CASCADE），挂在上面的用例库走
         # TestCaseRepository.module 的 SET_NULL 回到「未归类」，库和用例都不动。
         module.delete(soft=False)
@@ -88,12 +117,21 @@ class CaseRepositoryModuleMoveAPIView(BaseAPIView):
 
     @allow_product_scope(*MODULE_WRITE)
     def post(self, request, slug, product_id):
-        serializer = CaseRepositoryModuleMoveSerializer(data=request.data, context={"product_id": product_id})
+        product = _get_product(slug, product_id)
+        serializer = CaseRepositoryModuleMoveSerializer(data=request.data, context={"product_id": product.id})
         serializer.is_valid(raise_exception=True)
         module = serializer.validated_data["module"]
         target_parent = serializer.validated_data["target_parent"]
         anchor = serializer.validated_data["anchor"]
         placement = serializer.validated_data["placement"]
+
+        if case_repository_owner_template(product) is not None and (
+            module.category_module_id or target_parent is None
+        ):
+            return Response(
+                {"error": case_repo_root_lock_message(product), "code": CASE_REPO_ROOT_LOCKED_CODE},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         siblings = list(
             CaseRepositoryModule.objects.filter(parent=target_parent, product_id=product_id)

@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import type { TreeProps } from "antd";
-import { ChevronDown, ChevronRight, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { ModuleFolderIcon } from "./module-folder-icon";
 
 /**
  * 还得用 antd Tree 的地方（弹窗里的级联勾选、脑图页的多选模块）套这层皮，样子与 ModuleTree 一致：
@@ -35,7 +36,7 @@ export const ModuleTreeTitle = ({ label, icon, count, muted = false, suffix, tit
   >
     {icon !== null && (
       <span className="module-tree-skin-icon grid size-3.5 shrink-0 place-items-center text-tertiary">
-        {icon ?? <Folder className="size-3.5" />}
+        {icon ?? <ModuleFolderIcon />}
       </span>
     )}
     {/* 选中加粗、计数变深色在 SKIN_CSS 里按 ant-tree-treenode-selected 处理；不走 cn，免得字号与颜色类互吞 */}

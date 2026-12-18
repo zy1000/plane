@@ -2,10 +2,11 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Folder, ListChecks } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProductProject, TProjectRequirementModuleGroup, TRequirementModule } from "@plane/types";
 import { buildProductSetTree } from "@/components/products/sets/product-set-tree";
+import { ModuleFolderIcon } from "@/components/qa/module-tree";
 import {
   ScopeProductRow,
   ScopeSetChildren,
@@ -218,7 +219,7 @@ export const ProjectRequirementTree = (props: TProps) => {
         <Fragment key={item.id}>
           <ScopeTreeRow
             depth={depth}
-            icon={<Folder className="size-3.5" />}
+            icon={<ModuleFolderIcon locked={Boolean(item.locked)} />}
             label={<ScopeTreeHighlight text={item.name} query={query} />}
             title={item.name}
             count={item.count}

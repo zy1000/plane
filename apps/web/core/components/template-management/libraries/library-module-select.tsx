@@ -1,7 +1,7 @@
-import { Folder } from "lucide-react";
 import { ChevronDownIcon } from "@plane/propel/icons";
 import { CustomSearchSelect } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleFolderIcon } from "@/components/qa/module-tree";
 import type { TRequirementLibraryModule } from "@/services/requirement.service";
 
 /** 「不选择」的哨兵值：CustomSearchSelect 的空串 / null 不好区分「没选」和「选了不选择」 */
@@ -41,7 +41,7 @@ export function LibraryModuleSelect({ modules, value, onChange, disabled = false
       query: module.path,
       content: (
         <span className="flex w-full min-w-0 items-center gap-2" style={{ paddingLeft: module.depth * 16 }}>
-          <Folder className="size-3.5 shrink-0 text-tertiary" strokeWidth={1.75} />
+          <ModuleFolderIcon />
           <span className="min-w-0 flex-1 truncate text-13">{module.name}</span>
         </span>
       ),

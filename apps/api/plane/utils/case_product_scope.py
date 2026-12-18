@@ -287,14 +287,9 @@ def convert_case_to_own(*, product, case, target_repository):
         build_target_module_resolver,
         copy_cases_to_module,
     )
-    from plane.utils.product_category import CaseModuleRootLocked
 
     module_path = build_source_module_path_resolver({case.repository_id})(case.module_id)
-    try:
-        target_module = build_target_module_resolver(target_repository.id)(module_path) if module_path else None
-    except CaseModuleRootLocked:
-        # 目标库第一层受产品模板控制、又没有同名模块：放到库根，不因为模块挡住转换
-        target_module = None
+    target_module = build_target_module_resolver(target_repository.id)(module_path) if module_path else None
 
     pairs = []
     copy_cases_to_module([case], target_module, target_repository.id, pairs, keep_assignee=True)

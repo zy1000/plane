@@ -2,9 +2,7 @@
 
 import React from "react";
 import { Modal, Form, Input, TreeSelect, message } from "antd";
-import { FolderLock, Tag } from "lucide-react";
 import { Button } from "@plane/propel/button";
-import type { TProductCategory } from "@plane/types";
 import { ProductCategorySelect } from "@/components/template-management/libraries/product-category-select";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
@@ -30,8 +28,6 @@ type Props = {
   defaultModuleId?: string | null;
   /** 模板库模式：创建时固定 is_template=true、product=null */
   templateMode?: boolean;
-  /** 产品下新建用例库：所属产品的产品模板，用例库建好后第一层就是它的用例一级模块（只展示） */
-  productTemplate?: TProductCategory | null;
   onCancel: () => void;
   onSuccess: () => void;
 };
@@ -53,7 +49,6 @@ export const RepositoryModal: React.FC<Props> = ({
   modules,
   defaultModuleId,
   templateMode = false,
-  productTemplate = null,
   onCancel,
   onSuccess,
 }) => {
@@ -62,7 +57,6 @@ export const RepositoryModal: React.FC<Props> = ({
   const moduleTreeData = React.useMemo(() => toTreeSelectData(modules ?? []), [modules]);
   const [submitting, setSubmitting] = React.useState(false);
   const [workspaceId, setWorkspaceId] = React.useState<string | null>(null);
-  const isCreate = !initialValues?.id;
   const [productCategoryId, setProductCategoryId] = React.useState<string | null>(null);
   const [productCategoryError, setProductCategoryError] = React.useState<string | null>(null);
   // 只在模板库弹窗打开时拉（新建、编辑都能选）；产品用例库传 undefined，不发请求
@@ -70,8 +64,6 @@ export const RepositoryModal: React.FC<Props> = ({
     templateMode && open ? workspaceSlug : undefined,
     { optionsOnly: true }
   );
-  // 产品下新建用例库时，展示将由产品模板带入的用例一级模块
-  const templateCaseModules = !templateMode && isCreate ? (productTemplate?.case_modules ?? []) : [];
 
   const repositoryService = React.useMemo(() => new RepositoryService(), []);
   const workspaceService = React.useMemo(() => new WorkspaceService(), []);
@@ -210,28 +202,6 @@ export const RepositoryModal: React.FC<Props> = ({
               optionsClassName="z-[1100]"
             />
           </Form.Item>
-        )}
-        {templateCaseModules.length > 0 && productTemplate && (
-          <div className="mb-6">
-            <div className="mb-2 flex items-center justify-between gap-3 text-14 text-primary">
-              <span>用例一级模块</span>
-              <span className="inline-flex min-w-0 items-center gap-1 text-12 text-tertiary">
-                <Tag className="size-3 shrink-0" />
-                <span className="truncate">产品大类 {productTemplate.name}</span>
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5 rounded-lg bg-layer-1 p-3">
-              {templateCaseModules.map((module) => (
-                <span
-                  key={module.id}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5 text-13 text-primary"
-                >
-                  <FolderLock className="size-3.5 shrink-0 text-tertiary" strokeWidth={1.9} />
-                  {module.name}
-                </span>
-              ))}
-            </div>
-          </div>
         )}
         <Form.Item name="description" label="描述">
           <Input.TextArea placeholder="可填写简单描述" autoSize={{ minRows: 3, maxRows: 6 }} />

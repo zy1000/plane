@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@plane/utils";
+import { ModuleFolderIcon, UnassignedModuleIcon } from "@/components/qa/module-tree";
 import {
   computeImportPreview,
   findImportTargetModulePath,
@@ -38,7 +39,7 @@ const renderPreviewNodes = (nodes: TImportPreviewChildNode[], depth = 1): React.
         className="flex min-h-8 items-center gap-1.5 rounded-md py-0.5 pr-2 text-13 hover:bg-layer-1"
         style={{ paddingLeft: `${8 + depth * 16}px` }}
       >
-        <Folder className="size-3.5 shrink-0 text-tertiary" />
+        <ModuleFolderIcon />
         <span className="min-w-0 truncate text-primary" title={node.name}>
           {node.name}
         </span>
@@ -166,7 +167,7 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
             >
               {isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
             </span>
-            <Folder className="size-3.5 shrink-0 text-tertiary" />
+            <ModuleFolderIcon />
             <span className="min-w-0 flex-1 truncate" title={node.name}>
               {node.name}
             </span>
@@ -200,7 +201,11 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
               {selectedTarget ? (
                 <>
-                  <Folder className="size-3.5 shrink-0 text-tertiary" />
+                  {isUnassigned ? (
+                    <UnassignedModuleIcon className="size-3.5 shrink-0 text-tertiary" />
+                  ) : (
+                    <ModuleFolderIcon />
+                  )}
                   <span className="truncate text-primary" title={selectedLabel}>
                     {selectedLabel || "加载中..."}
                   </span>
@@ -241,7 +246,7 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
                         : "text-primary hover:bg-layer-1"
                     )}
                   >
-                    <Folder className="size-3.5 shrink-0 text-tertiary" />
+                    <UnassignedModuleIcon className="size-3.5 shrink-0 text-tertiary" />
                     <span className="truncate">未归类（平铺导入，不建子目录）</span>
                   </div>
                 </>
@@ -306,7 +311,11 @@ export const ImportTargetModulePanel: React.FC<TImportTargetModulePanelProps> = 
         ) : (
           <div className="rounded-lg border border-subtle bg-surface-1 p-1.5">
             <div className="mb-0.5 flex min-h-8 items-center gap-1.5 rounded-md bg-layer-1 px-2 py-1 text-13 font-semibold">
-              <Folder className="size-3.5 shrink-0 text-tertiary" />
+              {preview.isUnassigned ? (
+                <UnassignedModuleIcon className="size-3.5 shrink-0 text-tertiary" />
+              ) : (
+                <ModuleFolderIcon />
+              )}
               <span className="min-w-0 truncate text-primary" title={preview.targetLabel}>
                 {preview.targetLabel}
               </span>

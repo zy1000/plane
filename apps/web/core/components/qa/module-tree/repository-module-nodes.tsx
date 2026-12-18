@@ -1,6 +1,6 @@
 "use client";
 
-import { Library } from "lucide-react";
+import { CaseRepositoryIcon } from "./case-repository-icon";
 import type { TModuleTreeNode } from "./types";
 import { UNASSIGNED_MODULE_LABEL, UnassignedModuleIcon } from "./unassigned-node";
 
@@ -37,7 +37,7 @@ export const buildRepositoryModuleNodes = (tree: any, getKey: (node: any) => str
       key: getKey(node),
       label: String(node?.name ?? "-"),
       count: typeof node?.count === "number" ? node.count : undefined,
-      icon: isRepository ? <Library className="size-3.5" /> : undefined,
+      icon: isRepository ? <CaseRepositoryIcon /> : undefined,
       children: visibleChildren.map(build),
     };
   };

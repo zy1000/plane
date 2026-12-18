@@ -1,15 +1,15 @@
 "use client";
 
-import { Folder } from "lucide-react";
+import { ModuleFolderIcon } from "./module-folder-icon";
 import type { TModuleTreeNode } from "./types";
 
 /** 「未归类」节点的默认 key，同时也是列表 / 筛选接口里 module_id 的取值（后端 UNASSIGNED_MODULE_ID） */
 export const UNASSIGNED_MODULE_KEY = "none";
 export const UNASSIGNED_MODULE_LABEL = "未归类";
 
-/** 虚线文件夹：和真实模块的实线文件夹区分开，树节点与筛选选项共用 */
+/** 「未归类」节点图标：与其他模块统一使用黄色文件夹图标，树节点与筛选选项共用 */
 export const UnassignedModuleIcon = ({ className = "size-3.5" }: { className?: string }) => (
-  <Folder className={className} strokeDasharray="3.2 2.6" />
+  <ModuleFolderIcon className={className} />
 );
 
 /**

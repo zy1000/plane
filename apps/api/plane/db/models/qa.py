@@ -73,6 +73,15 @@ class CaseRepositoryModule(BaseModel):
     )
     name = models.CharField(max_length=30, verbose_name="模块名称")
     sort_order = models.FloatField(default=65535, verbose_name="排序")
+    # 设置了产品模板的产品：第一层来自产品模板的用例一级模块（只有一级模块会有值）
+    category_module = models.ForeignKey(
+        "db.ProductCategoryModule",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="case_repository_modules",
+        verbose_name="来源产品模板模块",
+    )
 
     class Meta:
         db_table = "test_repository_modules"
@@ -89,7 +98,17 @@ class CaseRepositoryModule(BaseModel):
                 condition=Q(parent__isnull=False, deleted_at__isnull=True),
                 name="case_repo_module_unique_child_name",
             ),
+            models.UniqueConstraint(
+                fields=["product", "category_module"],
+                condition=Q(category_module__isnull=False, deleted_at__isnull=True),
+                name="case_repo_module_unique_product_category_module",
+            ),
         ]
+
+    def clean(self):
+        super().clean()
+        if self.category_module_id and self.parent_id:
+            raise ValidationError({"category_module": "只有产品的根模块可以来自产品大类。"})
 
     def __str__(self):
         return str(self.name)
@@ -126,8 +145,8 @@ class TestCaseRepository(BaseModel):
         default=False, verbose_name="Is Template Repository"
     )
     # 只有模板库可选、可改：只用于导入配对 —— 产品只能从同产品模板的模板库导入用例。
-    # 2026-12-03 起模板库第一层不再受控；受控的是产品下的用例库，跟随所属产品的产品模板
-    # （Product.product_template），见 utils.product_category。
+    # 模板库与产品用例库内部的用例模块均不受控；受控的是产品下的用例库分组模块（CaseRepositoryModule），
+    # 跟随所属产品的产品模板（Product.product_template），见 utils.product_category。
     product_category = models.ForeignKey(
         "db.ProductCategory",
         on_delete=models.RESTRICT,
@@ -208,16 +227,6 @@ class CaseModule(BaseModel):
         verbose_name="TestCaseRepository",
         related_name="modules",
     )
-    # 产品下的用例库（所属产品设置了产品模板）：第一层模块来自产品模板的用例一级模块
-    # （只有根模块会有值）。2026-12-03 前是绑定产品模板的模板库。
-    category_module = models.ForeignKey(
-        "db.ProductCategoryModule",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="case_modules",
-        verbose_name="来源产品模板模块",
-    )
 
     @property
     def get_all_children(self) -> list:
@@ -250,14 +259,6 @@ class CaseModule(BaseModel):
                     deleted_at__isnull=True,
                 ),
                 name="unique_case_module_child_repo_name_parent_not_deleted",
-            ),
-            models.UniqueConstraint(
-                fields=["repository", "category_module"],
-                condition=Q(
-                    category_module__isnull=False,
-                    deleted_at__isnull=True,
-                ),
-                name="case_module_unique_repo_category_module",
             ),
         ]
         db_table = "test_modules"

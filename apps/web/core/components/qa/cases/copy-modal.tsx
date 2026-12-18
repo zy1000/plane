@@ -3,9 +3,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Tree, message, Empty, Spin } from "antd";
 import type { TreeProps } from "antd";
-import { Briefcase, Check, FolderInput, Library, Loader2, Search, X } from "lucide-react";
+import { Briefcase, Check, FolderInput, Loader2, Search, X } from "lucide-react";
 import { cn } from "@plane/utils";
 import {
+  CaseRepositoryIcon,
   MODULE_TREE_SKIN_CLASS,
   ModuleTreeSkinStyles,
   ModuleTreeTitle,
@@ -184,7 +185,7 @@ export const CopyCaseModal: React.FC<Props> = ({
           title: (
             <ModuleTreeTitle
               label={moduleNodes.length === 0 ? `${repoName}（空）` : repoName}
-              icon={<Library className="size-3.5" />}
+              icon={<CaseRepositoryIcon />}
               muted={moduleNodes.length === 0}
               suffix={isSelected ? selectedMark : undefined}
             />

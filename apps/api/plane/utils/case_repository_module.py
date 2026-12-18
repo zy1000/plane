@@ -68,6 +68,7 @@ def build_repository_module_tree_payload(product_id):
             "name": module.name,
             "parent": str(module.parent_id) if module.parent_id else None,
             "sort_order": module.sort_order,
+            "locked": bool(module.category_module_id),
             "count": subtree_count(module),
             "children": [node_payload(child) for child in children_map.get(module.id, [])],
         }

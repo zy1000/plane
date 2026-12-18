@@ -38,10 +38,10 @@ export const ScopeTreeHighlight = ({ text, query }: { text: string; query: strin
 };
 
 /** 计数：不走 cn —— 它会把 text-primary 和 text-xs 当成同组，把字号吞掉 */
-const Count = ({ value, isActive }: { value: number; isActive: boolean }) => (
+const Count = ({ value, isActive, muted = false }: { value: number; isActive: boolean; muted?: boolean }) => (
   <span
     className={`min-w-[24px] shrink-0 text-right text-xs tabular-nums ${
-      isActive ? "font-medium text-primary" : value === 0 ? "text-placeholder" : "text-tertiary"
+      isActive ? "font-medium text-primary" : muted || value === 0 ? "text-placeholder" : "text-tertiary"
     }`}
   >
     {value}
@@ -69,6 +69,8 @@ export type TScopeTreeRowProps = {
   label: ReactNode;
   /** 产品 / 产品集行：medium + 主文字色 */
   strong?: boolean;
+  /** 「未归类」等虚拟行：淡色文字与计数，与 ModuleTree 的 muted 节点一致 */
+  muted?: boolean;
   count?: number;
   isActive?: boolean;
   /** undefined = 不能展开，只留出箭头位，图标照样对齐 */
@@ -90,6 +92,7 @@ export const ScopeTreeRow = ({
   iconClassName,
   label,
   strong = false,
+  muted = false,
   count,
   isActive = false,
   isExpanded,
@@ -100,7 +103,7 @@ export const ScopeTreeRow = ({
   rowProps,
   className,
 }: TScopeTreeRowProps) => {
-  const countNode = typeof count === "number" ? <Count value={count} isActive={isActive} /> : null;
+  const countNode = typeof count === "number" ? <Count value={count} isActive={isActive} muted={muted} /> : null;
   return (
     <div
       {...rowProps}
@@ -109,7 +112,9 @@ export const ScopeTreeRow = ({
         "flex h-7 w-full shrink-0 items-center gap-1 rounded-md pr-1.5 transition-colors duration-150",
         isActive
           ? "bg-layer-transparent-active text-primary"
-          : "text-secondary hover:bg-layer-transparent-hover hover:text-primary",
+          : muted
+            ? "text-tertiary hover:bg-layer-transparent-hover hover:text-secondary"
+            : "text-secondary hover:bg-layer-transparent-hover hover:text-primary",
         className
       )}
     >

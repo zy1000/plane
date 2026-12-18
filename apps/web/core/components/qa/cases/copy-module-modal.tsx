@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { Modal, Tree, Input, message } from "antd";
-import { Briefcase, Globe, Library } from "lucide-react";
+import { Briefcase, Globe } from "lucide-react";
 import type { TreeProps } from "antd";
 import {
+  CaseRepositoryIcon,
   MODULE_TREE_SKIN_CLASS,
   ModuleTreeSkinStyles,
   ModuleTreeTitle,
@@ -128,7 +129,7 @@ export const CopyModuleModal: React.FC<Props> = ({
       ) : kind === "project" ? (
         <Briefcase className="size-3.5" />
       ) : kind === "repository" ? (
-        <Library className="size-3.5" />
+        <CaseRepositoryIcon />
       ) : undefined;
     return <ModuleTreeTitle label={title} icon={icon} />;
   };

@@ -56,13 +56,6 @@ from plane.bgtasks.copy_case_assets_task import copy_case_assets
 from plane.bgtasks.test_case_activities_task import test_case_activity
 from plane.utils.exception_logger import log_exception
 from plane.utils.paginator import CustomPaginator
-from plane.utils.product_category import (
-    CaseModuleRootLocked,
-    case_locked_root_names,
-    case_repository_template,
-    case_root_lock_message,
-    case_root_missing_message,
-)
 from plane.utils.qa import project_case_repository_ids
 from plane.utils.response import list_response
 
@@ -93,20 +86,6 @@ def get_or_create_case_module(repository_id, name, parent, repository=None):
         "parent": parent,
         "deleted_at__isnull": True,
     }
-    if parent is None:
-        # 受产品模板控制的用例库（所属产品设置了产品模板）：第一层只能命中已有的一级模块，
-        # 不能新建（导入 / 复制共用这道关）
-        if repository is None:
-            repository = (
-                TestCaseRepository.objects.select_related("product__product_template")
-                .filter(pk=repository_id)
-                .first()
-            )
-        if case_repository_template(repository) is not None:
-            module = CaseModule.objects.filter(**lookup).order_by("created_at", "id").first()
-            if module is None:
-                raise CaseModuleRootLocked(case_root_missing_message(repository, name))
-            return module
     try:
         module, _ = CaseModule.objects.get_or_create(**lookup)
         return module
@@ -1785,7 +1764,6 @@ class CaseAPI(ActionOnlyViewSet):
         default_module, module_error = default_module_for(repository, request.data.get('module_id'))
         if module_error:
             return Response({'error': module_error}, status=status.HTTP_400_BAD_REQUEST)
-        locked_names_cache = {}
 
         files: list[InMemoryUploadedFile] = request.FILES.getlist('file')
         if not files:
@@ -1825,14 +1803,6 @@ class CaseAPI(ActionOnlyViewSet):
                 target, target_error = target_resolver.resolve(data)
                 if target_error:
                     raise ValueError(target_error)
-                if target.id not in locked_names_cache:
-                    locked_names_cache[target.id] = case_locked_root_names(target)
-                locked_names = locked_names_cache[target.id]
-                # 绑定产品模板的库：第一层须是产品模板的一级模块。在写用例之前判，免得「已入库却报失败」
-                if locked_names is not None and data.get('module'):
-                    first_name = str(data['module']).strip().strip("/").split("/")[0].strip()
-                    if first_name and first_name not in locked_names:
-                        raise ValueError(case_root_missing_message(target, first_name, column='模块'))
                 code_key = data.get('code') or ''
                 defaults = dict(
                     name=data['name'],
@@ -1915,7 +1885,6 @@ class CaseAPI(ActionOnlyViewSet):
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
         target_resolver = CaseImportTargetResolver(request, slug, repository)
-        locked_names_cache = {}
 
         files: list[InMemoryUploadedFile] = request.FILES.getlist('file')
         if not files:
@@ -1942,14 +1911,10 @@ class CaseAPI(ActionOnlyViewSet):
                 errors.append('行数据格式错误')
             else:
                 target, target_error = target_resolver.resolve(data)
-                locked_names = None
                 if target_error:
                     errors.append(target_error)
                 else:
                     target_label = repository_label(target)
-                    if target.id not in locked_names_cache:
-                        locked_names_cache[target.id] = case_locked_root_names(target)
-                    locked_names = locked_names_cache[target.id]
 
                 name = data.get('name')
                 if isinstance(name, str):
@@ -1977,8 +1942,6 @@ class CaseAPI(ActionOnlyViewSet):
                             errors.append('模块路径格式错误')
                         elif module_max_length and any(len(name) > module_max_length for name in module_names):
                             errors.append(f'模块名称长度不能超过{module_max_length}')
-                        elif locked_names is not None and module_names[0] not in locked_names:
-                            errors.append(case_root_missing_message(target, module_names[0], column='模块'))
 
                 steps = data.get('steps')
                 if steps not in (None, ''):
@@ -2238,9 +2201,6 @@ class CaseModuleView(BaseViewSet):
             target_repository = get_object_or_404(
                 TestCaseRepository, id=target_repository_id, workspace__slug=slug
             )
-            # 受产品模板控制的库：第一层由产品模板统一维护，不能复制成新的一级模块
-            if case_repository_template(target_repository) is not None:
-                raise CaseModuleRootLocked(case_root_lock_message(target_repository))
 
         # 检查目标库同级下是否已存在同名模板
         if CaseModule.objects.filter(

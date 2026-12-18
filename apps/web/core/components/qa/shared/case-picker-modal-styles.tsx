@@ -1,6 +1,6 @@
-import { Library, ListChecks } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { globalEnums } from "@/components/qa/shared/testhub/util";
-import { ModuleTreeTitle } from "@/components/qa/module-tree";
+import { CaseRepositoryIcon, ModuleTreeTitle } from "@/components/qa/module-tree";
 
 export const CASE_PICKER_MODAL_CLASS = "qa-case-picker-modal";
 
@@ -30,7 +30,7 @@ export const CaseTreeNodeTitle = ({ kind, name, count }: { kind: string; name: s
     count={count}
     icon={
       kind === "repository" ? (
-        <Library className="size-3.5" />
+        <CaseRepositoryIcon />
       ) : kind === "root" || kind === "repository_modules_all" ? (
         <ListChecks className="size-3.5" />
       ) : undefined

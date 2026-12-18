@@ -2,6 +2,8 @@ export * from "./types";
 export * from "./module-tree-utils";
 export * from "./repository-module-nodes";
 export * from "./unassigned-node";
+export * from "./module-folder-icon";
+export * from "./case-repository-icon";
 export { ModuleTree, type TModuleTreeProps, type TModuleTreeRoot } from "./module-tree";
 export { ModuleTreePanel, type TModuleTreePanelProps } from "./module-tree-panel";
 export {

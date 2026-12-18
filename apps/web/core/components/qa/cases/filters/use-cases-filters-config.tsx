@@ -19,7 +19,12 @@ import {
   getMultiSelectConfig,
   getTextInputConfig,
 } from "@plane/utils";
-import { UNASSIGNED_MODULE_KEY, UNASSIGNED_MODULE_LABEL, UnassignedModuleIcon } from "@/components/qa/module-tree";
+import {
+  ModuleFolderIcon,
+  UNASSIGNED_MODULE_KEY,
+  UNASSIGNED_MODULE_LABEL,
+  UnassignedModuleIcon,
+} from "@/components/qa/module-tree";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TCaseFilterProperty } from "./types";
@@ -246,7 +251,7 @@ export const useCasesFiltersConfig = ({
               },
               {
                 getOptionIcon: (isUnassigned) =>
-                  isUnassigned ? <UnassignedModuleIcon /> : <Folder className="size-3.5" />,
+                  isUnassigned ? <UnassignedModuleIcon /> : <ModuleFolderIcon />,
               }
             )
           ),

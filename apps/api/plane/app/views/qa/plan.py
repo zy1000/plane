@@ -135,11 +135,6 @@ from plane.app.views.qa.template_permissions import template_permission_error
 from plane.settings.storage import S3Storage
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, can_download_asset
 from plane.utils.asset_upload import presigned_post_for_asset
-from plane.utils.product_category import (
-    CaseModuleRootLocked,
-    case_root_lock_message,
-    case_root_lock_violation,
-)
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.bgtasks.test_case_activities_task import test_case_activity
 from django.conf import settings
@@ -2611,9 +2606,6 @@ class CaseModuleAPIView(BaseAPIView):
                 {"error": "Repository does not belong to this workspace"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        locked = case_root_lock_violation(repository, data=request.data)
-        if locked:
-            raise CaseModuleRootLocked(locked)
         try:
             test_plan = serializer.save()
         except IntegrityError:
@@ -2642,18 +2634,6 @@ class CaseModuleAPIView(BaseAPIView):
             return error
         # get_queryset 已限本工作区
         targets = self.filter_queryset(self.get_queryset()).all()
-        # 含产品模板受控的第一层（产品下的用例库、所属产品设置了产品模板）就整体拒绝，什么都不删
-        locked = (
-            targets.filter(
-                category_module__isnull=False,
-                repository__is_template=False,
-                repository__product__product_template__isnull=False,
-            )
-            .select_related("repository__product__product_template")
-            .first()
-        )
-        if locked is not None:
-            raise CaseModuleRootLocked(case_root_lock_message(locked.repository))
         targets.delete(soft=False)
         return Response(status=status.HTTP_204_NO_CONTENT)
 

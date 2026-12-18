@@ -14,6 +14,7 @@ import {
   type TBulkModuleResult,
 } from "./module-bulk-utils";
 import { indexModuleTree } from "./module-tree-utils";
+import { ModuleFolderIcon } from "./module-folder-icon";
 import type { TModuleTreeNode } from "./types";
 
 /** 上级选「顶级」时的值 */
@@ -119,7 +120,7 @@ export const ModuleBulkCreateModal = ({
         query: option.path,
         content: (
           <span className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: option.depth * 16 }}>
-            <Folder className="size-3.5 shrink-0 text-tertiary" strokeWidth={1.75} />
+            <ModuleFolderIcon />
             <span className="truncate" title={option.path}>
               {option.label}
             </span>
@@ -187,7 +188,11 @@ export const ModuleBulkCreateModal = ({
             optionsClassName="w-[420px]"
             label={
               <span className="flex min-w-0 items-center gap-2 text-14 text-primary">
-                <Folder className="size-4 shrink-0 text-tertiary" strokeWidth={1.75} />
+                {isTop ? (
+                  <Folder className="size-4 shrink-0 text-tertiary" strokeWidth={1.75} />
+                ) : (
+                  <ModuleFolderIcon className="size-4" />
+                )}
                 <span className="truncate">{parentLabel}</span>
               </span>
             }
@@ -321,7 +326,7 @@ const PreviewRow = ({
         <Plus className="size-2.5" strokeWidth={3} />
       </span>
     ) : (
-      <Folder className="size-4 shrink-0 text-placeholder" strokeWidth={1.75} />
+      <ModuleFolderIcon className="size-4 opacity-75" />
     )}
     <span
       className={cn("truncate", isNew ? "font-medium text-primary" : "text-tertiary", tooLong && "text-danger-primary")}

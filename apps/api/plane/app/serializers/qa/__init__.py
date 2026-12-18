@@ -39,7 +39,6 @@ from plane.db.models import (
     CaseRepositoryModule,
 )
 from plane.utils.issue_product import is_product_linked
-from plane.utils.product_category import seed_repository_root_modules
 from plane.utils.qa import (
     compute_plan_result,
     invalid_workspace_member_ids,
@@ -60,8 +59,6 @@ class CaseLabelListSerializer(serializers.ModelSerializer):
 
 class CaseModuleListSerializer(serializers.ModelSerializer):
     children = serializers.SerializerMethodField()
-    # 产品下的用例库（所属产品设置了产品模板）的受控第一层，由产品模板统一维护
-    locked = serializers.SerializerMethodField()
 
     class Meta:
         model = CaseModule
@@ -73,11 +70,7 @@ class CaseModuleListSerializer(serializers.ModelSerializer):
             "updated_at",
             "children",  # 递归显示所有子节点
             "repository",
-            "locked",
         ]
-
-    def get_locked(self, obj):
-        return bool(obj.category_module_id)
 
     def get_children(self, obj):
         """
@@ -502,13 +495,6 @@ class TestCaseRepositorySerializer(ModelSerializer):
                     {"product_category_id": "只能选择当前工作区内的产品模板。"}
                 )
         return attrs
-
-    def create(self, validated_data):
-        # 产品下的用例库：所属产品设置了产品模板时，按模板的用例一级模块建受控根模块
-        with transaction.atomic():
-            repository = super().create(validated_data)
-            seed_repository_root_modules(repository, actor=repository.created_by)
-        return repository
 
 
 class TestCaseRepositoryDetailSerializer(ModelSerializer):

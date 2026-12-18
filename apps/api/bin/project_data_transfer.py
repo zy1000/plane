@@ -2349,27 +2349,22 @@ class Importer:
         module_ids = set(ids_of(self.case_modules))
         root_anchors = {}
         if self.case_root_module:
-            from plane.utils.product_category import seed_repository_root_modules
-
             for repository in TestCaseRepository.objects.filter(
                 id__in=[self.idmap[pk] for pk in self.new_repository_ids]
             ):
-                seed_repository_root_modules(repository, actor=self.operator)
-                anchor = CaseModule.objects.filter(
-                    repository_id=repository.id, parent__isnull=True, name=self.case_root_module
-                ).first()
-                if anchor is None:
-                    raise ImportAbort(
-                        f"用例库「{repository.name}」没有名为「{self.case_root_module}」的一级模块"
-                        "（请检查目标产品的产品大类配置）"
-                    )
+                anchor, _ = CaseModule.objects.get_or_create(
+                    repository_id=repository.id,
+                    parent=None,
+                    name=self.case_root_module,
+                    defaults={"created_by": self.operator},
+                )
                 root_anchors[str(repository.id)] = str(anchor.id)
             # 若源一级目录本身与目标一级模块同名，直接合入该一级模块，其余一级目录挂到它下面
             for row in self.case_modules:
                 if row.get("parent_id") is None and row.get("name") == self.case_root_module:
                     repo_id = self.idmap[row["repository_id"]]
                     self.idmap[row["id"]] = root_anchors[repo_id]
-                    self.note(f"用例库原有一级目录「{self.case_root_module}」已并入受控一级模块「{self.case_root_module}」")
+                    self.note(f"用例库原有一级目录「{self.case_root_module}」已并入一级模块「{self.case_root_module}」")
 
         module_objects = []
         moved_roots = 0
@@ -2384,13 +2379,12 @@ class Importer:
                         CaseModule,
                         row,
                         parent_id=root_anchors[repo_id],
-                        category_module_id=None,
                         **self.audit(row),
                     )
                 )
             else:
                 module_objects.append(
-                    self.build(CaseModule, row, category_module_id=None, **self.audit(row))
+                    self.build(CaseModule, row, **self.audit(row))
                 )
         if moved_roots:
             self.note(f"用例库原有一级目录已放到「{self.case_root_module}」下面", moved_roots)
@@ -3076,9 +3070,8 @@ class Importer:
                 self.new_project_links.append((project, len(linked)))
 
     def finish(self):
-        from plane.db.models import Issue, TestCaseRepository
+        from plane.db.models import Issue
         from plane.utils.issue_product import sync_links_from_primary
-        from plane.utils.product_category import seed_repository_root_modules
         from plane.utils.qa import sync_plan_states
 
         # 工作项的产品：关联行与 Issue.product 镜像对齐（同单值写入路径，不写活动）
@@ -3092,12 +3085,6 @@ class Importer:
                 ["updated_at"],
                 batch_size=BATCH_SIZE,
             )
-        # 产品设了产品模板时，新用例库补上受控的一级模块（同名的根模块会被收编；指定 --case-root-module 时已在 insert_cases 建过）
-        if not self.case_root_module:
-            for repository in TestCaseRepository.objects.filter(
-                id__in=[self.idmap[pk] for pk in self.new_repository_ids]
-            ):
-                seed_repository_root_modules(repository, actor=self.operator)
         # 计划状态是派生值，按导入后的计划用例重算一遍
         sync_plan_states([self.idmap[pk] for pk in self.new_plan_ids])
 

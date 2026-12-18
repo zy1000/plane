@@ -66,21 +66,19 @@ export type TProductSetLite = Pick<TProduct, "id" | "name" | "identifier" | "log
 
 export type TProductTemplateLite = { id: string; name: string };
 
+export type TProductTemplateRootPreview = {
+  /** 模板里有、产品第一层没有，将新建 */
+  create: string[];
+  /** 产品第一层已有同名，将转为受控（内容保留） */
+  adopt: string[];
+  /** 产品第一层里不在模板中，保持不变 */
+  keep: string[];
+};
+
 /** 存量产品补选产品模板前的影响预览：GET /products/<id>/product-template-preview/?product_template_id= */
 export type TProductTemplatePreview = {
-  requirement: {
-    /** 模板里有、产品第一层没有，将新建 */
-    create: string[];
-    /** 产品第一层已有同名，将转为受控（内容保留） */
-    adopt: string[];
-    /** 产品第一层里不在模板中，保持不变 */
-    keep: string[];
-  };
-  case: {
-    /** 模板的用例一级模块，产品下每个用例库各建一份 */
-    modules: string[];
-    repository_count: number;
-  };
+  requirement: TProductTemplateRootPreview;
+  case: TProductTemplateRootPreview;
 };
 
 /** 产品集列表行：GET /product-sets/。汇总数字只有列表接口给，增改接口的返回里没有 */

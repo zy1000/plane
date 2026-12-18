@@ -3,7 +3,7 @@ import type { TLogoProps } from "./common";
 /**
  * 产品分类（界面叫「产品模板」）：工作区级（如电表、水表），每个模板维护两份一级模块清单。
  *
- * 2026-12-03 起：产品选一个产品模板，产品的需求模块树第一层 = 需求一级模块，产品下每个用例库
+ * 2026-12-03 起：产品选一个产品模板，产品的需求模块树第一层 = 需求一级模块，产品的用例库模块树
  * 第一层 = 用例一级模块，由后端实时同步，产品里不能对第一层增 / 改名 / 删，只能在其下建子模块。
  * 标准需求库 / 模板用例库也可打上产品模板（可改），只用于导入配对：产品只能导入同模板的库。
  */
@@ -17,7 +17,7 @@ export type TProductCategoryModule = {
   /** 所在清单：requirement = 需求一级模块，case = 用例一级模块 */
   kind: TProductCategoryLibraryKind;
   sort_order: number;
-  /** 所有用该模板的产品里，这个一级模块整棵子树下的条目数（需求清单是需求数，用例清单是产品下各用例库的用例数） */
+  /** 所有用该模板的产品里，这个一级模块整棵子树下的条目数（需求清单是需求数，用例清单是用例库数） */
   item_count: number;
 };
 
@@ -75,7 +75,7 @@ export type TProductCategoryInUseError = {
 
 /**
  * 删除一级模块被拦：409 PRODUCT_CATEGORY_MODULE_IN_USE，列出该模块下还有内容的产品。
- * kind = requirement：产品的需求模块树；case：产品下名为 repository_name 的用例库。
+ * kind = requirement：产品的需求模块树；case：产品的用例库模块树。
  */
 export type TProductCategoryModuleInUseProduct = {
   /** 产品 id */

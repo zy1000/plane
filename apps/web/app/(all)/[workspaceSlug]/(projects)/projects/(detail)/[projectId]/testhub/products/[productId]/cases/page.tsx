@@ -43,7 +43,7 @@ const ScopeState = ({
 
 /**
  * 项目 › 测试 › 测试用例：看的是某个关联产品的某个用例库，数据和产品入口是同一份。
- * 与产品入口的区别只在外壳：左栏是「产品 › 用例库 › 模块」一棵树，表格多一列所属产品，本页操作挂到页签行右侧。
+ * 与产品入口的区别只在外壳：左栏是「产品 › 用例库模块 › 用例库 › 用例模块」一棵树，表格多一列所属产品，本页操作挂到页签行右侧。
  */
 export default function ProjectProductCasesPage() {
   const { workspaceSlug, projectId, productId } = useParams();

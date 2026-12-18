@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FolderClosed, Inbox } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TRequirementImportableItem, TRequirementLibrary, TRequirementModule } from "@plane/types";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleFolderIcon } from "@/components/qa/module-tree";
 import { getSelectionState, type useLibraryImportSelection } from "./use-library-import-selection";
 
 /**
@@ -327,7 +328,7 @@ export const RequirementImportLibraryTree = ({
           onToggleExpand={() => toggleExpanded(key)}
           state={getSelectionState(picked, node.itemIds.length)}
           onToggleCheck={() => selection.toggleItems(libraryId, node.itemIds)}
-          icon={node.isUnassigned ? <Inbox className="size-[15px]" /> : <FolderClosed className="size-[15px]" />}
+          icon={<ModuleFolderIcon className="size-[15px]" />}
           name={node.name}
           pickedCount={picked}
           availableCount={node.itemIds.length}

@@ -106,7 +106,7 @@ export default function TestManagementHomePage() {
   const canViewCases = permissionsFetched && hasPermission(PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY);
   const canManageRepositories =
     permissionsFetched && hasPermission(PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY);
-  // 新建用例库时展示产品模板带入的用例一级模块
+  // 产品设置了产品模板且有用例一级模块时，左栏用例库模块树第一层受控
   const { template: productTemplate } = useProductTemplate(
     workspaceSlug ? String(workspaceSlug) : undefined,
     currentProduct?.product_template_id
@@ -121,6 +121,14 @@ export default function TestManagementHomePage() {
     workspaceSlug ? String(workspaceSlug) : undefined,
     productId ? String(productId) : undefined
   );
+  const { refresh: refreshModules } = moduleStore;
+  // 产品模板从无到有（产品集在本页补选产品大类）：后端刚按模板建了受控的一级模块，左栏重新取
+  const previousTemplateIdRef = useRef<string | null | undefined>(currentProduct?.product_template_id);
+  useEffect(() => {
+    const next = currentProduct?.product_template_id;
+    if (previousTemplateIdRef.current === null && next) void refreshModules().catch(() => undefined);
+    previousTemplateIdRef.current = next;
+  }, [currentProduct?.product_template_id, refreshModules]);
   const modulePathMap = useMemo(() => buildRepositoryModulePathMap(moduleStore.modules), [moduleStore.modules]);
 
   const { registerOpenNewModal, registerOverviewSearch, setOverviewSearchValue } = useTestHub();
@@ -513,6 +521,7 @@ export default function TestManagementHomePage() {
             selectedModuleId={selectedModuleId}
             onSelect={handleSelectModule}
             readonly={!canManageRepositories}
+            lockedRootCategoryName={productTemplate?.case_modules.length ? productTemplate.name : undefined}
             allLabel="全部用例库"
             getDeleteConfirmContent={getModuleDeleteContent}
             onModuleMoved={() => fetchRepositories(1, pageSize, filters)}
@@ -570,7 +579,6 @@ export default function TestManagementHomePage() {
                     productId={String(productId || "")}
                     initialValues={editing}
                     modules={moduleStore.modules}
-                    productTemplate={productTemplate}
                     defaultModuleId={
                       selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null
                     }

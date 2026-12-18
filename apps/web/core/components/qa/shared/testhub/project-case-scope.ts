@@ -3,7 +3,7 @@ import useSWR from "swr";
 import type { TProductProject } from "@plane/types";
 import { buildProductSetTree, flattenProductSetTree } from "@/utils/product-set-tree";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
-import { RepositoryService } from "@/services/qa";
+import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
 
 /**
  * 项目里看产品用例时的「范围」：哪个关联产品、哪个用例库。
@@ -13,8 +13,10 @@ import { RepositoryService } from "@/services/qa";
 export type TScopeRepository = {
   id: string;
   name: string;
+  /** 所属用例库模块 id（CaseRepositoryModule），未归类为 null */
+  moduleId: string | null;
   caseCount?: number;
-  /** 模块数：左栏没选中的库据此决定有没有展开箭头（选中后看实时的模块树） */
+  /** 库内用例模块数：左栏没选中的库据此决定有没有展开箭头（选中后看实时的模块树） */
   moduleCount?: number;
 };
 
@@ -26,6 +28,8 @@ export type TScopeProductGroup = {
   /** 产品集与所属产品集：切换器据此把集内产品画在产品集下面 */
   productIsSet: boolean;
   productSetId: string | null;
+  /** 产品下的用例库分组模块树（CaseRepositoryModule） */
+  repositoryModules: TCaseRepositoryModule[];
   repositories: TScopeRepository[];
   /** 这个产品的用例库没取到（通常是没有该产品的用例查看权限） */
   failed: boolean;
@@ -86,21 +90,29 @@ const fetchProductRepositories = async (
     productSetId: link.product_set_id,
   };
   try {
-    // 逐个产品取：其中一个没权限不影响其他产品
-    const resp = await repositoryService.getRepositories(workspaceSlug, { product_id: link.product, page_size: 100 });
+    // 逐个产品并发取用例库列表与用例库分组模块树：其中一个没权限不影响其他产品
+    const [resp, moduleTreeResp] = await Promise.all([
+      repositoryService.getRepositories(workspaceSlug, { product_id: link.product, page_size: 100 }),
+      repositoryService.listRepositoryModules(workspaceSlug, link.product),
+    ]);
     const rows: any[] = Array.isArray(resp?.data) ? resp.data : [];
+    const repositoryModules: TCaseRepositoryModule[] = Array.isArray(moduleTreeResp?.modules)
+      ? moduleTreeResp.modules
+      : [];
     return {
       ...base,
       failed: false,
+      repositoryModules,
       repositories: rows.map((row) => ({
         id: String(row.id),
         name: String(row.name ?? ""),
+        moduleId: row.module_id ? String(row.module_id) : null,
         caseCount: typeof row.case_count === "number" ? row.case_count : undefined,
         moduleCount: typeof row.module_count === "number" ? row.module_count : undefined,
       })),
     };
   } catch {
-    return { ...base, failed: true, repositories: [] };
+    return { ...base, failed: true, repositoryModules: [], repositories: [] };
   }
 };
 
@@ -132,6 +144,7 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
         productIdentifier: link.product_identifier ?? "",
         productIsSet: link.product_is_set,
         productSetId: link.product_set_id,
+        repositoryModules: [],
         repositories: [],
         failed: false,
       })),

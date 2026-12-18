@@ -119,8 +119,6 @@ export default function TestCasesPage() {
       />
       <div className="min-h-0 flex-1">
         <RepositoryCasesView
-          // 产品模板从无到有（产品集在本页的编辑弹窗里补选）：整块重建，模块树与受控状态按新模板重新取
-          key={product?.product_template_id ?? "no-product-template"}
           workspaceSlug={String(workspaceSlug || "")}
           productId={String(productId || "")}
           repositoryId={repositoryId}

@@ -36,7 +36,7 @@ import {
   getSingleSelectConfig,
   getTextInputConfig,
 } from "@plane/utils";
-import { UNASSIGNED_MODULE_KEY, UnassignedModuleIcon } from "@/components/qa/module-tree";
+import { ModuleFolderIcon, UNASSIGNED_MODULE_KEY, UnassignedModuleIcon } from "@/components/qa/module-tree";
 import {
   REQUIREMENT_BUILTIN_TITLE_COLUMN,
   resolveBuiltinColumns,
@@ -165,7 +165,7 @@ const getModuleOperatorConfigs = (options: TSelectOption[], params: TOperatorPar
             optionId === UNASSIGNED_MODULE_KEY ? (
               <UnassignedModuleIcon className="size-3.5 text-tertiary" />
             ) : (
-              <Folder className="size-3.5 text-tertiary" />
+              <ModuleFolderIcon />
             ),
         }
       )

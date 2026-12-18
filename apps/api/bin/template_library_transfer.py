@@ -1004,16 +1004,7 @@ class Importer:
         )
         self.insert(
             CaseModule,
-            [
-                self.build(
-                    CaseModule,
-                    row,
-                    # 模板用例库的第一层同样不再受控
-                    category_module_id=None,
-                    **self.audit(row),
-                )
-                for row in self.case_modules
-            ],
+            [self.build(CaseModule, row, **self.audit(row)) for row in self.case_modules],
         )
         self.insert(
             CaseLabel,

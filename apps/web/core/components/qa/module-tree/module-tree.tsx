@@ -2,9 +2,10 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { DragEvent, KeyboardEvent, ReactNode } from "react";
-import { ChevronDown, ChevronRight, Folder, GripVertical, ListChecks } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, ListChecks } from "lucide-react";
 import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleFolderIcon } from "./module-folder-icon";
 import { ModuleTreeInput } from "./module-tree-input";
 import { filterModuleTree, indexModuleTree, isInSubtree } from "./module-tree-utils";
 import type {
@@ -317,7 +318,7 @@ export const ModuleTree = ({
   const renderIcon = (node: TModuleTreeNode | null, isSelected: boolean) => (
     <span className={cn("grid size-3.5 shrink-0 place-items-center", isSelected ? "text-primary" : "text-tertiary")}>
       {node
-        ? (node.leading ?? node.icon ?? <Folder className="size-3.5" />)
+        ? (node.leading ?? node.icon ?? <ModuleFolderIcon />)
         : (root?.icon ?? <ListChecks className="size-3.5" />)}
     </span>
   );
@@ -330,7 +331,7 @@ export const ModuleTree = ({
       {chevron}
       <div className="flex min-w-0 flex-1 items-center gap-[7px]">
         <span className="grid size-3.5 shrink-0 place-items-center text-tertiary">
-          <Folder className="size-3.5" />
+          <ModuleFolderIcon />
         </span>
         <div className="min-w-0 flex-1">
           <ModuleTreeInput

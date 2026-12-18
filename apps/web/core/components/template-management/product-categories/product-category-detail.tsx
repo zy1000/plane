@@ -48,7 +48,7 @@ type Props = {
 /**
  * 产品模板页右侧：模板名 + 编辑 / 删除；在用产品与在用库；「需求一级模块 | 用例一级模块」两个页签，
  * 各有自己的模块表（添加、调整顺序、行内编辑 / 删除）。
- * 需求清单的增删改排由后端同步到用该模板的产品（需求模块树），用例清单同步到这些产品下的各用例库；
+ * 需求清单的增删改排由后端同步到用该模板的产品（需求模块树），用例清单同步到这些产品的用例库模块树；
  * 库打上模板只用于导入配对，不跟随。调用方按模板 id 给 key。
  */
 export function ProductCategoryDetail({
@@ -160,13 +160,13 @@ export function ProductCategoryDetail({
           name: moduleToDelete.name,
           description: t("product_categories.blocked.module_description"),
           products: (payload.products ?? []).map((product) => ({
-            key: `${product.kind}-${product.id}-${product.repository_name ?? ""}`,
+            key: `${product.kind}-${product.id}`,
             name: product.name,
             shortName: product.short_name ?? null,
             isSet: isSetById.get(product.id) ?? false,
             tag:
               product.kind === "case"
-                ? t("product_categories.blocked.case_repository", { name: product.repository_name ?? "" })
+                ? t("product_categories.blocked.case_repository")
                 : t("product_categories.library_kind.requirement"),
             to: getProductPath(workspaceSlug, product.id, product.kind === "case" ? "testhub" : "requirements"),
             summary: [

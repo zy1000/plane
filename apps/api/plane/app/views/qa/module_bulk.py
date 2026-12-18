@@ -31,7 +31,10 @@ from plane.db.models import (
     TestCaseRepository,
 )
 from plane.utils.module_bulk import bulk_create_response
-from plane.utils.product_category import CaseModuleRootLocked, case_root_lock_violation
+from plane.utils.product_category import (
+    CASE_REPO_ROOT_LOCKED_CODE,
+    case_repo_root_lock_violation,
+)
 
 PARENT_NOT_FOUND = "上级模块不存在。"
 
@@ -51,9 +54,16 @@ class CaseRepositoryModuleBulkAPIView(BaseAPIView):
 
     @allow_product_scope(*MODULE_WRITE)
     def post(self, request, slug, product_id):
-        product = Product.objects.get(id=product_id, workspace__slug=slug)
+        product = Product.objects.select_related("product_template").get(id=product_id, workspace__slug=slug)
+        parent_id = request.data.get("parent") or None
+        locked = case_repo_root_lock_violation(product, data={"parent": parent_id})
+        if locked:
+            return Response(
+                {"error": locked, "code": CASE_REPO_ROOT_LOCKED_CODE},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         scope = {"product_id": product.id}
-        parent, error = _parent_or_error(CaseRepositoryModule, request.data.get("parent"), scope)
+        parent, error = _parent_or_error(CaseRepositoryModule, parent_id, scope)
         if error is not None:
             return error
         return bulk_create_response(
@@ -84,9 +94,6 @@ class CaseModuleBulkAPIView(BaseAPIView):
         repository = TestCaseRepository.objects.filter(id=repository_id, workspace__slug=slug).first()
         if repository is None:
             return Response({"error": "用例库不存在。"}, status=status.HTTP_404_NOT_FOUND)
-        locked = case_root_lock_violation(repository, data={"parent": parent_id})
-        if locked:
-            raise CaseModuleRootLocked(locked)
         scope = {"repository_id": repository.id}
         parent, error = _parent_or_error(CaseModule, parent_id, scope)
         if error is not None:

@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, Input, Modal, Pagination, Select, Spin, Table, Tooltip, Tree, message } from "antd";
 import type { TableProps, TreeProps } from "antd";
-import { Layers, Library, Search, X } from "lucide-react";
+import { Layers, Search, X } from "lucide-react";
 import {
   buildSourceModulePathMap,
   findImportTargetModulePath,
@@ -20,6 +20,7 @@ import {
 } from "@/components/common/import-target-module-panel";
 import { ProductTemplateEmptyState } from "@/components/products/product-template-empty-state";
 import {
+  CaseRepositoryIcon,
   MODULE_TREE_SKIN_CLASS,
   ModuleTreeResizeHandle,
   ModuleTreeSkinStyles,
@@ -131,7 +132,7 @@ const buildLeftTreeData = (repos: TemplateRepo[], repoCounts: Record<string, Par
       title: (
         <ModuleTreeTitle
           label={repo.name}
-          icon={<Library className="size-3.5" />}
+          icon={<CaseRepositoryIcon />}
           count={typeof total === "number" ? total : undefined}
           muted={isEmptyRepo}
         />

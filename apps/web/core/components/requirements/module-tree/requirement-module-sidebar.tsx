@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderLock, FolderPlus, Layers, ListPlus, Lock, Pencil, Trash2 } from "lucide-react";
+import { FolderPlus, Layers, ListPlus, Lock, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
@@ -14,6 +14,7 @@ import { AlertModalCore } from "@plane/ui";
 import {
   MODULE_TREE_ROOT_KEY,
   ModuleBulkCreateModal,
+  ModuleFolderIcon,
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
   prependUnassignedNode,
@@ -54,7 +55,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
-/** markLocked：产品设置了产品模板时，来自模板的一级模块换锁形文件夹图标，且不可拖动 */
+/** markLocked：产品设置了产品模板时，来自模板的一级模块换带锁黄色文件夹图标，且不可拖动 */
 const toTreeNodes = (list: TRequirementModule[], markLocked: boolean): TModuleTreeNode[] =>
   list.map((item) => {
     const locked = markLocked && Boolean(item.locked);
@@ -62,7 +63,7 @@ const toTreeNodes = (list: TRequirementModule[], markLocked: boolean): TModuleTr
       key: item.id,
       label: item.name,
       count: item.count,
-      icon: locked ? <FolderLock className="size-3.5" strokeWidth={1.75} /> : undefined,
+      icon: locked ? <ModuleFolderIcon locked /> : undefined,
       draggable: locked ? false : undefined,
       children: toTreeNodes(item.children ?? [], markLocked),
     };

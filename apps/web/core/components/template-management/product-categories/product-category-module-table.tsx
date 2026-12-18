@@ -9,7 +9,7 @@ const keyExtractor = (module: TProductCategoryModule) => module.id;
 
 type Props = {
   modules: TProductCategoryModule[];
-  /** 哪份清单：决定数量列叫「需求数」还是「用例数」 */
+  /** 哪份清单：决定数量列叫「需求数」还是「用例库数」 */
   kind: TProductCategoryLibraryKind;
   /** 有管理权限才出「操作」列 */
   canManage: boolean;
@@ -20,7 +20,7 @@ type Props = {
   onDelete: (module: TProductCategoryModule) => void;
 };
 
-/** 分类详情里一份清单的一级模块表（外框由详情页包）：序号 · 模块名称 · 需求数 / 用例数 · 操作（编辑 / 删除常显） */
+/** 分类详情里一份清单的一级模块表（外框由详情页包）：序号 · 模块名称 · 需求数 / 用例库数 · 操作（编辑 / 删除常显） */
 export function ProductCategoryModuleTable(props: Props) {
   const { modules, kind, canManage, sorting, onSortChange, onEdit, onDelete } = props;
   const { t } = useTranslation();

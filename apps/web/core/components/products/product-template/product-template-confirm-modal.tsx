@@ -3,7 +3,7 @@ import { FolderLock } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { CloseIcon } from "@plane/propel/icons";
-import type { TProductTemplatePreview } from "@plane/types";
+import type { TProductTemplatePreview, TProductTemplateRootPreview } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 
 const I18N = "workspace_products.product_template.confirm";
@@ -32,31 +32,64 @@ const PreviewRow = ({ label, children }: { label: string; children: ReactNode })
   </div>
 );
 
-const PreviewSection = ({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) => (
+const PreviewSection = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="overflow-hidden rounded-[10px] border border-subtle">
     <div className="flex h-10 items-center gap-2 bg-surface-2 px-4 text-13 font-semibold text-primary">
       {title}
-      {meta && <span className="font-normal text-tertiary">{meta}</span>}
     </div>
     {children}
   </section>
 );
 
-/**
- * 存量产品补选产品模板的保存前确认：列出需求一级模块的新建 / 转为受控 / 保持不变，
- * 以及产品下各用例库将补建的用例一级模块。空的行、空的分组不显示。
- */
-export function ProductTemplateConfirmModal({ isOpen, templateName, preview, onCancel, onConfirm }: Props) {
+const RootPreviewSection = ({
+  title,
+  group,
+  adoptNote,
+}: {
+  title: string;
+  group: TProductTemplateRootPreview | undefined;
+  adoptNote: string;
+}) => {
   const { t } = useTranslation();
-  const requirement = preview?.requirement;
-  const caseInfo = preview?.case;
-  const keepNames = requirement?.keep ?? [];
+  const keepNames = group?.keep ?? [];
+  if (!group || (!group.create.length && !group.adopt.length && !keepNames.length)) return null;
   const keepText =
     keepNames.length > KEEP_NAME_LIMIT
       ? t(`${I18N}.keep_truncated`, { names: keepNames.slice(0, KEEP_NAME_LIMIT).join("、") })
       : keepNames.join("、");
-  const hasRequirementRows = Boolean(requirement && (requirement.create.length || requirement.adopt.length || keepNames.length));
-  const showCaseSection = Boolean(caseInfo && caseInfo.modules.length > 0 && caseInfo.repository_count > 0);
+
+  return (
+    <PreviewSection title={title}>
+      {group.create.length > 0 && (
+        <PreviewRow label={t(`${I18N}.create`, { count: group.create.length })}>
+          {group.create.map((name) => (
+            <ModuleChip key={name} name={name} locked />
+          ))}
+        </PreviewRow>
+      )}
+      {group.adopt.length > 0 && (
+        <PreviewRow label={t(`${I18N}.adopt`, { count: group.adopt.length })}>
+          {group.adopt.map((name) => (
+            <ModuleChip key={name} name={name} locked />
+          ))}
+          <span className="ml-1 text-13 text-tertiary">{adoptNote}</span>
+        </PreviewRow>
+      )}
+      {keepNames.length > 0 && (
+        <PreviewRow label={t(`${I18N}.keep`, { count: keepNames.length })}>
+          <span className="text-13 text-primary">{keepText}</span>
+        </PreviewRow>
+      )}
+    </PreviewSection>
+  );
+};
+
+/**
+ * 存量产品补选产品模板的保存前确认：列出需求一级模块（产品需求模块树）与用例一级模块（产品用例库模块树）
+ * 的新建 / 转为受控 / 保持不变。空的行、空的分组不显示。
+ */
+export function ProductTemplateConfirmModal({ isOpen, templateName, preview, onCancel, onConfirm }: Props) {
+  const { t } = useTranslation();
 
   return (
     <ModalCore isOpen={isOpen} handleClose={onCancel} position={EModalPosition.CENTER} width={EModalWidth.XL}>
@@ -75,42 +108,16 @@ export function ProductTemplateConfirmModal({ isOpen, templateName, preview, onC
         <p className="mt-2.5 text-14 leading-6 text-secondary">{t(`${I18N}.description`, { name: templateName })}</p>
 
         <div className="mt-5 flex flex-col gap-3">
-          {hasRequirementRows && requirement && (
-            <PreviewSection title={t(`${I18N}.requirement_title`)}>
-              {requirement.create.length > 0 && (
-                <PreviewRow label={t(`${I18N}.create`, { count: requirement.create.length })}>
-                  {requirement.create.map((name) => (
-                    <ModuleChip key={name} name={name} locked />
-                  ))}
-                </PreviewRow>
-              )}
-              {requirement.adopt.length > 0 && (
-                <PreviewRow label={t(`${I18N}.adopt`, { count: requirement.adopt.length })}>
-                  {requirement.adopt.map((name) => (
-                    <ModuleChip key={name} name={name} locked />
-                  ))}
-                  <span className="ml-1 text-13 text-tertiary">{t(`${I18N}.adopt_note`)}</span>
-                </PreviewRow>
-              )}
-              {keepNames.length > 0 && (
-                <PreviewRow label={t(`${I18N}.keep`, { count: keepNames.length })}>
-                  <span className="text-13 text-primary">{keepText}</span>
-                </PreviewRow>
-              )}
-            </PreviewSection>
-          )}
-          {showCaseSection && caseInfo && (
-            <PreviewSection
-              title={t(`${I18N}.case_title`)}
-              meta={t(`${I18N}.repository_count`, { count: caseInfo.repository_count })}
-            >
-              <PreviewRow label={t(`${I18N}.create`, { count: caseInfo.modules.length })}>
-                {caseInfo.modules.map((name) => (
-                  <ModuleChip key={name} name={name} />
-                ))}
-              </PreviewRow>
-            </PreviewSection>
-          )}
+          <RootPreviewSection
+            title={t(`${I18N}.requirement_title`)}
+            group={preview?.requirement}
+            adoptNote={t(`${I18N}.adopt_note`)}
+          />
+          <RootPreviewSection
+            title={t(`${I18N}.case_title`)}
+            group={preview?.case}
+            adoptNote={t(`${I18N}.adopt_case_note`)}
+          />
         </div>
 
         <div className="mt-6 flex justify-end gap-2">

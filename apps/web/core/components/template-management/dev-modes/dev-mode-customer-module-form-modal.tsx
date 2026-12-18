@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Folder, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { CustomSearchSelect, EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleFolderIcon } from "@/components/qa/module-tree";
 import { MODULE_NAME_MAX_LENGTH } from "@/components/qa/module-tree/module-bulk-utils";
 import { getDevModeErrorMessage } from "@/hooks/store/use-dev-modes";
 import {
@@ -98,7 +99,7 @@ export function DevModeCustomerModuleFormModal({
             className={cn("flex min-w-0 items-center gap-1.5", option.disabled && "opacity-45")}
             style={{ paddingLeft: option.depth * 16 }}
           >
-            <Folder className="size-3.5 shrink-0 text-tertiary" strokeWidth={1.75} />
+            <ModuleFolderIcon />
             <span className="truncate" title={option.fullPath}>
               {option.name}
             </span>
