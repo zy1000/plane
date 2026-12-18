@@ -794,11 +794,40 @@ export const REQUIREMENT_GRID_PINNED_BODY_CLASS = "bg-surface-1 md:sticky md:z-1
 export const REQUIREMENT_GRID_PINNED_EDGE_CLASS =
   "[[data-grid-scrolled='true']_&]:md:shadow-[4px_0_4px_0_rgba(0,0,0,0.06)]";
 
+/**
+ * 固定列的行态叠层：外层 td 恒为实心 bg-surface-1 防止横滚透底，
+ * 行悬停/选中/锁定着色通过 background-image 叠在实底上，与未固定列透出 tr 背景的合成色 100% 一致。
+ */
+export type TPinnedBodyTone = "default" | "selected" | "warning" | "danger";
+
+const PINNED_TONE_OVERLAY_CLASS: Record<TPinnedBodyTone, string> = {
+  default:
+    "group-hover/requirement:bg-[image:linear-gradient(var(--bg-layer-transparent-hover),var(--bg-layer-transparent-hover))]",
+  selected:
+    "bg-[image:linear-gradient(color-mix(in_oklab,var(--bg-accent-primary)_5%,transparent),color-mix(in_oklab,var(--bg-accent-primary)_5%,transparent))] group-hover/requirement:bg-[image:linear-gradient(color-mix(in_oklab,var(--bg-accent-primary)_10%,transparent),color-mix(in_oklab,var(--bg-accent-primary)_10%,transparent))]",
+  warning:
+    "bg-[image:linear-gradient(color-mix(in_oklab,var(--bg-warning-subtle)_20%,transparent),color-mix(in_oklab,var(--bg-warning-subtle)_20%,transparent))]",
+  danger:
+    "bg-[image:linear-gradient(color-mix(in_oklab,var(--bg-danger-subtle)_25%,transparent),color-mix(in_oklab,var(--bg-danger-subtle)_25%,transparent))]",
+};
+
 export const getPinnedHeaderClass = (pin: TColumnPinState | undefined) =>
   pin?.isPinned ? cn(REQUIREMENT_GRID_PINNED_HEADER_CLASS, pin.isPinnedEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS) : "";
 
-export const getPinnedBodyClass = (pin: TColumnPinState | undefined) =>
-  pin?.isPinned ? cn(REQUIREMENT_GRID_PINNED_BODY_CLASS, pin.isPinnedEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS) : "";
+export const getPinnedBodyClass = (
+  pin: TColumnPinState | undefined,
+  options?: { tone?: TPinnedBodyTone; editable?: boolean }
+) => {
+  if (!pin?.isPinned) return "";
+  const tone = options?.tone ?? "default";
+  return cn(
+    REQUIREMENT_GRID_PINNED_BODY_CLASS,
+    PINNED_TONE_OVERLAY_CLASS[tone],
+    // 可编辑单元格直接 hover / focus 时自身切 bg-layer-1 / bg-surface-1，清掉行级叠层避免叠重
+    options?.editable && "hover:bg-[image:none] focus-within:bg-[image:none]",
+    pin.isPinnedEdge && REQUIREMENT_GRID_PINNED_EDGE_CLASS
+  );
+};
 
 export const getPinnedCellStyle = (
   pin: TColumnPinState | undefined,

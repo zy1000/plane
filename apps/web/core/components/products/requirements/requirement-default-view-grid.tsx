@@ -51,6 +51,7 @@ import {
   getPinnedBodyClass,
   getPinnedCellStyle,
   getPinnedHeaderClass,
+  type TPinnedBodyTone,
   getRequirementColumnWidth,
   MenuRowLabel,
   REQUIREMENT_GRID_COLUMN_WIDTH,
@@ -1083,10 +1084,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
           <tbody>
             {requirements.map((requirement) => {
               const isSelected = selectedIds.includes(requirement.id);
-              /** 左固定列底色必须不透明，选中/悬停着色铺在内层 div */
-              const stickyTintClass = isSelected
-                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                : "group-hover/requirement:bg-layer-transparent-hover";
+              const pinnedRowTone: TPinnedBodyTone = isSelected ? "selected" : "default";
               return (
                 <tr
                   key={requirement.id}
@@ -1101,7 +1099,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     const pin = pinning.getColumnPinState("fallback");
                     return (
                       <td
-                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin, {
                           width: fallbackLeadingWidth,
                           minWidth: fallbackLeadingWidth,
@@ -1110,9 +1108,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                       >
                         <div
                           className={cn(
-                            "flex h-full w-full min-w-0 items-center justify-end gap-1 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
-                            stickyTintClass
+                            "flex h-full w-full min-w-0 items-center justify-end gap-1",
+                            selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2"
                           )}
                         >
                           <button
@@ -1140,7 +1137,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     const pin = pinning.getColumnPinState("display_id");
                     return (
                       <td
-                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin, {
                           width: displayIdWidth,
                           minWidth: displayIdWidth,
@@ -1149,9 +1146,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                       >
                         <div
                           className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                            stickyTintClass
+                            "flex h-full w-full min-w-0 items-center gap-1.5",
+                            selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                           )}
                         >
                           {requirement.display_id ? (
@@ -1182,7 +1178,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     const pin = pinning.getColumnPinState("title");
                     return (
                       <td
-                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                        className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin, {
                           width: titleColumnWidth,
                           minWidth: titleColumnWidth,
@@ -1191,9 +1187,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                       >
                         <div
                           className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                            selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                            stickyTintClass
+                            "flex h-full w-full min-w-0 items-center gap-1.5",
+                            selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                           )}
                         >
                           {selectHost === "title" && (
@@ -1223,7 +1218,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     return (
                       <td
                         key={column.key}
-                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin))}
+                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin)}
                       >
                         {column.render(requirement)}
@@ -1233,7 +1228,10 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   {isModuleVisible && (() => {
                     const pin = pinning.getColumnPinState("module");
                     return (
-                      <td className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin))} style={getPinnedCellStyle(pin)}>
+                      <td
+                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
+                        style={getPinnedCellStyle(pin)}
+                      >
                         <RequirementListModule name={requirement.module_name} />
                       </td>
                     );
@@ -1243,7 +1241,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     const pin = pinning.getColumnPinState(descriptionColumn.key);
                     return (
                       <td
-                        className={cn(BODY_CELL_CLASS, "truncate", getPinnedBodyClass(pin))}
+                        className={cn(BODY_CELL_CLASS, "truncate", getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin)}
                       >
                         <span className="text-13 text-secondary">
@@ -1263,7 +1261,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         className={cn(
                           BODY_CELL_CLASS,
                           "transition-colors duration-700",
-                          getPinnedBodyClass(pin),
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                           bulkEdit.isCellFlashed(requirement.id, "approval") && "!bg-success-subtle"
                         )}
                         style={getPinnedCellStyle(pin)}
@@ -1279,7 +1277,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         className={cn(
                           BODY_CELL_CLASS,
                           "transition-colors duration-700",
-                          getPinnedBodyClass(pin),
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                           bulkEdit.isCellFlashed(requirement.id, "status") && "!bg-success-subtle"
                         )}
                         style={getPinnedCellStyle(pin)}
@@ -1311,7 +1309,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         className={cn(
                           BODY_CELL_CLASS,
                           "truncate transition-colors duration-700",
-                          getPinnedBodyClass(pin),
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                           bulkEdit.isCellFlashed(requirement.id, column.key) && "!bg-success-subtle"
                         )}
                         style={getPinnedCellStyle(pin)}
@@ -1334,7 +1332,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     const pin = pinning.getColumnPinState("source_display_id");
                     return (
                       <td
-                        className={cn(BODY_CELL_CLASS, "truncate", getPinnedBodyClass(pin))}
+                        className={cn(BODY_CELL_CLASS, "truncate", getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin)}
                       >
                         {requirement.source_display_id ? (
@@ -1348,7 +1346,10 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   {isRequirementTypeVisible && (() => {
                     const pin = pinning.getColumnPinState("requirement_type");
                     return (
-                      <td className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin))} style={getPinnedCellStyle(pin)}>
+                      <td
+                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
+                        style={getPinnedCellStyle(pin)}
+                      >
                         {onOpenRequirementTypeView ? (
                           <button
                             type="button"
@@ -1380,7 +1381,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                     return (
                       <td
                         key={column.key}
-                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin))}
+                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin)}
                       >
                         {column.render(requirement)}

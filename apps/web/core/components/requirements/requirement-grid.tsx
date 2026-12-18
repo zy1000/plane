@@ -79,6 +79,7 @@ import {
   getCurrentPageOffset,
   getPinnedBodyClass,
   getPinnedCellStyle,
+  type TPinnedBodyTone,
   getRequirementColumnWidth,
   getRequirementRowKey,
   getFormColumnCount,
@@ -1083,6 +1084,15 @@ export const RequirementGrid = observer(
             ? "bg-danger-subtle/25"
             : "bg-surface-1 group-hover/requirement:bg-layer-transparent-hover";
       const groupCellClass = "transition-colors duration-150 motion-reduce:transition-none";
+      const pinnedRowTone: TPinnedBodyTone = requirement.is_locked
+        ? requirement.pending_change_type === "delete"
+          ? "danger"
+          : "warning"
+        : isRequirementClosed(requirement)
+          ? "default"
+          : isConflicted
+            ? "danger"
+            : "default";
       const showActionButtonsAlways = leadingActionHost === "fallback";
       const rowActionButtons = (
         <>
@@ -1151,7 +1161,12 @@ export const RequirementGrid = observer(
                   return (
                     <td
                       rowSpan={totalRows}
-                      className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "relative",
+                        REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
                       style={getPinnedCellStyle(pin, {
                         width: fallbackLeadingWidth,
                         minWidth: fallbackLeadingWidth,
@@ -1161,8 +1176,7 @@ export const RequirementGrid = observer(
                       <div
                         className={cn(
                           "flex h-full w-full min-w-0 items-center justify-end gap-1",
-                          selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
-                          rowStateClass
+                          selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2"
                         )}
                       >
                         {saveConflictBadge}
@@ -1177,7 +1191,12 @@ export const RequirementGrid = observer(
                   return (
                     <td
                       rowSpan={totalRows}
-                      className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "relative",
+                        REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
                       style={getPinnedCellStyle(pin, {
                         width: displayIdWidth,
                         minWidth: displayIdWidth,
@@ -1187,8 +1206,7 @@ export const RequirementGrid = observer(
                       <div
                         className={cn(
                           "flex h-full w-full min-w-0 items-center gap-1.5",
-                          selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                          rowStateClass
+                          selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                         )}
                       >
                         <span className="flex min-w-0 flex-1 items-center">
@@ -1230,7 +1248,12 @@ export const RequirementGrid = observer(
                   return (
                     <td
                       rowSpan={totalRows}
-                      className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "relative",
+                        REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
                       style={getPinnedCellStyle(pin, {
                         width: moduleColumnWidth,
                         minWidth: moduleColumnWidth,
@@ -1240,8 +1263,7 @@ export const RequirementGrid = observer(
                       <div
                         className={cn(
                           "flex h-full w-full min-w-0 items-center gap-1.5",
-                          selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                          rowStateClass
+                          selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate" title={requirement.module_name ?? undefined}>
@@ -1259,17 +1281,19 @@ export const RequirementGrid = observer(
                   return (
                     <td
                       rowSpan={totalRows}
-                      className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "relative",
+                        REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                        groupCellClass,
+                        isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: isRowEditable })
+                      )}
                       style={getPinnedCellStyle(pin, {
                         width: titleColumnWidth,
                         minWidth: titleColumnWidth,
                         maxWidth: titleColumnWidth,
                       })}
                     >
-                      {/*
-                        编辑态左内边距让给标题输入框自己（它要铺满到格线）；若当前由标题格托管勾选，
-                        左侧仍需预留复选框位置。整格反馈挂在这一层而不是 td 上。
-                      */}
                       <div
                         className={cn(
                           "flex h-full w-full min-w-0 items-center gap-1.5",
@@ -1277,9 +1301,7 @@ export const RequirementGrid = observer(
                             ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS
                             : isRowEditable
                               ? "pr-page-x"
-                              : "px-page-x",
-                          rowStateClass,
-                          isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS
+                              : "px-page-x"
                         )}
                       >
                         <span className="min-w-0 flex-1">
@@ -1326,7 +1348,11 @@ export const RequirementGrid = observer(
                       <td
                         key={column.key}
                         rowSpan={totalRows}
-                        className={cn(REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                        className={cn(
+                          REQUIREMENT_GRID_BODY_CELL_CLASS,
+                          groupCellClass,
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                        )}
                         style={getPinnedCellStyle(pin)}
                       >
                         {column.render(requirement)}
@@ -1338,7 +1364,12 @@ export const RequirementGrid = observer(
                   return (
                     <td
                       rowSpan={totalRows}
-                      className={cn("truncate", REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "truncate",
+                        REQUIREMENT_GRID_BODY_CELL_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
                       style={getPinnedCellStyle(pin)}
                     >
                       {requirement.source_display_id ? (
@@ -1358,7 +1389,7 @@ export const RequirementGrid = observer(
                         REQUIREMENT_GRID_BODY_CELL_CLASS,
                         groupCellClass,
                         "duration-700",
-                        getPinnedBodyClass(pin),
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                         bulkEdit.isCellFlashed(requirement.id, "approval") && "!bg-success-subtle"
                       )}
                       style={getPinnedCellStyle(pin)}
@@ -1373,6 +1404,7 @@ export const RequirementGrid = observer(
                     if (!isFirstRow) return [];
                     const column = orderedColumn.entry;
                     const pin = pinning.getColumnPinState(column.key);
+                    const cellEditable = isRowEditable && column.key !== "status";
                     return [
                       <td
                         key={column.key}
@@ -1386,8 +1418,8 @@ export const RequirementGrid = observer(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                           groupCellClass,
                           "duration-700",
-                          isRowEditable && column.key !== "status" && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                          getPinnedBodyClass(pin),
+                          cellEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: cellEditable }),
                           bulkEdit.isCellFlashed(requirement.id, column.key) && "!bg-success-subtle"
                         )}
                         style={getPinnedCellStyle(pin)}
@@ -1445,7 +1477,7 @@ export const RequirementGrid = observer(
                           groupCellClass,
                           "duration-700",
                           isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                          getPinnedBodyClass(pin),
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: isRowEditable }),
                           bulkEdit.isCellFlashed(requirement.id, field.id) && "!bg-success-subtle"
                         )}
                         style={getPinnedCellStyle(pin)}
@@ -1485,7 +1517,7 @@ export const RequirementGrid = observer(
                           REQUIREMENT_GRID_BODY_CELL_CLASS,
                           "text-placeholder",
                           groupCellClass,
-                          getPinnedBodyClass(emptyPin)
+                          getPinnedBodyClass(emptyPin, { tone: pinnedRowTone })
                         )}
                         style={getPinnedCellStyle(emptyPin)}
                       >
@@ -1497,6 +1529,7 @@ export const RequirementGrid = observer(
                   const row = formRows[rowIndex];
                   const isSubRowChecked = Boolean(row && bulkEdit.isSubRowSelected(form.id, key, row.id));
                   const subRowSelectedTintClass = isSubRowChecked ? "bg-accent-primary/[0.06]" : "";
+                  const subRowPinnedTone: TPinnedBodyTone = isSubRowChecked ? "selected" : pinnedRowTone;
                   // 「新增子行」挂在本组末行的沟槽上。组是空的时候末行就是第 0 行
                   const isLastFormRow = rowIndex === Math.max(0, formRows.length - 1);
                   const isRowDraggable = Boolean(row) && isRowEditable && showActionGutter;
@@ -1513,6 +1546,7 @@ export const RequirementGrid = observer(
                       row && bulkEdit.isSubformCellFlashed(key, form.id, row.id, child.id)
                     );
                     const childPin = pinning.getColumnPinState(child.id);
+                    const childEditable = Boolean(row && isRowEditable);
                     return (
                       <td
                         key={`${form.id}-${child.id}`}
@@ -1523,9 +1557,9 @@ export const RequirementGrid = observer(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                           groupCellClass,
                           "duration-700",
-                          row && isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                          childEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
                           !childPin.isPinned && subRowSelectedTintClass,
-                          getPinnedBodyClass(childPin),
+                          getPinnedBodyClass(childPin, { tone: subRowPinnedTone, editable: childEditable }),
                           isChildFlashed && "!bg-success-subtle",
                           dragCellClass
                         )}
@@ -1574,7 +1608,7 @@ export const RequirementGrid = observer(
                         isRowDraggable && "cursor-grab active:cursor-grabbing",
                         !rowNumPin.isPinned && subRowSelectedTintClass,
                         groupCellClass,
-                        getPinnedBodyClass(rowNumPin),
+                        getPinnedBodyClass(rowNumPin, { tone: subRowPinnedTone }),
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(rowNumPin)}
@@ -1611,7 +1645,7 @@ export const RequirementGrid = observer(
                         "px-0.5 text-center",
                         !gutterPin.isPinned && subRowSelectedTintClass,
                         groupCellClass,
-                        getPinnedBodyClass(gutterPin),
+                        getPinnedBodyClass(gutterPin, { tone: subRowPinnedTone }),
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(gutterPin)}

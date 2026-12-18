@@ -50,6 +50,7 @@ import {
   getPinnedBodyClass,
   getPinnedCellStyle,
   getPinnedHeaderClass,
+  type TPinnedBodyTone,
   getRequirementColumnWidth,
   REQUIREMENT_GRID_COLUMN_WIDTH,
   REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH,
@@ -951,6 +952,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             <tbody>
               {requirements.map((requirement) => {
                 const isSelected = selectedIds.includes(requirement.id);
+                const pinnedRowTone: TPinnedBodyTone = isSelected ? "selected" : "default";
                 return (
                   <tr
                     key={requirement.id}
@@ -964,7 +966,11 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       const pin = allPinning.getColumnPinState("fallback");
                       return (
                         <td
-                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          className={cn(
+                            "relative",
+                            REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
+                            getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                          )}
                           style={getPinnedCellStyle(pin, {
                             width: fallbackLeadingWidth,
                             minWidth: fallbackLeadingWidth,
@@ -973,11 +979,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         >
                           <div
                             className={cn(
-                              "flex h-full w-full min-w-0 items-center justify-end gap-1 transition-colors duration-150 motion-reduce:transition-none",
-                              selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
-                              isSelected
-                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                                : "group-hover/requirement:bg-layer-transparent-hover"
+                              "flex h-full w-full min-w-0 items-center justify-end gap-1",
+                              selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2"
                             )}
                           >
                             <button
@@ -1002,7 +1005,11 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       const pin = allPinning.getColumnPinState("display_id");
                       return (
                         <td
-                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          className={cn(
+                            "relative",
+                            REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
+                            getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                          )}
                           style={getPinnedCellStyle(pin, {
                             width: displayIdWidth,
                             minWidth: displayIdWidth,
@@ -1011,11 +1018,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         >
                           <div
                             className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                              selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                              isSelected
-                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                                : "group-hover/requirement:bg-layer-transparent-hover"
+                              "flex h-full w-full min-w-0 items-center gap-1.5",
+                              selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                             )}
                           >
                             {renderCell("display_id", requirement)}
@@ -1033,7 +1037,11 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       const pin = allPinning.getColumnPinState("module");
                       return (
                         <td
-                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          className={cn(
+                            "relative",
+                            REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
+                            getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                          )}
                           style={getPinnedCellStyle(pin, {
                             width: moduleWidth,
                             minWidth: moduleWidth,
@@ -1042,11 +1050,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         >
                           <div
                             className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                              isSelected
-                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                                : "group-hover/requirement:bg-layer-transparent-hover"
+                              "flex h-full w-full min-w-0 items-center gap-1.5",
+                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                             )}
                           >
                             <span className="min-w-0 flex-1 truncate">{renderCell("module", requirement)}</span>
@@ -1074,7 +1079,11 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       const pin = allPinning.getColumnPinState("title");
                       return (
                         <td
-                          className={cn("relative", REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin))}
+                          className={cn(
+                            "relative",
+                            REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS,
+                            getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                          )}
                           style={getPinnedCellStyle(pin, {
                             width: titleColumnWidth,
                             minWidth: titleColumnWidth,
@@ -1083,11 +1092,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         >
                           <div
                             className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none",
-                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                              isSelected
-                                ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
-                                : "group-hover/requirement:bg-layer-transparent-hover"
+                              "flex h-full w-full min-w-0 items-center gap-1.5",
+                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                             )}
                           >
                             {selectHost === "title" &&
@@ -1114,7 +1120,11 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       return (
                         <td
                           key={key}
-                          className={cn("truncate", REQUIREMENT_LIST_BODY_CELL_CLASS, getPinnedBodyClass(pin))}
+                          className={cn(
+                            "truncate",
+                            REQUIREMENT_LIST_BODY_CELL_CLASS,
+                            getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                          )}
                           style={getPinnedCellStyle(pin)}
                         >
                           {renderCell(key, requirement)}

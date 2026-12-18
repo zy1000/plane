@@ -46,6 +46,7 @@ import {
   getMaxFormRows,
   getPinnedBodyClass,
   getPinnedCellStyle,
+  type TPinnedBodyTone,
   getRequirementColumnWidth,
   getRequirementRowKey,
   LeafEditor,
@@ -479,6 +480,17 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
             ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
             : "bg-surface-1 group-hover/requirement:bg-layer-transparent-hover";
     const groupCellClass = "transition-colors duration-150 motion-reduce:transition-none";
+    const pinnedRowTone: TPinnedBodyTone = requirement.is_locked
+      ? requirement.pending_change_type === "delete"
+        ? "danger"
+        : "warning"
+      : isRequirementClosed(requirement)
+        ? "default"
+        : saveState.error
+          ? "danger"
+          : isSelected
+            ? "selected"
+            : "default";
     const widthStyle = (width: number) => ({ width, minWidth: width, maxWidth: width });
     const rowSelectCheckbox = (
       <RequirementGridHoverSelect
@@ -533,14 +545,18 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(fallbackLeadingWidth))}
                   >
                     <div
                       className={cn(
                         "flex h-full w-full min-w-0 items-center justify-end gap-1",
-                        selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
-                        rowStateClass
+                        selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2"
                       )}
                     >
                       {rowStatusBadges}
@@ -555,14 +571,18 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(displayIdWidth))}
                   >
                     <div
                       className={cn(
                         "flex h-full w-full min-w-0 items-center gap-1.5",
-                        selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                        rowStateClass
+                        selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">
@@ -589,14 +609,18 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(moduleWidth))}
                   >
                     <div
                       className={cn(
                         "flex h-full w-full min-w-0 items-center gap-1.5",
-                        selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                        rowStateClass
+                        selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">
@@ -620,7 +644,13 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: isRowEditable })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(titleColumnWidth))}
                   >
                     <div
@@ -630,9 +660,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                           ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS
                           : isRowEditable
                             ? "pr-page-x"
-                            : "px-page-x",
-                        rowStateClass,
-                        isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS
+                            : "px-page-x"
                       )}
                     >
                       <span className="min-w-0 flex-1">
@@ -667,7 +695,12 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("truncate", REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "truncate",
+                      REQUIREMENT_GRID_BODY_CELL_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin)}
                   >
                     {requirement.product_id ? (
@@ -688,6 +721,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   if (!isFirstRow) return [];
                   const column = descriptor.entry;
                   const pin = pinning.getColumnPinState(column.key);
+                  const cellEditable = isRowEditable && column.key !== "status";
                   return [
                     <td
                       key={column.key}
@@ -695,8 +729,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
-                        isRowEditable && column.key !== "status" && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(pin)
+                        cellEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: cellEditable })
                       )}
                       style={getPinnedCellStyle(pin)}
                     >
@@ -737,7 +771,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
                         isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(pin)
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: isRowEditable })
                       )}
                       style={getPinnedCellStyle(pin)}
                     >
@@ -776,7 +810,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                         REQUIREMENT_GRID_BODY_CELL_CLASS,
                         "text-placeholder",
                         groupCellClass,
-                        getPinnedBodyClass(emptyPin)
+                        getPinnedBodyClass(emptyPin, { tone: pinnedRowTone })
                       )}
                       style={getPinnedCellStyle(emptyPin)}
                     >
@@ -797,6 +831,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 const dragPayload = { groupId: dragGroupId, rowId: row?.id ?? "", rowKey: dragRowKey };
                 const childCells = form.children.map((child) => {
                   const childPin = pinning.getColumnPinState(child.id);
+                  const childEditable = Boolean(row && isRowEditable);
                   return (
                     <td
                       key={`${form.id}-${child.id}`}
@@ -804,8 +839,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
-                        row && isRowEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(childPin),
+                        childEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        getPinnedBodyClass(childPin, { tone: pinnedRowTone, editable: childEditable }),
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(childPin)}
@@ -847,7 +882,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       "relative px-1 text-center tabular-nums",
                       isRowDraggable && "cursor-grab active:cursor-grabbing",
                       groupCellClass,
-                      getPinnedBodyClass(rowNumPin),
+                      getPinnedBodyClass(rowNumPin, { tone: pinnedRowTone }),
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(rowNumPin)}
@@ -870,7 +905,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       REQUIREMENT_GRID_BODY_CELL_CLASS,
                       "px-0.5 text-center",
                       groupCellClass,
-                      getPinnedBodyClass(gutterPin),
+                      getPinnedBodyClass(gutterPin, { tone: pinnedRowTone }),
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(gutterPin)}
@@ -929,7 +964,12 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("truncate", REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "truncate",
+                      REQUIREMENT_GRID_BODY_CELL_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin)}
                   >
                     <IssueProgress requirement={requirement} />
@@ -941,7 +981,11 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn(REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      REQUIREMENT_GRID_BODY_CELL_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin)}
                   >
                     <RequirementApprovalCell requirement={requirement} />

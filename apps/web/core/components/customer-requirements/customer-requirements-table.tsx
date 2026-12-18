@@ -52,6 +52,7 @@ import {
   getMaxFormRows,
   getPinnedBodyClass,
   getPinnedCellStyle,
+  type TPinnedBodyTone,
   getRequirementRowKey,
   LeafEditor,
   LeafValue,
@@ -618,6 +619,13 @@ export const CustomerRequirementsTable = (props: TProps) => {
           ? "bg-accent-primary/5 group-hover/requirement:bg-accent-primary/10"
           : "bg-surface-1 group-hover/requirement:bg-layer-transparent-hover";
     const groupCellClass = "transition-colors duration-150 motion-reduce:transition-none";
+    const pinnedRowTone: TPinnedBodyTone = isInReview
+      ? "warning"
+      : isClosed
+        ? "default"
+        : isSelected
+          ? "selected"
+          : "default";
     const rowSelectCheckbox = (
       <RequirementGridHoverSelect
         checked={isSelected}
@@ -662,14 +670,18 @@ export const CustomerRequirementsTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(fallbackLeadingWidth))}
                   >
                     <div
                       className={cn(
                         "flex h-full w-full min-w-0 items-center justify-end gap-1",
-                        selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2",
-                        rowStateClass
+                        selectHost === "fallback" ? "pl-9 pr-1.5" : "px-2"
                       )}
                     >
                       {lockIndicator}
@@ -685,14 +697,18 @@ export const CustomerRequirementsTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(codeWidth))}
                   >
                     <div
                       className={cn(
                         "flex h-full w-full min-w-0 items-center gap-1.5",
-                        selectHost === "code" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x",
-                        rowStateClass
+                        selectHost === "code" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
                       )}
                     >
                       <button
@@ -719,7 +735,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                       groupCellClass,
                       canEditMeta && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                      getPinnedBodyClass(pin)
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: canEditMeta })
                     )}
                     style={getPinnedCellStyle(pin, widthStyle(moduleWidth))}
                   >
@@ -727,8 +743,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       className={cn(
                         "flex h-full w-full min-w-0 items-center gap-1",
                         selectHost === "module" && "pl-8",
-                        !showCodeColumn && leadingActionHost === "module" && "pr-1.5",
-                        rowStateClass
+                        !showCodeColumn && leadingActionHost === "module" && "pr-1.5"
                       )}
                     >
                       <div className="h-full min-w-0 flex-1">
@@ -755,7 +770,13 @@ export const CustomerRequirementsTable = (props: TProps) => {
                 return (
                   <td
                     rowSpan={totalRows}
-                    className={cn("relative", REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                    className={cn(
+                      "relative",
+                      REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+                      groupCellClass,
+                      canEditContent && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: canEditContent })
+                    )}
                     style={getPinnedCellStyle(pin, widthStyle(titleColumnWidth))}
                   >
                     <div
@@ -765,9 +786,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                           ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS
                           : canEditContent
                             ? "pr-page-x"
-                            : "px-page-x",
-                        rowStateClass,
-                        canEditContent && REQUIREMENT_GRID_CELL_EDITABLE_CLASS
+                            : "px-page-x"
                       )}
                     >
                       <span className="min-w-0 flex-1">
@@ -800,6 +819,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                         : isContentCol
                           ? canEditContent
                           : canEditMeta;
+                  const cellEditable = colEditable && colKey !== "status";
                   return [
                     <td
                       key={colKey}
@@ -807,8 +827,8 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
-                        colEditable && colKey !== "status" && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(pin)
+                        cellEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: cellEditable })
                       )}
                       style={getPinnedCellStyle(pin)}
                     >
@@ -841,7 +861,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
                         canEditContent && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(pin)
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone, editable: canEditContent })
                       )}
                       style={getPinnedCellStyle(pin)}
                     >
@@ -880,7 +900,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                         REQUIREMENT_GRID_BODY_CELL_CLASS,
                         "text-placeholder",
                         groupCellClass,
-                        getPinnedBodyClass(emptyPin)
+                        getPinnedBodyClass(emptyPin, { tone: pinnedRowTone })
                       )}
                       style={getPinnedCellStyle(emptyPin)}
                     >
@@ -902,6 +922,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
 
                 const childCells = form.children.map((child) => {
                   const childPin = pinning.getColumnPinState(child.id);
+                  const childEditable = Boolean(subRow && canEditContent);
                   return (
                     <td
                       key={`${form.id}-${child.id}`}
@@ -909,8 +930,8 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
-                        subRow && canEditContent && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
-                        getPinnedBodyClass(childPin),
+                        childEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        getPinnedBodyClass(childPin, { tone: pinnedRowTone, editable: childEditable }),
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(childPin)}
@@ -954,7 +975,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       "relative px-1 text-center tabular-nums",
                       isRowDraggable && "cursor-grab active:cursor-grabbing",
                       groupCellClass,
-                      getPinnedBodyClass(rowNumPin),
+                      getPinnedBodyClass(rowNumPin, { tone: pinnedRowTone }),
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(rowNumPin)}
@@ -978,7 +999,7 @@ export const CustomerRequirementsTable = (props: TProps) => {
                       REQUIREMENT_GRID_BODY_CELL_CLASS,
                       "px-0.5 text-center",
                       groupCellClass,
-                      getPinnedBodyClass(gutterPin),
+                      getPinnedBodyClass(gutterPin, { tone: pinnedRowTone }),
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(gutterPin)}
@@ -1042,7 +1063,12 @@ export const CustomerRequirementsTable = (props: TProps) => {
                     <td
                       key={col.key}
                       rowSpan={totalRows}
-                      className={cn("truncate", REQUIREMENT_GRID_BODY_CELL_CLASS, groupCellClass, getPinnedBodyClass(pin))}
+                      className={cn(
+                        "truncate",
+                        REQUIREMENT_GRID_BODY_CELL_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
                       style={getPinnedCellStyle(pin)}
                     >
                       <CustomerRequirementExtraGridCell columnKey={col.key} row={requirement} />
