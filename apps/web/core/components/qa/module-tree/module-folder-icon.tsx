@@ -6,9 +6,11 @@ import { cn } from "@plane/utils";
 const FOLDER_PATH =
   "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z";
 
+const FOLDER_COLOR = "#F5A623";
+
 /**
- * 模块树统一的黄色文件夹图标（配色与「项目文件」FolderTypeIcon 一致：填充 #fcd34d + 描边 #ca8a04）。
- * locked 为 true 时（产品模板 / 研发模式受控一级模块）在完整黄色文件夹右下角叠加小锁徽标。
+ * 模块树统一的实心橙黄文件夹图标（与「项目-笔记」目录树一致：#F5A623 实心填充）。
+ * locked 为 true 时（产品模板 / 研发模式受控一级模块）在完整文件夹右下角叠加小锁徽标。
  */
 export const ModuleFolderIcon = ({
   locked = false,
@@ -18,7 +20,7 @@ export const ModuleFolderIcon = ({
   className?: string;
 }) => {
   if (!locked) {
-    return <Folder className={cn("shrink-0", className)} color="#ca8a04" fill="#fcd34d" strokeWidth={1.5} />;
+    return <Folder className={cn("shrink-0", className)} color={FOLDER_COLOR} fill={FOLDER_COLOR} />;
   }
 
   return (
@@ -31,9 +33,9 @@ export const ModuleFolderIcon = ({
     >
       <path
         d={FOLDER_PATH}
-        fill="#fcd34d"
-        stroke="#ca8a04"
-        strokeWidth={1.5}
+        fill={FOLDER_COLOR}
+        stroke={FOLDER_COLOR}
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -61,7 +63,7 @@ export const ModuleFolderIcon = ({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <rect width={8} height={4.8} x={14} y={16.2} rx={1} fill="#fef3c7" stroke="#92400e" strokeWidth={1.5} />
+      <rect width={8} height={4.8} x={14} y={16.2} rx={1} fill="#FFF7E8" stroke="#92400e" strokeWidth={1.5} />
     </svg>
   );
 };
