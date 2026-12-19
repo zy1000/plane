@@ -296,6 +296,16 @@ urlpatterns = [
         name="product-requirement-fill-apply",
     ),
     path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/copy/candidates/",
+        RequirementViewSet.as_view({"get": "copy_candidates"}),
+        name="product-requirement-copy-candidates",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/copy/",
+        RequirementViewSet.as_view({"post": "apply_copy"}),
+        name="product-requirement-copy",
+    ),
+    path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirement-modules/",
         RequirementModuleAPIView.as_view(),
         name="product-requirement-modules",

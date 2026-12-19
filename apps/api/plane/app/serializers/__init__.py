@@ -215,3 +215,7 @@ from .requirement_fill import (
     RequirementFillApplySerializer,
     RequirementFillPreviewSerializer,
 )
+from .requirement_copy import (
+    RequirementCopySerializer,
+    RequirementCopySourceItemSerializer,
+)

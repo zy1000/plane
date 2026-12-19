@@ -29,13 +29,10 @@ from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import (
     FileAsset,
     FileAssetVersion,
-    Product,
-    RequirementLibrary,
     User,
     Workspace,
 )
 from plane.settings.storage import S3Storage
-from plane.utils.product import can_view_product
 from plane.utils.paginator import CustomPaginator
 from plane.utils.response import list_response
 from plane.utils.host import base_host
@@ -1311,40 +1308,24 @@ class FilestoreAssetOnlyOfficeDownloadProxyAPIView(BaseAPIView):
 
 
 def _get_requirement_onlyoffice_asset(pk, slug):
-    return FileAsset.objects.filter(
-        id=pk,
-        workspace__slug=slug,
-        entity_type=FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
-        is_uploaded=True,
-        is_deleted=False,
-    ).first()
+    return (
+        FileAsset.objects.select_related("workspace")
+        .filter(
+            id=pk,
+            workspace__slug=slug,
+            entity_type=FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
+            is_uploaded=True,
+            is_deleted=False,
+        )
+        .first()
+    )
 
 
 def _can_view_requirement_asset_owner(user, asset) -> bool:
-    """需求附件挂在产品或标准库上（entity_identifier）。产品要对当前用户可见；
-    库是工作区级资源，工作区成员即可（与 views/requirement/library_item.py 同口径）。"""
-    owner_id = asset.entity_identifier
-    if not owner_id:
-        return False
-    try:
-        product = (
-            Product.objects.filter(id=owner_id, workspace_id=asset.workspace_id)
-            .select_related("workspace")
-            .prefetch_related("reviewers")
-            .first()
-        )
-        if product is not None:
-            from plane.app.permissions import PermissionKey
-            from plane.utils.product import has_product_permission
+    """需求附件挂在产品或标准库上（entity_identifier），与下载接口共用同一套只读判权（含跨产品复制/填充引用兜底）。"""
+    from plane.app.views.asset.v2 import _can_access_requirement_asset
 
-            return can_view_product(user, product) and has_product_permission(
-                user, product, PermissionKey.PROJECT_REQUIREMENT_VIEW
-            )
-        return RequirementLibrary.objects.filter(
-            id=owner_id, workspace_id=asset.workspace_id
-        ).exists()
-    except (DjangoValidationError, ValueError):
-        return False
+    return _can_access_requirement_asset(user, asset, manage=False)
 
 
 class RequirementAssetOnlyOfficePreviewConfigAPIView(BaseAPIView):

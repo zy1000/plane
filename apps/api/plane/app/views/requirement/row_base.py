@@ -408,6 +408,8 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 row_id,
                 product_id,
                 library_id,
+                module_id,
+                requirement_type_id,
                 version,
                 approved_version,
                 approved_row_version,
@@ -417,6 +419,8 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 "id",
                 "product_id",
                 "library_id",
+                "module_id",
+                "requirement_type_id",
                 "version",
                 "approved_version",
                 "approved_row_version",
@@ -452,6 +456,10 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                         "is_reference": is_reference,
                         "deletable": deletable,
                         "can_submit_review": can_submit_review,
+                        "module_id": str(module_id) if module_id else None,
+                        "requirement_type_id": (
+                            str(requirement_type_id) if requirement_type_id else None
+                        ),
                     }
                 )
             return Response({"ids": ids, "items": items}, status=status.HTTP_200_OK)

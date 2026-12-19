@@ -91,7 +91,7 @@ export function StageReviewTemplateTable(props: Props) {
       )}
 
       <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto">
-        <div role="table" className="flex min-w-[720px] flex-col">
+        <div role="table" className="flex min-w-[1050px] flex-col">
           <div
             role="row"
             className={cn(
@@ -101,8 +101,11 @@ export function StageReviewTemplateTable(props: Props) {
           >
             <span />
             <span>{t(`${I18N}.table.code`)}</span>
-            <span>{t(`${I18N}.table.title`)} · 发起 / 主导 / 审核</span>
+            <span>{t(`${I18N}.table.title`)}</span>
             <span>{t(`${I18N}.table.kind`)}</span>
+            <span>{t(`${I18N}.table.initiator`)}</span>
+            <span>{t(`${I18N}.table.leader`)}</span>
+            <span>{t(`${I18N}.table.auditor`)}</span>
             <span>{t(`${I18N}.table.active`)}</span>
             <span />
           </div>

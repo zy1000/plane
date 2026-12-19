@@ -359,6 +359,36 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
     },
   };
 
+  /** 从其他产品复制整条需求：可能引入本产品尚无的需求类型与子模块，成功后重拉配置、列表与模块树 */
+  const copyFromProductProps = canCreate
+    ? {
+        workspaceSlug: workspaceSlug ?? "",
+        productId: productId ?? "",
+        productTemplateId: product?.product_template_id ?? null,
+        isTargetRootLocked: Boolean(productTemplate?.modules.length),
+        targetModules: moduleStore.modules,
+        defaultTargetModuleId: assignableModuleId,
+        onCopied: (response: { created_count: number }) => {
+          if (activeView.kind === "default") {
+            refreshLayer();
+          } else {
+            void store.fetchConfiguration().catch(() => undefined);
+            void changesStore.fetchChangeRequests().catch(() => undefined);
+            void approvalInbox.fetchInbox({ silent: true }).catch(() => undefined);
+            changeView({ kind: "default" });
+          }
+          void refreshModules().catch(() => undefined);
+          setToast({
+            type: TOAST_TYPE.SUCCESS,
+            title: t("success"),
+            message: t("workspace_products.requirements.data.toast.copied_from_product", {
+              count: response.created_count,
+            }),
+          });
+        },
+      }
+    : undefined;
+
   /** 抽屉之外的审批动作（提交 / 撤回）改了正在看的那一行时 +1，抽屉据此重拉并回灌 */
   const [peekRefreshToken, setPeekRefreshToken] = useState(0);
   const approvalActions = useRequirementApprovalActions({
@@ -510,6 +540,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                     }
                   }}
                   onImport={() => setIsImportOpen(true)}
+                  copyFromProduct={copyFromProductProps}
                   fill={
                     canEdit
                       ? {
@@ -608,6 +639,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                         canImportFromLibrary={canCreate}
                         onImportPrefetch={() => setShouldPrefetchImport(true)}
                         onImport={() => setIsImportOpen(true)}
+                        copyFromProduct={copyFromProductProps}
                         onManualEntry={() => setIsCreateOpen(true)}
                         excel={excelProps}
                       />

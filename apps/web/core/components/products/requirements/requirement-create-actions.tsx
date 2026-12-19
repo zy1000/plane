@@ -3,17 +3,35 @@ import { ChevronDown } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button, getButtonStyling } from "@plane/propel/button";
 import { CustomMenu } from "@plane/ui";
-import type { TRequirementExcelImportResponse, TRequirementFilter, TRequirementTypeSchema } from "@plane/types";
+import type {
+  TRequirementExcelImportResponse,
+  TRequirementFilter,
+  TRequirementModule,
+  TRequirementTypeSchema,
+} from "@plane/types";
 import { cn } from "@plane/utils";
 import { RequirementExcelImportModal, useRequirementExcelActions } from "@/components/requirements/excel";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
+import { prefetchRequirementCopyCandidates } from "@/hooks/store/use-requirement-copy";
 import { prefetchRequirementFillCandidates } from "@/hooks/store/use-requirement-fill";
+import type { TRequirementCopyResponse } from "@/services/requirement-copy.service";
 import type { TRequirementFillApplyResponse } from "@/services/requirement-fill.service";
+import { RequirementCopyFromProductModal } from "./copy-from-product";
 import { RequirementFillFromProductModal } from "./fill-from-product";
 
 type TRequirementCreateActionsProps = {
   onManualEntry: () => void;
   onImport: () => void;
+  /** 从其他产品导入/复制整条需求（在内部管理弹窗开关，避免点开时整页需求网格重渲染） */
+  copyFromProduct?: {
+    workspaceSlug: string;
+    productId: string;
+    productTemplateId?: string | null;
+    isTargetRootLocked: boolean;
+    targetModules: TRequirementModule[];
+    defaultTargetModuleId: string | null;
+    onCopied?: (response: TRequirementCopyResponse) => void | Promise<void>;
+  };
   /** 从其他产品填充需求值（在内部管理弹窗开关，避免点开时整页需求网格重渲染） */
   fill?: {
     workspaceSlug: string;
@@ -48,6 +66,7 @@ type TRequirementCreateActionsProps = {
 export function RequirementCreateActions({
   onManualEntry,
   onImport,
+  copyFromProduct,
   fill,
   canCreate = true,
   canExport = true,
@@ -57,6 +76,7 @@ export function RequirementCreateActions({
 }: TRequirementCreateActionsProps) {
   const { t } = useTranslation();
   const [isFillOpen, setIsFillOpen] = useState(false);
+  const [isCopyFromProductOpen, setIsCopyFromProductOpen] = useState(false);
 
   const excelActions = useRequirementExcelActions({
     workspaceSlug: excel?.workspaceSlug ?? "",
@@ -74,14 +94,27 @@ export function RequirementCreateActions({
     }
   };
 
+  const handleImportAreaPrefetch = () => {
+    onImportPrefetch?.();
+    if (copyFromProduct) {
+      prefetchRequirementCopyCandidates(copyFromProduct.workspaceSlug, copyFromProduct.productId);
+    }
+  };
+
   const showFillFromProduct = Boolean(fill);
+  const importItemCount =
+    (canImportFromLibrary ? 1 : 0) + (copyFromProduct ? 1 : 0) + (excel ? 1 : 0);
 
   if (!canCreate && !showFillFromProduct && !(canExport && excel)) return null;
 
   return (
-    <div className="flex items-center gap-2" onMouseEnter={onImportPrefetch} onFocus={onImportPrefetch}>
+    <div
+      className="flex items-center gap-2"
+      onMouseEnter={handleImportAreaPrefetch}
+      onFocus={handleImportAreaPrefetch}
+    >
       {canCreate &&
-        (excel ? (
+        (importItemCount > 1 ? (
           <CustomMenu
             placement="bottom-end"
             closeOnSelect
@@ -100,17 +133,31 @@ export function RequirementCreateActions({
                 {t("workspace_products.requirements.data.import_from_library_full")}
               </CustomMenu.MenuItem>
             )}
-            <CustomMenu.MenuItem onClick={excelActions.openImport}>
-              {t("requirement_excel.menu.import")}
-            </CustomMenu.MenuItem>
+            {copyFromProduct && (
+              <CustomMenu.MenuItem onClick={() => setIsCopyFromProductOpen(true)}>
+                {t("workspace_products.requirements.data.import_from_product")}
+              </CustomMenu.MenuItem>
+            )}
+            {excel && (
+              <CustomMenu.MenuItem onClick={excelActions.openImport}>
+                {t("requirement_excel.menu.import")}
+              </CustomMenu.MenuItem>
+            )}
           </CustomMenu>
-        ) : (
-          canImportFromLibrary && (
-            <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
-              {t("common.import")}
-            </Button>
-          )
-        ))}
+        ) : canImportFromLibrary ? (
+          <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
+            {t("common.import")}
+          </Button>
+        ) : copyFromProduct ? (
+          <Button
+            variant="secondary"
+            size="xl"
+            className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
+            onClick={() => setIsCopyFromProductOpen(true)}
+          >
+            {t("common.import")}
+          </Button>
+        ) : null)}
       {canExport && excel && (
         <Button
           variant="secondary"
@@ -143,6 +190,19 @@ export function RequirementCreateActions({
           entityId={excel.productId}
           requirementTypeIds={excel.requirementTypeIds}
           onImported={excel.onImported}
+        />
+      )}
+      {canCreate && copyFromProduct && (
+        <RequirementCopyFromProductModal
+          isOpen={isCopyFromProductOpen}
+          onClose={() => setIsCopyFromProductOpen(false)}
+          workspaceSlug={copyFromProduct.workspaceSlug}
+          productId={copyFromProduct.productId}
+          productTemplateId={copyFromProduct.productTemplateId}
+          isTargetRootLocked={copyFromProduct.isTargetRootLocked}
+          targetModules={copyFromProduct.targetModules}
+          defaultTargetModuleId={copyFromProduct.defaultTargetModuleId}
+          onCopied={copyFromProduct.onCopied}
         />
       )}
       {fill && (

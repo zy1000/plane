@@ -173,13 +173,59 @@ def _can_access_requirement_owner(user, workspace, owner_id, *, manage=False):
     return PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value in grant.keys
 
 
+def _can_read_cross_product_requirement_asset(user, asset):
+    """跨产品复制 / 填充 / 引用转自有时资产按引用共享，原上传产品对当前用户不可见时，
+    若本工作区内存在引用该 asset_id 的产品需求且当前用户对该产品可读，则放行只读访问。"""
+    from django.db.models import TextField
+    from django.db.models.functions import Cast
+    from plane.db.models import Requirement
+
+    if not asset.workspace_id:
+        return False
+    asset_id_str = str(asset.id)
+    referenced_product_ids = list(
+        Requirement.objects.filter(
+            workspace_id=asset.workspace_id,
+            product_id__isnull=False,
+        )
+        .annotate(
+            attachments_text=Cast("attachments", output_field=TextField()),
+            data_text=Cast("data", output_field=TextField()),
+        )
+        .filter(
+            Q(attachments_text__contains=asset_id_str)
+            | Q(description_html__contains=asset_id_str)
+            | Q(data_text__contains=asset_id_str)
+        )
+        .order_by()
+        .values_list("product_id", flat=True)
+        .distinct()
+    )
+    if not referenced_product_ids:
+        return False
+    workspace = asset.workspace
+    for product in Product.objects.filter(
+        workspace_id=asset.workspace_id, id__in=referenced_product_ids
+    ):
+        product.workspace = workspace
+        if can_view_product(user, product) and has_product_permission(
+            user, product, PermissionKey.PROJECT_REQUIREMENT_VIEW
+        ):
+            return True
+    return False
+
+
 def _can_access_requirement_asset(user, asset, *, manage=False):
     """需求附件挂在产品或标准库上（entity_identifier）。产品：看要「需求 · 查看」，改要「需求 · 新建 / 编辑」；
     标准库：看只要工作区成员，改要「维护需求标准库」。"""
     owner_id = asset.entity_identifier
     if not owner_id:
         return asset.created_by_id == user.id
-    return _can_access_requirement_owner(user, asset.workspace, owner_id, manage=manage)
+    if _can_access_requirement_owner(user, asset.workspace, owner_id, manage=manage):
+        return True
+    if not manage:
+        return _can_read_cross_product_requirement_asset(user, asset)
+    return False
 
 
 def _can_access_case_asset(user, asset, *, manage=False):

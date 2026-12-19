@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
@@ -72,6 +72,7 @@ export const useProductRequirements = ({
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId ?? null);
   /** 产品属于某个产品集时的「全部 / 自有 / 引用」分段；undefined = 全部 */
   const [source, setSource] = useState<TRequirementSource | undefined>();
+  const fetchReqSeqRef = useRef(0);
 
   const fetchConfiguration = useCallback(async () => {
     if (!workspaceSlug || !productId) return null;
@@ -91,6 +92,7 @@ export const useProductRequirements = ({
 
   const fetchRequirements = useCallback(async () => {
     if (!workspaceSlug || !productId) return EMPTY_PAGE;
+    const seq = ++fetchReqSeqRef.current;
     setIsRequirementsLoading(true);
     setRequirementsError(null);
     try {
@@ -103,17 +105,24 @@ export const useProductRequirements = ({
         moduleId: moduleId ?? undefined,
         source,
       });
-      setRequirementsPage(response);
+      if (seq === fetchReqSeqRef.current) {
+        setRequirementsPage(response);
+      }
       return response;
     } catch (requestError) {
-      setRequirementsError(getErrorMessage(requestError));
+      if (seq === fetchReqSeqRef.current) {
+        setRequirementsError(getErrorMessage(requestError));
+      }
       throw requestError;
     } finally {
-      setIsRequirementsLoading(false);
+      if (seq === fetchReqSeqRef.current) {
+        setIsRequirementsLoading(false);
+      }
     }
   }, [cursor, filters, moduleId, perPage, search, requirementTypeFilter, source, productId, workspaceSlug]);
 
   useEffect(() => {
+    fetchReqSeqRef.current += 1;
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
     setCursor(undefined);

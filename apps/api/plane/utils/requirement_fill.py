@@ -207,6 +207,11 @@ def list_fill_candidates(user, *, target_product: Product) -> dict:
                 "short_name": product.short_name or "",
                 "identifier": product.identifier,
                 "is_set": bool(product.is_set),
+                "product_template_id": (
+                    str(product.product_template_id)
+                    if product.product_template_id
+                    else None
+                ),
                 "requirement_count": total_count,
                 "requirement_types": ordered_types,
             }

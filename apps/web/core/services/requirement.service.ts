@@ -124,6 +124,8 @@ export type TRequirementSelectionSummary = {
   is_reference: boolean;
   deletable: boolean;
   can_submit_review: boolean;
+  module_id?: string | null;
+  requirement_type_id?: string | null;
 };
 
 /** 项目需求配置：在产品配置的形状上多一份「当前用户能改哪些产品的需求内容」 */
