@@ -95,8 +95,8 @@ export function RequirementExcelImportModal({
       isOpen={isOpen}
       position={EModalPosition.CENTER}
       width={EModalWidth.XXXXL}
-      // 预览步的表格要多两列说明，比上传步宽一档
-      className={step === "upload" ? "sm:max-w-[760px]" : "sm:max-w-[920px]"}
+      // 预览步含字段与子表单对比，宽度放宽一档
+      className={step === "upload" ? "sm:max-w-[760px]" : "sm:max-w-[1040px]"}
     >
       <div className="flex max-h-[90vh] flex-col">
         <div className="flex shrink-0 items-center gap-3 border-b border-subtle px-6 py-4">
@@ -189,7 +189,9 @@ export function RequirementExcelImportModal({
               loading={isImporting}
               onClick={() => void handleImport()}
             >
-              {t("requirement_excel.modal.confirm")}
+              {selectedRowKeys.length > 0
+                ? t("requirement_excel.modal.confirm_with_count", { count: selectedRowKeys.length })
+                : t("requirement_excel.modal.confirm")}
             </Button>
           )}
         </div>

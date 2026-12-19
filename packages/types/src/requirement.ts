@@ -859,6 +859,39 @@ export type TRequirementImportResponse = {
  */
 export type TRequirementExcelScope = "product" | "library";
 
+export type TRequirementExcelScalarChange = {
+  kind: "scalar";
+  field_key: string;
+  label: string;
+  before: string;
+  after: string;
+};
+
+export type TRequirementExcelSubformCell = {
+  before: string;
+  after: string;
+  changed: boolean;
+};
+
+export type TRequirementExcelSubformRowChange = {
+  index: number;
+  state: "modified" | "added" | "deleted";
+  cells: TRequirementExcelSubformCell[];
+};
+
+export type TRequirementExcelFormChange = {
+  kind: "form";
+  field_key: string;
+  label: string;
+  before_count: number;
+  after_count: number;
+  changed_row_count: number;
+  columns: string[];
+  rows: TRequirementExcelSubformRowChange[];
+};
+
+export type TRequirementExcelRowChange = TRequirementExcelScalarChange | TRequirementExcelFormChange;
+
 /** 一行的校验结果。行号是这条需求在工作表里的**主行**行号，子表续行归到它名下。 */
 export type TRequirementExcelRow = {
   sheet: string;
@@ -877,6 +910,7 @@ export type TRequirementExcelRow = {
   passed: boolean;
   errors: string[];
   warnings: string[];
+  changes?: TRequirementExcelRowChange[];
 };
 
 export type TRequirementExcelValidation = {

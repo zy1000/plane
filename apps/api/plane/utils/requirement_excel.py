@@ -771,6 +771,8 @@ def _write_requirement(worksheet, sheet_spec, requirement, ctx, start_row):
         cell.alignment = _BODY_ALIGNMENT
         if isinstance(value, (datetime.date, datetime.datetime)):
             cell.number_format = "yyyy-mm-dd"
+        elif _is_text_column(column):
+            cell.number_format = "@"
         # 纵向合并整组 —— 与网格的 rowSpan 一一对应，也让导入端的「续行」判定成立
         if span > 1:
             worksheet.merge_cells(
@@ -796,6 +798,8 @@ def _write_requirement(worksheet, sheet_spec, requirement, ctx, start_row):
                 )
                 cell = _put(worksheet, start_row + offset, index, value)
                 cell.alignment = _BODY_ALIGNMENT
+                if _is_text_column(column):
+                    cell.number_format = "@"
 
     return span
 
@@ -987,6 +991,13 @@ def _apply_template_aids(worksheet, sheet_spec):
             worksheet.column_dimensions[letter].number_format = "@"
 
 
+def _apply_text_column_formats(worksheet, sheet_spec):
+    """给文本类列统一预设 `@` 格式 —— 导出数据与空白模板都需要，防止 Excel 自动改写数字/百分比。"""
+    for index, column in enumerate(sheet_spec.columns, start=1):
+        if _is_text_column(column):
+            worksheet.column_dimensions[get_column_letter(index)].number_format = "@"
+
+
 def write_workbook(sheet_specs, rows_by_type, ctx, *, template=False):
     """把若干 SheetSpec 与它们的行写成一个 xlsx，返回 BytesIO。"""
     workbook = Workbook()
@@ -1002,6 +1013,7 @@ def write_workbook(sheet_specs, rows_by_type, ctx, *, template=False):
                     worksheet, sheet_spec, requirement, ctx, cursor
                 )
         _apply_widths(worksheet, sheet_spec)
+        _apply_text_column_formats(worksheet, sheet_spec)
         if template:
             _apply_template_aids(worksheet, sheet_spec)
         worksheet.freeze_panes = worksheet.cell(
@@ -1538,6 +1550,10 @@ class RowResult:
     content_changed: bool = True
     #: 更新行对应的现有行对象，只在解析期用，不进响应
     existing: Optional[Any] = dataclass_field(default=None, repr=False)
+    #: 当前行所属的工作表布局，只在解析期构建变更明细时用，不进响应
+    layout: Optional[Any] = dataclass_field(default=None, repr=False)
+    #: 字段级与子表单行级变更明细，供预览弹窗展开核对
+    changes: list = dataclass_field(default_factory=list)
 
     @property
     def passed(self):
@@ -1561,7 +1577,20 @@ class RowResult:
             "passed": self.passed,
             "errors": list(self.errors),
             "warnings": list(self.warnings),
+            "changes": list(self.changes),
         }
+
+
+#: 预览单格文本上限与单表单最多返回的变更子行数，防止超大富文本或几百行子表撑爆校验响应
+_PREVIEW_MAX_TEXT_LENGTH = 400
+_PREVIEW_MAX_FORM_ROWS = 50
+
+
+def _truncate_preview_text(value):
+    text = "" if value is None else str(value)
+    if len(text) <= _PREVIEW_MAX_TEXT_LENGTH:
+        return text
+    return text[:_PREVIEW_MAX_TEXT_LENGTH] + "…"
 
 
 def _norm_scalar(value):
@@ -1577,14 +1606,19 @@ def _norm_scalar(value):
 
 
 def _norm_data(data):
-    """把 data 收敛成可比较的形状：空值归 None 并剔除，表单子记录只比 values 不比 id。"""
+    """把 data 收敛成可比较的形状：空值归 None 并剔除，表单子记录只比 values 不比 id，全空子行一并剔除。"""
     normalized = {}
     for key, value in (data or {}).items():
         if isinstance(value, list) and value and all(
             isinstance(item, dict) and "values" in item for item in value
         ):
-            rows = [_norm_data(item.get("values") or {}) for item in value]
-            normalized[key] = rows
+            rows = [
+                norm_row
+                for item in value
+                if (norm_row := _norm_data(item.get("values") or {}))
+            ]
+            if rows:
+                normalized[key] = rows
             continue
         scalar = _norm_scalar(value)
         if scalar is None:
@@ -1789,7 +1823,7 @@ class RequirementImportResolver:
             return parse_select_value(spec, raw)
         if _is_blank(raw):
             return "", None
-        return str(raw).strip(), None
+        return _cell_text(raw), None
 
     # -- 一整条需求 ---------------------------------------------------------
 
@@ -1807,6 +1841,7 @@ class RequirementImportResolver:
             client_id=str(uuid4()),
             requirement_type_id=sheet_spec.requirement_type_id,
             requirement_type_name=sheet_spec.requirement_type_name,
+            layout=layout,
         )
         existing = self._resolve_target(group, result)
         result.existing = existing
@@ -1824,6 +1859,8 @@ class RequirementImportResolver:
         """第二遍：内容有没有变、能不能写。必须在同批父项回填之后调 —— 父项也是内容。"""
         existing = result.existing
         if existing is None:
+            if not result.errors:
+                result.changes = self._build_create_changes(result)
             return
         result.content_changed = bool(result.parent_row_key) or self._content_differs(
             result, existing
@@ -1838,6 +1875,9 @@ class RequirementImportResolver:
         ):
             result.action = "unchanged"
             return
+
+        # 变更明细在只读闸门清除 status / module 之前算出，这样被跳过的行也能核对 Excel 里改了什么
+        result.changes = self._build_update_changes(result, existing)
 
         if existing.pending_change_item_id:
             # 评审中：内容只读，但状态轴 / 模块轴与评审轴正交 —— 只改状态或模块照样放行
@@ -1878,6 +1918,300 @@ class RequirementImportResolver:
             if _norm_scalar(before.get(column)) != _norm_scalar(after.get(column)):
                 return True
         return _norm_data(existing.data) != _norm_data(result.data)
+
+    def _format_builtin_diff_value(self, column_key, value):
+        if column_key == "title":
+            return _truncate_preview_text(value or "")
+        if column_key == "description_html":
+            return _truncate_preview_text(html_to_text(value))
+        if column_key == "status":
+            return STATUS_LABELS.get(value, value or "")
+        if column_key == "priority":
+            return PRIORITY_LABELS.get(value, value or "")
+        if column_key == "assignee_id":
+            return self.export_ctx.user_name(value)
+        if column_key in ("start_date", "target_date"):
+            if isinstance(value, datetime.datetime):
+                return value.date().isoformat()
+            if isinstance(value, datetime.date):
+                return value.isoformat()
+            return str(value or "")
+        if column_key == "parent_id":
+            return self.export_ctx.display_id_of(value)
+        return _truncate_preview_text(value or "")
+
+    def _build_form_change(self, form_group, before_data, after_data, *, is_create=False):
+        before_rows = [
+            row
+            for row in get_form_rows(before_data, form_group.field_id)
+            if _norm_data(row.get("values") or {})
+        ]
+        after_rows = [
+            row
+            for row in get_form_rows(after_data, form_group.field_id)
+            if _norm_data(row.get("values") or {})
+        ]
+        if is_create:
+            if not after_rows:
+                return None
+        else:
+            if [_norm_data(r.get("values") or {}) for r in before_rows] == [
+                _norm_data(r.get("values") or {}) for r in after_rows
+            ]:
+                return None
+
+        columns = [child.label for child in form_group.columns]
+        row_changes = []
+        changed_row_count = 0
+        total = len(after_rows) if is_create else max(len(before_rows), len(after_rows))
+        for idx in range(total):
+            before_row = before_rows[idx] if (not is_create and idx < len(before_rows)) else None
+            after_row = after_rows[idx] if idx < len(after_rows) else None
+            before_vals = (before_row or {}).get("values") or {}
+            after_vals = (after_row or {}).get("values") or {}
+
+            if is_create or before_row is None:
+                state = "added"
+            elif after_row is None:
+                state = "deleted"
+            elif _norm_data(before_vals) == _norm_data(after_vals):
+                continue
+            else:
+                state = "modified"
+
+            changed_row_count += 1
+            if len(row_changes) >= _PREVIEW_MAX_FORM_ROWS:
+                continue
+
+            cells = []
+            for child in form_group.columns:
+                b_raw = before_vals.get(child.key) if before_row is not None else None
+                a_raw = after_vals.get(child.key) if after_row is not None else None
+                b_text = (
+                    _truncate_preview_text(
+                        format_leaf_value(
+                            child.spec, b_raw, self.export_ctx, siblings=before_vals
+                        )
+                    )
+                    if before_row is not None
+                    else ""
+                )
+                a_text = (
+                    _truncate_preview_text(
+                        format_leaf_value(
+                            child.spec, a_raw, self.export_ctx, siblings=after_vals
+                        )
+                    )
+                    if after_row is not None
+                    else ""
+                )
+                if state == "added":
+                    cell_changed = bool(a_text)
+                elif state == "deleted":
+                    cell_changed = bool(b_text)
+                else:
+                    cell_changed = _norm_scalar(b_raw) != _norm_scalar(a_raw)
+                cells.append(
+                    {
+                        "before": b_text,
+                        "after": a_text,
+                        "changed": cell_changed,
+                    }
+                )
+            row_changes.append(
+                {
+                    "index": idx + 1,
+                    "state": state,
+                    "cells": cells,
+                }
+            )
+
+        if not row_changes:
+            return None
+        return {
+            "kind": "form",
+            "field_key": form_group.field_id,
+            "label": form_group.label,
+            "before_count": 0 if is_create else len(before_rows),
+            "after_count": len(after_rows),
+            "changed_row_count": changed_row_count,
+            "columns": columns,
+            "rows": row_changes,
+        }
+
+    def _build_update_changes(self, result, existing):
+        layout = result.layout
+        if layout is None:
+            return []
+        sheet_spec = layout.sheet_spec
+        changes = []
+
+        if result.status_value is not None:
+            changes.append(
+                {
+                    "kind": "scalar",
+                    "field_key": "status",
+                    "label": _BUILTIN_LABELS.get("status", "状态"),
+                    "before": self._format_builtin_diff_value("status", existing.status),
+                    "after": self._format_builtin_diff_value("status", result.status_value),
+                }
+            )
+
+        if result.module_changed:
+            changes.append(
+                {
+                    "kind": "scalar",
+                    "field_key": MODULE_COLUMN_KEY,
+                    "label": MODULE_COLUMN_LABEL,
+                    "before": self.export_ctx.module_text(existing.module_id),
+                    "after": format_module_path(result.module_path),
+                }
+            )
+
+        before_builtin = builtin_values_from_row(existing)
+        after_builtin = {**before_builtin, **result.builtin}
+        for column_key in ROW_WRITABLE_BUILTIN_COLUMNS:
+            before_val = before_builtin.get(column_key)
+            after_val = after_builtin.get(column_key)
+            if column_key == "parent_id" and result.parent_row_key:
+                row_num = result.parent_row_key.rsplit("!", 1)[-1]
+                changes.append(
+                    {
+                        "kind": "scalar",
+                        "field_key": column_key,
+                        "label": _BUILTIN_LABELS.get(column_key, column_key),
+                        "before": self._format_builtin_diff_value(column_key, before_val),
+                        "after": f"第 {row_num} 行（同批新增）",
+                    }
+                )
+                continue
+            if _norm_scalar(before_val) == _norm_scalar(after_val):
+                continue
+            changes.append(
+                {
+                    "kind": "scalar",
+                    "field_key": column_key,
+                    "label": _BUILTIN_LABELS.get(column_key, column_key),
+                    "before": self._format_builtin_diff_value(column_key, before_val),
+                    "after": self._format_builtin_diff_value(column_key, after_val),
+                }
+            )
+
+        existing_data = existing.data or {}
+        new_data = result.data or {}
+        for column in sheet_spec.columns:
+            if column.kind != "field" or column.form_id is not None:
+                continue
+            before_val = existing_data.get(column.key)
+            after_val = new_data.get(column.key)
+            if _norm_scalar(before_val) == _norm_scalar(after_val):
+                continue
+            changes.append(
+                {
+                    "kind": "scalar",
+                    "field_key": column.key,
+                    "label": column.label,
+                    "before": _truncate_preview_text(
+                        format_leaf_value(
+                            column.spec, before_val, self.export_ctx, siblings=existing_data
+                        )
+                    ),
+                    "after": _truncate_preview_text(
+                        format_leaf_value(
+                            column.spec, after_val, self.export_ctx, siblings=new_data
+                        )
+                    ),
+                }
+            )
+
+        for form_group in sheet_spec.form_groups:
+            form_change = self._build_form_change(
+                form_group, existing_data, new_data, is_create=False
+            )
+            if form_change is not None:
+                changes.append(form_change)
+
+        return changes
+
+    def _build_create_changes(self, result):
+        layout = result.layout
+        if layout is None:
+            return []
+        sheet_spec = layout.sheet_spec
+        changes = []
+
+        if result.module_path:
+            changes.append(
+                {
+                    "kind": "scalar",
+                    "field_key": MODULE_COLUMN_KEY,
+                    "label": MODULE_COLUMN_LABEL,
+                    "before": "",
+                    "after": format_module_path(result.module_path),
+                }
+            )
+
+        for column_key in ROW_WRITABLE_BUILTIN_COLUMNS:
+            if column_key == "title":
+                continue
+            if column_key == "parent_id" and result.parent_row_key:
+                row_num = result.parent_row_key.rsplit("!", 1)[-1]
+                changes.append(
+                    {
+                        "kind": "scalar",
+                        "field_key": column_key,
+                        "label": _BUILTIN_LABELS.get(column_key, column_key),
+                        "before": "",
+                        "after": f"第 {row_num} 行（同批新增）",
+                    }
+                )
+                continue
+            val = result.builtin.get(column_key)
+            if column_key == "priority" and val in (None, "", RequirementPriority.NONE.value):
+                continue
+            if _norm_scalar(val) is None:
+                continue
+            text = self._format_builtin_diff_value(column_key, val)
+            if text:
+                changes.append(
+                    {
+                        "kind": "scalar",
+                        "field_key": column_key,
+                        "label": _BUILTIN_LABELS.get(column_key, column_key),
+                        "before": "",
+                        "after": text,
+                    }
+                )
+
+        new_data = result.data or {}
+        for column in sheet_spec.columns:
+            if column.kind != "field" or column.form_id is not None:
+                continue
+            val = new_data.get(column.key)
+            if _norm_scalar(val) is None:
+                continue
+            text = _truncate_preview_text(
+                format_leaf_value(column.spec, val, self.export_ctx, siblings=new_data)
+            )
+            if text:
+                changes.append(
+                    {
+                        "kind": "scalar",
+                        "field_key": column.key,
+                        "label": column.label,
+                        "before": "",
+                        "after": text,
+                    }
+                )
+
+        for form_group in sheet_spec.form_groups:
+            form_change = self._build_form_change(
+                form_group, {}, new_data, is_create=True
+            )
+            if form_change is not None:
+                changes.append(form_change)
+
+        return changes
 
     def _resolve_target(self, group, result):
         """按编号找到要更新的行；产品作用域编号为空即新增，库作用域编号必填。"""
@@ -1944,7 +2278,7 @@ class RequirementImportResolver:
                 result.errors.append("缺少「标题」列，无法新增需求。")
             return
         raw = group.builtin_raw.get("title")
-        title = "" if _is_blank(raw) else str(raw).strip()
+        title = "" if _is_blank(raw) else _cell_text(raw)
         result.title = title
         if not title:
             # 表里出现了标题列却留空，几乎一定是误操作 —— 清空一条需求的标题不是批量导入
@@ -2159,7 +2493,11 @@ class RequirementImportResolver:
         for form_group in sheet_spec.form_groups:
             if form_group.field_id not in layout.present_field_ids:
                 continue
-            existing_rows = get_form_rows(existing_data, form_group.field_id)
+            existing_rows = [
+                row
+                for row in get_form_rows(existing_data, form_group.field_id)
+                if _norm_data(row.get("values") or {})
+            ]
             rows = []
             for index, raw_row in enumerate(group.form_raw.get(form_group.field_id, [])):
                 # 按位置对上现有子记录：id 沿用、表里没有的子字段（附件等）沿用
