@@ -173,11 +173,24 @@ def _can_access_requirement_owner(user, workspace, owner_id, *, manage=False):
     return PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value in grant.keys
 
 
+def _requirement_structured_asset_reference_q(asset_id_str: str) -> Q:
+    """仅匹配需求内容里的结构化附件引用，避免纯 UUID 子串误命中描述/备注导致越权。"""
+    from django.db.models import TextField
+    from django.db.models.functions import Cast
+
+    data_text = Cast("data", output_field=TextField())
+    return Q(attachments__contains=[{"asset_id": asset_id_str}]) | Q(
+        description_html__icontains=f'asset-id="{asset_id_str}"'
+    ) | Q(description_html__icontains=f"asset-id='{asset_id_str}'") | Q(
+        data_text__icontains=f'"asset_id": "{asset_id_str}"'
+    ) | Q(data_text__icontains=f'"asset_id":"{asset_id_str}"')
+
+
 def _can_read_cross_product_requirement_asset(user, asset):
     """跨产品复制 / 填充 / 引用转自有时资产按引用共享，原上传产品对当前用户不可见时，
     若本工作区内存在引用该 asset_id 的产品需求且当前用户对该产品可读，则放行只读访问。"""
-    from django.db.models import TextField
     from django.db.models.functions import Cast
+    from django.db.models import TextField
     from plane.db.models import Requirement
 
     if not asset.workspace_id:
@@ -188,15 +201,8 @@ def _can_read_cross_product_requirement_asset(user, asset):
             workspace_id=asset.workspace_id,
             product_id__isnull=False,
         )
-        .annotate(
-            attachments_text=Cast("attachments", output_field=TextField()),
-            data_text=Cast("data", output_field=TextField()),
-        )
-        .filter(
-            Q(attachments_text__contains=asset_id_str)
-            | Q(description_html__contains=asset_id_str)
-            | Q(data_text__contains=asset_id_str)
-        )
+        .annotate(data_text=Cast("data", output_field=TextField()))
+        .filter(_requirement_structured_asset_reference_q(asset_id_str))
         .order_by()
         .values_list("product_id", flat=True)
         .distinct()
