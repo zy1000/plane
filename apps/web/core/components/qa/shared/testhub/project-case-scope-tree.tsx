@@ -19,6 +19,7 @@ import {
   ScopeSetChildren,
   ScopeTreeAddMenu,
   ScopeTreeAside,
+  ScopeTreeDetailButton,
   ScopeTreeHighlight,
   ScopeTreeNote,
   ScopeTreeRow,
@@ -205,16 +206,20 @@ type Props = {
   onSelectRepository: (productId: string, repositoryId: string) => void;
   /** 点非当前用例库下已展开的用例模块：切到该库并定位到该模块 */
   onSelectModule: (productId: string, repositoryId: string, moduleId: string) => void;
-  /** 点产品名称：直接进入该产品详情页（概览页） */
+  /** 点没有用例库的产品：右侧给空态 / 无权限说明 */
+  onSelectProduct: (productId: string) => void;
+  /** 点击产品行尾直达按钮：进入产品概览页 */
   onOpenProductDetail: (productId: string) => void;
+  /** 点击用例库行尾直达按钮：进入产品侧用例库页 */
+  onOpenRepositoryDetail: (productId: string, repositoryId: string) => void;
   /** 拖拽调整用例库模块或跨库移动用例模块后刷新范围树 */
   onScopeRefresh?: () => void | Promise<void>;
 };
 
 /**
  * 项目 › 测试 › 测试用例的左栏：产品 › 用例库模块（含首行「未归类」） › 用例库 › 用例模块 四层一棵树。
- * - 产品行：点箭头展开 / 收起，点名称直接进入产品概览页；
- * - 用例库行：点箭头按需展开 / 收起其模块目录（不跳转也不关掉其他已展开库），点名称切换当前库；
+ * - 产品行：点箭头或名称展开 / 收起（无用例库产品在右侧显示说明），悬停行尾直达按钮进入产品概览页；
+ * - 用例库行：点箭头按需展开 / 收起其模块目录（不跳转也不关掉其他已展开库），点名称切换当前库，悬停行尾直达按钮进入产品侧用例库页；
  * - 模块拖拽：同产品内用例库模块支持拖拽排序与变更父子层级（模板锁定的一级模块除外）；
  *   同产品内任意已展开用例库下的用例模块支持同库及跨用例库直接拖拽放入，严格禁止跨产品拖动。
  * 产品集照常把集内产品收在它下面。行和外壳的画法在 components/products/scope-tree（与研发需求 / 评审页共用）。
@@ -230,7 +235,9 @@ export const ProjectCaseScopeTree = ({
   repoModules,
   onSelectRepository,
   onSelectModule,
+  onSelectProduct,
   onOpenProductDetail,
+  onOpenRepositoryDetail,
   onScopeRefresh,
 }: Props) => {
   const {
@@ -568,6 +575,11 @@ export const ProjectCaseScopeTree = ({
               : () => onSelectRepository(group.productId, repository.id)
           }
           trailing={isCurrent ? renderAddMenu(repository.id) : undefined}
+          hoverAction={
+            <ScopeTreeDetailButton
+              onClick={() => onOpenRepositoryDetail(group.productId, repository.id)}
+            />
+          }
           rowProps={drag.getRepositoryRowProps(group, repository.id)}
           dropPosition={drag.getRepositoryDropPosition(repository.id)}
         />
@@ -718,7 +730,11 @@ export const ProjectCaseScopeTree = ({
           isActive={hasNoRepositories && group.productId === productId}
           isExpanded={canExpand ? expanded : undefined}
           onToggle={canExpand ? () => toggle(key) : undefined}
-          onSelect={() => onOpenProductDetail(group.productId)}
+          onSelect={() => {
+            if (hasNoRepositories) onSelectProduct(group.productId);
+            else if (canExpand) toggle(key);
+          }}
+          hoverAction={<ScopeTreeDetailButton onClick={() => onOpenProductDetail(group.productId)} />}
           disableTooltip={drag.activeDrag !== null}
           dropPosition={drag.getProductDropPosition(group.productId)}
           rowProps={drag.getProductRowProps(group)}

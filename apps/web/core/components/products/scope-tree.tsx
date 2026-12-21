@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { DragEvent, HTMLAttributes, ReactNode } from "react";
-import { ChevronDown, ChevronRight, ChevronsDownUp, GripVertical, Layers, Package, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ExternalLink, GripVertical, Layers, Package, Plus } from "lucide-react";
 import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { CustomMenu, Tooltip } from "@plane/ui";
@@ -42,11 +42,21 @@ export const ScopeTreeHighlight = ({ text, query }: { text: string; query: strin
 };
 
 /** 计数：不走 cn —— 它会把 text-primary 和 text-xs 当成同组，把字号吞掉 */
-const Count = ({ value, isActive, muted = false }: { value: number; isActive: boolean; muted?: boolean }) => (
+const Count = ({
+  value,
+  isActive,
+  muted = false,
+  hideOnHover = false,
+}: {
+  value: number;
+  isActive: boolean;
+  muted?: boolean;
+  hideOnHover?: boolean;
+}) => (
   <span
     className={`min-w-[24px] shrink-0 text-right text-xs tabular-nums ${
       isActive ? "font-medium text-primary" : muted || value === 0 ? "text-placeholder" : "text-tertiary"
-    }`}
+    } ${hideOnHover ? "group-hover/row:hidden" : ""}`}
   >
     {value}
   </span>
@@ -82,8 +92,10 @@ export type TScopeTreeRowProps = {
   onToggle?: () => void;
   onSelect: () => void;
   title?: string;
-  /** 名称和计数之间的操作（如「+」新建模块），点它不触发选中 */
+  /** 名称和计数之间的常显操作（如当前库「+」新建模块），点它不触发选中 */
   trailing?: ReactNode;
+  /** 悬停时替换行尾计数位的轻量操作（如直达详情按钮），保持行宽不抖动 */
+  hoverAction?: ReactNode;
   /** 行容器上的额外属性（拖放落点等） */
   rowProps?: HTMLAttributes<HTMLDivElement>;
   /** 悬停在左侧显示拖柄（同 ModuleTree）；可配合 rowProps.draggable 使用 */
@@ -111,6 +123,7 @@ export const ScopeTreeRow = ({
   onSelect,
   title,
   trailing,
+  hoverAction,
   rowProps,
   showDragGrip = false,
   dragGripTooltip = "拖动可调整顺序或移入其他模块",
@@ -118,7 +131,11 @@ export const ScopeTreeRow = ({
   dropPosition = null,
   className,
 }: TScopeTreeRowProps) => {
-  const countNode = typeof count === "number" ? <Count value={count} isActive={isActive} muted={muted} /> : null;
+  const hasHoverAction = Boolean(hoverAction);
+  const countNode =
+    typeof count === "number" ? (
+      <Count value={count} isActive={isActive} muted={muted} hideOnHover={hasHoverAction} />
+    ) : null;
   const indent = BASE_PADDING + depth * INDENT;
   const rowBody = (
     <>
@@ -136,7 +153,7 @@ export const ScopeTreeRow = ({
       >
         {label}
       </span>
-      {!trailing && countNode}
+      {!trailing && !hasHoverAction && countNode}
     </>
   );
   return (
@@ -202,7 +219,17 @@ export const ScopeTreeRow = ({
         </button>
       )}
       {trailing}
-      {trailing && countNode}
+      {(trailing || hasHoverAction) && countNode}
+      {hasHoverAction && (
+        <span
+          className="hidden min-w-[24px] shrink-0 items-center justify-end group-hover/row:flex"
+          role="presentation"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {hoverAction}
+        </span>
+      )}
       {(dropPosition === "before" || dropPosition === "after") && (
         <span
           aria-hidden
@@ -288,6 +315,23 @@ export const ScopeSetChildren = ({ children }: { children: ReactNode }) => (
 /** 树里的提示行（加载中 / 没有匹配项） */
 export const ScopeTreeNote = ({ children }: { children: ReactNode }) => (
   <p className="px-2 py-6 text-center text-13 text-tertiary">{children}</p>
+);
+
+/** 行尾悬停直达详情按钮（配合 ScopeTreeRow.hoverAction 使用） */
+export const ScopeTreeDetailButton = ({ onClick, label = "详情" }: { onClick: () => void; label?: string }) => (
+  <Tooltip tooltipContent={label} position="top">
+    <button
+      type="button"
+      aria-label={label}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-md text-tertiary transition-colors hover:bg-layer-transparent-active hover:text-accent-primary"
+    >
+      <ExternalLink className="size-3.5" strokeWidth={1.9} />
+    </button>
+  </Tooltip>
 );
 
 /** 行尾「+」：新建模块与批量新建都有时出下拉，只有一个时直接点 */

@@ -120,7 +120,13 @@ export default function ProjectProductCasesPage() {
           `${tmProjectProductBasePath(ws, project, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}&moduleId=${encodeURIComponent(nextModule)}`
         )
       }
+      onSelectProduct={(nextProduct) => router.push(`${tmProjectProductBasePath(ws, project, nextProduct)}/cases`)}
       onOpenProductDetail={(nextProduct) => router.push(`/${ws}/products/${nextProduct}/overview`)}
+      onOpenRepositoryDetail={(nextProduct, nextRepository) =>
+        router.push(
+          `${tmProductBasePath(ws, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}`
+        )
+      }
       onScopeRefresh={() => void refresh()}
     />
   );
