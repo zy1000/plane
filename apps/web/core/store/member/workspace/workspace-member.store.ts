@@ -68,6 +68,21 @@ export interface IWorkspaceMemberStore {
     userId: string,
     payload: { custom_role_ids?: string[]; job_role_ids?: string[] }
   ) => Promise<{ custom_role_ids: string[]; job_role_ids: string[] }>;
+  /** 批量设置成员的角色 / 工作区权限组 / 数据权限 */
+  bulkUpdateMembersAccess: (
+    workspaceSlug: string,
+    payload: {
+      member_ids: string[];
+      target: "job_role" | "workspace" | "data";
+      mode: "append" | "replace" | "remove";
+      ids: string[];
+    }
+  ) => Promise<{ updated: number; members: Record<string, { custom_role_ids: string[]; job_role_ids: string[] }> }>;
+  /** 批量设置成员的大网 / 小网归属 */
+  bulkUpdateMembersNetworkZone: (
+    workspaceSlug: string,
+    payload: { member_ids: string[]; network_zone: TNetworkZone | null }
+  ) => Promise<{ updated: number; member_ids: string[]; network_zone: TNetworkZone | null }>;
   /** 角色页在角色上加人 / 移人后，只同步本地的角色列表（接口已调过） */
   setMemberJobRoleIds: (workspaceSlug: string, userId: string, jobRoleIds: string[]) => void;
   updateMemberNetworkZone:(workspaceSlug: string, userId: string, networkZone: TNetworkZone | null) => Promise<void>;
@@ -116,6 +131,8 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
       fetchWorkspaceMembers: action,
       updateMemberCustomRoles: action,
       updateMemberAccess: action,
+      bulkUpdateMembersAccess: action,
+      bulkUpdateMembersNetworkZone: action,
       setMemberJobRoleIds: action,
       updateMemberGroups: action,
       removeMemberFromWorkspace: action,
@@ -197,11 +214,12 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
     const searchedWorkspaceMemberIds = filteredMemberIds.filter((userId) => {
       const memberDetails = this.getWorkspaceMemberDetails(userId);
       if (!memberDetails) return false;
-      // 姓名 / 显示名 / 邮箱 / 工号（工号在成员接口里，存在 memberMap 上）
-      const employeeId = (memberDetails.member as { employee_id?: string | null } | undefined)?.employee_id ?? "";
+      // 姓名 / 显示名 / 邮箱 / 工号 / 域账号（扩展字段存在 memberMap 上）
+      const employeeId = memberDetails.member.employee_id ?? "";
+      const adAccount = memberDetails.member.ad_account ?? "";
       const memberSearchQuery = `${memberDetails.member.first_name} ${memberDetails.member.last_name} ${
         memberDetails.member?.display_name
-      } ${memberDetails.member.email ?? ""} ${employeeId}`;
+      } ${memberDetails.member.email ?? ""} ${employeeId} ${adAccount}`;
       return memberSearchQuery.toLowerCase()?.includes(searchQuery.toLowerCase());
     });
     return searchedWorkspaceMemberIds;
@@ -276,7 +294,11 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
             joining_date: member.created_at,
             employee_id: member.employee_id ?? null,
             department: member.department ?? null,
+            department_id: member.department_id ?? null,
+            department_name: member.department_name ?? null,
             leader: member.leader ?? null,
+            ad_account: member.ad_account ?? null,
+            last_login_time: member.last_login_time ?? null,
           });
           set(this.workspaceMemberMap, [workspaceSlug, member.member.id], {
             id: member.id,
@@ -351,6 +373,40 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
     runInAction(() => {
       set(this.memberRoot?.memberMap, [userId, "network_zone"], response.network_zone ?? null);
     });
+  };
+
+  bulkUpdateMembersAccess = async (
+    workspaceSlug: string,
+    payload: {
+      member_ids: string[];
+      target: "job_role" | "workspace" | "data";
+      mode: "append" | "replace" | "remove";
+      ids: string[];
+    }
+  ) => {
+    const response = await this.workspaceService.bulkUpdateWorkspaceMembersAccess(workspaceSlug, payload);
+    runInAction(() => {
+      Object.entries(response.members ?? {}).forEach(([userId, data]) => {
+        if (!this.workspaceMemberMap?.[workspaceSlug]?.[userId]) return;
+        set(this.workspaceMemberMap, [workspaceSlug, userId, "custom_role_ids"], data.custom_role_ids ?? []);
+        set(this.workspaceMemberMap, [workspaceSlug, userId, "job_role_ids"], data.job_role_ids ?? []);
+      });
+    });
+    return response;
+  };
+
+  bulkUpdateMembersNetworkZone = async (
+    workspaceSlug: string,
+    payload: { member_ids: string[]; network_zone: TNetworkZone | null }
+  ) => {
+    const response = await this.workspaceService.bulkUpdateWorkspaceMembersNetworkZone(workspaceSlug, payload);
+    runInAction(() => {
+      (response.member_ids ?? []).forEach((userId) => {
+        if (!this.memberRoot?.memberMap?.[userId]) return;
+        set(this.memberRoot.memberMap, [userId, "network_zone"], response.network_zone ?? null);
+      });
+    });
+    return response;
   };
 
   updateMemberGroups = async (workspaceSlug: string, userId: string, groupIds: string[]) => {

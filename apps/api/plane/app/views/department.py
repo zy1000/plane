@@ -35,8 +35,13 @@ def _positive_int(value, default):
     return number if number > 0 else default
 
 
-#: 部门树与人员列表只有设置「部门」页在读，跟页面同一口径
-DEPARTMENT_READ_KEYS = (PermissionKey.WORKSPACE_DEPARTMENT_VIEW, PermissionKey.WORKSPACE_DEPARTMENT_MANAGE)
+#: 部门已并入「成员」页：持成员或部门读权限的用户都可加载部门树
+DEPARTMENT_READ_KEYS = (
+    PermissionKey.WORKSPACE_DEPARTMENT_VIEW,
+    PermissionKey.WORKSPACE_DEPARTMENT_MANAGE,
+    PermissionKey.WORKSPACE_MEMBER_VIEW,
+    PermissionKey.WORKSPACE_MEMBER_MANAGE,
+)
 
 
 class DepartmentTreeAPIView(BaseAPIView):

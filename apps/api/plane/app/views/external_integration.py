@@ -55,7 +55,7 @@ class ExternalIntegrationListAPIView(BaseAPIView):
         )
 
 
-#: 部门页「立即同步」触发的人员名单同步，持部门管理权也能点
+#: 成员页「立即同步」触发的人员名单同步，持成员管理或部门管理权也能点
 DEPARTMENT_SYNC_KEYS = {"mdm_person_info"}
 
 
@@ -67,7 +67,7 @@ class ExternalIntegrationSyncAPIView(BaseAPIView):
             return Response({"error": "Workspace not found."}, status=status.HTTP_404_NOT_FOUND)
         allowed = {PermissionKey.WORKSPACE_INTEGRATION_MANAGE}
         if key in DEPARTMENT_SYNC_KEYS:
-            allowed.add(PermissionKey.WORKSPACE_DEPARTMENT_MANAGE)
+            allowed.update({PermissionKey.WORKSPACE_DEPARTMENT_MANAGE, PermissionKey.WORKSPACE_MEMBER_MANAGE})
         if not has_workspace_permission(request.user, slug, *allowed):
             return Response(
                 {"error": "You don't have the required workspace permissions."}, status=status.HTTP_403_FORBIDDEN

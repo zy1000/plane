@@ -246,6 +246,38 @@ export class WorkspaceService extends APIService {
       });
   }
 
+  /** 批量设置工作区成员的角色 / 工作区权限组 / 数据权限（追加 / 替换 / 移除） */
+  async bulkUpdateWorkspaceMembersAccess(
+    workspaceSlug: string,
+    payload: {
+      member_ids: string[];
+      target: "job_role" | "workspace" | "data";
+      mode: "append" | "replace" | "remove";
+      ids: string[];
+    }
+  ): Promise<{
+    updated: number;
+    members: Record<string, { custom_role_ids: string[]; job_role_ids: string[] }>;
+  }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/bulk-access/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量设置工作区成员的大网 / 小网归属，后端会踢掉所选成员的全部会话 */
+  async bulkUpdateWorkspaceMembersNetworkZone(
+    workspaceSlug: string,
+    payload: { member_ids: string[]; network_zone: TNetworkZone | null }
+  ): Promise<{ updated: number; member_ids: string[]; network_zone: TNetworkZone | null }> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/bulk-network-zone/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async updateWorkspaceMemberGroups(
     workspaceSlug: string,
     memberId: string,

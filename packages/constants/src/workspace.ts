@@ -222,7 +222,12 @@ export const WORKSPACE_SETTINGS = {
     key: "members",
     i18n_label: "workspace_settings.settings.members.title",
     href: `/settings/members`,
-    permissionKeys: WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
+    // 部门已并入「成员」页：保留旧部门读/管理权限兼容，避免仅配了部门权限的角色丢失入口
+    permissionKeys: [
+      ...WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
+      PERMISSION_KEYS.WORKSPACE_DEPARTMENT_VIEW,
+      PERMISSION_KEYS.WORKSPACE_DEPARTMENT_MANAGE,
+    ],
     highlight: (pathname: string, baseUrl: string) => pathname === `${baseUrl}/settings/members/`,
   },
   groups: {
@@ -263,12 +268,16 @@ export const WORKSPACE_SETTINGS = {
     permissionKeys: [PERMISSION_KEYS.WORKSPACE_WEBHOOK_VIEW, PERMISSION_KEYS.WORKSPACE_WEBHOOK_MANAGE],
     highlight: (pathname: string, baseUrl: string) => pathname === `${baseUrl}/settings/webhooks/`,
   },
+  // 旧地址：部门已并进「成员」页，不再出现在侧栏，只为旧链接跳转保留鉴权
   departments: {
     key: "departments",
     i18n_label: "workspace_settings.settings.departments.title",
     href: `/settings/departments`,
-    // 与后端部门树 / 人员接口同一口径；「立即同步」页内另判
-    permissionKeys: [PERMISSION_KEYS.WORKSPACE_DEPARTMENT_VIEW, PERMISSION_KEYS.WORKSPACE_DEPARTMENT_MANAGE],
+    permissionKeys: [
+      ...WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
+      PERMISSION_KEYS.WORKSPACE_DEPARTMENT_VIEW,
+      PERMISSION_KEYS.WORKSPACE_DEPARTMENT_MANAGE,
+    ],
     highlight: (pathname: string, baseUrl: string) => pathname.startsWith(`${baseUrl}/settings/departments`),
   },
   // 岗位角色：独立于数据字典的权限模块，读写走 workspace.job_role.*

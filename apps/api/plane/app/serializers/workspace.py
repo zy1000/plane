@@ -156,12 +156,16 @@ class WorkspaceMemberRoleFieldsMixin(serializers.Serializer):
 
 
 class WorkspaceMemberExtraInfoFieldsMixin(serializers.Serializer):
-    """成员列表的人员扩展信息（工号 / 部门 / 上级）。列表视图把 extra_info_by_user 放进 context，一次查完；
-    没有 context 时按行取（只有 retrieve 会走到）。"""
+    """成员列表的人员扩展信息（工号 / 部门 / 上级 / 域账号 / 最近登录）。列表视图把 extra_info_by_user 放进 context，
+    一次查完；没有 context 时按行取（只有 retrieve 会走到）。"""
 
     employee_id = serializers.SerializerMethodField(read_only=True)
     department = serializers.SerializerMethodField(read_only=True)
+    department_id = serializers.SerializerMethodField(read_only=True)
+    department_name = serializers.SerializerMethodField(read_only=True)
     leader = serializers.SerializerMethodField(read_only=True)
+    ad_account = serializers.SerializerMethodField(read_only=True)
+    last_login_time = serializers.DateTimeField(source="member.last_login_time", read_only=True)
 
     def _extra_info(self, obj):
         extra_info_by_user = self.context.get("extra_info_by_user")
@@ -179,11 +183,31 @@ class WorkspaceMemberExtraInfoFieldsMixin(serializers.Serializer):
             return None
         return extra.organization.path if extra.organization_id else extra.department
 
+    def get_department_id(self, obj):
+        extra = self._extra_info(obj)
+        if not extra or not extra.organization_id:
+            return None
+        return str(extra.organization_id)
+
+    def get_department_name(self, obj):
+        extra = self._extra_info(obj)
+        if not extra or not extra.organization_id:
+            return None
+        return extra.organization.name
+
     def get_leader(self, obj):
         extra = self._extra_info(obj)
         if not extra or not extra.leader_id:
             return None
-        return {"id": str(extra.leader_id), "display_name": extra.leader.display_name}
+        return {
+            "id": str(extra.leader_id),
+            "display_name": extra.leader.display_name,
+            "avatar_url": extra.leader.avatar_url,
+        }
+
+    def get_ad_account(self, obj):
+        extra = self._extra_info(obj)
+        return extra.ad_account or None if extra else None
 
 
 # 成员名单（通讯录）对外的字段。不要用 "__all__"：会把每个人的 view_props / default_props 等个人偏好一起吐出去
@@ -200,7 +224,11 @@ WORKSPACE_MEMBER_FIELDS = (
     "job_role_ids",
     "employee_id",
     "department",
+    "department_id",
+    "department_name",
     "leader",
+    "ad_account",
+    "last_login_time",
 )
 
 

@@ -30,8 +30,8 @@ export const GROUPED_WORKSPACE_SETTINGS = {
   [WORKSPACE_SETTINGS_CATEGORY.PERSONAL]: [WORKSPACE_SETTINGS["my-access"]],
   [WORKSPACE_SETTINGS_CATEGORY.ADMINISTRATION]: [
     WORKSPACE_SETTINGS["general"],
+    // 部门树与人员同步已合并进「成员」页，不再单独占侧栏入口
     WORKSPACE_SETTINGS["members"],
-    WORKSPACE_SETTINGS["departments"],
     WORKSPACE_SETTINGS["job-roles"],
     WORKSPACE_SETTINGS["groups"],
     WORKSPACE_SETTINGS["roles"],

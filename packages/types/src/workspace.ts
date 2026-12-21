@@ -105,10 +105,14 @@ export interface IWorkspaceMember {
   group_ids: string[];
   /** 角色（数据字典 job_role 的值 id） */
   job_role_ids?: string[];
-  // 人员扩展信息：工号 / 部门路径 / 上级
+  // 人员扩展信息：工号 / 部门路径 / 部门 id 与简名 / 上级 / 域账号 / 最近登录
   employee_id?: string | null;
   department?: string | null;
+  department_id?: string | null;
+  department_name?: string | null;
   leader?: IUserLeader | null;
+  ad_account?: string | null;
+  last_login_time?: string | null;
 }
 
 export interface IWorkspaceMemberMe {

@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.db.models.functions import Coalesce
 
 # Third party modules
-from rest_framework import status
+from rest_framework import serializers as drf_serializers, status
 from rest_framework.response import Response
 
 from plane.app.permissions import (
@@ -17,7 +17,10 @@ from plane.app.permissions import (
     allow_fine_permission,
     allow_workspace_member,
 )
-from plane.app.permissions.base import _get_user_workspace_permission_keys
+from plane.app.permissions.base import (
+    _get_user_workspace_permission_keys,
+    validate_workspace_role_grant,
+)
 
 # Module imports
 from plane.app.serializers import (
@@ -36,12 +39,13 @@ from plane.db.models import (
     UserExtraInfo,
     WorkspaceMember,
     WorkspaceMemberRole,
+    WorkspaceRole,
     Workspace,
     WorkspaceGroupMember,
     WorkspaceGroupRole,
 )
 from plane.utils.cache import invalidate_cache
-from plane.utils.job_role import member_job_role_map
+from plane.utils.job_role import member_job_role_map, set_member_job_roles, validate_job_role_ids
 from plane.utils.workspace_access import build_project_my_access, build_workspace_my_access
 
 from .. import BaseViewSet
@@ -144,7 +148,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         return {
             extra.user_id: extra
             for extra in UserExtraInfo.objects.filter(user_id__in=user_ids).select_related(
-                "organization__parent", "leader"
+                "organization__parent", "leader", "leader__avatar_asset"
             )
         }
 
@@ -582,5 +586,230 @@ class WorkspaceMemberNetworkZoneAPIView(BaseAPIView):
         set_user_zone(workspace_member.member, zone)
         return Response(
             {"id": str(workspace_member.id), "network_zone": zone},
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkspaceMemberBulkAccessAPIView(BaseAPIView):
+    """工作区成员表批量设置角色 / 工作区权限组 / 数据权限。
+
+    参数：
+    - member_ids: 用户 id（User.id）列表
+    - target: "job_role" | "workspace" | "data"（工作区权限组与数据权限按 kind 隔离，互不覆盖）
+    - mode: "append"（追加）| "replace"（替换该类直绑项）| "remove"（从直绑项中移除）
+    - ids: 目标角色或权限组 id 列表
+    """
+
+    VALID_TARGETS = ("job_role", WorkspaceRole.KIND_WORKSPACE, WorkspaceRole.KIND_DATA)
+    VALID_MODES = ("append", "replace", "remove")
+
+    @allow_fine_permission(PermissionKey.WORKSPACE_MEMBER_MANAGE, level="WORKSPACE")
+    def post(self, request, slug):
+        workspace = Workspace.objects.filter(slug=slug, deleted_at__isnull=True).first()
+        if workspace is None:
+            return Response({"error": "Workspace not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        target = request.data.get("target")
+        mode = request.data.get("mode", "append")
+        if target not in self.VALID_TARGETS or mode not in self.VALID_MODES:
+            return Response({"error": "批量设置参数无效。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        id_list = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=True)
+        try:
+            raw_member_ids = id_list.run_validation(request.data.get("member_ids"))
+            raw_ids = id_list.run_validation(request.data.get("ids") or [])
+        except drf_serializers.ValidationError:
+            return Response({"error": "member_ids 与 ids 必须是有效的 UUID 列表。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        member_ids = list(dict.fromkeys(raw_member_ids))
+        target_ids = list(dict.fromkeys(raw_ids))
+        if not member_ids:
+            return Response({"error": "请先选择要修改的成员。"}, status=status.HTTP_400_BAD_REQUEST)
+        if mode in ("append", "remove") and not target_ids:
+            return Response({"error": "请至少选择一个目标项。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        valid_job_role_ids = []
+        valid_roles = []
+        if target == "job_role":
+            valid_job_role_ids, invalid = validate_job_role_ids(workspace.id, target_ids)
+            if invalid:
+                return Response({"error": "包含无效的角色 ID。"}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            valid_roles = list(
+                WorkspaceRole.objects.filter(
+                    id__in=target_ids,
+                    workspace=workspace,
+                    kind=target,
+                    deleted_at__isnull=True,
+                )
+            )
+            valid_role_id_set = {role.id for role in valid_roles}
+            if len(valid_role_id_set) != len(target_ids):
+                return Response({"error": "包含无效或类型不匹配的权限组 ID。"}, status=status.HTTP_400_BAD_REQUEST)
+            blocked = [role.name for role in valid_roles if not role.can_have_members]
+            if blocked:
+                return Response(
+                    {"error": f"项目标准权限组不能直接绑定成员：{'、'.join(blocked)}"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        workspace_members = list(
+            WorkspaceMember.objects.filter(
+                workspace=workspace,
+                member_id__in=member_ids,
+                is_active=True,
+                member__is_bot=False,
+                deleted_at__isnull=True,
+            )
+            .exclude(member_id=workspace.owner_id)
+            .select_related("workspace")
+        )
+        if not workspace_members:
+            return Response({"error": "没有可修改的成员。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        wm_ids = [wm.id for wm in workspace_members]
+        existing_jobs_by_wm = {
+            wm_id: {str(v) for v in vals} for wm_id, vals in member_job_role_map(wm_ids).items()
+        }
+        existing_roles_by_wm = {wm_id: set() for wm_id in wm_ids}
+        for wm_id, role_id in WorkspaceMemberRole.objects.filter(
+            member_id__in=wm_ids,
+            role__deleted_at__isnull=True,
+            deleted_at__isnull=True,
+        ).values_list("member_id", "role_id"):
+            existing_roles_by_wm[wm_id].add(role_id)
+
+        # 防自我提权 / 修改管理员 / 超权授予校验
+        for wm in workspace_members:
+            added_roles = ()
+            added_job_ids = ()
+            if mode in ("append", "replace"):
+                if target == "job_role":
+                    existing = existing_jobs_by_wm.get(wm.id, set())
+                    added_job_ids = [jid for jid in valid_job_role_ids if jid not in existing]
+                else:
+                    existing = existing_roles_by_wm.get(wm.id, set())
+                    added_roles = [role for role in valid_roles if role.id not in existing]
+            error = validate_workspace_role_grant(
+                request.user,
+                workspace,
+                wm.member_id,
+                added_roles=added_roles,
+                added_job_role_ids=added_job_ids,
+            )
+            if error:
+                return Response({"error": error}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            if target == "job_role":
+                target_set = set(valid_job_role_ids)
+                for wm in workspace_members:
+                    existing = existing_jobs_by_wm.get(wm.id, set())
+                    if mode == "append":
+                        next_ids = sorted(existing | target_set)
+                    elif mode == "remove":
+                        next_ids = sorted(existing - target_set)
+                    else:
+                        next_ids = sorted(target_set)
+                    set_member_job_roles(wm, next_ids)
+            else:
+                target_role_ids = {role.id for role in valid_roles}
+                if mode == "remove":
+                    WorkspaceMemberRole.objects.filter(
+                        member_id__in=wm_ids,
+                        role__kind=target,
+                        role_id__in=target_role_ids,
+                        deleted_at__isnull=True,
+                    ).delete(soft=False)
+                else:
+                    if mode == "replace":
+                        WorkspaceMemberRole.objects.filter(
+                            member_id__in=wm_ids,
+                            role__kind=target,
+                            deleted_at__isnull=True,
+                        ).exclude(role_id__in=target_role_ids).delete(soft=False)
+                    to_create = [
+                        WorkspaceMemberRole(
+                            workspace=workspace,
+                            member=wm,
+                            role=role,
+                            created_by=request.user,
+                            updated_by=request.user,
+                        )
+                        for wm in workspace_members
+                        for role in valid_roles
+                        if role.id not in existing_roles_by_wm.get(wm.id, set())
+                    ]
+                    if to_create:
+                        WorkspaceMemberRole.objects.bulk_create(to_create, ignore_conflicts=True)
+
+        # 一次性回查最新状态，供前端直接回写 store
+        latest_jobs = member_job_role_map(wm_ids)
+        latest_roles = {wm_id: [] for wm_id in wm_ids}
+        for wm_id, role_id in WorkspaceMemberRole.objects.filter(
+            member_id__in=wm_ids,
+            role__deleted_at__isnull=True,
+            deleted_at__isnull=True,
+        ).values_list("member_id", "role_id"):
+            latest_roles[wm_id].append(str(role_id))
+
+        members_payload = {
+            str(wm.member_id): {
+                "custom_role_ids": latest_roles.get(wm.id, []),
+                "job_role_ids": [str(v) for v in latest_jobs.get(wm.id, [])],
+            }
+            for wm in workspace_members
+        }
+        return Response(
+            {"updated": len(workspace_members), "members": members_payload},
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkspaceMemberBulkNetworkZoneAPIView(BaseAPIView):
+    """工作区成员表批量设置大网 / 小网归属，改完踢掉所选成员的全部会话。"""
+
+    @allow_fine_permission(PermissionKey.WORKSPACE_MEMBER_MANAGE, level="WORKSPACE")
+    def post(self, request, slug):
+        from plane.db.models import NetworkZone
+        from plane.utils.network_zone import set_user_zone
+
+        zone = request.data.get("network_zone") or None
+        if zone is not None and zone not in NetworkZone.values:
+            return Response(
+                {"error": "network_zone 只能是 wan / lan 或空"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        id_list = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=False)
+        try:
+            member_ids = list(dict.fromkeys(id_list.run_validation(request.data.get("member_ids"))))
+        except drf_serializers.ValidationError:
+            return Response({"error": "请先选择要修改的成员。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        workspace_members = list(
+            WorkspaceMember.objects.filter(
+                workspace__slug=slug,
+                member_id__in=member_ids,
+                member__is_bot=False,
+                is_active=True,
+                deleted_at__isnull=True,
+            )
+            .exclude(member_id=request.user.id)
+            .select_related("member")
+        )
+        if not workspace_members:
+            return Response({"error": "没有可修改的成员。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            for wm in workspace_members:
+                set_user_zone(wm.member, zone)
+
+        return Response(
+            {
+                "updated": len(workspace_members),
+                "member_ids": [str(wm.member_id) for wm in workspace_members],
+                "network_zone": zone,
+            },
             status=status.HTTP_200_OK,
         )

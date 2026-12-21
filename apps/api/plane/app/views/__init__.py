@@ -64,6 +64,8 @@ from .workspace.member import (
     WorkspaceMemberCustomRolesAPIView,
     WorkspaceMemberGroupsAPIView,
     WorkspaceMemberNetworkZoneAPIView,
+    WorkspaceMemberBulkAccessAPIView,
+    WorkspaceMemberBulkNetworkZoneAPIView,
     WorkspaceMyPermissionKeysAPIView,
     WorkspaceMyAccessAPIView,
     WorkspaceMyAccessProjectAPIView,

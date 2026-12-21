@@ -60,6 +60,8 @@ from plane.app.views import (
     WorkspaceMemberCustomRolesAPIView,
     WorkspaceMemberGroupsAPIView,
     WorkspaceMemberNetworkZoneAPIView,
+    WorkspaceMemberBulkAccessAPIView,
+    WorkspaceMemberBulkNetworkZoneAPIView,
     WorkspaceMyPermissionKeysAPIView,
     WorkspaceMyAccessAPIView,
     WorkspaceMyAccessProjectAPIView,
@@ -127,6 +129,16 @@ urlpatterns = [
         "workspaces/<str:slug>/project-members/",
         WorkspaceProjectMemberEndpoint.as_view(),
         name="workspace-member-roles",
+    ),
+    path(
+        "workspaces/<str:slug>/members/bulk-access/",
+        WorkspaceMemberBulkAccessAPIView.as_view(),
+        name="workspace-member-bulk-access",
+    ),
+    path(
+        "workspaces/<str:slug>/members/bulk-network-zone/",
+        WorkspaceMemberBulkNetworkZoneAPIView.as_view(),
+        name="workspace-member-bulk-network-zone",
     ),
     path(
         "workspaces/<str:slug>/members/<uuid:pk>/",

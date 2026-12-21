@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Folder, ListChecks, UserRound } from "lucide-react";
+import { ChevronRight, UserRound, Users, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { SearchIcon } from "@plane/propel/icons";
 import type { TDepartmentTree } from "@plane/types";
@@ -10,6 +10,11 @@ type Props = {
   tree: TDepartmentTree;
   selected: string | null;
   onSelect: (department: string | null) => void;
+  /** 顶部「全部」行文案，默认使用 i18n */
+  allLabel?: string;
+  /** 覆盖顶部「全部」行计数（例如包含已停用成员的口径） */
+  allCount?: number;
+  className?: string;
 };
 
 type RowProps = {
@@ -17,7 +22,7 @@ type RowProps = {
   count: number;
   depth: number;
   isSelected: boolean;
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   expanded?: boolean;
   onToggle?: () => void;
   onSelect: () => void;
@@ -28,20 +33,32 @@ function TreeRow(props: RowProps) {
   return (
     <div
       className={cn(
-        "flex h-8 shrink-0 items-center gap-1 rounded-md pr-2 transition-colors",
+        "flex h-8 shrink-0 items-center gap-0.5 rounded-md pr-2 transition-colors",
         isSelected ? "bg-layer-transparent-active text-primary" : "text-secondary hover:bg-layer-transparent-hover hover:text-primary"
       )}
       style={{ paddingLeft: 6 + depth * 18 }}
     >
       <span className="grid size-4 shrink-0 place-items-center">
         {onToggle && (
-          <button type="button" onClick={onToggle} aria-label={label} aria-expanded={expanded} className="grid size-4 place-items-center rounded text-tertiary hover:text-primary">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={label}
+            aria-expanded={expanded}
+            className="grid size-4 place-items-center rounded text-tertiary hover:text-primary"
+          >
             <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
           </button>
         )}
       </span>
-      <button type="button" onClick={onSelect} aria-current={isSelected ? "true" : undefined} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left">
-        <span className={isSelected ? "shrink-0 text-accent-primary" : "shrink-0 text-tertiary"}>{icon}</span>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={isSelected ? "true" : undefined}
+        className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+        title={label}
+      >
+        {icon && <span className={isSelected ? "shrink-0 text-accent-primary" : "shrink-0 text-tertiary"}>{icon}</span>}
         <span className={`min-w-0 flex-1 truncate text-13 ${isSelected ? "font-medium" : ""}`}>{label}</span>
         {/* 不走 cn：它会把字号与颜色当成同组吞掉 */}
         <span className={`shrink-0 text-12 tabular-nums ${isSelected ? "font-medium text-primary" : "text-tertiary"}`}>{count}</span>
@@ -50,9 +67,9 @@ function TreeRow(props: RowProps) {
   );
 }
 
-/** 左栏部门树：搜索 + 全部人员 + 三级 / 四级两层 + 底部未分配部门 */
+/** 左栏部门树：搜索 + 全部成员 + 三级 / 四级两层（去冗余文件夹图标）+ 底部未分配部门 */
 export function DepartmentTree(props: Props) {
-  const { tree, selected, onSelect } = props;
+  const { tree, selected, onSelect, allLabel, allCount, className } = props;
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -84,9 +101,14 @@ export function DepartmentTree(props: Props) {
     });
 
   return (
-    <aside className="flex min-h-0 w-full shrink-0 flex-col border-b border-subtle md:w-72 md:border-b-0 md:border-r">
-      <div className="p-3">
-        <label className="flex h-9 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5">
+    <aside
+      className={cn(
+        "flex min-h-0 w-full shrink-0 flex-col border-b border-subtle bg-surface-1 md:w-60 md:border-b-0 md:border-r",
+        className
+      )}
+    >
+      <div className="p-3 pb-2">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-subtle bg-surface-1 px-2.5 focus-within:border-accent-strong">
           <SearchIcon className="size-3.5 shrink-0 text-placeholder" />
           <input
             value={search}
@@ -95,18 +117,31 @@ export function DepartmentTree(props: Props) {
             aria-label={t(`${I18N}.tree.search_placeholder`)}
             className="min-w-0 flex-1 border-none bg-transparent text-13 outline-none placeholder:text-placeholder"
           />
+          {search && (
+            <button
+              type="button"
+              aria-label="清除搜索"
+              onClick={() => setSearch("")}
+              className="grid size-4 shrink-0 place-items-center rounded text-placeholder hover:text-primary"
+            >
+              <X className="size-3" />
+            </button>
+          )}
         </label>
       </div>
       <div className="vertical-scrollbar scrollbar-sm flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pb-2">
         {!query && (
-          <TreeRow
-            label={t(`${I18N}.tree.all`)}
-            count={tree.total}
-            depth={0}
-            isSelected={selected === null}
-            icon={<ListChecks className="size-3.5" />}
-            onSelect={() => onSelect(null)}
-          />
+          <>
+            <TreeRow
+              label={allLabel ?? t(`${I18N}.tree.all`)}
+              count={allCount ?? tree.total}
+              depth={0}
+              isSelected={selected === null}
+              icon={<Users className="size-3.5" />}
+              onSelect={() => onSelect(null)}
+            />
+            <div className="mx-2 my-1.5 shrink-0 border-b border-subtle" />
+          </>
         )}
         {visible.length === 0 ? (
           <p className="px-2 py-8 text-center text-12 text-placeholder">
@@ -122,7 +157,6 @@ export function DepartmentTree(props: Props) {
                   count={center.count}
                   depth={0}
                   isSelected={selected === center.id}
-                  icon={<Folder className="size-3.5" />}
                   expanded={isOpen}
                   onToggle={center.children.length > 0 ? () => toggle(center.id) : undefined}
                   onSelect={() => onSelect(center.id)}
@@ -135,7 +169,6 @@ export function DepartmentTree(props: Props) {
                       count={child.count}
                       depth={1}
                       isSelected={selected === child.id}
-                      icon={<Folder className="size-3.5" />}
                       onSelect={() => onSelect(child.id)}
                     />
                   ))}

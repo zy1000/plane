@@ -35,7 +35,11 @@ export interface IUserLite {
   // 人员扩展信息（只有工作区成员列表接口带）
   employee_id?: string | null;
   department?: string | null;
+  department_id?: string | null;
+  department_name?: string | null;
   leader?: IUserLeader | null;
+  ad_account?: string | null;
+  last_login_time?: string | null;
   // 大网 / 小网归属（只有工作区成员列表的管理员视图带）；null = 未绑定
   network_zone?: TNetworkZone | null;
 }
@@ -46,6 +50,7 @@ export type TNetworkZone = "wan" | "lan";
 export type IUserLeader = {
   id: string;
   display_name: string;
+  avatar_url?: string | null;
 };
 export interface IUser extends IUserLite {
   // only for uploading the cover image
