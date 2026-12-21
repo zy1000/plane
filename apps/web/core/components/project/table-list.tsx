@@ -17,7 +17,7 @@ import { useTranslation } from "@plane/i18n";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { TProject, TProjectOrderByOptions } from "@plane/types";
+import type { TProject, TProjectDisplayPropertyKey, TProjectOrderByOptions } from "@plane/types";
 import { ContentWrapper, ERowVariant } from "@plane/ui";
 import { cn, copyUrlToClipboard, renderFormattedPayloadDate } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
@@ -77,6 +77,8 @@ const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
 const STICKY_LEFT_CELL_CLASS = "relative xl:sticky z-[1]";
 /** 非固定列的可拖宽表头格 */
 const RESIZABLE_TH_CLASS = `${HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
+/** 研发项目编号、项目代号与固定项目名称列一并支持整格点击进入项目概览 */
+const NAVIGABLE_PROJECT_COLUMN_KEYS = new Set<TProjectDisplayPropertyKey>(["rd_project_no", "code"]);
 
 export const ProjectTableList = observer(function ProjectTableList(props: Props) {
   const { totalProjectIds: totalProjectIdsProps, filteredProjectIds: filteredProjectIdsProps, lookups: lookupsProps } = props;
@@ -436,6 +438,18 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                   const projectSettingsPath = workspaceSlugString
                     ? buildProjectSettingsPath({ workspaceSlug: workspaceSlugString, projectId: project.id, currentPath })
                     : "#";
+                  const projectHref = workspaceSlugString ? `/${workspaceSlugString}/projects/${project.id}/overview` : "#";
+                  const canNavigateProject = Boolean(workspaceSlugString) && !isArchived;
+                  const projectNameContent = (
+                    <>
+                      {!currentWorkspaceDisplayProperties.rd_project_no && (
+                        <div className="grid size-4 flex-shrink-0 place-items-center">
+                          <Logo logo={project.logo_props} size={14} />
+                        </div>
+                      )}
+                      <p className="min-w-0 flex-1 truncate text-13 text-primary">{project.name}</p>
+                    </>
+                  );
 
                   return (
                     <tr
@@ -444,53 +458,56 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                         "bg-layer-1 opacity-70": isArchived,
                       })}
                     >
-                      {leadingColumns.map((column, index) => (
-                        <td
-                          key={column.key}
-                          className={cn(
-                            STICKY_LEFT_CELL_CLASS,
-                            STICKY_COL_DIVIDER,
-                            "truncate px-4 py-3 group-hover:bg-layer-1-hover",
-                            isArchived ? "bg-layer-1" : "bg-surface-1"
-                          )}
-                          style={{ left: leadingStickyLefts[index] }}
-                        >
-                          {renderProjectCell(column.key, project, cellContext)}
-                        </td>
-                      ))}
+                      {leadingColumns.map((column, index) => {
+                        const isNavigable = canNavigateProject && NAVIGABLE_PROJECT_COLUMN_KEYS.has(column.key);
+                        const cellContent = renderProjectCell(column.key, project, cellContext);
+                        return (
+                          <td
+                            key={column.key}
+                            className={cn(
+                              STICKY_LEFT_CELL_CLASS,
+                              STICKY_COL_DIVIDER,
+                              isNavigable ? "h-px p-0" : "truncate px-4 py-3",
+                              "group-hover:bg-layer-1-hover",
+                              isArchived ? "bg-layer-1" : "bg-surface-1"
+                            )}
+                            style={{ left: leadingStickyLefts[index] }}
+                          >
+                            {isNavigable ? (
+                              <Link
+                                href={projectHref}
+                                className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-3 text-primary"
+                              >
+                                <div className="min-w-0 flex-1">{cellContent}</div>
+                              </Link>
+                            ) : (
+                              cellContent
+                            )}
+                          </td>
+                        );
+                      })}
                       <td
                         className={cn(
                           STICKY_LEFT_CELL_CLASS,
                           STICKY_COL_DIVIDER,
-                          "truncate px-4 py-3 group-hover:bg-layer-1-hover",
+                          canNavigateProject ? "h-px p-0" : "truncate px-4 py-3",
+                          "group-hover:bg-layer-1-hover",
                           isArchived ? "bg-layer-1" : "bg-surface-1"
                         )}
                         style={{ left: nameStickyLeft }}
                       >
-                        <div className="flex min-w-0 items-center">
+                        {canNavigateProject ? (
                           <Link
-                            href={workspaceSlugString ? `/${workspaceSlugString}/projects/${project.id}/overview` : "#"}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-primary"
-                            data-prevent-progress={isArchived}
-                            onClick={(e) => {
-                              if (isArchived) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                              }
-                            }}
+                            href={projectHref}
+                            className="flex h-full w-full min-w-0 select-none items-center gap-1.5 overflow-hidden px-4 py-3 text-left text-primary"
                           >
-                            <div className="flex w-full min-w-0 flex-grow select-none items-center gap-1.5 text-left">
-                              {!currentWorkspaceDisplayProperties.rd_project_no && (
-                                <div className="grid size-4 flex-shrink-0 place-items-center">
-                                  <Logo logo={project.logo_props} size={14} />
-                                </div>
-                              )}
-                              <div className="flex min-w-0 flex-grow items-center gap-2">
-                                <p className="min-w-0 truncate text-13 text-primary">{project.name}</p>
-                              </div>
-                            </div>
+                            {projectNameContent}
                           </Link>
-                        </div>
+                        ) : (
+                          <div className="flex min-w-0 select-none items-center gap-1.5 text-left text-primary">
+                            {projectNameContent}
+                          </div>
+                        )}
                       </td>
                       {trailingColumns.map((column) => (
                         <td key={column.key} className={cn("truncate px-4 py-3", COL_DIVIDER)}>

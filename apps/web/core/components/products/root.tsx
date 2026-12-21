@@ -35,6 +35,7 @@ import {
   PRODUCT_NAME_KEY,
   PRODUCT_NAME_MIN_WIDTH,
 } from "./product-list-columns";
+import type { TProductColumnKey } from "./product-list-columns";
 import {
   getDefaultProductOrderDirection,
   orderProducts,
@@ -53,6 +54,8 @@ const COL_DIVIDER = "border-r border-subtle";
 const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
 /** 可拖宽的表头格：右缘热区靠 relative + group/header 定位和显示悬停线 */
 const RESIZABLE_TH = `${TABLE_HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
+/** 名称、产品简称、项目代号、开发编号四列整格可点击进入产品概览 */
+const NAVIGABLE_PRODUCT_COLUMN_KEYS = new Set<TProductColumnKey>(["short_name", "code", "identifier"]);
 
 export const ProductsRoot = observer(function ProductsRoot() {
   const { workspaceSlug } = useParams();
@@ -264,6 +267,7 @@ export const ProductsRoot = observer(function ProductsRoot() {
                     {currentPageProducts.map((product) => {
                       const editable = canEditProduct(product);
                       const deletable = canDeleteProduct(product);
+                      const productHref = `/${slug}/products/${product.id}/overview`;
                       const settingsPath = `/${slug}/settings/products/${product.id}`;
 
                       return (
@@ -272,23 +276,34 @@ export const ProductsRoot = observer(function ProductsRoot() {
                             className={cn(
                               TABLE_STICKY_CELL_CLASS,
                               STICKY_COL_DIVIDER,
-                              "bg-surface-1 px-4 py-3 group-hover:bg-layer-1-hover"
+                              "h-px bg-surface-1 p-0 group-hover:bg-layer-1-hover"
                             )}
                           >
                             <Link
-                              to={`/${slug}/products/${product.id}/overview`}
-                              className="flex min-w-0 items-center gap-2 text-primary"
+                              to={productHref}
+                              className="flex h-full w-full min-w-0 items-center gap-2 overflow-hidden px-4 py-3 text-primary"
                             >
                               {/* 与产品集页签同一套图标块 */}
                               <ProductKindIcon isSet={false} logoProps={product.logo_props} />
-                              <p className="min-w-0 truncate text-sm font-medium text-primary">{product.name}</p>
+                              <p className="min-w-0 flex-1 truncate text-sm font-medium text-primary">{product.name}</p>
                             </Link>
                           </td>
-                          {visibleColumns.map((column) => (
-                            <td key={column.key} className={`truncate px-4 py-3 ${COL_DIVIDER}`}>
-                              {column.render(product)}
-                            </td>
-                          ))}
+                          {visibleColumns.map((column) =>
+                            NAVIGABLE_PRODUCT_COLUMN_KEYS.has(column.key) ? (
+                              <td key={column.key} className={`h-px p-0 ${COL_DIVIDER}`}>
+                                <Link
+                                  to={productHref}
+                                  className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-3"
+                                >
+                                  <div className="min-w-0 flex-1">{column.render(product)}</div>
+                                </Link>
+                              </td>
+                            ) : (
+                              <td key={column.key} className={`truncate px-4 py-3 ${COL_DIVIDER}`}>
+                                {column.render(product)}
+                              </td>
+                            )
+                          )}
                           <td className="px-4 py-3">
                             <div className="flex items-center justify-start gap-2">
                               <Tooltip

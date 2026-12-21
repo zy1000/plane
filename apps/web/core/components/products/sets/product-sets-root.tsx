@@ -30,6 +30,7 @@ import {
   PRODUCT_SET_NAME_KEY,
   PRODUCT_SET_NAME_MIN_WIDTH,
 } from "./product-set-columns";
+import type { TProductSetColumnKey } from "./product-set-columns";
 import { ProductSetModal } from "./product-set-modal";
 import { ProductKindIcon, ProductSetTreeGuide } from "./product-set-tree";
 
@@ -42,6 +43,8 @@ const COL_DIVIDER = "border-r border-subtle";
 const RESIZABLE_TH = `${TH} ${COL_DIVIDER} group/header relative truncate`;
 /** 子行竖线的横坐标：产品集图标的中心（td 左内边距 16 + 箭头 22 + 间距 8 + 图标 24 的一半） */
 const GUIDE_LEFT = 58;
+/** 名称、产品简称、项目代号、编号四列整格可点击进入详情 */
+const NAVIGABLE_PRODUCT_SET_COLUMN_KEYS = new Set<TProductSetColumnKey>(["short_name", "code", "identifier"]);
 
 /** 产品管理页的「产品集」页签：列表 + 创建 / 编辑 / 删除。搜索词与产品页签共用页头的搜索框。 */
 export const ProductSetsRoot = observer(function ProductSetsRoot() {
@@ -252,14 +255,15 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                       // 搜索时强制展开，命中的集内产品才看得到
                       const isExpanded = Boolean(normalizedSearch) || !collapsedIds.has(productSet.id);
                       const members = productSet.products;
+                      const productSetHref = `/${workspaceSlug}/products/${productSet.id}/overview`;
                       return (
                         <Fragment key={productSet.id}>
                           <tr
                             // 展开时与子行读作一组，不画分隔线（透明边框仍占 1px，会在带底色的子行间露白缝）
                             className={cn("hover:bg-layer-1-hover", !isExpanded && "border-b border-subtle")}
                           >
-                            <td className={`px-4 py-3 ${COL_DIVIDER}`}>
-                              <div className="flex min-w-0 items-center gap-2">
+                            <td className={`h-px p-0 ${COL_DIVIDER}`}>
+                              <div className="flex h-full min-w-0 items-center pl-4">
                                 <button
                                   type="button"
                                   onClick={() => toggleCollapsed(productSet.id)}
@@ -271,23 +275,36 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                                 >
                                   {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                                 </button>
-                                <ProductKindIcon isSet />
                                 <Link
-                                  to={`/${workspaceSlug}/products/${productSet.id}/overview`}
-                                  className="truncate text-sm font-medium text-primary hover:underline"
+                                  to={productSetHref}
+                                  className="group/link flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden py-3 pr-4 pl-2 text-primary"
                                 >
-                                  {productSet.name}
+                                  <ProductKindIcon isSet />
+                                  <span className="truncate text-sm font-medium text-primary group-hover/link:underline">
+                                    {productSet.name}
+                                  </span>
+                                  <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-label-indigo-bg px-2 text-12 font-medium text-label-indigo-text">
+                                    {t(`${I18N}.product_count`, { count: members.length })}
+                                  </span>
                                 </Link>
-                                <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-label-indigo-bg px-2 text-12 font-medium text-label-indigo-text">
-                                  {t(`${I18N}.product_count`, { count: members.length })}
-                                </span>
                               </div>
                             </td>
-                            {visibleColumns.map((column) => (
-                              <td key={column.key} className={`px-4 py-3 ${COL_DIVIDER} ${column.cellClassName}`}>
-                                {column.render(productSet)}
-                              </td>
-                            ))}
+                            {visibleColumns.map((column) =>
+                              NAVIGABLE_PRODUCT_SET_COLUMN_KEYS.has(column.key) ? (
+                                <td key={column.key} className={`h-px p-0 ${COL_DIVIDER}`}>
+                                  <Link
+                                    to={productSetHref}
+                                    className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-3"
+                                  >
+                                    <div className={cn("min-w-0 flex-1", column.cellClassName)}>{column.render(productSet)}</div>
+                                  </Link>
+                                </td>
+                              ) : (
+                                <td key={column.key} className={`px-4 py-3 ${COL_DIVIDER} ${column.cellClassName}`}>
+                                  {column.render(productSet)}
+                                </td>
+                              )
+                            )}
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-4">
                                 {editable && (
@@ -324,28 +341,40 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                           {isExpanded &&
                             members.map((member, index) => {
                               const isLast = index === members.length - 1;
+                              const memberHref = `/${workspaceSlug}/products/${member.id}/overview`;
                               return (
                                 <tr
                                   key={member.id}
                                   className={cn("bg-layer-1/40 hover:bg-layer-1-hover", isLast && "border-b border-subtle")}
                                 >
-                                  <td className={`relative py-2.5 pr-4 pl-[75px] ${COL_DIVIDER}`}>
+                                  <td className={`relative h-px p-0 ${COL_DIVIDER}`}>
                                     <ProductSetTreeGuide left={GUIDE_LEFT} isLast={isLast} />
-                                    <div className="flex min-w-0 items-center gap-2">
+                                    <Link
+                                      to={memberHref}
+                                      className="group/link flex h-full w-full min-w-0 items-center gap-2 overflow-hidden py-2.5 pr-4 pl-[75px] text-primary"
+                                    >
                                       <ProductKindIcon isSet={false} />
-                                      <Link
-                                        to={`/${workspaceSlug}/products/${member.id}/overview`}
-                                        className="truncate text-13 text-primary hover:underline"
-                                      >
+                                      <span className="truncate text-13 text-primary group-hover/link:underline">
                                         {member.name}
-                                      </Link>
-                                    </div>
+                                      </span>
+                                    </Link>
                                   </td>
-                                  {visibleColumns.map((column) => (
-                                    <td key={column.key} className={`px-4 py-2.5 ${COL_DIVIDER} ${column.cellClassName}`}>
-                                      {column.render(member)}
-                                    </td>
-                                  ))}
+                                  {visibleColumns.map((column) =>
+                                    NAVIGABLE_PRODUCT_SET_COLUMN_KEYS.has(column.key) ? (
+                                      <td key={column.key} className={`h-px p-0 ${COL_DIVIDER}`}>
+                                        <Link
+                                          to={memberHref}
+                                          className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-2.5"
+                                        >
+                                          <div className={cn("min-w-0 flex-1", column.cellClassName)}>{column.render(member)}</div>
+                                        </Link>
+                                      </td>
+                                    ) : (
+                                      <td key={column.key} className={`px-4 py-2.5 ${COL_DIVIDER} ${column.cellClassName}`}>
+                                        {column.render(member)}
+                                      </td>
+                                    )
+                                  )}
                                   <td className="px-4 py-2.5">
                                     {editable ? (
                                       <button

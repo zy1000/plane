@@ -62,6 +62,7 @@
 """
 
 import argparse
+import base64
 import contextlib
 import csv
 import datetime
@@ -86,7 +87,7 @@ UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 # --skip-part：整体不导的部分 -> 它们在导出包里的表
-SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告", "项目文件")
+SKIPPABLE_PARTS = ("迭代", "发布", "测试计划", "用例评审", "测试报告", "项目文件", "页面")
 PART_TABLES = {
     "迭代": ("cycles", "cycle_issues", "cycle_products"),
     "发布": ("releases", "release_issues", "release_members", "release_links", "plan_releases_relations"),
@@ -111,6 +112,7 @@ PART_TABLES = {
     ),
     "测试报告": ("test_report_modules", "test_report", "test_report_plans"),
     "项目文件": ("filestore_folders",),
+    "页面": ("project_pages", "pages", "page_versions", "page_labels"),
 }
 COUNT_KEYS = (
     ("issues", "工作项"),
@@ -121,6 +123,7 @@ COUNT_KEYS = (
     ("plans", "测试计划"),
     ("reviews", "用例评审"),
     ("reports", "测试报告"),
+    ("pages", "页面"),
 )
 
 
@@ -184,8 +187,9 @@ def project_counts(data):
         ("plans", "test_plan"),
         ("reviews", "test_case_review"),
         ("reports", "test_report"),
+        ("pages", "project_pages"),
     ):
-        for row in data[table]:
+        for row in data.get(table, []):
             counts[row["project_id"]][key] += 1
     repository_project = {row["id"]: row["project_id"] for row in data["test_repository"]}
     for row in data["test_case"]:
@@ -426,7 +430,62 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         "test_report_plans", "testreport_id = ANY(%s::uuid[])", [ids_of(reports)]
     )
 
-    # ---- 附件部分（--with-files）：工作项附件 + 描述图片 + 评论图片 + 用例附件/图片 + 项目文件库 ----
+    # ---- 项目成员（活跃成员） ----
+    pm_cols = reader.columns("project_members") if "project_members" in reader.tables else set()
+    pm_where = f"{in_projects} AND is_active = true" if "is_active" in pm_cols else in_projects
+    data["project_members"] = reader.rows(
+        "project_members", pm_where, [project_ids], columns="id, project_id, member_id"
+    )
+
+    # ---- 项目页面部分 ----
+    raw_project_pages = reader.rows("project_pages", in_projects, [project_ids])
+    page_cols = reader.columns("pages") if "pages" in reader.tables else set()
+    page_select = ", ".join(
+        "encode(description_binary, 'base64') AS description_binary_b64"
+        if col == "description_binary"
+        else f'"{col}"'
+        for col in sorted(page_cols)
+    ) or "*"
+    pages = data["pages"] = reader.rows(
+        "pages",
+        f"id = ANY(%s::uuid[]) AND {LIVE}",
+        [ids_of(raw_project_pages, "page_id")],
+        columns=page_select,
+    )
+    live_page_ids = set(ids_of(pages))
+    data["project_pages"] = [row for row in raw_project_pages if row.get("page_id") in live_page_ids]
+    page_ids = sorted(live_page_ids)
+    pv_cols = reader.columns("page_versions") if "page_versions" in reader.tables else set()
+    pv_select = ", ".join(
+        "encode(description_binary, 'base64') AS description_binary_b64"
+        if col == "description_binary"
+        else f'"{col}"'
+        for col in sorted(pv_cols)
+    ) or "*"
+    data["page_versions"] = reader.rows(
+        "page_versions",
+        f"page_id = ANY(%s::uuid[]) AND {LIVE}",
+        [page_ids],
+        columns=pv_select,
+    )
+    data["page_labels"] = reader.rows(
+        "page_labels",
+        f"page_id = ANY(%s::uuid[]) AND {LIVE}",
+        [page_ids],
+    )
+    extra_label_ids = set(ids_of(data["page_labels"], "label_id")) - set(ids_of(data["labels"]))
+    if extra_label_ids:
+        existing_label_ids = set(ids_of(data["labels"]))
+        for row in reader.with_ancestors(
+            "labels",
+            sorted(extra_label_ids),
+            columns="id, parent_id, project_id, name, description, color, sort_order, deleted_at",
+        ):
+            if row["id"] not in existing_label_ids:
+                data["labels"].append(row)
+                existing_label_ids.add(row["id"])
+
+    # ---- 附件部分（--with-files）：工作项附件 + 描述图片 + 评论图片 + 用例附件/图片 + 执行记录附件 + 页面图片 + 迭代/发布/项目文件 ----
     if with_files:
         # 项目「文件」模块的目录树（FILESTORE_ROOT -> USER_FOLDER...）
         filestore_folders = []
@@ -469,6 +528,9 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
         # 评论里按 id 引用的图片
         for row in comments:
             find_uuids(row.get("comment_html"), in_descriptions)
+        # 页面（含历史版本）里按 id 引用的图片
+        for row in pages + data["page_versions"]:
+            find_uuids(row.get("description_html"), in_descriptions)
         # 用例（含历史版本）富文本、步骤里按 id 引用的图片；源环境里多半是 PROJECT_DESCRIPTION
         for row in cases + data["test_case_versions"]:
             for field in CASE_RICH_TEXT_FIELDS:
@@ -493,6 +555,16 @@ def collect_export_data(reader, workspace, identifiers, with_files=False):
                 f"(release_id = ANY(%s::uuid[]) AND entity_type = 'RELEASE_FILE'{live_asset})"
             )
             asset_params.append(release_ids)
+        if "page_id" in asset_columns:
+            asset_clauses.append(
+                f"(page_id = ANY(%s::uuid[]) AND entity_type IN ('PAGE_DESCRIPTION', 'PAGE_ATTACHMENT'){live_asset})"
+            )
+            asset_params.append(page_ids)
+        if "plan_case_record_id" in asset_columns:
+            asset_clauses.append(
+                f"(plan_case_record_id = ANY(%s::uuid[]) AND entity_type = 'PLAN_CASE_RECORD_FILE'{live_asset})"
+            )
+            asset_params.append(ids_of(data["test_plan_case_records"]))
         data["file_assets"] = reader.rows(
             "file_assets",
             f"{LIVE} AND is_uploaded AND (" + " OR ".join(asset_clauses) + ")",
@@ -603,6 +675,8 @@ def cmd_export(args):
         filestore_count = kinds.get("PROJECT_FILESTORE", 0)
         cycle_file_count = kinds.get("CYCLE_FILE", 0)
         release_file_count = kinds.get("RELEASE_FILE", 0)
+        page_asset_count = kinds.get("PAGE_DESCRIPTION", 0) + kinds.get("PAGE_ATTACHMENT", 0)
+        record_file_count = kinds.get("PLAN_CASE_RECORD_FILE", 0)
         filestore_dirs = sum(
             1 for row in data.get("filestore_folders", []) if row.get("entity_type") == "USER_FOLDER"
         )
@@ -615,11 +689,14 @@ def cmd_export(args):
             - cycle_file_count
             - release_file_count
             - filestore_count
+            - page_asset_count
+            - record_file_count
         )
         print(
             f"附件 / 图片 / 文件 {len(data['file_assets'])} 个（工作项附件 {kinds.get('ISSUE_ATTACHMENT', 0)}，"
             f"描述图片 {kinds.get('ISSUE_DESCRIPTION', 0)}，评论图片 {kinds.get('COMMENT_DESCRIPTION', 0)}，"
-            f"用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，迭代文件 {cycle_file_count}，发布文件 {release_file_count}，"
+            f"用例附件 {kinds.get('CASE_ATTACHMENT', 0)}，执行记录附件 {record_file_count}，"
+            f"页面图片 {page_asset_count}，迭代文件 {cycle_file_count}，发布文件 {release_file_count}，"
             f"项目文件 {filestore_count}（目录 {filestore_dirs}），"
             f"其他 {other_count}），文件 {len(stored)} 个共 {total_bytes / 1024 / 1024:.1f} MB"
         )
@@ -839,6 +916,7 @@ class Importer:
         add_members=False,
         case_root_module=None,
         email_map=None,
+        filestore_subdirs=None,
     ):
         self.manifest = manifest
         self.data = data
@@ -850,6 +928,17 @@ class Importer:
         self.plan = plan
         self.target_of = {source_id: str(project.id) for source_id, (project, _) in plan.items()}
         self.projects = {row["id"]: row for row in data["projects"]}
+        # 源项目 id -> 项目文件子目录名（--filestore-subdir）
+        self.filestore_subdirs = {}
+        for source_key, subdir in (filestore_subdirs or {}).items():
+            matched = [
+                pid
+                for pid, row in self.projects.items()
+                if (row.get("identifier") or "").strip().lower() == source_key.lower()
+                or (row.get("name") or "").strip() == source_key
+            ]
+            for pid in matched:
+                self.filestore_subdirs[pid] = subdir
         # 源 id -> 本环境 id：本次新建的行、对上号的人员 / 项目 / 产品
         self.idmap = {}
         self.user_map = {}
@@ -878,13 +967,23 @@ class Importer:
         self.asset_cases = set()
         self.asset_cycles = {}
         self.asset_releases = {}
+        self.asset_pages = {}
+        self.asset_records = {}
         self.comment_project = {}
         self.relinked_plan_cycles = 0
         self.relinked_plan_releases = 0
         self.filestore_folders = []
         self.filestore_folder_map = {}
+        self.filestore_project_root = {}
         self.created_filestore_folders = 0
         self.filestore_uploaded = []
+        self.pages = []
+        self.project_pages = []
+        self.page_versions = []
+        self.page_labels = []
+        self.new_page_ids = set()
+        self.page_pool = set()
+        self.part_pages = set()
         self.assets_done_before = 0
         self.pending_uploads = []
         self.uploaded_files = 0
@@ -1025,7 +1124,7 @@ class Importer:
         self.drop_skipped_parts()
         self.select_scope()
         self.select_assets()
-        if not (self.part_issue or self.part_test or self.assets or self.filestore_folders):
+        if not (self.part_issue or self.part_test or self.part_pages or self.assets or self.filestore_folders):
             self.say()
             self.say("没有需要导入的数据。")
             return False
@@ -1039,6 +1138,7 @@ class Importer:
         self.relink_existing_plans()
         self.insert_reviews()
         self.insert_reports()
+        self.insert_pages()
         self.insert_assets()
         self.link_products()
         self.add_members()
@@ -1137,7 +1237,7 @@ class Importer:
                 count = len({row[column] for row in self.data.get(table, []) if row.get(column) in pool})
                 if count:
                     self.note(f"{part}按要求不导：{text}", count)
-        for part, table in (("迭代", "cycles"), ("发布", "releases"), ("测试计划", "test_plan"), ("用例评审", "test_case_review"), ("测试报告", "test_report")):
+        for part, table in (("迭代", "cycles"), ("发布", "releases"), ("测试计划", "test_plan"), ("用例评审", "test_case_review"), ("测试报告", "test_report"), ("页面", "project_pages")):
             if part in self.skip_parts:
                 count = sum(1 for row in self.data.get(table, []) if row.get("project_id") in planned)
                 if count:
@@ -1146,6 +1246,9 @@ class Importer:
             ("迭代", "CYCLE_FILE", "迭代文件按要求不导"),
             ("发布", "RELEASE_FILE", "发布文件按要求不导"),
             ("项目文件", "PROJECT_FILESTORE", "项目文件按要求不导"),
+            ("测试计划", "PLAN_CASE_RECORD_FILE", "执行记录附件按要求不导"),
+            ("页面", "PAGE_DESCRIPTION", "页面图片按要求不导"),
+            ("页面", "PAGE_ATTACHMENT", "页面附件按要求不导"),
         ):
             if part in self.skip_parts:
                 count = sum(
@@ -1163,6 +1266,7 @@ class Importer:
             CaseReview,
             Cycle,
             Issue,
+            Page,
             Release,
             TestCase,
             TestCaseRepository,
@@ -1179,6 +1283,12 @@ class Importer:
         reviews_of = group_by(data["test_case_review"], "project_id")
         reports_of = group_by(data["test_report"], "project_id")
         cases_of = group_by(data["test_case"], "repository_id")
+        pages_by_id = {row["id"]: row for row in data.get("pages", [])}
+        pages_of = defaultdict(list)
+        for row in data.get("project_pages", []):
+            page_row = pages_by_id.get(row.get("page_id"))
+            if page_row is not None:
+                pages_of[row["project_id"]].append(page_row)
 
         # 已经在本环境的行（之前导过）：整部分跳过，但它们仍可被本次新导的行引用
         present = {
@@ -1190,6 +1300,7 @@ class Importer:
             "plans": self.existing(TestPlan, ids_of(data["test_plan"])),
             "reviews": self.existing(CaseReview, ids_of(data["test_case_review"])),
             "reports": self.existing(TestReport, ids_of(data["test_report"])),
+            "pages": self.existing(Page, ids_of(data.get("pages", []))),
         }
 
         groups = {
@@ -1200,6 +1311,7 @@ class Importer:
             "plans": plans_of,
             "reviews": reviews_of,
             "reports": reports_of,
+            "pages": pages_of,
         }
         names = {
             "issues": "工作项",
@@ -1209,6 +1321,7 @@ class Importer:
             "plans": "测试计划",
             "reviews": "用例评审",
             "reports": "测试报告",
+            "pages": "页面",
         }
         test_keys = ("repositories", "plans", "reviews", "reports")
         # 每个项目的每一部分各自判断导不导：key -> 这部分本次要导的源项目 id
@@ -1247,6 +1360,7 @@ class Importer:
             self.say(f"{label}：{'；'.join(parts)}")
         self.part_issue = self.parts["issues"] | self.parts["cycles"] | self.parts["releases"]
         self.part_test = set().union(*(self.parts[key] for key in test_keys))
+        self.part_pages = self.parts["pages"]
 
         def pick(table, pool, key="project_id"):
             return [row for row in data[table] if row.get(key) in pool]
@@ -1313,6 +1427,21 @@ class Importer:
         self.reports = pick("test_report", self.parts["reports"])
         self.new_report_ids = set(ids_of(self.reports))
 
+        # ---- 页面部分 ----
+        self.project_pages = [
+            row for row in data.get("project_pages", []) if row.get("project_id") in self.parts["pages"]
+        ]
+        wanted_page_ids = set(ids_of(self.project_pages, "page_id"))
+        self.pages = [row for row in data.get("pages", []) if row["id"] in wanted_page_ids]
+        self.new_page_ids = set(ids_of(self.pages))
+        self.page_pool = self.new_page_ids | present["pages"]
+        self.page_versions = [
+            row for row in data.get("page_versions", []) if row.get("page_id") in self.new_page_ids
+        ]
+        self.page_labels = [
+            row for row in data.get("page_labels", []) if row.get("page_id") in self.new_page_ids
+        ]
+
     def select_assets(self):
         """附件部分（导出包带了 file_assets 才有）：工作项附件、工作项描述里的图片、用例附件、用例里的图片。
 
@@ -1322,7 +1451,7 @@ class Importer:
         （绑了用例会混进用例的附件列表）。资产 id 都沿用，富文本里按 id 引用的图片不用改写；
         资产 id 在本环境已存在的算导过，跳过。
         """
-        from plane.db.models import Cycle, FileAsset, Issue, Release, TestCase
+        from plane.db.models import Cycle, FileAsset, Issue, PlanCaseRecord, ProjectPage, Release, TestCase
 
         # 项目文件目录树（即使目录下暂无文件也保留空目录）
         if "项目文件" not in self.skip_parts:
@@ -1444,6 +1573,72 @@ class Importer:
                     release_owners[row["id"]] = self.target(row["project_id"])
         self.asset_releases = release_owners
 
+        # 页面：本次新导的，或之前导过、就在清单目标项目里的（id 沿用）
+        planned_pp = [row for row in self.data.get("project_pages", []) if row.get("project_id") in self.plan]
+        page_project_src = {row["page_id"]: row["project_id"] for row in planned_pp}
+        planned_page_ids = set(page_project_src)
+        page_owners = {
+            pid: self.target(src_proj)
+            for pid, src_proj in page_project_src.items()
+            if pid in self.new_page_ids
+        }
+        earlier_pages = [pid for pid in planned_page_ids if pid not in page_owners]
+        if earlier_pages:
+            in_target_pages = {}
+            for start in range(0, len(earlier_pages), BATCH_SIZE):
+                for pid, project_id in ProjectPage.objects.filter(
+                    page_id__in=earlier_pages[start : start + BATCH_SIZE]
+                ).values_list("page_id", "project_id"):
+                    in_target_pages[str(pid)] = str(project_id)
+            for pid in earlier_pages:
+                if in_target_pages.get(pid) == self.target(page_project_src[pid]):
+                    page_owners[pid] = self.target(page_project_src[pid])
+        self.asset_pages = page_owners
+        page_referencing = {}
+        for row in [r for r in self.data.get("pages", []) if r["id"] in planned_page_ids] + [
+            r for r in self.data.get("page_versions", []) if r.get("page_id") in planned_page_ids
+        ]:
+            found = set()
+            find_uuids(row.get("description_html"), found)
+            owner = row.get("page_id") or row["id"]
+            for asset_id in found:
+                page_referencing.setdefault(asset_id, owner)
+
+        # 测试计划执行记录：本次新导的，或之前导过、就在清单目标项目里的（id 沿用）
+        plan_project_map = {
+            row["id"]: row["project_id"]
+            for row in self.data["test_plan"]
+            if row["project_id"] in self.plan
+        }
+        pc_project_map = {
+            row["id"]: plan_project_map[row["plan_id"]]
+            for row in self.data["test_plan_cases"]
+            if row["plan_id"] in plan_project_map
+        }
+        planned_records = [
+            row for row in self.data["test_plan_case_records"] if row.get("plan_case_id") in pc_project_map
+        ]
+        planned_record_ids = {row["id"] for row in planned_records}
+        record_owners = {
+            row["id"]: self.target(pc_project_map[row["plan_case_id"]])
+            for row in planned_records
+            if row["id"] in self.new_record_ids
+        }
+        earlier_records = [row for row in planned_records if row["id"] not in record_owners]
+        if earlier_records:
+            in_target_records = {}
+            ids = [row["id"] for row in earlier_records]
+            for start in range(0, len(ids), BATCH_SIZE):
+                for pk, project_id in PlanCaseRecord.objects.filter(
+                    id__in=ids[start : start + BATCH_SIZE]
+                ).values_list("id", "plan_case__plan__project_id"):
+                    in_target_records[str(pk)] = str(project_id)
+            for row in earlier_records:
+                expected_proj = self.target(pc_project_map[row["plan_case_id"]])
+                if in_target_records.get(row["id"]) == expected_proj:
+                    record_owners[row["id"]] = expected_proj
+        self.asset_records = record_owners
+
         done = self.existing(FileAsset, ids_of(rows))
         files = set(self.manifest.get("files") or [])
         for row in rows:
@@ -1451,6 +1646,8 @@ class Importer:
             case_id = row.get("case_id")
             cycle_id = row.get("cycle_id")
             release_id = row.get("release_id")
+            page_id = row.get("page_id")
+            record_id = row.get("plan_case_record_id")
             if row.get("entity_type") == "PROJECT_FILESTORE":
                 if "项目文件" in self.skip_parts or row.get("project_id") not in self.plan:
                     continue
@@ -1469,6 +1666,23 @@ class Importer:
                     self.note("发布文件所属的发布在本环境找不到（没导入，或之前导入时换过 id），未导入")
                     continue
                 kind, owner = "release_file", release_id
+            elif row.get("entity_type") == "PLAN_CASE_RECORD_FILE" and record_id:
+                if "测试计划" in self.skip_parts or record_id not in planned_record_ids:
+                    continue
+                if record_id not in record_owners:
+                    self.note("执行记录附件所属的执行记录在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+                kind, owner = "plan_case_record_file", record_id
+            elif row.get("entity_type") in ("PAGE_DESCRIPTION", "PAGE_ATTACHMENT") and (
+                page_id in planned_page_ids or row["id"] in page_referencing
+            ):
+                if "页面" in self.skip_parts:
+                    continue
+                kind = "page_asset"
+                owner = page_id if page_id in planned_page_ids else page_referencing[row["id"]]
+                if owner not in page_owners:
+                    self.note("页面图片 / 附件所属的页面在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
             elif row.get("entity_type") == "COMMENT_DESCRIPTION" and (
                 row.get("comment_id") in self.new_comment_ids or row["id"] in comment_referencing
             ):
@@ -1491,6 +1705,13 @@ class Importer:
                 kind, owner = "case_image", case_referencing[row["id"]]
                 if owner not in case_ok:
                     self.note("用例里的图片所属的用例在本环境找不到（没导入，或之前导入时换过 id），未导入")
+                    continue
+            elif row["id"] in page_referencing:
+                if "页面" in self.skip_parts:
+                    continue
+                kind, owner = "page_asset", page_referencing[row["id"]]
+                if owner not in page_owners:
+                    self.note("页面里的图片所属的页面在本环境找不到（没导入，或之前导入时换过 id），未导入")
                     continue
             else:
                 if issue_id in self.skipped_issue_ids:
@@ -1515,10 +1736,14 @@ class Importer:
             Cycle,
             Issue,
             IssueComment,
+            Page,
+            PageLabel,
+            PageVersion,
             PlanCase,
             PlanCaseRecord,
             PlanCaseReviewRecord,
             PlanModule,
+            ProjectPage,
             Release,
             ReportModule,
             TestCase,
@@ -1549,6 +1774,10 @@ class Importer:
             (CaseReviewRecord, self.review_records),
             (ReportModule, self.report_modules),
             (TestReport, self.reports),
+            (Page, self.pages),
+            (ProjectPage, self.project_pages),
+            (PageVersion, self.page_versions),
+            (PageLabel, self.page_labels),
         ):
             self.allocate(model, rows)
 
@@ -2675,6 +2904,116 @@ class Importer:
             (self.new_report_ids, self.plan_pool),
         )
 
+    def insert_pages(self):
+        from plane.db.models import Page, PageLabel, PageVersion, ProjectPage
+
+        if not self.pages:
+            return
+
+        def decode_binary(row):
+            if "description_binary_b64" in row:
+                b64 = row["description_binary_b64"]
+                return base64.b64decode(b64) if b64 else None
+            val = row.get("description_binary")
+            if isinstance(val, str):
+                return bytes.fromhex(val[2:]) if val.startswith("\\x") else base64.b64decode(val)
+            return val
+
+        # 父页面先于子页面插入
+        by_id = {row["id"]: row for row in self.pages}
+        ordered, placed = [], set()
+        remaining = list(self.pages)
+        while remaining:
+            progressed = []
+            for row in remaining:
+                parent_id = row.get("parent_id")
+                if not parent_id or parent_id not in by_id or parent_id in placed:
+                    ordered.append(row)
+                    placed.add(row["id"])
+                    progressed.append(row["id"])
+            if not progressed:
+                ordered.extend(remaining)
+                break
+            remaining = [row for row in remaining if row["id"] not in placed]
+
+        page_objs = []
+        for row in ordered:
+            clean = {k: v for k, v in row.items() if k not in ("description_binary_b64", "description_binary")}
+            page_objs.append(
+                self.build(
+                    Page,
+                    clean,
+                    workspace_id=self.workspace_id,
+                    owned_by_id=self.user(row.get("owned_by_id"), self.operator_id),
+                    parent_id=self.new_id(row.get("parent_id"), self.page_pool),
+                    description_binary=decode_binary(row),
+                    moved_to_page=None,
+                    moved_to_project=None,
+                    **self.audit(row),
+                )
+            )
+        self.insert(Page, page_objs)
+
+        pp_objs = []
+        seen_pp = set()
+        page_project_target = {}
+        for row in self.project_pages:
+            target_proj = self.target(row["project_id"])
+            target_page = self.idmap[row["page_id"]]
+            if (target_proj, target_page) in seen_pp:
+                continue
+            seen_pp.add((target_proj, target_page))
+            page_project_target[row["page_id"]] = target_proj
+            pp_objs.append(
+                self.build(
+                    ProjectPage,
+                    row,
+                    workspace_id=self.workspace_id,
+                    project_id=target_proj,
+                    page_id=target_page,
+                    **self.audit(row),
+                )
+            )
+        self.insert(ProjectPage, pp_objs)
+
+        if self.page_versions:
+            pv_objs = []
+            for row in self.page_versions:
+                clean = {k: v for k, v in row.items() if k not in ("description_binary_b64", "description_binary")}
+                pv_objs.append(
+                    self.build(
+                        PageVersion,
+                        clean,
+                        workspace_id=self.workspace_id,
+                        page_id=self.idmap[row["page_id"]],
+                        owned_by_id=self.user(row.get("owned_by_id"), self.operator_id),
+                        description_binary=decode_binary(row),
+                        **self.audit(row),
+                    )
+                )
+            self.insert(PageVersion, pv_objs)
+
+        if self.page_labels:
+            pl_objs = []
+            for row in self.page_labels:
+                target_proj = page_project_target.get(row["page_id"])
+                if not target_proj:
+                    continue
+                label_id = self.target_label(target_proj, row["label_id"])
+                if not label_id:
+                    continue
+                pl_objs.append(
+                    self.build(
+                        PageLabel,
+                        row,
+                        workspace_id=self.workspace_id,
+                        page_id=self.idmap[row["page_id"]],
+                        label_id=label_id,
+                        **self.audit(row),
+                    )
+                )
+            self.insert(PageLabel, pl_objs)
+
     # ---- 收尾 ----
 
     def insert_filestore_folders(self):
@@ -2699,12 +3038,33 @@ class Importer:
             root = ensure_filestore_root(
                 workspace_id=self.workspace_id, project_id=target_project_id
             )
+            subdir_name = self.filestore_subdirs.get(source_project_id)
+            if subdir_name:
+                cleaned_sub = _sanitize_folder_name(subdir_name)
+                existing_sub = FilePath.objects.filter(
+                    parent=root,
+                    entity_type=USER_FOLDER_ENTITY_TYPE,
+                    name=cleaned_sub,
+                ).first()
+                if existing_sub is None:
+                    project_root = create_user_folder(
+                        parent=root,
+                        name=cleaned_sub,
+                        workspace_id=self.workspace_id,
+                        project_id=target_project_id,
+                    )
+                    self.created_filestore_folders += 1
+                else:
+                    project_root = existing_sub
+            else:
+                project_root = root
+            self.filestore_project_root[source_project_id] = project_root
             rows = by_project.get(source_project_id, [])
             root_ids = []
             children_of = defaultdict(list)
             for row in rows:
                 if row.get("entity_type") == "FILESTORE_ROOT":
-                    self.filestore_folder_map[row["id"]] = root
+                    self.filestore_folder_map[row["id"]] = project_root
                     root_ids.append(row["id"])
                 elif row.get("entity_type") == "USER_FOLDER":
                     children_of[row.get("parent_id")].append(row)
@@ -2768,7 +3128,7 @@ class Importer:
                 target_project_id = self.target(owner)
                 target_folder = self.filestore_folder_map.get(row.get("path_id"))
                 if target_folder is None:
-                    target_folder = ensure_filestore_root(
+                    target_folder = self.filestore_project_root.get(owner) or ensure_filestore_root(
                         workspace_id=self.workspace_id, project_id=target_project_id
                     )
                 asset = FileAsset(
@@ -2796,6 +3156,27 @@ class Importer:
                     project_id=self.asset_releases[owner],
                     release_id=release_id,
                     entity_type="RELEASE_FILE",
+                    is_deleted=False,
+                    is_archived=False,
+                )
+            elif kind == "plan_case_record_file":
+                record_id = self.idmap.get(owner, owner)
+                asset = FileAsset(
+                    **common,
+                    project_id=self.asset_records[owner],
+                    plan_case_record_id=record_id,
+                    entity_type="PLAN_CASE_RECORD_FILE",
+                    is_deleted=False,
+                    is_archived=False,
+                )
+            elif kind == "page_asset":
+                page_id = self.idmap.get(owner, owner)
+                page_types = {"PAGE_DESCRIPTION", "PAGE_ATTACHMENT"}
+                asset = FileAsset(
+                    **common,
+                    project_id=self.asset_pages[owner],
+                    page_id=page_id,
+                    entity_type=row.get("entity_type") if row.get("entity_type") in page_types else "PAGE_DESCRIPTION",
                     is_deleted=False,
                     is_archived=False,
                 )
@@ -2885,6 +3266,22 @@ class Importer:
         self.case_images = (len(case_wanted), case_missing)
         if case_missing:
             self.note("用例里的图片在本环境没有文件（源环境就缺，或导出时没取到）", case_missing)
+        page_wanted = {}
+        for row in self.data.get("pages", []):
+            project_id = self.asset_pages.get(row["id"])
+            if project_id:
+                for asset_id in IMAGE_SRC_RE.findall(row.get("description_html") or ""):
+                    page_wanted[asset_id.lower()] = project_id
+        ids = sorted(set(page_wanted) - set(found))
+        for start in range(0, len(ids), BATCH_SIZE):
+            for pk, project_id in FileAsset.objects.filter(id__in=ids[start : start + BATCH_SIZE]).values_list(
+                "id", "project_id"
+            ):
+                found[str(pk)] = str(project_id) if project_id else None
+        page_missing = sum(1 for asset_id, project_id in page_wanted.items() if found.get(asset_id) != project_id)
+        self.page_images = (len(page_wanted), page_missing)
+        if page_missing:
+            self.note("页面里的图片在本环境没有文件（源环境就缺，或导出时没取到）", page_missing)
 
     def check_files(self):
         """预检：要上传的文件都在导出包里、对象存储连得上。"""
@@ -3024,6 +3421,18 @@ class Importer:
                 take(self.asset_cycles.get(owner), row.get("created_by_id"))
             elif kind == "release_file":
                 take(self.asset_releases.get(owner), row.get("created_by_id"))
+            elif kind == "plan_case_record_file":
+                take(self.asset_records.get(owner), row.get("created_by_id"))
+            elif kind == "page_asset":
+                take(self.asset_pages.get(owner), row.get("created_by_id"))
+        page_proj = {row["page_id"]: self.target(row["project_id"]) for row in self.project_pages}
+        for row in self.pages:
+            pid = page_proj.get(row["id"])
+            take(pid, row.get("owned_by_id"))
+            take(pid, row.get("created_by_id"))
+        for row in self.data.get("project_members", []):
+            if row.get("project_id") in self.plan:
+                take(self.target(row["project_id"]), row.get("member_id"))
 
         for project_id, user_ids in wanted.items():
             project = Project.objects.select_related("workspace").get(id=project_id)
@@ -3108,7 +3517,8 @@ class Importer:
             for target_project, numbers in sorted(ranges.items()):
                 say(f"  {target_project}：{len(numbers)} 个，{target_project}-{min(numbers)} ~ {target_project}-{max(numbers)}")
         say(
-            f"工作项 {len(self.issues)}（评论 {len(self.comments)}），迭代 {len(self.cycles)}，发布 {len(self.releases)}；"
+            f"工作项 {len(self.issues)}（评论 {len(self.comments)}），迭代 {len(self.cycles)}，发布 {len(self.releases)}，"
+            f"页面 {len(self.pages)}（版本 {len(self.page_versions)}）；"
             f"用例库 {len(self.repositories)}，用例 {len(self.cases)}（版本 {len(self.versions)}），"
             f"测试计划 {len(self.plans)}（计划用例 {len(self.plan_cases)}，执行记录 {len(self.records)}），"
             f"用例评审 {len(self.reviews)}（评审用例 {len(self.throughs)}），测试报告 {len(self.reports)}"
@@ -3126,6 +3536,8 @@ class Importer:
                 else "工作项描述图片" if kind == "issue"
                 else "用例附件" if kind == "case_attachment"
                 else "评论图片" if kind == "comment_image"
+                else "执行记录附件" if kind == "plan_case_record_file"
+                else "页面图片" if kind == "page_asset"
                 else "迭代文件" if kind == "cycle_file"
                 else "发布文件" if kind == "release_file"
                 else "项目文件" if kind == "filestore"
@@ -3136,7 +3548,18 @@ class Importer:
                 f"附件 / 图片 / 文件 {len(self.assets)} 个（"
                 + "，".join(
                     f"{name} {kinds.get(name, 0)}"
-                    for name in ("工作项附件", "工作项描述图片", "评论图片", "用例附件", "用例图片", "迭代文件", "发布文件", "项目文件")
+                    for name in (
+                        "工作项附件",
+                        "工作项描述图片",
+                        "评论图片",
+                        "用例附件",
+                        "用例图片",
+                        "执行记录附件",
+                        "页面图片",
+                        "迭代文件",
+                        "发布文件",
+                        "项目文件",
+                    )
                 )
                 + (f"，新建项目文件目录 {self.created_filestore_folders} 个" if self.created_filestore_folders else "")
                 + "）"
@@ -3150,6 +3573,9 @@ class Importer:
             if self.comments:
                 total, missing = getattr(self, "comment_images", (0, 0))
                 say(f"评论里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
+            if self.pages or getattr(self, "page_images", (0, 0))[0]:
+                total, missing = getattr(self, "page_images", (0, 0))
+                say(f"页面里按 id 引用的图片 {total} 张，本环境有文件的 {total - missing} 张")
         for project, count in self.new_project_links:
             say(f"项目 {project.identifier}（{project.name}）新关联产品 {count} 个")
         for project, names in self.added_members:
@@ -3227,6 +3653,7 @@ def cmd_import(args):
         args.add_members,
         args.case_root_module,
         args.email_map,
+        args.filestore_subdir,
     )
     has_work = False
     try:
@@ -3353,6 +3780,13 @@ def main():
         metavar="一级模块名",
         help="把导入的用例库原有一级目录全部挂到该受控一级模块下（如 软件），不做顶级目录",
     )
+    load.add_argument(
+        "--filestore-subdir",
+        action="append",
+        default=[],
+        metavar="源项目ID=子目录名",
+        help="把该源项目的项目文件目录树整体放入目标项目文件根目录下的指定子目录（多项目合并防混杂），如 CORAL08NB=NB（KF16A106）；可写多次",
+    )
     load.add_argument("--number-map", help="输出工作项新旧编号对照（csv）")
     load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")
 
@@ -3392,6 +3826,13 @@ def main():
                 parser.error(f"--value-map 要写成 源字段名:源选项=本环境选项，收到的是：{item}")
             values[(name, source)] = target
         args.value_map = values
+        subdirs = {}
+        for item in args.filestore_subdir:
+            source, _, subdir = (part.strip() for part in item.partition("="))
+            if not source or not subdir:
+                parser.error(f"--filestore-subdir 要写成 源项目ID=子目录名，收到的是：{item}")
+            subdirs[source] = subdir
+        args.filestore_subdir = subdirs
     bootstrap()
     {"export": cmd_export, "import": cmd_import}[args.command](args)
 
