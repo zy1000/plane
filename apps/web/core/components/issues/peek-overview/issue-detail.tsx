@@ -32,6 +32,7 @@ type Props = {
   setIsSubmitting: (value: TNameDescriptionLoader) => void;
   /** 处于编辑会话中（点了「编辑」且不在保存中）：标题 / 描述 / 属性 / 自定义字段才可改 */
   isEditing: boolean;
+  isSaving?: boolean;
   /** 取消编辑后变化，让标题 / 描述编辑器重挂回到保存前的值 */
   sessionKey: number;
   onTitleChange: (value: string) => void;
@@ -52,6 +53,7 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
     isSubmitting,
     setIsSubmitting,
     isEditing,
+    isSaving = false,
     sessionKey,
     onTitleChange,
     onEdit,
@@ -74,6 +76,7 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
   const issue = issueId ? getIssueById(issueId) : undefined;
   const canEdit = !disabled && !isArchived;
   const fieldsDisabled = !canEdit || !isEditing;
+  const dropdownDisabled = !canEdit || isSaving;
 
   if (!issue || !issue.project_id) return <></>;
 
@@ -118,6 +121,7 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
           issueOperations={issueOperations}
           disabled={fieldsDisabled}
           dimmed={!canEdit}
+          dropdownDisabled={dropdownDisabled}
         />
       </div>
 
@@ -142,6 +146,7 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
         issueOperations={issueOperations}
         disabled={fieldsDisabled}
         dimmed={!canEdit}
+        dropdownDisabled={dropdownDisabled}
       />
     </div>
   );

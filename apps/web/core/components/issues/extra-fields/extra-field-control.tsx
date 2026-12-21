@@ -132,10 +132,27 @@ type TExtraFieldControlProps = {
    * sm（默认）按 compact 走侧栏 / 弹窗样式。
    */
   size?: "sm" | "md";
+  /**
+   * 详情查看态下的下拉触发器（仅作用于 select / user / date）：
+   * 外观沿用查看态纯文本 / 标签，点击可直接展开下拉，选值产生变化时才由上层进入编辑态。
+   */
+  readOnlyTrigger?: React.ReactNode;
 };
 
 export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
-  const { field, value, onChange, disabled, error, projectId, issueId, onAssetUpload, isDraft, compact = false } = props;
+  const {
+    field,
+    value,
+    onChange,
+    disabled,
+    error,
+    projectId,
+    issueId,
+    onAssetUpload,
+    isDraft,
+    compact = false,
+    readOnlyTrigger,
+  } = props;
   const { size = "sm" } = props;
   const fieldType = field.field_type;
   const inputId = `extra-field-${field.id}`;
@@ -279,25 +296,44 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
     const dateValue =
       typeof value === "string" || value instanceof Date ? getDate(value as string | Date) : undefined;
     const hasDate = Boolean(dateValue);
+    const isReadOnlyDate = Boolean(readOnlyTrigger);
     const drop = (
       <DateDropdown
-        className={cn(inline && "group w-full min-w-0")}
+        className={cn((inline || isReadOnlyDate) && "group w-full min-w-0")}
         value={dateValue ?? null}
         onChange={(d) => onChange(d ? (renderFormattedPayloadDate(d) ?? null) : null)}
-        placeholder={field.description || field.name}
-        buttonVariant={sidebar ? "transparent-with-text" : "border-with-text"}
-        buttonContainerClassName={cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")}
-        buttonClassName={
-          sidebar
-            ? `justify-between gap-1.5 !h-7.5 !w-full !px-1.5 !py-0 ${compactText}`
-            : isMd
-              ? mdButtonClass
-              : "!h-[38px] !w-full !px-3 !py-2 !rounded !text-13"
+        placeholder={isReadOnlyDate ? "—" : field.description || field.name}
+        hideIcon={isReadOnlyDate}
+        isClearable={!isReadOnlyDate}
+        buttonVariant={isReadOnlyDate || sidebar ? "transparent-with-text" : "border-with-text"}
+        buttonContainerClassName={
+          isReadOnlyDate
+            ? "-mx-1.5 -my-0.5 w-[calc(100%+0.75rem)] max-w-none text-left"
+            : cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")
         }
-        labelClassName={cn(inline && !hasDate && "text-placeholder")}
-        dropdownArrow={inline}
+        buttonClassName={
+          isReadOnlyDate
+            ? "!h-auto min-h-[22px] w-full justify-between gap-1 rounded-sm !px-1.5 !py-0.5 !text-14 !font-normal hover:bg-layer-transparent-hover"
+            : sidebar
+              ? `justify-between gap-1.5 !h-7.5 !w-full !px-1.5 !py-0 ${compactText}`
+              : isMd
+                ? mdButtonClass
+                : "!h-[38px] !w-full !px-3 !py-2 !rounded !text-13"
+        }
+        labelClassName={
+          isReadOnlyDate
+            ? cn("!text-14 !font-normal", hasDate ? "text-primary tabular-nums" : "text-tertiary")
+            : cn(inline && !hasDate && "text-placeholder")
+        }
+        dropdownArrow={inline || isReadOnlyDate}
         dropdownArrowClassName={
-          sidebar ? "hidden !h-3.5 !w-3.5 group-hover:inline" : isMd ? mdArrowClass : undefined
+          isReadOnlyDate
+            ? "!h-3.5 !w-3.5 text-tertiary opacity-0 transition-opacity group-hover:opacity-100"
+            : sidebar
+              ? "hidden !h-3.5 !w-3.5 group-hover:inline"
+              : isMd
+                ? mdArrowClass
+                : undefined
         }
         disabled={disabled}
       />
@@ -328,6 +364,10 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
         ),
       })),
       onChange: (next: string | string[] | null) => onChange(next),
+      customButton: readOnlyTrigger,
+      customButtonClassName: readOnlyTrigger
+        ? "group -mx-1.5 -my-0.5 flex min-h-[22px] w-[calc(100%+0.75rem)] items-center justify-between gap-1 rounded-sm px-1.5 py-0.5 text-left text-14 font-normal transition-colors hover:bg-layer-transparent-hover"
+        : undefined,
       label: (
         <span
           className={cn("min-w-0 truncate", sidebar ? compactText : isMd ? mdText : "text-13", {
@@ -369,6 +409,8 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
 
   if (fieldType === "user") {
     const selectionMode = getSelectionMode(field.options);
+    const readOnlyUserButtonContainer =
+      "group -mx-1.5 -my-0.5 flex min-h-[22px] w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-1 rounded-sm px-1.5 py-0.5 text-left text-14 font-normal transition-colors hover:bg-layer-transparent-hover";
     if (selectionMode === "multiple") {
       const currentArr: string[] = Array.isArray(value) ? (value as string[]) : value ? [value as string] : [];
       const userEmpty = currentArr.length === 0;
@@ -379,8 +421,11 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
           onChange={(next) => onChange(next)}
           multiple={true}
           projectId={projectId ?? undefined}
+          button={readOnlyTrigger}
           buttonVariant={sidebar ? "transparent-with-text" : "border-with-text"}
-          buttonContainerClassName={cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")}
+          buttonContainerClassName={
+            readOnlyTrigger ? readOnlyUserButtonContainer : cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")
+          }
           buttonClassName={cn(
             sidebar
               ? `justify-between gap-1.5 !h-7.5 !w-full !px-1.5 !py-0 ${compactText}`
@@ -406,8 +451,11 @@ export const ExtraFieldControl = (props: TExtraFieldControlProps) => {
         onChange={(next) => onChange(next ?? null)}
         multiple={false}
         projectId={projectId ?? undefined}
+        button={readOnlyTrigger}
         buttonVariant={sidebar ? "transparent-with-text" : "border-with-text"}
-        buttonContainerClassName={cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")}
+        buttonContainerClassName={
+          readOnlyTrigger ? readOnlyUserButtonContainer : cn("w-full", sidebar && "max-w-full text-left h-7.5 rounded-sm")
+        }
         buttonClassName={cn(
           sidebar
             ? `justify-between gap-1.5 !h-7.5 !w-full !px-1.5 !py-0 ${compactText}`

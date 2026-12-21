@@ -25,6 +25,8 @@ export type TIssueLabel = {
   projectId: string;
   issueId: string;
   disabled: boolean;
+  /** 允许查看态直接打开「选择标签」下拉（真正变更时进入编辑态），默认跟随 !disabled */
+  allowAdd?: boolean;
   isInboxIssue?: boolean;
   onLabelUpdate?: (labelIds: string[]) => void | Promise<void>;
   issueServiceType?: TIssueServiceType;
@@ -41,10 +43,12 @@ export const IssueLabel = observer(function IssueLabel(props: TIssueLabel) {
     projectId,
     issueId,
     disabled = false,
+    allowAdd,
     isInboxIssue = false,
     onLabelUpdate,
     issueServiceType = EIssueServiceType.ISSUES,
   } = props;
+  const canAddLabel = allowAdd ?? !disabled;
   const { t } = useTranslation();
   // hooks
   const { updateIssue } = useIssueDetail(issueServiceType);
@@ -108,7 +112,7 @@ export const IssueLabel = observer(function IssueLabel(props: TIssueLabel) {
         disabled={disabled}
       />
 
-      {!disabled && (
+      {canAddLabel && (
         <IssueLabelSelectRoot
           workspaceSlug={workspaceSlug}
           projectId={projectId}

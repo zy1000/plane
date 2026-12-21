@@ -75,18 +75,21 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
   } = useIssueDetail();
   const { isAnyModalOpen: isAnyEpicModalOpen } = useIssueDetail(EIssueServiceType.EPICS);
   const issue = getIssueById(issueId);
-  // 点「编辑」才可改，改动暂存本地，保存时一次提交
+  const canEdit = !disabled && !is_archived;
+  // 点「编辑」或通过下拉修改值进入编辑会话，改动暂存本地，保存时一次提交
   const session = useIssueEditSession({
     workspaceSlug,
     projectId,
     issueId,
+    canEdit,
     issueOperations,
     editorRef,
     isSubmitting,
     setIsSubmitting,
   });
-  const canEdit = !disabled && !is_archived;
   const isEditing = session.isEditing && !session.isSaving;
+  const dropdownDisabled = !canEdit || session.isSaving;
+  const onEdit = canEdit && !session.isSaving ? session.startEditing : undefined;
   const statusProps = { workspaceSlug, projectId, issueId, session, canEdit, isArchived: is_archived };
   // remove peek id
   const removeRoutePeekId = () => {
@@ -218,9 +221,10 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           isSubmitting={isSubmitting}
                           setIsSubmitting={(value) => setIsSubmitting(value)}
                           isEditing={isEditing}
+                          isSaving={session.isSaving}
                           sessionKey={session.sessionKey}
                           onTitleChange={session.onTitleChange}
-                          onEdit={canEdit && !session.isSaving ? session.startEditing : undefined}
+                          onEdit={onEdit}
                           statusProperty={
                             <IssueStatusProperty {...statusProps} layout="inline" className="@3xl/peek:hidden" />
                           }
@@ -250,6 +254,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           issueOperations={session.operations}
                           disabled={!canEdit || !isEditing}
                           dimmed={!canEdit}
+                          dropdownDisabled={dropdownDisabled}
                           basicGroup={false}
                           statusProperty={<IssueStatusProperty {...statusProps} className="hidden @3xl/peek:block" />}
                         />
@@ -280,9 +285,10 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           isSubmitting={isSubmitting}
                           setIsSubmitting={(value) => setIsSubmitting(value)}
                           isEditing={isEditing}
+                          isSaving={session.isSaving}
                           sessionKey={session.sessionKey}
                           onTitleChange={session.onTitleChange}
-                          onEdit={canEdit && !session.isSaving ? session.startEditing : undefined}
+                          onEdit={onEdit}
                         />
 
                         <div className="py-2">
@@ -315,6 +321,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                         issueOperations={session.operations}
                         disabled={!canEdit || !isEditing}
                         dimmed={!canEdit}
+                        dropdownDisabled={dropdownDisabled}
                         basicGroup={false}
                         statusProperty={<IssueStatusProperty {...statusProps} />}
                       />

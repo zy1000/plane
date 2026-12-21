@@ -7,8 +7,10 @@
 import { evaluateFieldLinkage } from "@/utils/field-linkage";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isEqual } from "lodash-es";
 import { observer } from "mobx-react";
 // types
+import { ChevronDownIcon } from "@plane/propel/icons";
 import type { TIssueExtraFieldType, TIssueExtraFieldValue } from "@plane/types";
 import { Avatar } from "@plane/ui";
 // shared extra-field utilities
@@ -47,6 +49,10 @@ const isRichTextField = (field: TTypeExtraField) => field.field_type === "rich_t
 /** 值占一整块（不是一行里的标签 / 文字）的字段：多行文本、富文本 */
 const isBlockField = (field: TTypeExtraField) => isParagraphField(field) || isRichTextField(field);
 
+/** 查看态可直接点开下拉的选择类字段（选值变化时再自动进入编辑态） */
+const isDropdownField = (field: TTypeExtraField) =>
+  field.field_type === "select" || field.field_type === "user" || field.field_type === "date";
+
 // ─── 单个字段：标签（名称）、值 ─────────────────────────────────────
 
 type TFieldCellProps = {
@@ -56,6 +62,7 @@ type TFieldCellProps = {
   value: unknown;
   onCommit: (next: TIssueExtraFieldValue["value"]) => Promise<void>;
   disabled?: boolean;
+  readOnlyTrigger?: React.ReactNode;
 };
 
 const FieldLabel = ({ field, required }: { field: TTypeExtraField; required: boolean }) => {
@@ -162,7 +169,7 @@ const RichTextFieldCell = observer(function RichTextFieldCell(props: TFieldCellP
 });
 
 const ImmediateFieldCell = observer(function ImmediateFieldCell(props: TFieldCellProps) {
-  const { field, projectId, value, onCommit, disabled } = props;
+  const { field, projectId, value, onCommit, disabled, readOnlyTrigger } = props;
   return (
     <div className="flex min-w-0 items-center">
       <ExtraFieldControl
@@ -172,6 +179,7 @@ const ImmediateFieldCell = observer(function ImmediateFieldCell(props: TFieldCel
         disabled={disabled}
         projectId={projectId}
         size="md"
+        readOnlyTrigger={readOnlyTrigger}
       />
     </div>
   );
@@ -280,11 +288,21 @@ type TIssueExtraFieldsSectionProps = {
   disabled?: boolean;
   /** 整块压暗（无权限 / 已归档）。不传时跟随 disabled；只是未进编辑态的只读不该压暗 */
   dimmed?: boolean;
+  /** 下拉类字段是否禁用（仅无权限 / 已归档 / 保存中禁用；查看态允许先展开，选值变化时再自动进入编辑态） */
+  dropdownDisabled?: boolean;
 };
 
 /** Details and side peek use the same type-owned layout and preserve editor instances between pages. */
 export const IssueExtraFieldsSection = observer(function IssueExtraFieldsSection(props: TIssueExtraFieldsSectionProps) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, dimmed = disabled } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    issueOperations,
+    disabled,
+    dimmed = disabled,
+    dropdownDisabled = disabled,
+  } = props;
   const {
     issue: { getIssueById },
   } = useIssueDetail();
@@ -300,6 +318,8 @@ export const IssueExtraFieldsSection = observer(function IssueExtraFieldsSection
   const { issueTypes } = useProjectIssueTypes(workspaceSlug, projectId);
   const commit = useCallback(
     async (fieldId: string, fieldType: TIssueExtraFieldType, nextValue: TIssueExtraFieldValue["value"]) => {
+      const prevValue = findValueForField(issue?.extra_field_values, fieldId);
+      if ((isValueEmpty(prevValue) && isValueEmpty(nextValue)) || isEqual(prevValue, nextValue)) return;
       const allowed = new Set((fields ?? []).map((field) => field.id));
       const current = (issue?.extra_field_values ?? []).filter((entry) => allowed.has(entry.extra_field_id));
       const merged = upsertValue(current, fieldId, fieldType, nextValue);
@@ -336,18 +356,31 @@ export const IssueExtraFieldsSection = observer(function IssueExtraFieldsSection
         ungroupedName={typeName ? `${typeName}信息` : undefined}
         renderField={(field, _placement, clearError) => {
           const value = findValueForField(effective.values, field.id);
+          const canOpenInView = isDropdownField(field) && !isEditing && !dropdownDisabled;
+          const readOnlyTrigger = canOpenInView ? (
+            <>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                <ReadOnlyFieldValue field={field} value={value} projectId={projectId} />
+              </div>
+              <ChevronDownIcon
+                className="size-3.5 shrink-0 text-tertiary opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden="true"
+              />
+            </>
+          ) : undefined;
           return (
             <div className="min-w-0 space-y-1">
               <FieldLabel
                 field={field}
                 required={isEditing && !!field.is_required}
               />
-              {isEditing ? (
+              {isEditing || canOpenInView ? (
                 <FieldControlCell
                   field={field}
                   projectId={projectId}
                   issueId={issueId}
                   value={value}
+                  readOnlyTrigger={readOnlyTrigger}
                   onCommit={(next) => {
                     clearError();
                     return commit(field.id, field.field_type, next);

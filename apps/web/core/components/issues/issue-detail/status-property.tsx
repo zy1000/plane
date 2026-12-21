@@ -125,12 +125,15 @@ export const IssueStatusProperty = observer(function IssueStatusProperty(props: 
   const shownStateId = activeTransition ? activeTransition.from_state_id : issue.state_id;
   const currentState = getStateById(shownStateId);
   const pendingRecord = !isArchived && hasPendingApproval && !activeTransition ? records[0] : undefined;
-  const stateEditable = canEdit && !isArchived && session.isEditing && !session.isSaving && !activeTransition;
+  // 查看态下无待审批/流转时也可直接展开状态下拉，只有真正切换状态时才由编辑会话进入编辑态
+  const stateEditable =
+    canEdit && !isArchived && !session.isSaving && !activeTransition && (session.isEditing || !pendingRecord);
   // 有没有待审批还没取到时先不出按钮，免得审批中的工作项先闪一下按钮
   const showTransitions =
     canEdit && !isArchived && !session.isEditing && approvalLoaded && !pendingRecord && transitions.length > 0;
 
   const handleStateChange = async (nextStateId: string) => {
+    if (nextStateId === issue.state_id) return;
     await stateTransitionGuard.requestStateChange(issue, nextStateId, async (payload) => {
       await session.operations.update(workspaceSlug, projectId, issueId, payload);
     });
@@ -306,11 +309,12 @@ export const IssueStatusProperty = observer(function IssueStatusProperty(props: 
               onChange={handleStateChange}
               projectId={projectId}
               issueTypeId={issue.type_id}
-              buttonVariant="border-with-text"
-              className="min-w-0"
-              buttonContainerClassName="h-7.5 max-w-full text-left"
+              buttonVariant={session.isEditing ? "border-with-text" : "transparent-with-text"}
+              className="group min-w-0"
+              buttonContainerClassName="h-7.5 max-w-full text-left rounded-sm"
               buttonClassName="text-body-sm-regular text-primary"
               dropdownArrow
+              dropdownArrowClassName={session.isEditing ? undefined : "h-3.5 w-3.5 hidden group-hover:inline"}
             />
           ) : (
             currentState && (

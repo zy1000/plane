@@ -31,13 +31,23 @@ type TPeekCorePropertyBar = {
   disabled: boolean;
   /** 整条压暗（无权限 / 已归档）。不传时跟随 disabled；只是未进编辑态的只读不该压暗 */
   dimmed?: boolean;
+  /** 下拉本身是否禁用（仅无权限 / 已归档 / 保存中禁用；查看态允许先展开，选值变化时再自动进入编辑态） */
+  dropdownDisabled?: boolean;
 };
 
 /**
  * 标题下的核心属性区：窄屏两列、宽屏三列或五列，统一用于详情页和 Peek。状态不在这里，在右栏「属性」下独立的状态块（IssueStatusProperty）里。
  */
 export const PeekOverviewCorePropertyBar = observer(function PeekOverviewCorePropertyBar(props: TPeekCorePropertyBar) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, dimmed = disabled } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    issueOperations,
+    disabled,
+    dimmed = disabled,
+    dropdownDisabled = disabled,
+  } = props;
   const { t } = useTranslation();
   const {
     issue: { getIssueById },
@@ -82,8 +92,11 @@ export const PeekOverviewCorePropertyBar = observer(function PeekOverviewCorePro
           <span className={fieldLabel}>{t("common.priority")}</span>
           <PriorityDropdown
             value={issue?.priority}
-            onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-            disabled={disabled}
+            onChange={(val) => {
+              if ((issue?.priority ?? "none") === val) return;
+              void issueOperations.update(workspaceSlug, projectId, issueId, { priority: val });
+            }}
+            disabled={dropdownDisabled}
             buttonVariant="transparent-with-text"
             className="h-7 w-full min-w-0 rounded-sm"
             buttonContainerClassName="h-7 w-full min-w-0 text-left"
@@ -99,7 +112,7 @@ export const PeekOverviewCorePropertyBar = observer(function PeekOverviewCorePro
           <MemberDropdown
             value={issue?.assignee_ids ?? undefined}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
-            disabled={disabled}
+            disabled={dropdownDisabled}
             projectId={projectId}
             placeholder={disabled ? "未设置" : t("issue.add.assignee")}
             multiple
@@ -129,7 +142,7 @@ export const PeekOverviewCorePropertyBar = observer(function PeekOverviewCorePro
             maxDate={getDate(issue.target_date)}
             placeholder={disabled ? "未设置" : t("issue.add.start_date")}
             buttonVariant="transparent-with-text"
-            disabled={disabled}
+            disabled={dropdownDisabled}
             className="group w-full min-w-0"
             buttonContainerClassName="h-7 w-full min-w-0 text-left"
             buttonClassName={cn(
@@ -154,7 +167,7 @@ export const PeekOverviewCorePropertyBar = observer(function PeekOverviewCorePro
                 minDate={getDate(issue.start_date)}
                 placeholder={disabled ? "未设置" : t("issue.add.due_date")}
                 buttonVariant="transparent-with-text"
-                disabled={disabled}
+                disabled={dropdownDisabled}
                 className="group w-full min-w-0"
                 buttonContainerClassName="h-7 w-full min-w-0 text-left"
                 buttonClassName={cn(

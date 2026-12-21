@@ -40,6 +40,7 @@ type Props = {
   isArchived: boolean;
   /** 处于编辑会话中（点了「编辑」且不在保存中）：标题 / 描述 / 属性 / 自定义字段才可改 */
   isEditing: boolean;
+  isSaving?: boolean;
   /** 取消编辑后变化，让标题 / 描述编辑器重挂回到保存前的值 */
   sessionKey: number;
   editorRef: React.RefObject<EditorRefApi>;
@@ -60,6 +61,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
     isEditable,
     isArchived,
     isEditing,
+    isSaving = false,
     sessionKey,
     editorRef,
     isSubmitting,
@@ -81,6 +83,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
   const canEdit = isEditable && !isArchived;
   // 非编辑态一律只读；离开提醒由编辑会话统一负责
   const fieldsDisabled = !canEdit || !isEditing;
+  const dropdownDisabled = !canEdit || isSaving;
   // debounced duplicate issues swr
   const { duplicateIssues } = useDebouncedDuplicateIssues(
     workspaceSlug,
@@ -159,6 +162,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
             issueOperations={issueOperations}
             disabled={fieldsDisabled}
             dimmed={!canEdit}
+            dropdownDisabled={dropdownDisabled}
           />
         </div>
 
@@ -183,6 +187,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           issueOperations={issueOperations}
           disabled={fieldsDisabled}
           dimmed={!canEdit}
+          dropdownDisabled={dropdownDisabled}
         />
       </div>
 
@@ -203,6 +208,7 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           issueOperations={issueOperations}
           disabled={fieldsDisabled}
           dimmed={!canEdit}
+          dropdownDisabled={dropdownDisabled}
           basicGroup={false}
         />
       )}

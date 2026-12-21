@@ -49,6 +49,7 @@ type TPeekOverviewBasicProperties = {
   issueId: string;
   issueOperations: TIssueOperations;
   disabled: boolean;
+  dropdownDisabled?: boolean;
   /** 与标题下属性条重复的行（类型/状态/优先级/负责人）：false = 不渲染，字符串 = 外层 class（响应式显隐） */
   core?: boolean | string;
   /** 跟在重复行之后、始终显示的行（工时、标签） */
@@ -61,6 +62,7 @@ type TPeekOverviewDateProperties = {
   issueId: string;
   issueOperations: TIssueOperations;
   disabled: boolean;
+  dropdownDisabled?: boolean;
   className?: string;
 };
 
@@ -75,7 +77,16 @@ const ARROW = "h-3.5 w-3.5 hidden group-hover:inline";
 export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicProperties(
   props: TPeekOverviewBasicProperties
 ) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, core = true, children } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    issueOperations,
+    disabled,
+    dropdownDisabled = disabled,
+    core = true,
+    children,
+  } = props;
   const { t } = useTranslation();
   const {
     issue: { getIssueById },
@@ -95,6 +106,7 @@ export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicPr
   const assigneeCount = issue.assignee_ids?.length ?? 0;
 
   const handleStateChange = async (nextStateId: string) => {
+    if (nextStateId === issue.state_id) return;
     await stateTransitionGuard.requestStateChange(issue, nextStateId, async (payload) => {
       await issueOperations.update(workspaceSlug, projectId, issueId, payload);
     });
@@ -149,7 +161,7 @@ export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicPr
                   onChange={handleStateChange}
                   projectId={projectId}
                   issueTypeId={issue.type_id}
-                  disabled={disabled || !!issueTransitionDraft.get(issueId)}
+                  disabled={dropdownDisabled || !!issueTransitionDraft.get(issueId)}
                   buttonVariant="transparent-with-text"
                   className="group w-full"
                   buttonContainerClassName={BUTTON_CONTAINER}
@@ -163,8 +175,11 @@ export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicPr
               <StructureFieldValue>
                 <PriorityDropdown
                   value={issue.priority}
-                  onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { priority: val })}
-                  disabled={disabled}
+                  onChange={(val) => {
+                    if ((issue.priority ?? "none") === val) return;
+                    void issueOperations.update(workspaceSlug, projectId, issueId, { priority: val });
+                  }}
+                  disabled={dropdownDisabled}
                   buttonVariant="transparent-with-text"
                   className="group w-full"
                   buttonContainerClassName={BUTTON_CONTAINER}
@@ -182,7 +197,7 @@ export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicPr
                 <MemberDropdown
                   value={issue.assignee_ids ?? undefined}
                   onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { assignee_ids: val })}
-                  disabled={disabled}
+                  disabled={dropdownDisabled}
                   projectId={projectId}
                   placeholder={disabled ? "未设置" : t("issue.add.assignee")}
                   multiple
@@ -209,7 +224,7 @@ export const PeekOverviewBasicProperties = observer(function PeekOverviewBasicPr
 export const PeekOverviewDateProperties = observer(function PeekOverviewDateProperties(
   props: TPeekOverviewDateProperties
 ) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, className } = props;
+  const { workspaceSlug, projectId, issueId, issueOperations, disabled, dropdownDisabled = disabled, className } = props;
   const { t } = useTranslation();
   const {
     issue: { getIssueById },
@@ -235,7 +250,7 @@ export const PeekOverviewDateProperties = observer(function PeekOverviewDateProp
             maxDate={getDate(issue.target_date)}
             placeholder="未设置"
             buttonVariant="transparent-with-text"
-            disabled={disabled}
+            disabled={dropdownDisabled}
             className="group w-full"
             buttonContainerClassName={BUTTON_CONTAINER}
             buttonClassName={cn("text-body-sm-regular justify-between", !issue.start_date ? "text-tertiary" : "text-primary")}
@@ -258,7 +273,7 @@ export const PeekOverviewDateProperties = observer(function PeekOverviewDateProp
                 minDate={getDate(issue.start_date)}
                 placeholder="未设置"
                 buttonVariant="transparent-with-text"
-                disabled={disabled}
+                disabled={dropdownDisabled}
                 className="group w-full"
                 buttonContainerClassName={BUTTON_CONTAINER}
                 buttonClassName={cn(

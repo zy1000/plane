@@ -51,6 +51,8 @@ export type TUseIssueEditSessionArgs = {
   workspaceSlug: string;
   projectId: string;
   issueId: string;
+  /** 有编辑权限且未归档：查看态下通过下拉等控件更改值时自动进入编辑会话 */
+  canEdit?: boolean;
   /** 真正落库的操作集（各 root 现有的 issueOperations） */
   issueOperations: TIssueOperations;
   editorRef: React.RefObject<EditorRefApi>;
@@ -102,6 +104,15 @@ const diffIds = (before: unknown, after: unknown) => {
   };
 };
 
+const normalizeComparable = (value: unknown) => (value === undefined ? null : value);
+
+/** 对比待写入 patch 与本地当前值，判断是否有实质变动（避免查看态点选相同选项时误进入编辑态） */
+const hasPatchChange = (current: Record<string, unknown>, patch: Record<string, unknown>) =>
+  Object.entries(patch).some(([key, value]) => {
+    if (PAYLOAD_ONLY_KEYS.has(key)) return false;
+    return !isEqual(normalizeComparable(current[key]), normalizeComparable(value));
+  });
+
 /**
  * 工作项详情的「编辑 → 保存 / 取消」会话。
  * 详情各控件仍然按原来的方式调 issueOperations，但拿到的是这里返回的 operations：
@@ -109,7 +120,8 @@ const diffIds = (before: unknown, after: unknown) => {
  * 取消时用快照回滚本地 store。
  */
 export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditSession => {
-  const { workspaceSlug, projectId, issueId, issueOperations, editorRef, isSubmitting, setIsSubmitting } = args;
+  const { workspaceSlug, projectId, issueId, canEdit = false, issueOperations, editorRef, isSubmitting, setIsSubmitting } =
+    args;
   const context = useContext(StoreContext);
   if (context === undefined) throw new Error("useIssueEditSession must be used within StoreProvider");
   const issueStore = context.issue.issues;
@@ -136,6 +148,12 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
   setIsSubmittingRef.current = setIsSubmitting;
   const scopeRef = useRef({ workspaceSlug, projectId });
   scopeRef.current = { workspaceSlug, projectId };
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  const isSavingRef = useRef(isSaving);
+  isSavingRef.current = isSaving;
+  const issueIdRef = useRef(issueId);
+  issueIdRef.current = issueId;
 
   /** 把一段改动铺到本地 store，第一次碰到的键先把原值记进快照 */
   const applyLocal = useCallback(
@@ -179,6 +197,7 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     state.pendingTitle = null;
     if (transitionRef.current) issueTransitionDraft.clear(state.issueId);
     transitionRef.current = null;
+    isSavingRef.current = false;
     setTransition(null);
     setIsEditing(false);
     setIsSaving(false);
@@ -187,71 +206,6 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     // 标题 / 描述可能还停在 submitting，统一收口，免得离开提醒一直挂着
     setIsSubmittingRef.current("saved");
   }, []);
-
-  const operations = useMemo<TIssueOperations>(() => {
-    const isActiveFor = (id: string) => stateRef.current.active && stateRef.current.issueId === id;
-    const currentIssue = () => issueStore.getIssueById(stateRef.current.issueId);
-    return {
-      fetch: async (ws, pid, iid, loader) => {
-        // 编辑中拉远端会把草稿冲掉
-        if (isActiveFor(iid)) return;
-        await realOpsRef.current.fetch(ws, pid, iid, loader);
-      },
-      update: async (ws, pid, iid, data) => {
-        if (isActiveFor(iid)) {
-          stage(data as Record<string, unknown>);
-          return;
-        }
-        if (Object.keys(data).every((key) => AUTOSAVE_ONLY_KEYS.has(key))) return;
-        await realOpsRef.current.update(ws, pid, iid, data);
-      },
-      remove: (ws, pid, iid) => realOpsRef.current.remove(ws, pid, iid),
-      archive: async (ws, pid, iid) => {
-        await realOpsRef.current.archive?.(ws, pid, iid);
-      },
-      restore: async (ws, pid, iid) => {
-        await realOpsRef.current.restore?.(ws, pid, iid);
-      },
-      addCycleToIssue: async (ws, pid, cycleId, iid) => {
-        if (isActiveFor(iid)) {
-          stage({ cycle_id: cycleId });
-          return;
-        }
-        await realOpsRef.current.addCycleToIssue?.(ws, pid, cycleId, iid);
-      },
-      addIssueToCycle: async (ws, pid, cycleId, issueIds) => {
-        await realOpsRef.current.addIssueToCycle?.(ws, pid, cycleId, issueIds);
-      },
-      removeIssueFromCycle: async (ws, pid, cycleId, iid) => {
-        if (isActiveFor(iid)) {
-          stage({ cycle_id: null });
-          return;
-        }
-        await realOpsRef.current.removeIssueFromCycle?.(ws, pid, cycleId, iid);
-      },
-      removeIssueFromModule: async (ws, pid, moduleId, iid) => {
-        if (isActiveFor(iid)) {
-          stage({ module_ids: mergeIds(currentIssue()?.module_ids, [], [moduleId]) });
-          return;
-        }
-        await realOpsRef.current.removeIssueFromModule?.(ws, pid, moduleId, iid);
-      },
-      changeModulesInIssue: async (ws, pid, iid, addModuleIds, removeModuleIds) => {
-        if (isActiveFor(iid)) {
-          stage({ module_ids: mergeIds(currentIssue()?.module_ids, addModuleIds, removeModuleIds) });
-          return;
-        }
-        await realOpsRef.current.changeModulesInIssue?.(ws, pid, iid, addModuleIds, removeModuleIds);
-      },
-      changeReleasesInIssue: async (ws, pid, iid, addReleaseIds, removeReleaseIds) => {
-        if (isActiveFor(iid)) {
-          stage({ release_ids: mergeIds(currentIssue()?.release_ids, addReleaseIds, removeReleaseIds) });
-          return;
-        }
-        await realOpsRef.current.changeReleasesInIssue?.(ws, pid, iid, addReleaseIds, removeReleaseIds);
-      },
-    };
-  }, [issueStore, stage]);
 
   const startEditing = useCallback(() => {
     const state = stateRef.current;
@@ -266,6 +220,84 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     setDraftVersion(0);
     setIsEditing(true);
   }, [editorRef, issueId, issueStore]);
+
+  /**
+   * 尝试将改动纳入当前编辑会话：
+   * - 已在编辑中：直接暂存；
+   * - 查看态且有编辑权限：仅在值确实发生变化时自动开启编辑会话并暂存（打开下拉未改或选回原值则保持查看态）；
+   * - 保存进行中：拦截防误发；
+   * - 针对其他工作项或无编辑权限：返回 false 交由真实操作处理。
+   */
+  const stageForIssue = useCallback(
+    (iid: string, patch: Record<string, unknown>): boolean => {
+      if (stateRef.current.active && stateRef.current.issueId === iid) {
+        stage(patch);
+        return true;
+      }
+      if (iid !== issueIdRef.current) return false;
+      if (isSavingRef.current) return true;
+      if (!canEditRef.current) return false;
+
+      const current = issueStore.getIssueById(iid) as unknown as Record<string, unknown> | undefined;
+      if (!current || !hasPatchChange(current, patch)) return true;
+
+      startEditing();
+      if (stateRef.current.active && stateRef.current.issueId === iid) {
+        stage(patch);
+      }
+      return true;
+    },
+    [issueStore, stage, startEditing]
+  );
+
+  const operations = useMemo<TIssueOperations>(() => {
+    const isActiveFor = (id: string) => stateRef.current.active && stateRef.current.issueId === id;
+    const issueById = (id: string) => issueStore.getIssueById(id);
+    return {
+      fetch: async (ws, pid, iid, loader) => {
+        // 编辑中拉远端会把草稿冲掉
+        if (isActiveFor(iid)) return;
+        await realOpsRef.current.fetch(ws, pid, iid, loader);
+      },
+      update: async (ws, pid, iid, data) => {
+        if (!isActiveFor(iid) && Object.keys(data).every((key) => AUTOSAVE_ONLY_KEYS.has(key))) return;
+        if (stageForIssue(iid, data as Record<string, unknown>)) return;
+        await realOpsRef.current.update(ws, pid, iid, data);
+      },
+      remove: (ws, pid, iid) => realOpsRef.current.remove(ws, pid, iid),
+      archive: async (ws, pid, iid) => {
+        await realOpsRef.current.archive?.(ws, pid, iid);
+      },
+      restore: async (ws, pid, iid) => {
+        await realOpsRef.current.restore?.(ws, pid, iid);
+      },
+      addCycleToIssue: async (ws, pid, cycleId, iid) => {
+        if (stageForIssue(iid, { cycle_id: cycleId })) return;
+        await realOpsRef.current.addCycleToIssue?.(ws, pid, cycleId, iid);
+      },
+      addIssueToCycle: async (ws, pid, cycleId, issueIds) => {
+        await realOpsRef.current.addIssueToCycle?.(ws, pid, cycleId, issueIds);
+      },
+      removeIssueFromCycle: async (ws, pid, cycleId, iid) => {
+        if (stageForIssue(iid, { cycle_id: null })) return;
+        await realOpsRef.current.removeIssueFromCycle?.(ws, pid, cycleId, iid);
+      },
+      removeIssueFromModule: async (ws, pid, moduleId, iid) => {
+        if (stageForIssue(iid, { module_ids: mergeIds(issueById(iid)?.module_ids, [], [moduleId]) })) return;
+        await realOpsRef.current.removeIssueFromModule?.(ws, pid, moduleId, iid);
+      },
+      changeModulesInIssue: async (ws, pid, iid, addModuleIds, removeModuleIds) => {
+        if (stageForIssue(iid, { module_ids: mergeIds(issueById(iid)?.module_ids, addModuleIds, removeModuleIds) }))
+          return;
+        await realOpsRef.current.changeModulesInIssue?.(ws, pid, iid, addModuleIds, removeModuleIds);
+      },
+      changeReleasesInIssue: async (ws, pid, iid, addReleaseIds, removeReleaseIds) => {
+        if (stageForIssue(iid, { release_ids: mergeIds(issueById(iid)?.release_ids, addReleaseIds, removeReleaseIds) }))
+          return;
+        await realOpsRef.current.changeReleasesInIssue?.(ws, pid, iid, addReleaseIds, removeReleaseIds);
+      },
+    };
+  }, [issueStore, stageForIssue]);
 
   const startTransition = useCallback(
     (next: TAvailableTransition) => {
@@ -346,6 +378,7 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     for (const key of dirtyKeys) if (!RELATION_KEYS.has(key)) patch[key] = state.draft[key];
     if ("state_id" in patch && "approval_reason" in state.draft) patch.approval_reason = state.draft.approval_reason;
 
+    isSavingRef.current = true;
     setIsSaving(true);
     // 4. 本地先回到修改前：真实操作自己做乐观更新，列表分组 / 迭代归属都以它读到的「修改前」为准
     revertLocal();
@@ -406,10 +439,20 @@ export const useIssueEditSession = (args: TUseIssueEditSessionArgs): TIssueEditS
     const retained: Record<string, unknown> = {};
     for (const key of failedKeys) retained[key] = state.draft[key];
     issueStore.updateIssue(iid, retained as Partial<TIssue>);
+    isSavingRef.current = false;
     setIsSaving(false);
     setDraftVersion((version) => version + 1);
     return false;
   }, [editorRef, endSession, issueStore, revertLocal, stage]);
+
+  // 进入编辑态时标题/描述/流转按钮等区域高度会变化，触发一次 resize 让仍展开着的多选下拉 Popper 重新对齐
+  useEffect(() => {
+    if (!isEditing) return;
+    const frame = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isEditing]);
 
   // 切换到别的工作项：上一个的草稿直接丢弃
   useEffect(() => {

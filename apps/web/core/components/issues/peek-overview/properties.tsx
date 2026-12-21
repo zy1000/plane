@@ -44,6 +44,8 @@ interface IPeekOverviewProperties {
   disabled: boolean;
   /** 整块压暗（无权限 / 已归档）。不传时跟随 disabled；只是未进编辑态的只读不该压暗 */
   dimmed?: boolean;
+  /** 下拉本身是否禁用（仅无权限 / 已归档 / 保存中禁用；查看态允许先展开，选值变化时再自动进入编辑态） */
+  dropdownDisabled?: boolean;
   issueOperations: TIssueOperations;
   /** 与标题下属性条重复的字段（类型/状态/优先级/负责人、开始/结束日期）：属性条可见时隐藏，避免一页出现两份。false = 不渲染，字符串 = 外层 class（响应式显隐）；工时、标签、估算始终显示 */
   basicGroup?: boolean | string;
@@ -59,6 +61,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
     issueOperations,
     disabled,
     dimmed = disabled,
+    dropdownDisabled = disabled,
     basicGroup = true,
     statusProperty,
   } = props;
@@ -105,6 +108,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
           issueId={issueId}
           issueOperations={issueOperations}
           disabled={disabled}
+          dropdownDisabled={dropdownDisabled}
         >
           {/* 工时是独立记录、即时生效，不进编辑会话，只受权限 / 归档限制 */}
           <IssueWorklogProperty
@@ -126,6 +130,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                 projectId={projectId}
                 issueId={issueId}
                 disabled={disabled}
+                allowAdd={!dropdownDisabled}
                 onLabelUpdate={(labelIds) =>
                   issueOperations.update(workspaceSlug, projectId, issueId, { label_ids: labelIds })
                 }
@@ -146,6 +151,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                   issueId={issueId}
                   issueOperations={issueOperations}
                   disabled={disabled}
+                  dropdownDisabled={dropdownDisabled}
                 />
               )}
               {estimateEnabled && (
@@ -161,7 +167,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                         issueOperations.update(workspaceSlug, projectId, issueId, { estimate_point: val })
                       }
                       projectId={projectId}
-                      disabled={disabled}
+                      disabled={dropdownDisabled}
                       buttonVariant="transparent-with-text"
                       className="group w-full"
                       buttonContainerClassName="w-full text-left h-7.5 rounded-sm"
@@ -191,7 +197,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                     projectId={projectId}
                     issueId={issueId}
                     issueOperations={issueOperations}
-                    disabled={disabled}
+                    disabled={dropdownDisabled}
                   />
                 </StructureFieldValue>
               </>
@@ -211,7 +217,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                     projectId={projectId}
                     issueId={issueId}
                     issueOperations={issueOperations}
-                    disabled={disabled}
+                    disabled={dropdownDisabled}
                   />
                 </StructureFieldValue>
               </>
@@ -227,7 +233,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                     projectId={projectId}
                     issueId={issueId}
                     issueOperations={issueOperations}
-                    disabled={disabled}
+                    disabled={dropdownDisabled}
                   />
                 </StructureFieldValue>
               </>
@@ -236,29 +242,29 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
             {/* 非缺陷：产品单选 + 模块 */}
             {!isDefect && (
               <>
-            <StructureFieldLabel icon={Package} label={t("product_field.label")} />
-            <StructureFieldValue>
-              <IssueProductSelect
-                className="h-7.5 w-full grow"
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                issueId={issueId}
-                issueOperations={issueOperations}
-                disabled={disabled}
-              />
-            </StructureFieldValue>
+                <StructureFieldLabel icon={Package} label={t("product_field.label")} />
+                <StructureFieldValue>
+                  <IssueProductSelect
+                    className="h-7.5 w-full grow"
+                    workspaceSlug={workspaceSlug}
+                    projectId={projectId}
+                    issueId={issueId}
+                    issueOperations={issueOperations}
+                    disabled={dropdownDisabled}
+                  />
+                </StructureFieldValue>
 
-            <StructureFieldLabel icon={Boxes} label={t("product_module_field.label")} />
-            <StructureFieldValue>
-              <IssueProductModuleSelect
-                className="h-7.5 w-full grow"
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                issueId={issueId}
-                issueOperations={issueOperations}
-                disabled={disabled}
-              />
-            </StructureFieldValue>
+                <StructureFieldLabel icon={Boxes} label={t("product_module_field.label")} />
+                <StructureFieldValue>
+                  <IssueProductModuleSelect
+                    className="h-7.5 w-full grow"
+                    workspaceSlug={workspaceSlug}
+                    projectId={projectId}
+                    issueId={issueId}
+                    issueOperations={issueOperations}
+                    disabled={dropdownDisabled}
+                  />
+                </StructureFieldValue>
               </>
             )}
             {/* 缺陷：产品在正文「产品」区块里维护，这里只给每个关联产品选模块 */}
@@ -272,7 +278,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                     projectId={projectId}
                     issueId={issueId}
                     issueOperations={issueOperations}
-                    disabled={disabled}
+                    disabled={dropdownDisabled}
                   />
                 </StructureFieldValue>
               </>
@@ -286,7 +292,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                 projectId={projectId}
                 issueId={issueId}
                 issueOperations={issueOperations}
-                disabled={disabled}
+                disabled={dropdownDisabled}
               />
             </StructureFieldValue>
 
@@ -300,7 +306,7 @@ export const PeekOverviewProperties = observer(function PeekOverviewProperties(p
                     projectId={projectId}
                     issueId={issueId}
                     issueOperations={issueOperations}
-                    disabled={disabled}
+                    disabled={dropdownDisabled}
                   />
                 </StructureFieldValue>
               </>

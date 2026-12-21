@@ -311,11 +311,12 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
   // 按类型的编辑权限（负责人本人直接放行），口径同后端
   const isEditable = allowIssueAction("edit", issue, workspaceSlug, projectId);
   const canEdit = isEditable && !is_archived;
-  // 点「编辑」才可改，改动暂存本地，保存时一次提交
+  // 点「编辑」或通过下拉修改值进入编辑会话，改动暂存本地，保存时一次提交
   const session = useIssueEditSession({
     workspaceSlug,
     projectId,
     issueId,
+    canEdit,
     issueOperations,
     editorRef,
     isSubmitting,
@@ -323,6 +324,8 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
   });
   const isEditing = session.isEditing && !session.isSaving;
   const fieldsDisabled = !canEdit || !isEditing;
+  const dropdownDisabled = !canEdit || session.isSaving;
+  const onEdit = canEdit && !session.isSaving ? session.startEditing : undefined;
   const statusProps = { workspaceSlug, projectId, issueId, session, canEdit, isArchived: is_archived };
 
   return (
@@ -351,12 +354,13 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
                 isEditable={isEditable}
                 isArchived={is_archived}
                 isEditing={isEditing}
+                isSaving={session.isSaving}
                 sessionKey={session.sessionKey}
                 editorRef={editorRef}
                 isSubmitting={isSubmitting}
                 setIsSubmitting={setIsSubmitting}
                 onTitleChange={session.onTitleChange}
-                onEdit={canEdit && !session.isSaving ? session.startEditing : undefined}
+                onEdit={onEdit}
                 statusProperty={<IssueStatusProperty {...statusProps} layout="inline" />}
               />
             </div>
@@ -373,6 +377,7 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
                   issueOperations={session.operations}
                   disabled={fieldsDisabled}
                   dimmed={!canEdit}
+                  dropdownDisabled={dropdownDisabled}
                   basicGroup={false}
                   statusProperty={<IssueStatusProperty {...statusProps} />}
                 />
