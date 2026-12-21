@@ -86,6 +86,29 @@ class ClarificationDevRequirementLinkViewSet(ClarificationScopeMixin, BaseViewSe
         clarif = self._scope_queryset(scope).filter(pk=clarification_id).first()
         if clarif is None:
             return _not_found()
+        req = Requirement.objects.filter(
+            id=requirement_id,
+            workspace=scope["workspace"],
+            deleted_at__isnull=True,
+            product__isnull=False,
+        ).first()
+        if req is None:
+            return Response({"error": "研发需求不存在。"}, status=status.HTTP_404_NOT_FOUND)
+        if scope["kind"] == "product":
+            if req.product_id != scope["product"].id:
+                return Response(
+                    {"error": "包含不存在或不在当前范围内的研发需求。"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        elif not RequirementProject.objects.filter(
+            project=scope["project"],
+            requirement_id=req.id,
+            deleted_at__isnull=True,
+        ).exists():
+            return Response(
+                {"error": "包含不存在或不在当前范围内的研发需求。"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         unlink_dev_requirement(clarif, requirement_id, actor=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 

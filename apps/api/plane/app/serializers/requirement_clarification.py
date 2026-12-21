@@ -122,10 +122,13 @@ class RequirementClarificationListSerializer(BaseSerializer):
         return DataDictionaryItemLiteSerializer(items, many=True).data
 
     def get_dev_requirements(self, obj):
+        scoped_dev_ids = self.context.get("scoped_dev_requirement_ids")
         rows = []
         for link in obj.dev_requirement_links.all():
             req = link.requirement
             if req is None or req.deleted_at is not None:
+                continue
+            if scoped_dev_ids is not None and req.id not in scoped_dev_ids:
                 continue
             rows.append(
                 {

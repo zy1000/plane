@@ -173,6 +173,25 @@ def _can_access_requirement_owner(user, workspace, owner_id, *, manage=False):
     return PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value in grant.keys
 
 
+def _requirement_structurally_references_asset(requirement, asset_id_str: str) -> bool:
+    """仅认可附件列表与富文本结构化引用，拒绝在任意字段中嵌入 UUID 的伪造引用。"""
+    from plane.bgtasks.copy_s3_object import extract_asset_ids
+
+    for ref in requirement.attachments or []:
+        if not isinstance(ref, dict):
+            continue
+        for key in ("asset_id", "id"):
+            if str(ref.get(key) or "") == asset_id_str:
+                return True
+    html = requirement.description_html
+    if not html:
+        return False
+    for tag, attr in (("image-component", "src"), ("file-attachment-component", "asset-id")):
+        if asset_id_str in extract_asset_ids(html, tag, attr=attr):
+            return True
+    return False
+
+
 def _can_read_cross_product_requirement_asset(user, asset):
     """跨产品复制 / 填充 / 引用转自有时资产按引用共享，原上传产品对当前用户不可见时，
     若本工作区内存在引用该 asset_id 的产品需求且当前用户对该产品可读，则放行只读访问。"""
@@ -183,10 +202,11 @@ def _can_read_cross_product_requirement_asset(user, asset):
     if not asset.workspace_id:
         return False
     asset_id_str = str(asset.id)
-    referenced_product_ids = list(
+    candidates = (
         Requirement.objects.filter(
             workspace_id=asset.workspace_id,
             product_id__isnull=False,
+            deleted_at__isnull=True,
         )
         .annotate(
             attachments_text=Cast("attachments", output_field=TextField()),
@@ -197,16 +217,20 @@ def _can_read_cross_product_requirement_asset(user, asset):
             | Q(description_html__contains=asset_id_str)
             | Q(data_text__contains=asset_id_str)
         )
-        .order_by()
-        .values_list("product_id", flat=True)
-        .distinct()
+        .select_related("product", "workspace")
     )
-    if not referenced_product_ids:
-        return False
     workspace = asset.workspace
-    for product in Product.objects.filter(
-        workspace_id=asset.workspace_id, id__in=referenced_product_ids
-    ):
+    seen_products = set()
+    for requirement in candidates:
+        if not _requirement_structurally_references_asset(requirement, asset_id_str):
+            continue
+        product_id = requirement.product_id
+        if product_id in seen_products:
+            continue
+        seen_products.add(product_id)
+        product = requirement.product
+        if product is None:
+            continue
         product.workspace = workspace
         if can_view_product(user, product) and has_product_permission(
             user, product, PermissionKey.PROJECT_REQUIREMENT_VIEW

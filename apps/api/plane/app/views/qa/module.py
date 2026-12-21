@@ -200,6 +200,33 @@ class CaseModuleMoveAPIView(BaseAPIView):
         for i, sibling in enumerate(siblings):
             sibling.sort_order = (i + 1) * SORT_ORDER_STEP
 
+        cross_repo_moved_cases = []
+        if cross_repo:
+            subtree_ids = expand_module_subtree_ids(module.id)
+            cross_repo_moved_cases = list(
+                TestCase.objects.filter(module_id__in=subtree_ids, deleted_at__isnull=True).prefetch_related(
+                    "labels"
+                )
+            )
+            if cross_repo_moved_cases:
+                codes = [c.code for c in cross_repo_moved_cases if c.code]
+                if codes:
+                    occupied_codes = set(
+                        TestCase.objects.filter(
+                            repository_id=target_repository.id,
+                            code__in=codes,
+                            deleted_at__isnull=True,
+                        ).values_list("code", flat=True)
+                    )
+                    conflict_codes = sorted(
+                        {c.code for c in cross_repo_moved_cases if c.code and c.code in occupied_codes}
+                    )
+                    if conflict_codes:
+                        return Response(
+                            {"error": f"目标用例库已存在相同编号：{'、'.join(conflict_codes)}"},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+
         try:
             with transaction.atomic():
                 if cross_repo:
@@ -209,36 +236,11 @@ class CaseModuleMoveAPIView(BaseAPIView):
                     CaseModule.objects.bulk_update(siblings, ["repository", "parent", "sort_order"])
                     if descendant_ids:
                         CaseModule.objects.filter(id__in=descendant_ids).update(repository=target_repository)
-                    moved_cases = list(
-                        TestCase.objects.filter(module_id__in=subtree_ids, deleted_at__isnull=True)
-                        .prefetch_related("labels")
-                    )
+                    moved_cases = cross_repo_moved_cases
                     if moved_cases:
-                        codes = [c.code for c in moved_cases if c.code]
-                        occupied_codes = (
-                            set(
-                                TestCase.objects.filter(
-                                    repository_id=target_repository.id,
-                                    code__in=codes,
-                                    deleted_at__isnull=True,
-                                ).values_list("code", flat=True)
-                            )
-                            if codes
-                            else set()
+                        TestCase.objects.filter(id__in=[c.id for c in moved_cases]).update(
+                            repository=target_repository
                         )
-                        direct_case_ids = []
-                        conflict_cases = []
-                        for case in moved_cases:
-                            if case.code and case.code in occupied_codes:
-                                conflict_cases.append(case)
-                            else:
-                                direct_case_ids.append(case.id)
-                        if direct_case_ids:
-                            TestCase.objects.filter(id__in=direct_case_ids).update(repository=target_repository)
-                        for case in conflict_cases:
-                            case.repository = target_repository
-                            case.code = ""
-                            case.save()
 
                         # 标签按库隔离：将源库标签按名称映射到目标库（已有复用，缺失新建）
                         label_names = {

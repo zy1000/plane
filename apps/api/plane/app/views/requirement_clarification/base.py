@@ -29,7 +29,9 @@ from plane.db.models import (
     DataDictionary,
     FileAsset,
     Project,
+    Requirement,
     RequirementClarification,
+    RequirementProject,
     User,
     Workspace,
     WorkspaceMember,
@@ -118,6 +120,24 @@ class ClarificationScopeMixin:
             return project_clarifications_queryset(scope["workspace"].slug, scope["project"].id)
         return product_clarifications_queryset(scope["workspace"].slug, scope["product"].id)
 
+    def _scoped_dev_requirement_ids(self, scope):
+        """当前路由可见的研发需求 id（与 Excel 导出 / 导入的作用域口径一致）。"""
+        if scope["kind"] == "product":
+            return set(
+                Requirement.objects.filter(
+                    workspace=scope["workspace"],
+                    product=scope["product"],
+                    deleted_at__isnull=True,
+                ).values_list("id", flat=True)
+            )
+        return set(
+            RequirementProject.objects.filter(
+                workspace=scope["workspace"],
+                project=scope["project"],
+                deleted_at__isnull=True,
+            ).values_list("requirement_id", flat=True)
+        )
+
     def _visible_customer_req_project_ids(self, request, scope, clarifications):
         """避免跨私有项目泄露客户需求标题：项目侧仅限当前项目，产品侧仅限用户有权看客户需求的项目。"""
         if scope["kind"] == "project":
@@ -136,17 +156,27 @@ class ClarificationScopeMixin:
     def _serialize_list(self, request, scope, clarifications):
         rows = list(clarifications)
         vis_proj_ids = self._visible_customer_req_project_ids(request, scope, rows)
+        scoped_dev_ids = self._scoped_dev_requirement_ids(scope)
         return RequirementClarificationListSerializer(
             rows,
             many=True,
-            context={"request": request, "visible_project_ids": vis_proj_ids},
+            context={
+                "request": request,
+                "visible_project_ids": vis_proj_ids,
+                "scoped_dev_requirement_ids": scoped_dev_ids,
+            },
         ).data
 
     def _serialize_detail(self, request, scope, clarification):
         vis_proj_ids = self._visible_customer_req_project_ids(request, scope, [clarification])
+        scoped_dev_ids = self._scoped_dev_requirement_ids(scope)
         return RequirementClarificationDetailSerializer(
             clarification,
-            context={"request": request, "visible_project_ids": vis_proj_ids},
+            context={
+                "request": request,
+                "visible_project_ids": vis_proj_ids,
+                "scoped_dev_requirement_ids": scoped_dev_ids,
+            },
         ).data
 
 
