@@ -13,6 +13,7 @@ import {
   PROJECT_REQUIREMENT_LINK_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
 import { CustomerRequirementsPage } from "@/components/customer-requirements";
+import { ProjectRequirementClarificationsPage } from "@/components/requirement-clarifications";
 import type { TViewKindsParams } from "@/components/views/in-page";
 import { useUserPermissions } from "@/hooks/store/user";
 import { ProjectRequirementsPage } from "./project-requirements-page";
@@ -28,7 +29,10 @@ const getStorageKey = (projectId: string) => `plane:requirements-kind:${projectI
 const readStoredKind = (projectId: string | undefined): TRequirementKind => {
   if (!projectId || typeof window === "undefined") return "dev";
   try {
-    return window.localStorage.getItem(getStorageKey(projectId)) === "customer" ? "customer" : "dev";
+    const stored = window.localStorage.getItem(getStorageKey(projectId));
+    if (stored === "customer") return "customer";
+    if (stored === "clarification") return "clarification";
+    return "dev";
   } catch {
     return "dev";
   }
@@ -57,14 +61,17 @@ export const ProjectRequirementsRoot = observer(function ProjectRequirementsRoot
     project ?? ""
   );
 
-  /** 地址上写的是哪一类：带 ?kind=customer 是客户需求；若无研发需求查看权但有客户需求查看权则默认落客户需求 */
+  /** 地址上写的是哪一类：带 ?kind=customer / ?kind=clarification；无研发需求查看权但有客户需求查看权则默认落客户需求 */
   const hasExplicitKind = searchParams.has(REQUIREMENT_KIND_PARAM);
+  const rawUrlKind = searchParams.get(REQUIREMENT_KIND_PARAM);
   const urlKind: TRequirementKind =
-    searchParams.get(REQUIREMENT_KIND_PARAM) === "customer"
+    rawUrlKind === "customer"
       ? "customer"
-      : !hasExplicitKind && workspaceUserInfo && !canViewDev && canViewCustomer
-        ? "customer"
-        : "dev";
+      : rawUrlKind === "clarification"
+        ? "clarification"
+        : !hasExplicitKind && workspaceUserInfo && !canViewDev && canViewCustomer
+          ? "customer"
+          : "dev";
 
   /**
    * 带着参数进来（深链 / 刷新）就以地址为准：不让默认视图把人带去另一类。
@@ -72,12 +79,14 @@ export const ProjectRequirementsRoot = observer(function ProjectRequirementsRoot
    */
   const [hasInitialParams] = useState(() => Array.from(searchParams.keys()).some((key) => key !== "view"));
   /**
-   * 没带参数进来、上次停在客户需求：先按客户需求显示，同时把分类补到地址上（刷新 / 复制链接才对得上）。
+   * 没带参数进来、上次停在客户需求或需求澄清：先按上次的分类显示，同时把分类补到地址上。
    * 地址补好之前靠它撑着；补好后清掉，之后显示哪一类只看地址。
    */
-  const [bootKind, setBootKind] = useState<TRequirementKind | null>(() =>
-    !hasInitialParams && readStoredKind(project) === "customer" ? "customer" : null
-  );
+  const [bootKind, setBootKind] = useState<TRequirementKind | null>(() => {
+    if (hasInitialParams) return null;
+    const stored = readStoredKind(project);
+    return stored === "customer" || stored === "clarification" ? stored : null;
+  });
   /**
    * 显示哪一类只认地址：在客户需求页点了一个研发需求的链接、浏览器前进后退，页面都跟着走。
    * 用户点页签换分类也是先改地址（handleSwitch），再由这里跟过去。
@@ -113,7 +122,10 @@ export const ProjectRequirementsRoot = observer(function ProjectRequirementsRoot
     (next: string) => {
       // 另一类的筛选、抽屉、模块参数都不通用，换分类时一并清掉
       setBootKind(null);
-      setSearchParams(next === "customer" ? { [REQUIREMENT_KIND_PARAM]: "customer" } : {}, { replace: true });
+      setSearchParams(
+        next === "customer" || next === "clarification" ? { [REQUIREMENT_KIND_PARAM]: next } : {},
+        { replace: true }
+      );
     },
     [setSearchParams]
   );
@@ -136,9 +148,7 @@ export const ProjectRequirementsRoot = observer(function ProjectRequirementsRoot
     [allowedKinds, handleSwitch, isKindLocked, kind]
   );
 
-  return kind === "customer" ? (
-    <CustomerRequirementsPage viewKinds={viewKinds} />
-  ) : (
-    <ProjectRequirementsPage viewKinds={viewKinds} />
-  );
+  if (kind === "customer") return <CustomerRequirementsPage viewKinds={viewKinds} />;
+  if (kind === "clarification") return <ProjectRequirementClarificationsPage viewKinds={viewKinds} />;
+  return <ProjectRequirementsPage viewKinds={viewKinds} />;
 });

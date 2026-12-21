@@ -41,6 +41,7 @@ export * from "./layout";
 export * from "./module";
 export * from "./release";
 export * from "./requirement";
+export * from "./requirement-clarification";
 export * from "./requirement-type";
 export * from "./review-tailoring";
 export * from "./stage-review-template";

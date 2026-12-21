@@ -137,6 +137,10 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/products/[productId]/requirements/page.tsx"
             ),
             route(
+              ":workspaceSlug/products/:productId/requirements/clarifications/:clarificationId",
+              "./(all)/[workspaceSlug]/(projects)/products/[productId]/requirements/clarifications/[clarificationId]/page.tsx"
+            ),
+            route(
               ":workspaceSlug/products/:productId/requirements/:requirementId",
               "./(all)/[workspaceSlug]/(projects)/products/[productId]/requirements/[requirementId]/page.tsx"
             ),
@@ -528,6 +532,16 @@ export const coreRoutes: RouteConfigEntry[] = [
               "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/requirements/(customer)/[requirementId]/page.tsx"
             ),
           ]),
+          // Requirement Clarifications（需求澄清）：独立详情页，挂在 /requirements/ 下保持项目导航「需求」高亮
+          layout(
+            "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/requirements/(clarifications)/layout.tsx",
+            [
+              route(
+                ":workspaceSlug/projects/:projectId/requirements/clarifications/:clarificationId",
+                "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/requirements/(clarifications)/[clarificationId]/page.tsx"
+              ),
+            ]
+          ),
           // Risks（项目风险）：列表 + 独立详情页（抽屉与详情页共用一个组件）
           layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/risks/(list)/layout.tsx", [
             route(

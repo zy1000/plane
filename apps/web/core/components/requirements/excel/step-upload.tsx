@@ -19,6 +19,8 @@ type TProps = {
   onDownloadTemplate: () => void;
   onPickFile: (file: File | null) => void;
   error: string | null;
+  /** 可选覆盖规则列表（直接展示原文，供需求澄清等其他模块复用 Step 1） */
+  rules?: { label: string; body: string }[];
 };
 
 /** 左列是短标签，右列是规则正文（正文 key 沿用原来的整句说明，只去掉了打头的「xx」） */
@@ -43,6 +45,7 @@ export function RequirementExcelStepUpload({
   onDownloadTemplate,
   onPickFile,
   error,
+  rules,
 }: TProps) {
   const { t } = useTranslation();
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -190,10 +193,12 @@ export function RequirementExcelStepUpload({
           {t("requirement_excel.upload.rules_title")}
         </div>
         <dl>
-          {RULES.map((rule) => (
+          {(rules ?? RULES).map((rule) => (
             <div key={rule.label} className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 border-t border-subtle py-2">
-              <dt className="text-13 leading-[21px] font-semibold text-primary">{t(rule.label)}</dt>
-              <dd className="text-13 leading-[21px] text-secondary">{t(rule.body)}</dd>
+              <dt className="text-13 leading-[21px] font-semibold text-primary">
+                {rules ? rule.label : t(rule.label)}
+              </dt>
+              <dd className="text-13 leading-[21px] text-secondary">{rules ? rule.body : t(rule.body)}</dd>
             </div>
           ))}
         </dl>

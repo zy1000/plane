@@ -211,6 +211,26 @@ class ProductViewSet(BaseViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        from plane.db.models import (
+            RequirementClarification,
+            RequirementClarificationCustomerRequirement,
+            RequirementClarificationDevRequirement,
+            RequirementClarificationProductCategory,
+        )
+
+        clarification_ids = list(
+            RequirementClarification.objects.filter(product_id=pk).values_list("id", flat=True)
+        )
+        if clarification_ids:
+            RequirementClarificationDevRequirement.objects.filter(clarification_id__in=clarification_ids).delete()
+            RequirementClarificationCustomerRequirement.objects.filter(
+                clarification_id__in=clarification_ids
+            ).delete()
+            RequirementClarificationProductCategory.objects.filter(
+                clarification_id__in=clarification_ids
+            ).delete()
+            RequirementClarification.objects.filter(id__in=clarification_ids).delete()
+
         product.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

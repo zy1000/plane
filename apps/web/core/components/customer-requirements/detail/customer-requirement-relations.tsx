@@ -1,19 +1,22 @@
 /**
- * 客户需求详情的关联区：一条操作条（关联工作项 / 关联研发需求）+ 两个折叠块。
- * 外观照研发需求详情的关联区（同一个折叠壳、同一种工作项行、同工作项详情「关联需求」的需求行）；空的块不显示。
+ * 客户需求详情的关联区：一条紧凑纯图标操作条（关联工作项 / 关联研发需求 / 关联需求澄清 / 关联文档）+ 对应折叠块。
+ * 外观对齐研发需求详情的关联区（同款 28px 分段图标条、同款折叠壳、轻量列表行）；空的块不显示。
  * 客户需求已关闭时只读：不出操作条、不出解除。关联不算内容，评审中 / 已通过也能改。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
-import { FileText, Split } from "lucide-react";
+import { BookText, FileText, Link2, MessageCircleQuestion, Split } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Tooltip } from "@plane/propel/tooltip";
 import type { ISearchIssueResponse, TRequirementIssue } from "@plane/types";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { EntityLinkedDocumentsList } from "@/components/documents/entity-linked-documents-list";
 import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
+import { IssueDetailWidgetButton } from "@/components/issues/issue-detail-widgets/widget-button";
 import { WorkItemRequirementsCollapsibleContent } from "@/components/issues/issue-detail-widgets/work-item-requirements";
 import { IssuePeekOverview } from "@/components/issues/peek-overview";
+import { ClarificationLinkRows, ClarificationPickerModal } from "@/components/requirement-clarifications";
 import { RequirementIssueRow } from "@/components/requirements/requirement-detail/requirement-issues-section";
 import { RequirementRelationCollapsible } from "@/components/requirements/requirement-detail/requirement-relation-collapsible";
 import { RequirementPickerModal } from "@/components/requirements/requirement-picker-modal";
@@ -24,7 +27,20 @@ import {
 import { useEntityPages } from "@/hooks/store/use-entity-pages";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
+import { useCustomerRequirementClarifications } from "@/hooks/store/use-requirement-clarification-links";
 import type { TCustomerRequirementDetail } from "@/types/customer-requirement";
+
+const WIDGET_GROUP_LAYOUT =
+  "inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
+const WIDGET_GROUP_SEGMENT = "flex min-w-0 shrink-0 items-stretch";
+const WIDGET_GROUP_TRIGGER_CLASS =
+  "inline-flex h-7 w-auto min-w-0 items-center justify-center gap-1 rounded-none !border-0 !bg-transparent !px-2 text-secondary !shadow-none hover:bg-layer-2-hover";
+
+const GroupTooltip = ({ content, children }: { content: string; children: React.ReactElement }) => (
+  <Tooltip tooltipContent={content} position="top" openDelay={200}>
+    <div className="inline-flex h-full items-stretch">{children}</div>
+  </Tooltip>
+);
 
 type Props = {
   workspaceSlug: string;
@@ -54,6 +70,16 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
     unlinkRequirement,
   } = useCustomerRequirementLinkedDevRequirements(scope);
   const {
+    clarifications,
+    isLoading: isClarificationsLoading,
+    linkClarifications,
+    unlinkClarification,
+  } = useCustomerRequirementClarifications({
+    workspaceSlug,
+    projectId,
+    customerRequirementId: requirement.id,
+  });
+  const {
     pages: linkedDocuments,
     docsEnabled,
     canViewDocs,
@@ -67,24 +93,32 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
   });
   const [isIssuePickerOpen, setIsIssuePickerOpen] = useState(false);
   const [isRequirementPickerOpen, setIsRequirementPickerOpen] = useState(false);
+  const [isClarificationPickerOpen, setIsClarificationPickerOpen] = useState(false);
   const [isDocPickerOpen, setIsDocPickerOpen] = useState(false);
   const [unlinkingIssueId, setUnlinkingIssueId] = useState<string | null>(null);
 
-  // 两个列表的内容一变（本处操作，或别处改了关联后缓存失效重拉）就重拉活动。
+  // 三个列表的内容一变（本处操作，或别处改了关联后缓存失效重拉）就重拉活动。
   // 第一次加载完只记下来，不算变化
   const linkSignature = useMemo(
     () =>
-      [...issues.map((issue) => issue.id).sort(), "|", ...requirements.map((item) => item.id).sort()].join(","),
-    [issues, requirements]
+      [
+        ...issues.map((issue) => issue.id).sort(),
+        "|",
+        ...requirements.map((item) => item.id).sort(),
+        "|",
+        ...clarifications.map((item) => item.id).sort(),
+      ].join(","),
+    [issues, requirements, clarifications]
   );
   const lastSignatureRef = useRef<string | null>(null);
   useEffect(() => {
-    if (isIssuesLoading || isRequirementsLoading) return;
+    if (isIssuesLoading || isRequirementsLoading || isClarificationsLoading) return;
     if (lastSignatureRef.current !== null && lastSignatureRef.current !== linkSignature) void onChanged();
     lastSignatureRef.current = linkSignature;
-  }, [isIssuesLoading, isRequirementsLoading, linkSignature, onChanged]);
+  }, [isIssuesLoading, isRequirementsLoading, isClarificationsLoading, linkSignature, onChanged]);
 
-  const isOverlayOpen = isIssuePickerOpen || isRequirementPickerOpen || isDocPickerOpen || Boolean(peekIssue);
+  const isOverlayOpen =
+    isIssuePickerOpen || isRequirementPickerOpen || isClarificationPickerOpen || isDocPickerOpen || Boolean(peekIssue);
   useEffect(() => {
     onOverlayOpenChange?.(isOverlayOpen);
   }, [isOverlayOpen, onOverlayOpenChange]);
@@ -126,6 +160,11 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
 
   const handleUnlinkRequirement = (id: string) => unlinkRequirement(id);
 
+  const handleLinkClarifications = async (ids: string[]) => {
+    await linkClarifications(ids);
+    setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${ids.length} 条需求澄清` });
+  };
+
   const handleLinkDocuments = async (pageIds: string[]) => {
     await linkDocuments(pageIds);
     setToast({ type: TOAST_TYPE.SUCCESS, title: t("project_page.toasts.linked_count", { count: pageIds.length }) });
@@ -133,34 +172,69 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
 
   const canManageDocs = editable && docsEnabled && canViewDocs;
 
-  if (!editable && issues.length === 0 && requirements.length === 0 && linkedDocuments.length === 0) return null;
+  if (
+    !editable &&
+    issues.length === 0 &&
+    requirements.length === 0 &&
+    clarifications.length === 0 &&
+    linkedDocuments.length === 0
+  ) {
+    return null;
+  }
 
   return (
     <section className="flex flex-col gap-4">
       {editable && (
-        <div className="inline-flex self-start overflow-hidden rounded-md border border-subtle" role="group" aria-label="关联">
-          <button
-            type="button"
-            className="h-7 px-3 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
-            onClick={() => setIsIssuePickerOpen(true)}
-          >
-            关联工作项
-          </button>
-          <button
-            type="button"
-            className="h-7 border-l border-subtle px-3 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
-            onClick={() => setIsRequirementPickerOpen(true)}
-          >
-            关联研发需求
-          </button>
+        <div className={WIDGET_GROUP_LAYOUT} role="group" aria-label="关联">
+          <div className={WIDGET_GROUP_SEGMENT}>
+            <GroupTooltip content="关联工作项">
+              <IssueDetailWidgetButton
+                title="关联工作项"
+                showLabel={false}
+                variant="ghost"
+                className={WIDGET_GROUP_TRIGGER_CLASS}
+                icon={<Link2 className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+                onClick={() => setIsIssuePickerOpen(true)}
+              />
+            </GroupTooltip>
+          </div>
+          <div className={WIDGET_GROUP_SEGMENT}>
+            <GroupTooltip content="关联研发需求">
+              <IssueDetailWidgetButton
+                title="关联研发需求"
+                showLabel={false}
+                variant="ghost"
+                className={WIDGET_GROUP_TRIGGER_CLASS}
+                icon={<FileText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+                onClick={() => setIsRequirementPickerOpen(true)}
+              />
+            </GroupTooltip>
+          </div>
+          <div className={WIDGET_GROUP_SEGMENT}>
+            <GroupTooltip content="关联需求澄清">
+              <IssueDetailWidgetButton
+                title="关联需求澄清"
+                showLabel={false}
+                variant="ghost"
+                className={WIDGET_GROUP_TRIGGER_CLASS}
+                icon={<MessageCircleQuestion className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+                onClick={() => setIsClarificationPickerOpen(true)}
+              />
+            </GroupTooltip>
+          </div>
           {canManageDocs && (
-            <button
-              type="button"
-              className="h-7 border-l border-subtle px-3 text-13 font-medium text-secondary hover:bg-layer-1 hover:text-primary"
-              onClick={() => setIsDocPickerOpen(true)}
-            >
-              {t("project_page.actions.link")}
-            </button>
+            <div className={WIDGET_GROUP_SEGMENT}>
+              <GroupTooltip content={t("project_page.actions.link")}>
+                <IssueDetailWidgetButton
+                  title={t("project_page.actions.link")}
+                  showLabel={false}
+                  variant="ghost"
+                  className={WIDGET_GROUP_TRIGGER_CLASS}
+                  icon={<BookText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+                  onClick={() => setIsDocPickerOpen(true)}
+                />
+              </GroupTooltip>
+            </div>
           )}
         </div>
       )}
@@ -192,6 +266,21 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
             projectId={projectId}
             requirements={requirements}
             onUnlink={editable ? handleUnlinkRequirement : undefined}
+          />
+        </RequirementRelationCollapsible>
+      )}
+
+      {clarifications.length > 0 && (
+        <RequirementRelationCollapsible
+          title="需求澄清"
+          icon={MessageCircleQuestion}
+          count={clarifications.length}
+        >
+          <ClarificationLinkRows
+            workspaceSlug={workspaceSlug}
+            scope={{ kind: "project", projectId }}
+            items={clarifications}
+            onUnlink={editable ? unlinkClarification : undefined}
           />
         </RequirementRelationCollapsible>
       )}
@@ -231,6 +320,18 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
         exclude={{ customerRequirementId: requirement.id }}
         onClose={() => setIsRequirementPickerOpen(false)}
         onSubmit={handleLinkRequirements}
+      />
+      <ClarificationPickerModal
+        workspaceSlug={workspaceSlug}
+        isOpen={isClarificationPickerOpen}
+        mode={{
+          kind: "customer_requirement",
+          projectId,
+          customerRequirementId: requirement.id,
+        }}
+        targetLabel={targetLabel}
+        onClose={() => setIsClarificationPickerOpen(false)}
+        onSubmit={handleLinkClarifications}
       />
       <DocumentPickerModal
         workspaceSlug={workspaceSlug}

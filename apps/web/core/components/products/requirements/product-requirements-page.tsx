@@ -1,7 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { Database, History, Layers } from "lucide-react";
+import { Database, History, Layers, MessageCircleQuestion } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
@@ -49,6 +49,7 @@ import {
   resolveRequirementDataView,
   type TRequirementDataView,
 } from "./requirement-data-views";
+import { ProductRequirementClarificationsTab } from "@/components/requirement-clarifications";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
 import { RequirementDefaultViewGrid, type TRequirementExtraColumn } from "./requirement-default-view-grid";
 import { BulkScopeModal } from "./product-set/bulk-scope-modal";
@@ -60,7 +61,7 @@ import {
   RequirementSourceSwitcher,
 } from "./product-set/requirement-set-cells";
 
-const TABS = ["data", "changes", "baselines"] as const;
+const TABS = ["data", "changes", "baselines", "clarifications"] as const;
 
 type TProductRequirementsTab = (typeof TABS)[number];
 
@@ -268,6 +269,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
     next.delete("bl");
     next.delete("cmp");
     next.delete("peek");
+    next.delete("rq");
     setPeekRequirement(null);
     setSearchParams(next, { replace: true });
   };
@@ -460,6 +462,11 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   icon: Layers,
                   label: t("workspace_products.requirements.tabs.baselines"),
                 },
+                {
+                  key: "clarifications" as const,
+                  icon: MessageCircleQuestion,
+                  label: t("workspace_products.requirements.tabs.clarifications"),
+                },
               ].map((tab) => {
                 const Icon = tab.icon;
                 return (
@@ -607,6 +614,15 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
             openedChangeRequestId={openedChangeRequestId}
             onOpenChangeRequest={openChangeRequest}
             onSettled={refreshLayer}
+          />
+        ) : activeTab === "clarifications" ? (
+          <ProductRequirementClarificationsTab
+            workspaceSlug={workspaceSlug ?? ""}
+            productId={productId ?? ""}
+            canCreate={canCreate}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            canExport={canExport}
           />
         ) : activeTab === "data" ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -796,7 +812,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
       <RequirementPeekOverview
         workspaceSlug={workspaceSlug ?? ""}
         productId={productId ?? ""}
-        requirementId={activeTab === "baselines" ? null : peekRequirementId}
+        requirementId={activeTab === "baselines" || activeTab === "clarifications" ? null : peekRequirementId}
         requirementTypes={requirementTypes}
         rows={store.requirementsPage.results}
         canEdit={canEdit}

@@ -674,6 +674,10 @@ class ProjectViewSet(BaseViewSet):
         from plane.db.models import (
             CustomerRequirementDevRequirement,
             CustomerRequirementIssue,
+            RequirementClarification,
+            RequirementClarificationCustomerRequirement,
+            RequirementClarificationDevRequirement,
+            RequirementClarificationProductCategory,
             RequirementCycle,
             RequirementIssue,
             RequirementProject,
@@ -686,6 +690,21 @@ class ProjectViewSet(BaseViewSet):
         CustomerRequirementIssue.objects.filter(project_id=pk).delete()
         CustomerRequirementDevRequirement.objects.filter(project_id=pk).delete()
         RequirementProject.objects.filter(project_id=pk).delete()
+        clarification_ids = list(
+            RequirementClarification.objects.filter(project_id=pk).values_list("id", flat=True)
+        )
+        if clarification_ids:
+            RequirementClarificationDevRequirement.objects.filter(clarification_id__in=clarification_ids).delete()
+            RequirementClarificationCustomerRequirement.objects.filter(
+                clarification_id__in=clarification_ids
+            ).delete()
+            RequirementClarificationProductCategory.objects.filter(
+                clarification_id__in=clarification_ids
+            ).delete()
+            RequirementClarification.objects.filter(id__in=clarification_ids).delete()
+        RequirementClarificationCustomerRequirement.objects.filter(
+            customer_requirement__project_id=pk
+        ).delete()
         project.delete()
         webhook_activity.delay(
             event="project",

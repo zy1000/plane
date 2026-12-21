@@ -54,13 +54,15 @@ const describe = (activity: TCustomerRequirementActivity): ReactNode => {
     case "linked":
       return (
         <>
-          关联了{field === "dev_requirement" ? "研发需求" : "工作项"} <Value>{to}</Value>
+          关联了{field === "dev_requirement" ? "研发需求" : field === "clarification" ? "需求澄清" : "工作项"}{" "}
+          <Value>{to}</Value>
         </>
       );
     case "unlinked":
       return (
         <>
-          取消关联{field === "dev_requirement" ? "研发需求" : "工作项"} <Value>{from}</Value>
+          取消关联{field === "dev_requirement" ? "研发需求" : field === "clarification" ? "需求澄清" : "工作项"}{" "}
+          <Value>{from}</Value>
         </>
       );
     case "review_submitted": {

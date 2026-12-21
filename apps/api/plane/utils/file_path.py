@@ -248,6 +248,37 @@ class _Resolver:
                 display_name=getattr(case, "name", "") or "",
             )
 
+        if et == "REQUIREMENT_CLARIFICATION_FILE":
+            clarif = self._get_related(asset, "requirement_clarification")
+            if clarif is None:
+                return self._temp_node(parent_for_category=ws_node, asset=asset)
+            clarif_proj = self._get_related(asset, "project") or getattr(clarif, "project", None)
+            if clarif_proj is not None:
+                parent_node = self._get_or_create_node(
+                    parent=ws_node,
+                    entity_type="PROJECT",
+                    entity_id=clarif_proj.pk,
+                    display_name=getattr(clarif_proj, "name", "") or "",
+                )
+            else:
+                clarif_prod = getattr(clarif, "product", None)
+                if clarif_prod is not None:
+                    parent_node = self._get_or_create_node(
+                        parent=ws_node,
+                        entity_type="PRODUCT",
+                        entity_id=clarif_prod.pk,
+                        display_name=getattr(clarif_prod, "name", "") or "",
+                    )
+                else:
+                    parent_node = ws_node
+            cat_node = self._category_node(parent=parent_node, entity_type=et)
+            return self._get_or_create_node(
+                parent=cat_node,
+                entity_type="REQUIREMENT_CLARIFICATION",
+                entity_id=clarif.pk,
+                display_name=getattr(clarif, "code", "") or str(clarif.pk),
+            )
+
         project = self._get_related(asset, "project")
         if project is None:
             # 业务对项目缺失的容忍度因 entity_type 而异：
@@ -564,6 +595,9 @@ _SELECT_RELATED_FIELDS = (
     "plan_case_record",
     "plan_case_record__plan_case",
     "plan_case_record__plan_case__case",
+    "requirement_clarification",
+    "requirement_clarification__project",
+    "requirement_clarification__product",
 )
 
 

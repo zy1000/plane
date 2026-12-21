@@ -91,7 +91,7 @@ export const PRODUCT_SET_NAVIGATION_ITEMS: TProductNavigationItem[] = PRODUCT_SE
 );
 
 /** 有二级页的页签按前缀高亮 */
-export const PRODUCT_PREFIX_ACTIVE_TABS: TProductTabKey[] = ["testhub"];
+export const PRODUCT_PREFIX_ACTIVE_TABS: TProductTabKey[] = ["testhub", "requirements"];
 
 export const getProductTabPath = (workspaceSlug: string, productId: string, tabKey: TProductTabKey) =>
   `/${workspaceSlug}/products/${productId}/${tabKey}`;

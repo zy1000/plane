@@ -5242,6 +5242,7 @@ export default {
         data: "需求明细",
         changes: "变更记录",
         baselines: "基线",
+        clarifications: "需求澄清",
       },
       inbox: {
         title: "待我审批",

@@ -215,6 +215,69 @@ def _can_read_cross_product_requirement_asset(user, asset):
     return False
 
 
+def _can_read_clarification_inline_asset(user, asset):
+    """需求澄清在项目侧与产品侧双向互通：若当前用户能查看引用了该富文本内嵌图片的澄清
+    （归属项目/产品或任一关联研发需求所属产品/项目具备 PROJECT_REQUIREMENT_VIEW），则放行只读访问。"""
+    from plane.db.models import RequirementClarification, RequirementProject
+
+    if not asset.workspace_id or not is_image_asset(asset):
+        return False
+    asset_id_str = str(asset.id)
+    clarifs = list(
+        RequirementClarification.objects.filter(workspace_id=asset.workspace_id)
+        .filter(
+            Q(original_requirement_html__contains=asset_id_str)
+            | Q(question_html__contains=asset_id_str)
+            | Q(answer_html__contains=asset_id_str)
+        )
+        .select_related("product", "workspace")
+        .prefetch_related("dev_requirement_links__requirement__product")
+    )
+    if not clarifs:
+        return False
+
+    workspace = asset.workspace
+    view_key = PermissionKey.PROJECT_REQUIREMENT_VIEW.value
+    project_ids = set()
+    req_ids = set()
+    products_by_id = {}
+
+    for clarif in clarifs:
+        if clarif.project_id:
+            project_ids.add(clarif.project_id)
+        if clarif.product_id and clarif.product:
+            products_by_id[clarif.product_id] = clarif.product
+        for link in clarif.dev_requirement_links.all():
+            req = link.requirement
+            if req.deleted_at is not None:
+                continue
+            req_ids.add(req.id)
+            if req.product_id and req.product:
+                products_by_id[req.product_id] = req.product
+
+    if req_ids:
+        project_ids.update(
+            RequirementProject.objects.filter(
+                workspace_id=asset.workspace_id,
+                requirement_id__in=req_ids,
+                deleted_at__isnull=True,
+            ).values_list("project_id", flat=True)
+        )
+
+    for product in products_by_id.values():
+        product.workspace = workspace
+        if can_view_product(user, product) and has_product_permission(
+            user, product, PermissionKey.PROJECT_REQUIREMENT_VIEW
+        ):
+            return True
+
+    for pid in project_ids:
+        if view_key in resolve_project_grant(user, workspace.slug, str(pid)).keys:
+            return True
+
+    return False
+
+
 def _can_access_requirement_asset(user, asset, *, manage=False):
     """需求附件挂在产品或标准库上（entity_identifier）。产品：看要「需求 · 查看」，改要「需求 · 新建 / 编辑」；
     标准库：看只要工作区成员，改要「维护需求标准库」。"""
@@ -224,7 +287,9 @@ def _can_access_requirement_asset(user, asset, *, manage=False):
     if _can_access_requirement_owner(user, asset.workspace, owner_id, manage=manage):
         return True
     if not manage:
-        return _can_read_cross_product_requirement_asset(user, asset)
+        if _can_read_cross_product_requirement_asset(user, asset):
+            return True
+        return _can_read_clarification_inline_asset(user, asset)
     return False
 
 
@@ -319,6 +384,8 @@ _PROJECT_ASSET_WRITE_KEYS = {
         PermissionKey.PROJECT_RELEASE_EDIT.value,
         PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE.value,
         PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value,
+        PermissionKey.PROJECT_REQUIREMENT_CREATE.value,
+        PermissionKey.PROJECT_REQUIREMENT_EDIT.value,
         PermissionKey.PROJECT_STAGE_REVIEW_EDIT.value,
         PermissionKey.PROJECT_REVIEW_TAILORING_VIEW.value,
         PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE.value,
@@ -353,6 +420,9 @@ def _can_write_project_asset(user, workspace_slug: str, project_id, entity_type:
 
 def _can_access_product_asset(user, asset, *, manage=False):
     entity_type = asset.entity_type
+    if entity_type == FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE:
+        # 需求澄清附件走专属下载与 OnlyOffice 预览端点，禁止走通用 v2 资产端点绕过产品/项目权限
+        return False
     if entity_type == FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT:
         return _can_access_requirement_asset(user, asset, manage=manage)
     if entity_type in (
@@ -411,7 +481,11 @@ def _can_access_product_asset(user, asset, *, manage=False):
         return True
     if asset.project_id:
         if not manage:
-            return can_access_project(user, asset.workspace, asset.project_id)
+            if can_access_project(user, asset.workspace, asset.project_id):
+                return True
+            if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_DESCRIPTION:
+                return _can_read_clarification_inline_asset(user, asset)
+            return False
         if not _can_write_project_asset(
             user, asset.workspace.slug, asset.project_id, asset.entity_type
         ):
@@ -1231,6 +1305,7 @@ DEDICATED_DELETE_ENTITY_TYPES = (
     FileAsset.EntityTypeContext.RISK_FILE,
     FileAsset.EntityTypeContext.STAGE_REVIEW_FILE,
     FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE,
+    FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE,
     FileAsset.EntityTypeContext.PROJECT_FILESTORE,
     FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
     FileAsset.EntityTypeContext.CYCLE_FILE,

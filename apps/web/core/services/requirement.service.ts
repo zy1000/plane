@@ -850,6 +850,8 @@ export class RequirementService extends APIService {
       ids?: string[];
       /** 关联选择器（父项下拉等）用：排除已关闭的需求。带 ids 回显时服务端豁免 */
       excludeClosed?: boolean;
+      /** 状态多值筛选（CSV，如 "not_started,projected"） */
+      status?: string;
       /** 按模块过滤（含子模块）；"none" = 只看未挂靠的需求；不传 = 全部（含未挂靠的需求） */
       moduleId?: string;
       /** 产品属于某个产品集时：只看自有 / 只看从产品集引用的 */
@@ -865,6 +867,7 @@ export class RequirementService extends APIService {
         ...(params.requirementTypeId ? { requirement_type_id: params.requirementTypeId } : {}),
         ...(params.ids?.length ? { ids: params.ids.join(",") } : {}),
         ...(params.excludeClosed ? { exclude_closed: "true" } : {}),
+        ...(params.status ? { status: params.status } : {}),
         ...(params.moduleId ? { module_id: params.moduleId } : {}),
         ...(params.source ? { source: params.source } : {}),
       },

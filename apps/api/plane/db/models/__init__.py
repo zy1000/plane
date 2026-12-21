@@ -251,3 +251,11 @@ from .customer_requirement import (
     CustomerRequirementSchemaConfig,
     CustomerRequirementStatus,
 )
+from .requirement_clarification import (
+    RequirementClarification,
+    RequirementClarificationActivity,
+    RequirementClarificationCustomerRequirement,
+    RequirementClarificationDevRequirement,
+    RequirementClarificationProductCategory,
+    RequirementClarificationStatus,
+)

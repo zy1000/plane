@@ -19,6 +19,7 @@ import type { TRequirement, TRequirementAssetRef } from "@plane/types";
 import { PERMISSION_KEYS } from "@plane/constants";
 import { useProductProjects } from "@/hooks/store/use-product-projects";
 import { useUserPermissions } from "@/hooks/store/user";
+import { RequirementClarificationsSection } from "./requirement-clarifications-section";
 import { RequirementCustomerRequirementsSection } from "./requirement-customer-requirements-section";
 import { RequirementDocumentsSection } from "./requirement-documents-section";
 import { RequirementAttachmentsSection } from "./requirement-attachments-section";
@@ -83,6 +84,7 @@ const useRelationActions = ({
   const [isSplitOpen, setIsSplitOpen] = useState(false);
   const [isLinkIssueOpen, setIsLinkIssueOpen] = useState(false);
   const [isLinkCaseOpen, setIsLinkCaseOpen] = useState(false);
+  const [isLinkClarificationOpen, setIsLinkClarificationOpen] = useState(false);
   /** 「关联客户需求」弹窗落在哪个项目；null = 关着 */
   const [customerPickerProjectId, setCustomerPickerProjectId] = useState<string | null>(null);
   /** 「关联文档」弹窗落在哪个项目；null = 关着 */
@@ -133,6 +135,8 @@ const useRelationActions = ({
     setIsLinkIssueOpen,
     isLinkCaseOpen,
     setIsLinkCaseOpen,
+    isLinkClarificationOpen,
+    setIsLinkClarificationOpen,
     customerPickerProjectId,
     closeCustomerPicker: () => setCustomerPickerProjectId(null),
     documentPickerProjectId,
@@ -193,6 +197,9 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         onLinkTestCase={canManage ? () => actions.setIsLinkCaseOpen(true) : undefined}
         onLinkCustomerRequirement={
           canLinkCustomerRequirements ? (pickedId) => actions.beginIssueAction("customer", pickedId) : undefined
+        }
+        onLinkClarification={
+          canManage && requirement.status !== "closed" ? () => actions.setIsLinkClarificationOpen(true) : undefined
         }
         onLinkDocument={canLinkDocuments ? (pickedId) => actions.beginIssueAction("document", pickedId) : undefined}
         attachmentUploads={readOnly ? undefined : uploads}
@@ -278,6 +285,19 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
           projects={actions.issueProjects}
           pickerProjectId={actions.customerPickerProjectId}
           onPickerClose={actions.closeCustomerPicker}
+        />
+      )}
+
+      {/* 需求澄清：支持项目侧与产品侧双向查看与关联 */}
+      {relations && productId && (
+        <RequirementClarificationsSection
+          workspaceSlug={workspaceSlug}
+          productId={productId}
+          requirement={requirement}
+          projectId={relations.projectId}
+          canManage={relations.canManage}
+          linkModalOpen={actions.isLinkClarificationOpen}
+          onLinkModalOpenChange={actions.setIsLinkClarificationOpen}
         />
       )}
 

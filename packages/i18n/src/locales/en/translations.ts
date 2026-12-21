@@ -5051,6 +5051,7 @@ export default {
         data: "Requirement data",
         changes: "Change log",
         baselines: "Baselines",
+        clarifications: "Clarifications",
       },
       inbox: {
         title: "Waiting for my approval",

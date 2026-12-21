@@ -85,6 +85,7 @@ ONLYOFFICE_ENTITY_TYPES = (
     FileAsset.EntityTypeContext.STAGE_REVIEW_FILE,
     FileAsset.EntityTypeContext.RISK_FILE,
     FileAsset.EntityTypeContext.CUSTOMER_REQUIREMENT_FILE,
+    FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE,
 )
 # 能交给 OnlyOffice 打开的扩展名；项目级编辑/预览与工作区级需求附件预览共用
 ONLYOFFICE_PREVIEW_EXTENSIONS = (
@@ -105,14 +106,24 @@ ONLYOFFICE_PREVIEW_EXTENSIONS = (
 
 
 def _get_onlyoffice_asset(pk, slug, project_id):
-    return FileAsset.objects.get(
+    asset = FileAsset.objects.get(
         id=pk,
         workspace__slug=slug,
-        project_id=project_id,
         entity_type__in=ONLYOFFICE_ENTITY_TYPES,
         is_uploaded=True,
         is_deleted=False,
     )
+    if asset.entity_type == FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE:
+        from plane.utils.requirement_clarification import project_clarifications_queryset
+
+        if not asset.requirement_clarification_id or not project_clarifications_queryset(
+            slug, project_id
+        ).filter(pk=asset.requirement_clarification_id).exists():
+            raise FileAsset.DoesNotExist()
+        return asset
+    if str(asset.project_id) != str(project_id):
+        raise FileAsset.DoesNotExist()
+    return asset
 
 
 def _onlyoffice_jwt_secret() -> str:
@@ -1063,6 +1074,9 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
         is_stage_review_file = (
             asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
         )
+        is_clarification_file = (
+            asset.entity_type == FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE
+        )
         if is_issue_attachment:
             if not (
                 {
@@ -1081,16 +1095,20 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
                 & set(user_permission_keys)
             ):
                 return Response({"error": "无权预览该评审附件"}, status=status.HTTP_403_FORBIDDEN)
+        elif is_clarification_file:
+            if PermissionKey.PROJECT_REQUIREMENT_VIEW.value not in user_permission_keys:
+                return Response({"error": "无权预览该需求澄清附件"}, status=status.HTTP_403_FORBIDDEN)
         elif not is_page_attachment:
             if PermissionKey.PROJECT_FILESTORE_VIEW.value not in user_permission_keys:
                 return Response({"error": "无权预览该文件库文件"}, status=status.HTTP_403_FORBIDDEN)
-        # 工作项 / 文档 / 评审附件、PDF、或显式请求预览：本质只读，与编辑权限无关。
+        # 工作项 / 文档 / 评审 / 需求澄清附件、PDF、或显式请求预览：本质只读，与编辑权限无关。
         view_only = (
             requested_mode == "view"
             or source_version is not None
             or is_issue_attachment
             or is_page_attachment
             or is_stage_review_file
+            or is_clarification_file
             or document_type == "pdf"
         )
         # 项目资产没有单独的 key：能进项目（装饰器已判成员）就能在线编辑与下载。
@@ -1309,11 +1327,18 @@ class FilestoreAssetOnlyOfficeDownloadProxyAPIView(BaseAPIView):
 
 def _get_requirement_onlyoffice_asset(pk, slug):
     return (
-        FileAsset.objects.select_related("workspace")
+        FileAsset.objects.select_related(
+            "workspace",
+            "requirement_clarification",
+            "requirement_clarification__product",
+        )
         .filter(
             id=pk,
             workspace__slug=slug,
-            entity_type=FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
+            entity_type__in=(
+                FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
+                FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE,
+            ),
             is_uploaded=True,
             is_deleted=False,
         )
@@ -1321,8 +1346,68 @@ def _get_requirement_onlyoffice_asset(pk, slug):
     )
 
 
+def _can_view_clarification_file_asset(user, asset) -> bool:
+    """需求澄清附件的工作区级只读预览鉴权：归属产品/项目或任一关联研发需求具备 PROJECT_REQUIREMENT_VIEW 即可。"""
+    from plane.app.permissions.base import resolve_project_grant
+    from plane.db.models import RequirementClarificationDevRequirement, RequirementProject
+    from plane.utils.product import can_view_product, has_product_permission
+
+    clarif = asset.requirement_clarification
+    if clarif is None or clarif.deleted_at is not None:
+        return False
+
+    workspace = asset.workspace
+    view_key = PermissionKey.PROJECT_REQUIREMENT_VIEW.value
+
+    if clarif.product_id and clarif.product:
+        clarif.product.workspace = workspace
+        if can_view_product(user, clarif.product) and has_product_permission(
+            user, clarif.product, PermissionKey.PROJECT_REQUIREMENT_VIEW
+        ):
+            return True
+
+    project_ids = set()
+    if clarif.project_id:
+        project_ids.add(clarif.project_id)
+
+    dev_links = list(
+        RequirementClarificationDevRequirement.objects.filter(
+            clarification_id=clarif.id, deleted_at__isnull=True
+        ).select_related("requirement__product")
+    )
+    req_ids = []
+    for link in dev_links:
+        req = link.requirement
+        if req.deleted_at is not None:
+            continue
+        req_ids.append(req.id)
+        if req.product_id and req.product:
+            req.product.workspace = workspace
+            if can_view_product(user, req.product) and has_product_permission(
+                user, req.product, PermissionKey.PROJECT_REQUIREMENT_VIEW
+            ):
+                return True
+
+    if req_ids:
+        project_ids.update(
+            RequirementProject.objects.filter(
+                workspace_id=workspace.id,
+                requirement_id__in=req_ids,
+                deleted_at__isnull=True,
+            ).values_list("project_id", flat=True)
+        )
+
+    for pid in project_ids:
+        if view_key in resolve_project_grant(user, workspace.slug, str(pid)).keys:
+            return True
+
+    return False
+
+
 def _can_view_requirement_asset_owner(user, asset) -> bool:
-    """需求附件挂在产品或标准库上（entity_identifier），与下载接口共用同一套只读判权（含跨产品复制/填充引用兜底）。"""
+    """需求附件与需求澄清附件的工作区级只读预览判权。"""
+    if asset.entity_type == FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE:
+        return _can_view_clarification_file_asset(user, asset)
     from plane.app.views.asset.v2 import _can_access_requirement_asset
 
     return _can_access_requirement_asset(user, asset, manage=False)

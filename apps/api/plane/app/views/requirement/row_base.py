@@ -369,6 +369,12 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             # 主列表默认不带；?ids= 回显豁免 —— 已指向已关闭父项的行仍要显示父项标题
             queryset = queryset.exclude(status=RequirementItemStatus.CLOSED)
 
+        raw_status = request.query_params.get("status")
+        if raw_status:
+            statuses = [item.strip() for item in raw_status.split(",") if item.strip()]
+            if statuses:
+                queryset = queryset.filter(status__in=statuses)
+
         # 按模块过滤（含子模块，与左侧模块树的计数口径一致）。库/产品两支共用；
         # queryset 已锁定本作用域，跨作用域的 module_id 展开后与本批行无交集，
         # 自然得到空集，不需要额外校验归属。

@@ -1549,6 +1549,9 @@ def soft_delete_requirement_references(requirement_ids):
         CustomerRequirementDevRequirement,
     ):
         link_model.objects.filter(requirement_id__in=ids).delete()
+    from plane.db.models import RequirementClarificationDevRequirement
+
+    RequirementClarificationDevRequirement.objects.filter(requirement_id__in=ids).delete()
     from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
 
     soft_delete_page_entity_relations_for_entities("requirement", ids)
