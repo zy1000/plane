@@ -25,6 +25,9 @@ export type TCaseRepositoryModuleTreeResponse = {
 
 export type TProjectCaseScopeProductEntry = {
   failed: boolean;
+  can_manage_repository_modules?: boolean;
+  can_manage_case_modules?: boolean;
+  root_locked?: boolean;
   repositories: Array<{
     id: string;
     name: string;

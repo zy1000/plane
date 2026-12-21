@@ -18,16 +18,18 @@ from plane.app.serializers.qa.repository_module import (
     CaseRepositoryModuleWriteSerializer,
 )
 from plane.app.views.base import BaseAPIView
-from plane.app.views.qa.case_scope import CASE_REPOSITORY_MANAGE, CASE_VIEW
+from plane.app.views.qa.case_scope import CASE_MODULE_MANAGE, CASE_REPOSITORY_MANAGE, CASE_VIEW
 from plane.app.views.qa.product_scope import allow_product_scope
 from plane.db.models import (
     CaseModule,
     CaseRepositoryModule,
     Product,
+    ProductCategoryModule,
     ProductProject,
     TestCase,
     TestCaseRepository,
 )
+from plane.db.models.product_category import MODULE_KIND_CASE
 from plane.utils.case_repository_module import build_repository_module_tree_payload
 from plane.utils.product_category import (
     CASE_REPO_ROOT_LOCKED_CODE,
@@ -199,6 +201,22 @@ class ProjectCaseScopeAPIView(BaseAPIView):
         product_scope = visible_product_scope(request.user, slug)
         perm_map = bulk_product_permission_keys(request.user, products)
         wanted = {k.value if hasattr(k, "value") else str(k) for k in CASE_VIEW}
+        wanted_repo_manage = {k.value if hasattr(k, "value") else str(k) for k in CASE_REPOSITORY_MANAGE}
+        wanted_case_module_manage = {k.value if hasattr(k, "value") else str(k) for k in CASE_MODULE_MANAGE}
+
+        template_ids = {p.product_template_id for p in products if p.product_template_id}
+        locked_template_ids = (
+            set(
+                ProductCategoryModule.objects.filter(
+                    category_id__in=template_ids,
+                    kind=MODULE_KIND_CASE,
+                )
+                .values_list("category_id", flat=True)
+                .distinct()
+            )
+            if template_ids
+            else set()
+        )
 
         readable_pids = []
         failed_pids = set()
@@ -299,12 +317,19 @@ class ProjectCaseScopeAPIView(BaseAPIView):
             if pid in failed_pids:
                 result[str(pid)] = {
                     "failed": True,
+                    "can_manage_repository_modules": False,
+                    "can_manage_case_modules": False,
+                    "root_locked": False,
                     "repositories": [],
                     "repository_modules": [],
                 }
             else:
+                product_keys = perm_map.get(pid, frozenset())
                 result[str(pid)] = {
                     "failed": False,
+                    "can_manage_repository_modules": bool(product_keys & wanted_repo_manage),
+                    "can_manage_case_modules": bool(product_keys & wanted_case_module_manage),
+                    "root_locked": bool(product.product_template_id and product.product_template_id in locked_template_ids),
                     "repositories": repos_by_product.get(pid, []),
                     "repository_modules": [
                         mod_payload(mod) for mod in mods_by_product.get(pid, ()) if mod["parent_id"] is None

@@ -33,6 +33,12 @@ export type TScopeProductGroup = {
   repositories: TScopeRepository[];
   /** 这个产品的用例库没取到（通常是没有该产品的用例查看权限） */
   failed: boolean;
+  /** 是否具备该产品的用例库模块管理权限（拖拽/排序用例库模块） */
+  canManageRepositoryModules: boolean;
+  /** 是否具备该产品的用例模块管理权限（拖拽/排序/跨库移动用例模块） */
+  canManageCaseModules: boolean;
+  /** 该产品用例库一级模块是否受产品模板锁定 */
+  rootLocked: boolean;
 };
 
 const repositoryService = new RepositoryService();
@@ -105,6 +111,9 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
         productIsSet: link.product_is_set,
         productSetId: link.product_set_id,
         failed: entry ? Boolean(entry.failed) : false,
+        canManageRepositoryModules: Boolean(entry?.can_manage_repository_modules),
+        canManageCaseModules: Boolean(entry?.can_manage_case_modules),
+        rootLocked: Boolean(entry?.root_locked),
         repositoryModules: entry?.repository_modules ?? [],
         repositories: (entry?.repositories ?? []).map((row) => ({
           id: String(row.id),

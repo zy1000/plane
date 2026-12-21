@@ -821,13 +821,15 @@ class CaseModuleCreateUpdateSerializer(ModelSerializer):
 
 
 class CaseModuleMoveSerializer(serializers.Serializer):
-    """库内移动模块：改父级，并按锚点插到同级的前/后（无锚点追加到末尾）。
+    """移动模块（库内或同产品内跨用例库）：改父级与所属库，并按锚点插到同级的前/后（无锚点追加到末尾）。
 
-    context 需要 slug；校验通过后 validated_data 里是模型实例：module / target_parent / anchor。
+    context 需要 slug；校验通过后 validated_data 里是模型实例：
+    module / target_parent / target_repository / anchor。
     """
 
     module_id = serializers.UUIDField()
     target_parent_id = serializers.UUIDField(required=False, allow_null=True)
+    target_repository_id = serializers.UUIDField(required=False, allow_null=True)
     anchor_id = serializers.UUIDField(required=False, allow_null=True)
     placement = serializers.ChoiceField(choices=["before", "after"], required=False, default="after")
 
@@ -838,7 +840,7 @@ class CaseModuleMoveSerializer(serializers.Serializer):
                 repository__workspace__slug=self.context["slug"],
                 deleted_at__isnull=True,
             )
-            .select_related("parent")
+            .select_related("parent", "repository")
             .first()
         )
         if module is None:
@@ -849,12 +851,29 @@ class CaseModuleMoveSerializer(serializers.Serializer):
         module = self._get_module(attrs["module_id"], "模块不存在")
 
         target_parent = None
+        target_repository = module.repository
+        target_repo_id = attrs.get("target_repository_id")
+
         if attrs.get("target_parent_id"):
             target_parent = self._get_module(attrs["target_parent_id"], "目标模块不存在")
-            if target_parent.repository_id != module.repository_id:
-                raise serializers.ValidationError({"error": "只能在当前用例库内移动"})
+            if target_repo_id and str(target_parent.repository_id) != str(target_repo_id):
+                raise serializers.ValidationError({"error": "目标模块不属于目标用例库"})
+            target_repository = target_parent.repository
             if is_module_self_or_descendant(module.id, target_parent):
                 raise serializers.ValidationError({"error": "不能移动到自身或其子模块下"})
+        elif target_repo_id:
+            target_repository = TestCaseRepository.objects.filter(
+                id=target_repo_id,
+                workspace__slug=self.context["slug"],
+            ).first()
+            if target_repository is None:
+                raise serializers.ValidationError({"error": "目标用例库不存在"})
+
+        if target_repository.id != module.repository_id:
+            if module.repository.is_template or target_repository.is_template:
+                raise serializers.ValidationError({"error": "不支持跨用例库移动模板模块"})
+            if not module.repository.product_id or module.repository.product_id != target_repository.product_id:
+                raise serializers.ValidationError({"error": "只能在同一个产品的用例库之间移动模块"})
 
         anchor = None
         if attrs.get("anchor_id"):
@@ -862,14 +881,14 @@ class CaseModuleMoveSerializer(serializers.Serializer):
             target_parent_pk = target_parent.id if target_parent else None
             if (
                 anchor.id == module.id
-                or anchor.repository_id != module.repository_id
+                or anchor.repository_id != target_repository.id
                 or anchor.parent_id != target_parent_pk
             ):
                 raise serializers.ValidationError({"error": "目标位置无效"})
 
         if (
             CaseModule.objects.filter(
-                repository_id=module.repository_id,
+                repository_id=target_repository.id,
                 parent=target_parent,
                 name=module.name,
                 deleted_at__isnull=True,
@@ -881,6 +900,7 @@ class CaseModuleMoveSerializer(serializers.Serializer):
 
         attrs["module"] = module
         attrs["target_parent"] = target_parent
+        attrs["target_repository"] = target_repository
         attrs["anchor"] = anchor
         return attrs
 

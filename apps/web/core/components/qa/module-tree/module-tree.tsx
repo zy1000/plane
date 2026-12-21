@@ -53,11 +53,19 @@ export type TModuleTreeProps = {
   getMenuItems?: (node: TModuleTreeNode) => TModuleTreeMenuItem[];
   dragMode?: TModuleTreeDragMode;
   onDrop?: (event: TModuleTreeDropEvent) => void;
+  /** 本树开始 / 结束拖动模块时通知外层（跨树拖拽协同用） */
+  onDragStateChange?: (dragKey: string | null) => void;
   /**
-   * 从树外拖进来的东西（如标准需求库表格的行）：active 时真实模块与「未归类」都可作落点，
-   * 悬停高亮，松手回调落点 key（「未归类」是 UNASSIGNED_MODULE_KEY）。
+   * 从树外拖进来的东西：
+   * - 默认 mode="into"（如标准需求库表格的行）：真实模块与「未归类」均可作落点，松手回调 onDrop(targetKey)；
+   * - mode="sort"（如跨用例库拖模块）：仅真实模块可作落点，支持 before / after / into，松手回调 onDropEvent。
    */
-  externalDrop?: { active: boolean; onDrop: (targetKey: string) => void };
+  externalDrop?: {
+    active: boolean;
+    mode?: "into" | "sort";
+    onDrop?: (targetKey: string) => void;
+    onDropEvent?: (event: Omit<TModuleTreeDropEvent, "dragKey">) => void;
+  };
   /** 一级节点从第几层缩进起（嵌在别的树里时用，如项目用例页挂在用例库行下面） */
   baseDepth?: number;
   className?: string;
@@ -97,6 +105,7 @@ export const ModuleTree = ({
   getMenuItems,
   dragMode = "none",
   onDrop,
+  onDragStateChange,
   externalDrop,
   baseDepth = 0,
   className,
@@ -123,12 +132,14 @@ export const ModuleTree = ({
   const resetDrag = () => {
     setDragKey(null);
     setDropTarget(null);
+    onDragStateChange?.(null);
   };
 
   const externalActive = Boolean(externalDrop?.active);
-  /** 外部拖入的落点：真实模块与「未归类」；「全部」、产品集分组这类虚拟节点不行 */
+  const externalSortMode = externalDrop?.mode === "sort";
+  /** 外部拖入的落点：sort 模式只认真实模块；into 模式认真实模块与「未归类」 */
   const canExternalDrop = (target: TModuleTreeNode | null): target is TModuleTreeNode =>
-    target !== null && (!target.virtual || target.key === UNASSIGNED_MODULE_KEY);
+    target !== null && (!target.virtual || (!externalSortMode && target.key === UNASSIGNED_MODULE_KEY));
   // 外部拖动结束（松手在树外 / Esc）时清掉残留的高亮
   useEffect(() => {
     if (!externalActive && !dragKey) setDropTarget(null);
@@ -163,13 +174,17 @@ export const ModuleTree = ({
     return { dragKey: sourceKey, targetKey: target.key, position };
   };
 
-  const computePosition = (event: DragEvent<HTMLDivElement>, isRoot: boolean): TModuleTreeDropPosition => {
-    if (dragMode !== "sort" || isRoot) return "into";
+  const computeSortZone = (event: DragEvent<HTMLDivElement>): TModuleTreeDropPosition => {
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientY - rect.top) / Math.max(rect.height, 1);
     if (ratio < 0.25) return "before";
     if (ratio > 0.75) return "after";
     return "into";
+  };
+
+  const computePosition = (event: DragEvent<HTMLDivElement>, isRoot: boolean): TModuleTreeDropPosition => {
+    if (dragMode !== "sort" || isRoot) return "into";
+    return computeSortZone(event);
   };
 
   const handleDragOver = (
@@ -185,8 +200,9 @@ export const ModuleTree = ({
       }
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
+      const position: TModuleTreeDropPosition = externalSortMode ? computeSortZone(event) : "into";
       setDropTarget((prev) =>
-        prev?.key === target.key && prev.position === "into" ? prev : { key: target.key, position: "into" }
+        prev?.key === target.key && prev.position === position ? prev : { key: target.key, position }
       );
       return;
     }
@@ -208,7 +224,17 @@ export const ModuleTree = ({
       if (!externalActive || !canExternalDrop(target)) return;
       event.preventDefault();
       setDropTarget(null);
-      externalDrop?.onDrop(target.key);
+      if (externalSortMode) {
+        const rawPosition = computeSortZone(event);
+        const firstChild = target.children?.[0];
+        if (rawPosition === "after" && targetExpanded && firstChild) {
+          externalDrop?.onDropEvent?.({ targetKey: firstChild.key, position: "before" });
+        } else {
+          externalDrop?.onDropEvent?.({ targetKey: target.key, position: rawPosition });
+        }
+        return;
+      }
+      externalDrop?.onDrop?.(target.key);
       return;
     }
     event.preventDefault();
@@ -383,6 +409,7 @@ export const ModuleTree = ({
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", key);
           setDragKey(key);
+          onDragStateChange?.(key);
         }}
         onDragEnd={resetDrag}
         onDragOver={(e) => handleDragOver(e, node, expanded)}

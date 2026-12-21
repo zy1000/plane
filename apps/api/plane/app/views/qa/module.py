@@ -22,7 +22,8 @@ from plane.app.views.qa.case_scope import (
     as_id_list,
     case_scope_error,
 )
-from plane.db.models import CaseModule, Product, TestCase
+from plane.app.views.qa.utils import expand_module_subtree_ids
+from plane.db.models import CaseLabel, CaseModule, Product, TestCase
 from plane.utils.case_product_scope import reference_repository, referenced_cases
 
 
@@ -149,20 +150,22 @@ SORT_ORDER_STEP = 65535
 
 
 class CaseModuleMoveAPIView(BaseAPIView):
-    """库内移动模块（拖拽 / 「移动到」弹窗共用）：只改模块的 parent 与同级 sort_order，用例挂载不变。
+    """移动模块（拖拽 / 「移动到」弹窗共用）：支持库内移动排序，及同产品内跨用例库迁移整棵模块子树与用例。
 
     存量同级 sort_order 大多相同，前端无法靠取中点排序，所以由这里整组重编号。
     """
 
     def post(self, request, slug):
-        # 被移动的模块和目标父模块都要能改
+        # 被移动的模块、目标父模块、锚点与目标用例库都要具备模块管理权限
         error = case_scope_error(
             request,
             slug,
             keys=CASE_MODULE_MANAGE,
             template_keys=TEMPLATE_MANAGE,
             module_ids=as_id_list(request.data.get("module_id"))
-            + as_id_list(request.data.get("target_parent_id")),
+            + as_id_list(request.data.get("target_parent_id"))
+            + as_id_list(request.data.get("anchor_id")),
+            repository_ids=as_id_list(request.data.get("target_repository_id")),
         )
         if error is not None:
             return error
@@ -170,12 +173,14 @@ class CaseModuleMoveAPIView(BaseAPIView):
         serializer.is_valid(raise_exception=True)
         module = serializer.validated_data["module"]
         target_parent = serializer.validated_data["target_parent"]
+        target_repository = serializer.validated_data["target_repository"]
         anchor = serializer.validated_data["anchor"]
         placement = serializer.validated_data["placement"]
+        cross_repo = target_repository.id != module.repository_id
 
         siblings = list(
             CaseModule.objects.filter(
-                repository_id=module.repository_id,
+                repository_id=target_repository.id,
                 parent=target_parent,
                 deleted_at__isnull=True,
             )
@@ -191,12 +196,79 @@ class CaseModuleMoveAPIView(BaseAPIView):
         siblings.insert(index, module)
 
         module.parent = target_parent
+        module.repository = target_repository
         for i, sibling in enumerate(siblings):
             sibling.sort_order = (i + 1) * SORT_ORDER_STEP
 
         try:
             with transaction.atomic():
-                CaseModule.objects.bulk_update(siblings, ["parent", "sort_order"])
+                if cross_repo:
+                    subtree_ids = expand_module_subtree_ids(module.id)
+                    descendant_ids = [mid for mid in subtree_ids if mid != str(module.id)]
+                    # 根模块的 repository 与 parent 同步写入，避免中间状态触发唯一约束冲突
+                    CaseModule.objects.bulk_update(siblings, ["repository", "parent", "sort_order"])
+                    if descendant_ids:
+                        CaseModule.objects.filter(id__in=descendant_ids).update(repository=target_repository)
+                    moved_cases = list(
+                        TestCase.objects.filter(module_id__in=subtree_ids, deleted_at__isnull=True)
+                        .prefetch_related("labels")
+                    )
+                    if moved_cases:
+                        codes = [c.code for c in moved_cases if c.code]
+                        occupied_codes = (
+                            set(
+                                TestCase.objects.filter(
+                                    repository_id=target_repository.id,
+                                    code__in=codes,
+                                    deleted_at__isnull=True,
+                                ).values_list("code", flat=True)
+                            )
+                            if codes
+                            else set()
+                        )
+                        direct_case_ids = []
+                        conflict_cases = []
+                        for case in moved_cases:
+                            if case.code and case.code in occupied_codes:
+                                conflict_cases.append(case)
+                            else:
+                                direct_case_ids.append(case.id)
+                        if direct_case_ids:
+                            TestCase.objects.filter(id__in=direct_case_ids).update(repository=target_repository)
+                        for case in conflict_cases:
+                            case.repository = target_repository
+                            case.code = ""
+                            case.save()
+
+                        # 标签按库隔离：将源库标签按名称映射到目标库（已有复用，缺失新建）
+                        label_names = {
+                            lb.name
+                            for case in moved_cases
+                            for lb in case.labels.all()
+                            if lb.name
+                        }
+                        if label_names:
+                            target_labels = {
+                                lb.name: lb
+                                for lb in CaseLabel.objects.filter(
+                                    repository_id=target_repository.id,
+                                    name__in=label_names,
+                                    deleted_at__isnull=True,
+                                )
+                            }
+                            for name in label_names:
+                                if name not in target_labels:
+                                    target_labels[name] = CaseLabel.objects.create(
+                                        repository=target_repository,
+                                        name=name,
+                                    )
+                            for case in moved_cases:
+                                src_labels = list(case.labels.all())
+                                if src_labels:
+                                    mapped = [target_labels[lb.name] for lb in src_labels if lb.name in target_labels]
+                                    case.labels.set(mapped)
+                else:
+                    CaseModule.objects.bulk_update(siblings, ["parent", "sort_order"])
         except IntegrityError:
             return Response({"error": "目标位置已存在同名模块"}, status=status.HTTP_400_BAD_REQUEST)
 

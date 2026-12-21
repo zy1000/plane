@@ -31,6 +31,7 @@ import {
 import { CaseService } from "@/services/qa/case.service";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
 import { useCaseModuleMove } from "./use-case-module-move";
+import { findModuleById } from "./case-tree-utils";
 import { CasesSearchInput } from "./cases-search";
 import { CaseModuleService } from "@/services/qa";
 import { useQueryParams } from "@/hooks/use-query-params";
@@ -192,6 +193,8 @@ export type TCaseModuleTreeSlot = {
   allTotal?: number;
   onAddRoot?: () => void;
   onBulkAdd?: () => void;
+  /** 左栏跨库移动模块涉及当前库时调用，刷新模块树与右侧列表 */
+  onReload?: () => Promise<void>;
 };
 
 export type TRepositoryCasesViewProps = {
@@ -484,9 +487,11 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
 
       setModules(updatedModules);
       setModulesLoaded(true);
+      return updatedModules;
     } catch (err) {
-      if (seq !== moduleFetchSeqRef.current) return;
+      if (seq !== moduleFetchSeqRef.current) return undefined;
       console.error("获取模块或计数失败:", err);
+      return undefined;
     }
   };
 
@@ -811,7 +816,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const moduleMove = useCaseModuleMove({
     workspaceSlug: workspaceSlug as string | undefined,
     modules,
-    canEdit: canEditCase,
+    canEdit: canManageCaseModules,
     onMoved: async (newParentId) => {
       if (newParentId) {
         setExpandedKeys((prev) => (prev.includes(newParentId) ? prev : [...prev, newParentId]));
@@ -821,6 +826,22 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       await fetchCases(currentPage, pageSize, filters);
     },
   });
+
+  const handleExternalModuleReload = async () => {
+    const updatedModules = await fetchModules();
+    if (
+      updatedModules &&
+      selectedModuleId &&
+      selectedModuleId !== UNASSIGNED_MODULE_KEY &&
+      !findModuleById(updatedModules, selectedModuleId)
+    ) {
+      // 当前选中的模块被跨库移走：自动退回全库，selectedModuleId 变更会触发重新查询第一页
+      setSelectedModuleId(null);
+      setSelectedCaseIds([]);
+      return;
+    }
+    await fetchCases(currentPage, pageSize, filters);
+  };
 
   const handlePaginationChange = (page: number, size?: number) => {
     const newPageSize = size || pageSize;
@@ -1191,6 +1212,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       repositoryId && canManageCaseModules
         ? () => setBulkParent(selectedModuleId && selectedModuleId !== UNASSIGNED_MODULE_KEY ? selectedModuleId : null)
         : undefined,
+    onReload: handleExternalModuleReload,
   };
 
   return (

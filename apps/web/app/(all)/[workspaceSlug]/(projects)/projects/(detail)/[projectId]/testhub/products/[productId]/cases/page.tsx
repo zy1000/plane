@@ -102,6 +102,7 @@ export default function ProjectProductCasesPage() {
 
   const renderScopeTree = (moduleSlot?: TCaseModuleTreeSlot) => (
     <ProjectCaseScopeTree
+      workspaceSlug={ws}
       groups={groups}
       loading={repositoriesLoading}
       productId={product}
@@ -119,7 +120,8 @@ export default function ProjectProductCasesPage() {
           `${tmProjectProductBasePath(ws, project, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}&moduleId=${encodeURIComponent(nextModule)}`
         )
       }
-      onSelectProduct={(nextProduct) => router.push(`${tmProjectProductBasePath(ws, project, nextProduct)}/cases`)}
+      onOpenProductDetail={(nextProduct) => router.push(`/${ws}/products/${nextProduct}/overview`)}
+      onScopeRefresh={() => void refresh()}
     />
   );
 

@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import type { DragEvent, HTMLAttributes, ReactNode } from "react";
-import { ChevronDown, ChevronRight, ChevronsDownUp, Layers, Package, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, GripVertical, Layers, Package, Plus } from "lucide-react";
 import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
-import { CustomMenu } from "@plane/ui";
+import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import {
   ModuleTreeResizeHandle,
@@ -23,6 +23,10 @@ import { ProductCompactName, ProductHighlightedText, ProductInfoTooltip } from "
 
 const INDENT = 16;
 const BASE_PADDING = 6;
+/** 箭头位 14 + 间距 4，拖拽指示线从图标处起（与 ModuleTree 一致） */
+const SLOT = 18;
+/** 悬停出的拖柄宽度：贴在箭头左边（与 ModuleTree 一致） */
+const GRIP_WIDTH = 12;
 
 export const ScopeTreeHighlight = ({ text, query }: { text: string; query: string }) => {
   const q = query.trim();
@@ -82,6 +86,13 @@ export type TScopeTreeRowProps = {
   trailing?: ReactNode;
   /** 行容器上的额外属性（拖放落点等） */
   rowProps?: HTMLAttributes<HTMLDivElement>;
+  /** 悬停在左侧显示拖柄（同 ModuleTree）；可配合 rowProps.draggable 使用 */
+  showDragGrip?: boolean;
+  dragGripTooltip?: string;
+  /** 拖拽中的源行半透明 */
+  isDragging?: boolean;
+  /** 拖放落点指示：into 高亮整行，before / after 画同款蓝线与圆点 */
+  dropPosition?: "before" | "after" | "into" | null;
   className?: string;
 };
 
@@ -101,53 +112,106 @@ export const ScopeTreeRow = ({
   title,
   trailing,
   rowProps,
+  showDragGrip = false,
+  dragGripTooltip = "拖动可调整顺序或移入其他模块",
+  isDragging = false,
+  dropPosition = null,
   className,
 }: TScopeTreeRowProps) => {
   const countNode = typeof count === "number" ? <Count value={count} isActive={isActive} muted={muted} /> : null;
+  const indent = BASE_PADDING + depth * INDENT;
+  const rowBody = (
+    <>
+      <span
+        className={cn(
+          "grid size-3.5 shrink-0 place-items-center",
+          iconClassName ?? (isActive ? "text-primary" : "text-tertiary")
+        )}
+      >
+        {icon}
+      </span>
+      {/* 不走 cn：它会把 text-13 和 text-primary 当同组吞掉字号 */}
+      <span
+        className={`min-w-0 flex-1 truncate text-13 ${strong || isActive ? "font-medium" : ""} ${strong && !isActive ? "text-primary" : ""}`}
+      >
+        {label}
+      </span>
+      {!trailing && countNode}
+    </>
+  );
   return (
     <div
       {...rowProps}
-      style={{ paddingLeft: BASE_PADDING + depth * INDENT }}
+      style={{ paddingLeft: indent }}
       className={cn(
-        "flex h-7 w-full shrink-0 items-center gap-1 rounded-md pr-1.5 transition-colors duration-150",
+        "group/row relative flex h-7 w-full shrink-0 items-center gap-1 rounded-md pr-1.5 transition-colors duration-150",
         isActive
           ? "bg-layer-transparent-active text-primary"
           : muted
             ? "text-tertiary hover:bg-layer-transparent-hover hover:text-secondary"
             : "text-secondary hover:bg-layer-transparent-hover hover:text-primary",
+        dropPosition === "into" && SCOPE_TREE_DROP_OVER_CLASS,
+        isDragging && "opacity-40",
         className
       )}
     >
+      {showDragGrip && (
+        <span
+          title=""
+          className="absolute top-1/2 hidden -translate-y-1/2 cursor-grab text-placeholder group-hover/row:flex"
+          style={{ left: indent - GRIP_WIDTH, width: GRIP_WIDTH }}
+        >
+          <Tooltip tooltipContent={dragGripTooltip} position="top-left" disabled={isDragging}>
+            <span className="grid h-4 w-3 place-items-center">
+              <GripVertical className="size-3.5" />
+            </span>
+          </Tooltip>
+        </span>
+      )}
       {isExpanded === undefined || !onToggle ? (
         <span className="size-3.5 shrink-0" />
       ) : (
         <Chevron expanded={isExpanded} onToggle={onToggle} />
       )}
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={isActive ? "true" : undefined}
-        title={title}
-        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[7px] text-left outline-none"
-      >
-        <span
-          className={cn(
-            "grid size-3.5 shrink-0 place-items-center",
-            iconClassName ?? (isActive ? "text-primary" : "text-tertiary")
-          )}
+      {rowProps?.draggable ? (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onSelect}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSelect();
+            }
+          }}
+          aria-current={isActive ? "true" : undefined}
+          title={title}
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[7px] text-left outline-none select-none"
         >
-          {icon}
-        </span>
-        {/* 不走 cn：它会把 text-13 和 text-primary 当同组吞掉字号 */}
-        <span
-          className={`min-w-0 flex-1 truncate text-13 ${strong || isActive ? "font-medium" : ""} ${strong && !isActive ? "text-primary" : ""}`}
+          {rowBody}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-current={isActive ? "true" : undefined}
+          title={title}
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[7px] text-left outline-none"
         >
-          {label}
-        </span>
-        {!trailing && countNode}
-      </button>
+          {rowBody}
+        </button>
+      )}
       {trailing}
       {trailing && countNode}
+      {(dropPosition === "before" || dropPosition === "after") && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-1.5 z-[1] h-0.5 rounded-full bg-accent-primary"
+          style={{ left: indent + SLOT, [dropPosition === "before" ? "top" : "bottom"]: -1.5 }}
+        >
+          <span className="absolute top-[-2.5px] left-[-6px] size-[7px] rounded-full bg-accent-primary" />
+        </span>
+      )}
     </div>
   );
 };
@@ -161,6 +225,8 @@ type TScopeProductRowProps = Omit<TScopeTreeRowProps, "icon" | "iconClassName" |
   depth?: number;
   /** 追加在悬停提示末尾（如「：无查看权限」） */
   titleSuffix?: string;
+  /** 拖拽经过时临时禁用产品信息浮层，避免遮挡目标行 */
+  disableTooltip?: boolean;
 };
 
 /** 产品 / 产品集行：左侧编号徽标 + 简称优先/首尾保留名称，悬停弹出完整产品信息卡片（搜索均可匹配） */
@@ -172,6 +238,7 @@ export const ScopeProductRow = ({
   query = "",
   depth = 0,
   titleSuffix = "",
+  disableTooltip = false,
   ...rest
 }: TScopeProductRowProps) => {
   const Icon = isSet ? Layers : Package;
@@ -179,6 +246,7 @@ export const ScopeProductRow = ({
   return (
     <ProductInfoTooltip
       position="right"
+      disabled={disableTooltip}
       products={{
         name,
         shortName,

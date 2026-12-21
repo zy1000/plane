@@ -15,7 +15,6 @@ import {
   type TModuleTreeNode,
 } from "@/components/qa/module-tree";
 import {
-  SCOPE_TREE_DROP_OVER_CLASS,
   ScopeProductRow,
   ScopeSetChildren,
   ScopeTreeAddMenu,
@@ -23,11 +22,11 @@ import {
   ScopeTreeHighlight,
   ScopeTreeNote,
   ScopeTreeRow,
-  useScopeTreeRootDrop,
 } from "@/components/products/scope-tree";
 import type { TCaseRepositoryModule } from "@/services/qa/repository.service";
 import { buildProductSetTree } from "@/utils/product-set-tree";
 import type { TScopeProductGroup, TScopeRepository } from "./project-case-scope";
+import { useProjectCaseTreeDrag } from "./use-project-case-tree-drag";
 import type { TScopeRepositoryModulesCache } from "./use-scope-repository-modules";
 
 const productKey = (id: string) => `p:${id}`;
@@ -41,6 +40,8 @@ type TRepoModuleBranch = {
   id: string;
   name: string;
   locked: boolean;
+  /** 对应的原始用例库模块节点（用于拖拽移动时的树关系计算） */
+  raw: TCaseRepositoryModule;
   children: TRepoModuleBranch[];
   repositories: TScopeRepository[];
   /** 本模块子树（含所有子模块）下的用例总数 */
@@ -190,6 +191,7 @@ export const useCaseScopeTreeUi = () => {
 export type TCaseScopeTreeUi = ReturnType<typeof useCaseScopeTreeUi>;
 
 type Props = {
+  workspaceSlug: string;
   groups: TScopeProductGroup[];
   /** 各关联产品的用例库还在取 */
   loading: boolean;
@@ -203,17 +205,22 @@ type Props = {
   onSelectRepository: (productId: string, repositoryId: string) => void;
   /** 点非当前用例库下已展开的用例模块：切到该库并定位到该模块 */
   onSelectModule: (productId: string, repositoryId: string, moduleId: string) => void;
-  /** 点没有用例库的产品：右侧给空态 / 无权限说明 */
-  onSelectProduct: (productId: string) => void;
+  /** 点产品名称：直接进入该产品详情页（概览页） */
+  onOpenProductDetail: (productId: string) => void;
+  /** 拖拽调整用例库模块或跨库移动用例模块后刷新范围树 */
+  onScopeRefresh?: () => void | Promise<void>;
 };
 
 /**
  * 项目 › 测试 › 测试用例的左栏：产品 › 用例库模块（含首行「未归类」） › 用例库 › 用例模块 四层一棵树。
- * 与文件夹保持一致的树交互：点击用例库箭头仅按需展开 / 收起其模块目录，不跳转路由也不收起其他已展开的用例库；
- * 点击用例库或模块名称才切换右侧查看目标。当前库仍由用例视图提供行内编辑、菜单与拖拽能力。
+ * - 产品行：点箭头展开 / 收起，点名称直接进入产品概览页；
+ * - 用例库行：点箭头按需展开 / 收起其模块目录（不跳转也不关掉其他已展开库），点名称切换当前库；
+ * - 模块拖拽：同产品内用例库模块支持拖拽排序与变更父子层级（模板锁定的一级模块除外）；
+ *   同产品内任意已展开用例库下的用例模块支持同库及跨用例库直接拖拽放入，严格禁止跨产品拖动。
  * 产品集照常把集内产品收在它下面。行和外壳的画法在 components/products/scope-tree（与研发需求 / 评审页共用）。
  */
 export const ProjectCaseScopeTree = ({
+  workspaceSlug,
   groups,
   loading,
   productId,
@@ -223,13 +230,15 @@ export const ProjectCaseScopeTree = ({
   repoModules,
   onSelectRepository,
   onSelectModule,
-  onSelectProduct,
+  onOpenProductDetail,
+  onScopeRefresh,
 }: Props) => {
   const {
     query,
     setQuery,
     collapsedKeys,
     toggle,
+    expand,
     expandMany,
     collapseAll,
     expandedRepoIds,
@@ -349,6 +358,7 @@ export const ProjectCaseScopeTree = ({
           id: mod.id,
           name: mod.name,
           locked: Boolean(mod.locked),
+          raw: mod,
           children,
           repositories,
           caseTotal: directCases + childCases,
@@ -465,13 +475,21 @@ export const ProjectCaseScopeTree = ({
   const hasChildIn = (group: TScopeProductGroup, list: TScopeProductGroup[]) =>
     group.productIsSet && list.some((item) => item.productSetId === group.productId);
 
-  const canDropToRoot = Boolean(tree && tree.dragMode && tree.dragMode !== "none");
-  // 把用例模块拖到当前用例库那一行 = 移到一级（原来「全部用例」行的落点）
-  const rootDrop = useScopeTreeRootDrop(
-    canDropToRoot
-      ? (dragKey) => tree?.onDrop?.({ dragKey, targetKey: MODULE_TREE_ROOT_KEY, position: "into" })
-      : undefined
+  const handleExpandRepoModule = useCallback(
+    (prodId: string, modId: string) => expand(repoModuleKey(prodId, modId)),
+    [expand]
   );
+
+  const drag = useProjectCaseTreeDrag({
+    workspaceSlug,
+    currentRepositoryId: repositoryId,
+    repoModules,
+    onReloadCurrentRepository: moduleSlot?.onReload,
+    onScopeRefresh,
+    onExpandRepoModule: handleExpandRepoModule,
+    onExpandRepo: expandRepo,
+    onExpandCaseModules: expandModules,
+  });
 
   const renderAddMenu = (repoId: string) => (
     <ScopeTreeAddMenu
@@ -529,6 +547,10 @@ export const ProjectCaseScopeTree = ({
               : repository.moduleCount > 0 || (repository.caseCount ?? 0) > 0));
     const expanded = searching ? hasModules : hasModules && expandedRepoIds.has(repository.id);
 
+    const canDragCaseModules = group.canManageCaseModules;
+    const currentTreeNodesForDrop = currentTreeReady && tree ? tree.nodes : (effectiveNodes ?? []);
+    const crossRepoExternalDrop = drag.getCrossRepoExternalDrop(group, repository.id, currentTreeNodesForDrop);
+
     return (
       <Fragment key={repository.id}>
         <ScopeTreeRow
@@ -546,16 +568,29 @@ export const ProjectCaseScopeTree = ({
               : () => onSelectRepository(group.productId, repository.id)
           }
           trailing={isCurrent ? renderAddMenu(repository.id) : undefined}
-          rowProps={isCurrent ? rootDrop.rowProps : undefined}
-          className={isCurrent && rootDrop.isOver ? SCOPE_TREE_DROP_OVER_CLASS : undefined}
+          rowProps={drag.getRepositoryRowProps(group, repository.id)}
+          dropPosition={drag.getRepositoryDropPosition(repository.id)}
         />
         {expanded &&
           (isCurrent && tree ? (
             currentTreeReady || creatingModule ? (
-              <ModuleTree {...tree} baseDepth={depth + 1} query={query} />
+              <ModuleTree
+                {...tree}
+                baseDepth={depth + 1}
+                query={query}
+                onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
+                externalDrop={crossRepoExternalDrop}
+              />
             ) : effectiveNodes !== null ? (
               effectiveNodes.length > 0 ? (
-                <ModuleTree {...tree} nodes={effectiveNodes} baseDepth={depth + 1} query={query} />
+                <ModuleTree
+                  {...tree}
+                  nodes={effectiveNodes}
+                  baseDepth={depth + 1}
+                  query={query}
+                  onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
+                  externalDrop={crossRepoExternalDrop}
+                />
               ) : null
             ) : (
               renderInlineStatus(depth + 1, "加载中…")
@@ -570,7 +605,10 @@ export const ProjectCaseScopeTree = ({
                 onExpandedKeysChange={(keys) => setModuleExpandedKeys(repository.id, keys)}
                 baseDepth={depth + 1}
                 query={query}
-                dragMode="none"
+                dragMode={canDragCaseModules ? "sort" : "none"}
+                onDrop={(event) => drag.handleSameRepoDrop(repository.id, effectiveNodes, event)}
+                onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
+                externalDrop={crossRepoExternalDrop}
               />
             ) : null
           ) : cached?.error ? (
@@ -622,6 +660,11 @@ export const ProjectCaseScopeTree = ({
     const key = repoModuleKey(group.productId, branch.id);
     const canExpand = branch.children.length > 0 || branch.repositories.length > 0;
     const expanded = canExpand && (searching || !collapsedKeys.has(key));
+    const canDrag = group.canManageRepositoryModules && !branch.locked;
+    const isDragging =
+      drag.activeDrag?.kind === "repo-module" &&
+      drag.activeDrag.productId === group.productId &&
+      drag.activeDrag.moduleId === branch.id;
 
     return (
       <Fragment key={branch.id}>
@@ -636,6 +679,10 @@ export const ProjectCaseScopeTree = ({
           onSelect={() => {
             if (canExpand) toggle(key);
           }}
+          showDragGrip={canDrag}
+          isDragging={isDragging}
+          dropPosition={drag.getRepoModuleDropPosition(group.productId, branch.id)}
+          rowProps={drag.getRepoModuleRowProps(group, branch.raw, expanded, canDrag)}
         />
         {expanded && (
           <>
@@ -670,11 +717,11 @@ export const ProjectCaseScopeTree = ({
           count={loading ? undefined : (content?.totalCaseCount ?? 0)}
           isActive={hasNoRepositories && group.productId === productId}
           isExpanded={canExpand ? expanded : undefined}
-          onToggle={() => toggle(key)}
-          onSelect={() => {
-            if (hasNoRepositories) onSelectProduct(group.productId);
-            else if (canExpand) toggle(key);
-          }}
+          onToggle={canExpand ? () => toggle(key) : undefined}
+          onSelect={() => onOpenProductDetail(group.productId)}
+          disableTooltip={drag.activeDrag !== null}
+          dropPosition={drag.getProductDropPosition(group.productId)}
+          rowProps={drag.getProductRowProps(group)}
         />
         {expanded &&
           renderUnassignedRepoGroup(group, visibleUnassigned, content?.unassignedCaseTotal ?? 0, 1)}

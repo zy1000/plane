@@ -184,7 +184,18 @@ export const useScopeRepositoryModules = (workspaceSlug: string) => {
     [loadRepository]
   );
 
-  return { entries, ensureLoaded, syncCurrent, refreshLoaded };
+  /** 跨库移动模块后强制刷新指定库：已缓存的静默刷新，未缓存的直接拉取 */
+  const reloadRepositories = useCallback(
+    async (repositoryIds: string[], excludeRepositoryId?: string) => {
+      const targets = Array.from(new Set(repositoryIds)).filter((id) => id && id !== excludeRepositoryId);
+      await Promise.all(
+        targets.map((id) => loadRepository(id, { silent: Boolean(entriesRef.current[id]?.loaded) }))
+      );
+    },
+    [loadRepository]
+  );
+
+  return { entries, ensureLoaded, syncCurrent, refreshLoaded, reloadRepositories };
 };
 
 export type TScopeRepositoryModulesCache = ReturnType<typeof useScopeRepositoryModules>;
