@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Database, Lock } from "lucide-react";
@@ -12,6 +12,7 @@ import {
   useLinkedProductRepositories,
   writeLastRepository,
 } from "@/components/qa/shared/testhub/project-case-scope";
+import { useScopeRepositoryModules } from "@/components/qa/shared/testhub/use-scope-repository-modules";
 import { tmProductBasePath, tmProjectProductBasePath } from "@/components/qa/shared/testhub/route-helpers";
 
 /** 没有可看的用例库时：左栏仍是产品与用例库树（好换到别的产品），右侧给说明 */
@@ -61,6 +62,14 @@ export default function ProjectProductCasesPage() {
   const currentRepository = repositories?.find((repository) => repository.id === repositoryIdFromUrl);
 
   const scopeTreeUi = useCaseScopeTreeUi();
+  const repoModules = useScopeRepositoryModules(ws);
+  const { setModuleExpandedKeys } = scopeTreeUi;
+  const handleExpandedModuleKeysChange = useCallback(
+    (keys: string[]) => {
+      if (repositoryIdFromUrl) setModuleExpandedKeys(repositoryIdFromUrl, keys);
+    },
+    [repositoryIdFromUrl, setModuleExpandedKeys]
+  );
   const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setToolbarHost(document.getElementById(TESTHUB_HEADER_ACTIONS_ID));
@@ -99,9 +108,15 @@ export default function ProjectProductCasesPage() {
       repositoryId={repositoryIdFromUrl}
       moduleSlot={moduleSlot}
       ui={scopeTreeUi}
+      repoModules={repoModules}
       onSelectRepository={(nextProduct, nextRepository) =>
         router.push(
           `${tmProjectProductBasePath(ws, project, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}`
+        )
+      }
+      onSelectModule={(nextProduct, nextRepository, nextModule) =>
+        router.push(
+          `${tmProjectProductBasePath(ws, project, nextProduct)}/cases?repositoryId=${encodeURIComponent(nextRepository)}&moduleId=${encodeURIComponent(nextModule)}`
         )
       }
       onSelectProduct={(nextProduct) => router.push(`${tmProjectProductBasePath(ws, project, nextProduct)}/cases`)}
@@ -149,9 +164,17 @@ export default function ProjectProductCasesPage() {
       repositoryName={currentRepository?.name ?? ""}
       productName={group?.productName}
       renderTree={renderScopeTree}
+      expandedModuleKeys={scopeTreeUi.getModuleExpandedKeys(repositoryIdFromUrl)}
+      onExpandedModuleKeysChange={handleExpandedModuleKeysChange}
       toolbarPortalEl={toolbarHost}
       // 新建用例默认当前产品 / 测试库 / 模块，可改到别的关联产品
-      createScope={{ groups, onCreated: () => void refresh() }}
+      createScope={{
+        groups,
+        onCreated: () => {
+          void refresh();
+          repoModules.refreshLoaded(Array.from(scopeTreeUi.expandedRepoIds), repositoryIdFromUrl);
+        },
+      }}
     />
   );
 }

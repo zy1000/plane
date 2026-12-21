@@ -184,6 +184,9 @@ const FETCH_BATCH_SIZE = 100;
 
 /** 左栏交给调用方画时拿到的模块树：数据、行内编辑、菜单、拖拽仍由本组件管 */
 export type TCaseModuleTreeSlot = {
+  repositoryId: string | null;
+  /** 本库的模块树是否已至少成功加载一次，避免切库首帧空列表覆盖缓存 */
+  modulesLoaded: boolean;
   tree: Omit<TModuleTreeProps, "root" | "query" | "baseDepth" | "className">;
   /** 库内用例总数（树里「全部」那一行的计数） */
   allTotal?: number;
@@ -201,6 +204,9 @@ export type TRepositoryCasesViewProps = {
   mode?: "product" | "template";
   /** 传了则左栏整块交给调用方（项目入口的「产品 › 用例库 › 模块」一棵树），不再渲染默认的模块树面板 */
   renderTree?: (slot: TCaseModuleTreeSlot) => ReactNode;
+  /** 由外部托管本库用例模块的展开节点（项目入口跨库保留展开层级用） */
+  expandedModuleKeys?: string[];
+  onExpandedModuleKeysChange?: (keys: string[]) => void;
   toolbarPortalEl?: HTMLElement | null; // 传入后搜索/筛选/操作按钮挂到页头右侧
   onAllTotalChange?: (total: number | undefined) => void; // 库内用例总数变化时通知外壳（产品页的实体栏显示）
   /** 「从模板导入」空态里的「设置产品模板」按钮（产品入口传；项目入口不传则不显示按钮） */
@@ -225,6 +231,8 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     repositoryName,
     productName,
     renderTree,
+    expandedModuleKeys,
+    onExpandedModuleKeysChange,
     toolbarPortalEl,
     onAllTotalChange,
     mode = "product",
@@ -384,7 +392,20 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     lastSelectionContextKeyRef.current = selectionContextKey;
   }, [selectionContextKey]);
 
-  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+  const [internalExpandedKeys, setInternalExpandedKeys] = useState<string[]>([]);
+  const expandedKeys = expandedModuleKeys ?? internalExpandedKeys;
+  const expandedKeysRef = useRef(expandedKeys);
+  expandedKeysRef.current = expandedKeys;
+  const setExpandedKeys = useCallback(
+    (next: string[] | ((prev: string[]) => string[])) => {
+      const resolved = typeof next === "function" ? next(expandedKeysRef.current) : next;
+      if (onExpandedModuleKeysChange) onExpandedModuleKeysChange(resolved);
+      else setInternalExpandedKeys(resolved);
+    },
+    [onExpandedModuleKeysChange]
+  );
+  const [modulesLoaded, setModulesLoaded] = useState(false);
+  const moduleFetchSeqRef = useRef(0);
 
   const batchUpdateModuleCounts = (modules: any[], countsMap: Record<string, number>): any[] => {
     return modules.map((m) => {
@@ -402,6 +423,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   useEffect(() => {
     if (repositoryId) {
       const resetFilters: TCasesFilters = filters.search ? { search: filters.search } : {};
+      setModulesLoaded(false);
       setFilterExpression(EMPTY_CASE_FILTER_EXPRESSION);
       setFilters(resetFilters);
       fetchModules();
@@ -444,11 +466,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   // 新增：并发获取模块列表与计数
   const fetchModules = async () => {
     if (!workspaceSlug || !repositoryId) return;
+    const seq = ++moduleFetchSeqRef.current;
     try {
       const [moduleData, countsResponse] = await Promise.all([
         caseService.getModules(workspaceSlug as string, repositoryId as string, referenceProductId),
         caseService.getModulesCount(workspaceSlug as string, repositoryId, referenceProductId),
       ]);
+      if (seq !== moduleFetchSeqRef.current) return;
 
       // 提取 total、未归类数 none 和模块 countsMap
       const { total = 0, none = 0, ...countsMap } = countsResponse;
@@ -459,7 +483,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       const updatedModules = batchUpdateModuleCounts(moduleData, countsMap as Record<string, number>);
 
       setModules(updatedModules);
+      setModulesLoaded(true);
     } catch (err) {
+      if (seq !== moduleFetchSeqRef.current) return;
       console.error("获取模块或计数失败:", err);
     }
   };
@@ -1141,6 +1167,8 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   );
 
   const treeSlot: TCaseModuleTreeSlot = {
+    repositoryId,
+    modulesLoaded,
     tree: {
       nodes: treeNodes,
       selectedKey: selectedModuleId ?? MODULE_TREE_ROOT_KEY,
