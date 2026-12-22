@@ -4,8 +4,9 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { observer } from "mobx-react";
+import { usePathname } from "next/navigation";
 // plane imports
 import { PROJECT_ERROR_MESSAGES, isProjectPermissionError } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -29,6 +30,9 @@ import { usePlatformOS } from "@/hooks/use-platform-os";
 import type { TDetailNavItem } from "@/lib/detail-nav-context";
 import { detailNavKeys } from "@/lib/detail-nav-context";
 import { adjacentRecordService } from "@/services/adjacent-record.service";
+import { useProjectIssueTypes } from "@/hooks/store/use-project-issue-types";
+import { DEFECT_CATEGORY_NAME } from "@/store/user/base-permissions.store";
+import { resolveIssueAdjacentPageScope } from "@/store/issue/project/scope";
 // local imports
 import { WorkItemDetailQuickActions } from "../issue-layouts/quick-action-dropdowns";
 import { ISSUE_DETAIL_HEADER_EDIT_ACTIONS_ID } from "./edit-mode-actions";
@@ -49,6 +53,7 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
 
   // router
   const router = useAppRouter();
+  const pathname = usePathname();
 
   // hooks
   const { data: currentUser } = useUser();
@@ -69,8 +74,17 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
     issues: { removeIssue: removeArchivedIssue },
   } = useIssues(EIssuesStoreType.ARCHIVED);
 
+  const { issueTypes } = useProjectIssueTypes(workspaceSlug, projectId);
+
   // derived values
   const issue = getIssueById(issueId);
+
+  const issueAdjacentScope = useMemo(() => {
+    const isDefectCategory =
+      !!issue?.type_id &&
+      issueTypes?.find((issueType) => issueType.id === issue.type_id)?.category_name === DEFECT_CATEGORY_NAME;
+    return resolveIssueAdjacentPageScope(pathname, { isDefectCategory });
+  }, [issue?.type_id, issueTypes, pathname]);
 
   const handleNavigateRecord = useCallback(
     (target: TDetailNavItem) => {
@@ -97,7 +111,8 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
     contextKey: detailNavKeys.workItem(workspaceSlug),
     activeId: issueId,
     enabled: Boolean(workspaceSlug && projectId && issueId),
-    fetchAdjacent: () => adjacentRecordService.getIssueAdjacent(workspaceSlug, projectId, issueId),
+    fetchAdjacent: () =>
+      adjacentRecordService.getIssueAdjacent(workspaceSlug, projectId, issueId, issueAdjacentScope),
     onSelect: handleNavigateRecord,
   });
 

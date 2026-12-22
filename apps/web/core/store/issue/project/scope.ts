@@ -36,3 +36,14 @@ export const getProjectIssueScopeFromPathname = (pathname: string | null | undef
   if (pathname && /\/stages\/[^/]+/.test(pathname)) return "stage";
   return DEFAULT_PROJECT_ISSUE_SCOPE;
 };
+
+/** 工作项 adjacent 接口的 scope：路径优先，否则按当前条目的缺陷类别收窄（全页详情直链时常用）。 */
+export const resolveIssueAdjacentPageScope = (
+  pathname: string | null | undefined,
+  options?: { isDefectCategory?: boolean }
+): TProjectIssueScope => {
+  const fromPath = getProjectIssueScopeFromPathname(pathname);
+  if (fromPath !== DEFAULT_PROJECT_ISSUE_SCOPE) return fromPath;
+  if (options?.isDefectCategory) return "defects";
+  return fromPath;
+};

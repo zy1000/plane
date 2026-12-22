@@ -823,7 +823,16 @@ class IssueViewSet(BaseViewSet):
             base_qs = Issue.issue_objects.filter(
                 project_id=project_id, workspace__slug=slug
             )
-            base_qs = _apply_project_issue_page_scope_filter(base_qs, scope)
+
+        base_qs = _apply_project_issue_page_scope_filter(base_qs, scope)
+
+        if scope is not None:
+            visible = base_qs.filter(pk=pk).exists()
+            if not visible:
+                return Response(
+                    {"error": "The required object does not exist."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
 
         prev_obj, next_obj = find_adjacent_objects(
             base_qs,
