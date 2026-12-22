@@ -1,16 +1,19 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useOutsideClickDetector } from "@plane/hooks";
 import { useTranslation } from "@plane/i18n";
-import { Button } from "@plane/propel/button";
+import { Button, getButtonStyling } from "@plane/propel/button";
 import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import type { FilterInstance } from "@plane/shared-state";
-import type { TRequirementClarification } from "@plane/types";
+import type { TRequirementClarification, TRequirementClarificationExportFormat } from "@plane/types";
+import { CustomMenu } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { CLARIFICATION_COLUMNS } from "./columns";
+import { CLARIFICATION_FIELD_LABELS } from "./constants";
 import type { TClarificationFilterExpression, TClarificationFilterProperty } from "./filters";
 
 /** 列表关键词模糊匹配（编号、问题、原始需求、回复、参考文档、备注、人员、关联需求） */
@@ -29,6 +32,7 @@ export const clarificationMatchesKeyword = (row: TRequirementClarification, rawK
   }
   if (row.assignee_detail?.display_name?.toLowerCase().includes(kw)) return true;
   if (row.proposer_detail?.display_name?.toLowerCase().includes(kw)) return true;
+  if (row.proposers_detail?.some((u) => u.display_name?.toLowerCase().includes(kw))) return true;
   if (
     row.dev_requirements.some(
       (req) => req.display_id.toLowerCase().includes(kw) || req.title.toLowerCase().includes(kw)
@@ -53,10 +57,11 @@ type TClarificationsToolbarProps = {
   hiddenColumns: string[];
   onToggleColumn: (key: string) => void;
   canCreate: boolean;
+  canImport?: boolean;
   canExport: boolean;
   isExporting?: boolean;
   isMutating?: boolean;
-  onExport: () => void;
+  onExport: (format: TRequirementClarificationExportFormat) => void;
   onImport: () => void;
   onCreate: () => void;
 };
@@ -69,6 +74,7 @@ export function ClarificationsToolbar(props: TClarificationsToolbarProps) {
     hiddenColumns,
     onToggleColumn,
     canCreate,
+    canImport = canCreate,
     canExport,
     isExporting = false,
     isMutating = false,
@@ -127,7 +133,7 @@ export function ClarificationsToolbar(props: TClarificationsToolbarProps) {
 
   const displayColumns = useMemo(
     () => [
-      { id: "code", name: "编号", locked: true },
+      { id: "code", name: CLARIFICATION_FIELD_LABELS.code, locked: true },
       ...CLARIFICATION_COLUMNS.map((col) => ({ id: col.key, name: col.label })),
     ],
     []
@@ -186,11 +192,30 @@ export function ClarificationsToolbar(props: TClarificationsToolbarProps) {
       </FiltersDropdown>
 
       {canExport && (
-        <Button variant="secondary" size="lg" loading={isExporting} disabled={isMutating} onClick={onExport}>
-          导出
-        </Button>
+        <CustomMenu
+          placement="bottom-end"
+          closeOnSelect
+          disabled={isExporting || isMutating}
+          customButtonClassName={cn(
+            getButtonStyling("secondary", "lg"),
+            "gap-1.5 whitespace-nowrap"
+          )}
+          customButton={
+            <>
+              <span>{isExporting ? "导出中..." : "导出"}</span>
+              <ChevronDown className="size-3.5 shrink-0" />
+            </>
+          }
+        >
+          <CustomMenu.MenuItem onClick={() => onExport("standard")}>
+            导出标准数据（可再导入）
+          </CustomMenu.MenuItem>
+          <CustomMenu.MenuItem onClick={() => onExport("tracking_list")}>
+            按模板导出（Tracking List）
+          </CustomMenu.MenuItem>
+        </CustomMenu>
       )}
-      {canCreate && (
+      {canImport && (
         <Button variant="secondary" size="lg" disabled={isMutating} onClick={onImport}>
           导入
         </Button>

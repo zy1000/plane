@@ -6,6 +6,7 @@ import type {
   TRequirementClarificationAttachment,
   TRequirementClarificationBulkResponse,
   TRequirementClarificationDetail,
+  TRequirementClarificationExportFormat,
   TRequirementClarificationOptions,
   TRequirementClarificationScope,
   TRequirementClarificationStatus,
@@ -338,11 +339,15 @@ export class RequirementClarificationService extends APIService {
   async downloadExcel(
     workspaceSlug: string,
     scope: TRequirementClarificationScope,
-    options?: { template?: boolean }
+    options?: { template?: boolean; format?: TRequirementClarificationExportFormat }
   ): Promise<{ blob: Blob; filename: string }> {
+    const params: Record<string, string> = {};
+    if (options?.template) params.template = "1";
+    else if (options?.format && options.format !== "standard") params.export_format = options.format;
+
     const response = await this.get(
       `${this.base(workspaceSlug, scope)}/excel/`,
-      { params: options?.template ? { template: "1" } : undefined },
+      { params: Object.keys(params).length > 0 ? params : undefined },
       { responseType: "blob" }
     ).catch(async (error) => {
       const data = error?.response?.data;
@@ -356,7 +361,11 @@ export class RequirementClarificationService extends APIService {
       }
       throw data ?? error;
     });
-    const fallback = options?.template ? "需求澄清导入模板.xlsx" : "需求澄清.xlsx";
+    const fallback = options?.template
+      ? "需求澄清导入模板.xlsx"
+      : options?.format === "tracking_list"
+        ? "RequirementTrackingList.xlsx"
+        : "需求澄清.xlsx";
     const filename = extractDownloadFilename(response.headers?.["content-disposition"], fallback);
     return { blob: response.data as Blob, filename };
   }

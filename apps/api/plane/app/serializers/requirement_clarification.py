@@ -7,7 +7,6 @@ from plane.app.serializers.customer_requirement import is_html_blank
 from plane.app.serializers.data_dictionary import DataDictionaryItemLiteSerializer
 from plane.app.serializers.user import UserLiteSerializer
 from plane.db.models import (
-    CustomerRequirement,
     DataDictionaryItem,
     Requirement,
     RequirementClarification,
@@ -18,6 +17,7 @@ from plane.db.models import (
 )
 from plane.utils.content_validator import validate_html_content
 from plane.utils.network_zone import can_download_asset
+from plane.utils.requirement_clarification import get_clarification_proposers
 from plane.utils.requirement_clarification_link import requirement_display_code
 
 
@@ -62,8 +62,10 @@ class RequirementClarificationListSerializer(BaseSerializer):
     product_id = serializers.UUIDField(read_only=True)
     project_name = serializers.SerializerMethodField()
     product_name = serializers.SerializerMethodField()
-    proposer_id = serializers.UUIDField(read_only=True)
-    proposer_detail = UserLiteSerializer(source="proposer", read_only=True)
+    proposer_id = serializers.SerializerMethodField()
+    proposer_detail = serializers.SerializerMethodField()
+    proposer_ids = serializers.SerializerMethodField()
+    proposers_detail = serializers.SerializerMethodField()
     assignee_id = serializers.UUIDField(read_only=True)
     assignee_detail = UserLiteSerializer(source="assignee", read_only=True)
     product_category_ids = serializers.SerializerMethodField()
@@ -85,6 +87,8 @@ class RequirementClarificationListSerializer(BaseSerializer):
             "open_date",
             "proposer_id",
             "proposer_detail",
+            "proposer_ids",
+            "proposers_detail",
             "assignee_id",
             "assignee_detail",
             "status",
@@ -113,6 +117,20 @@ class RequirementClarificationListSerializer(BaseSerializer):
 
     def get_product_name(self, obj):
         return obj.product.name if obj.product_id else None
+
+    def get_proposer_ids(self, obj):
+        return [str(u.id) for u in get_clarification_proposers(obj)]
+
+    def get_proposers_detail(self, obj):
+        return UserLiteSerializer(get_clarification_proposers(obj), many=True).data
+
+    def get_proposer_id(self, obj):
+        users = get_clarification_proposers(obj)
+        return str(users[0].id) if users else None
+
+    def get_proposer_detail(self, obj):
+        users = get_clarification_proposers(obj)
+        return UserLiteSerializer(users[0]).data if users else None
 
     def get_product_category_ids(self, obj):
         return [str(link.category_item_id) for link in obj.category_links.all()]
@@ -197,6 +215,9 @@ class RequirementClarificationDetailSerializer(RequirementClarificationListSeria
 class RequirementClarificationWriteSerializer(serializers.Serializer):
     open_date = serializers.DateField(required=False)
     proposer_id = serializers.UUIDField(required=False)
+    proposer_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=False
+    )
     assignee_id = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(choices=RequirementClarificationStatus.choices, required=False)
     close_date = serializers.DateField(required=False, allow_null=True)
@@ -255,28 +276,42 @@ class RequirementClarificationWriteSerializer(serializers.Serializer):
             )
 
         # 人员必须是工作区活跃成员
-        member_ids_to_check = {}
-        if "proposer_id" in attrs:
-            member_ids_to_check["proposer"] = attrs.pop("proposer_id")
-        if "assignee_id" in attrs:
-            member_ids_to_check["assignee"] = attrs.pop("assignee_id")
+        proposer_ids_in = None
+        if "proposer_ids" in attrs:
+            proposer_ids_in = list(dict.fromkeys(attrs.pop("proposer_ids") or []))
+            attrs.pop("proposer_id", None)
+            if not proposer_ids_in:
+                raise serializers.ValidationError({"proposer_ids": "请至少选择一位提出人。"})
+        elif "proposer_id" in attrs:
+            proposer_ids_in = [attrs.pop("proposer_id")]
 
-        if member_ids_to_check:
+        assignee_id_in = attrs.pop("assignee_id", None)
+
+        all_member_ids = list(
+            dict.fromkeys(
+                [*(proposer_ids_in or []), *([assignee_id_in] if assignee_id_in else [])]
+            )
+        )
+        if all_member_ids:
             valid_member_ids = set(
                 WorkspaceMember.objects.filter(
                     workspace=workspace,
                     is_active=True,
-                    member_id__in=list(member_ids_to_check.values()),
+                    member_id__in=all_member_ids,
                 ).values_list("member_id", flat=True)
             )
-            users_by_id = {
-                u.id: u for u in User.objects.filter(id__in=list(valid_member_ids))
-            }
-            for target_key, uid in member_ids_to_check.items():
-                if uid not in users_by_id:
-                    label = "提出人" if target_key == "proposer" else "负责人"
-                    raise serializers.ValidationError({f"{target_key}_id": f"{label}必须是当前工作区活跃成员。"})
-                attrs[target_key] = users_by_id[uid]
+            users_by_id = {u.id: u for u in User.objects.filter(id__in=list(valid_member_ids))}
+
+            if proposer_ids_in is not None:
+                missing = [uid for uid in proposer_ids_in if uid not in users_by_id]
+                if missing:
+                    raise serializers.ValidationError({"proposer_ids": "提出人必须是当前工作区活跃成员。"})
+                attrs["proposers"] = [users_by_id[uid] for uid in proposer_ids_in]
+
+            if assignee_id_in is not None:
+                if assignee_id_in not in users_by_id:
+                    raise serializers.ValidationError({"assignee_id": "负责人必须是当前工作区活跃成员。"})
+                attrs["assignee"] = users_by_id[assignee_id_in]
 
         # 产品类别字典多选校验
         if "product_category_ids" in attrs:

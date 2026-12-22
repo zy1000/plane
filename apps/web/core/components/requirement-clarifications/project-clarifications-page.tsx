@@ -15,6 +15,7 @@ import type {
   IProjectView,
   IUserLite,
   TRequirementClarification,
+  TRequirementClarificationExportFormat,
   TRequirementClarificationScope,
   TRequirementClarificationStatus,
 } from "@plane/types";
@@ -217,9 +218,9 @@ export const ProjectRequirementClarificationsPage = observer(function ProjectReq
   });
 
   // ── 导出 / 批量动作 / 删除 ───────────────────────────────────────────────
-  const handleExport = async () => {
+  const handleExport = async (format: TRequirementClarificationExportFormat) => {
     try {
-      await excelExport.exportExcel();
+      await excelExport.exportExcel(format);
     } catch (error) {
       setToast({ type: TOAST_TYPE.ERROR, title: "导出失败", message: getClarificationError(error) });
     }
@@ -308,10 +309,11 @@ export const ProjectRequirementClarificationsPage = observer(function ProjectReq
       hiddenColumns={hiddenColumns}
       onToggleColumn={toggleColumn}
       canCreate={canCreate}
+      canImport={canCreate || canEdit}
       canExport={canExport}
       isExporting={excelExport.isExporting}
       isMutating={store.isMutating}
-      onExport={() => void handleExport()}
+      onExport={(format) => void handleExport(format)}
       onImport={() => setIsImportOpen(true)}
       onCreate={() => setIsCreateOpen(true)}
     />

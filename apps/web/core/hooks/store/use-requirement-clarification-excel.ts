@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
+  TRequirementClarificationExportFormat,
   TRequirementClarificationScope,
   TRequirementExcelImportResponse,
   TRequirementExcelValidation,
@@ -27,16 +28,19 @@ export const useRequirementClarificationExcelExport = (
   const [isExporting, setIsExporting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
-  const exportExcel = useCallback(async () => {
-    if (!workspaceSlug || !scope) return;
-    setIsExporting(true);
-    try {
-      const { blob, filename } = await service.downloadExcel(workspaceSlug, scope);
-      triggerBlobDownload(blob, filename);
-    } finally {
-      setIsExporting(false);
-    }
-  }, [workspaceSlug, scope]);
+  const exportExcel = useCallback(
+    async (format: TRequirementClarificationExportFormat = "standard") => {
+      if (!workspaceSlug || !scope) return;
+      setIsExporting(true);
+      try {
+        const { blob, filename } = await service.downloadExcel(workspaceSlug, scope, { format });
+        triggerBlobDownload(blob, filename);
+      } finally {
+        setIsExporting(false);
+      }
+    },
+    [workspaceSlug, scope]
+  );
 
   const downloadTemplate = useCallback(async () => {
     if (!workspaceSlug || !scope) return;

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@plane/propel/table";
-import type { TDataDictionary, TRequirementClarification, TRequirementClarificationStatus } from "@plane/types";
-import { Avatar, Checkbox, CustomMenu, Loader } from "@plane/ui";
+import type { IUserLite, TDataDictionary, TRequirementClarification, TRequirementClarificationStatus } from "@plane/types";
+import { Avatar, AvatarGroup, Checkbox, CustomMenu, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
 import { ResizableTableHead, useColumnWidths } from "@/components/common/resizable-table-head";
@@ -14,7 +14,12 @@ import {
   DEFAULT_CLARIFICATION_COLUMN_WIDTHS,
   type TClarificationColumnKey,
 } from "./columns";
-import { CLARIFICATION_STATUSES, CLARIFICATION_STATUS_LABEL, ClarificationStatusBadge } from "./constants";
+import {
+  CLARIFICATION_FIELD_LABELS,
+  CLARIFICATION_STATUSES,
+  CLARIFICATION_STATUS_LABEL,
+  ClarificationStatusBadge,
+} from "./constants";
 
 type Props = {
   items: TRequirementClarification[];
@@ -40,12 +45,28 @@ type Props = {
   emptyDescription?: string;
 };
 
-const UserCell = ({ user }: { user: TRequirementClarification["assignee_detail"] }) => {
+const UserCell = ({ user }: { user: IUserLite | null }) => {
   if (!user) return <span className="text-placeholder">—</span>;
   return (
     <span className="inline-flex max-w-full items-center gap-1.5">
       <Avatar name={user.display_name} src={getFileURL(user.avatar_url ?? "")} showTooltip={false} size="sm" />
       <span className="truncate text-13 text-primary">{user.display_name}</span>
+    </span>
+  );
+};
+
+const UsersCell = ({ users }: { users: IUserLite[] }) => {
+  if (!users.length) return <span className="text-placeholder">—</span>;
+  if (users.length === 1) return <UserCell user={users[0]} />;
+  const names = users.map((u) => u.display_name).join("、");
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5" title={names}>
+      <AvatarGroup max={2} showTooltip={false}>
+        {users.map((u) => (
+          <Avatar key={u.id} name={u.display_name} src={getFileURL(u.avatar_url ?? "")} showTooltip={false} size="sm" />
+        ))}
+      </AvatarGroup>
+      <span className="truncate text-13 text-primary">{names}</span>
     </span>
   );
 };
@@ -131,8 +152,14 @@ export function ClarificationsTable(props: Props) {
         return <ClarificationStatusBadge status={row.status} />;
       case "assignee":
         return <UserCell user={row.assignee_detail} />;
-      case "proposer":
-        return <UserCell user={row.proposer_detail} />;
+      case "proposer": {
+        const list = row.proposers_detail?.length
+          ? row.proposers_detail
+          : row.proposer_detail
+            ? [row.proposer_detail]
+            : [];
+        return <UsersCell users={list} />;
+      }
       case "open_date":
         return <span className="whitespace-nowrap text-secondary tabular-nums">{row.open_date}</span>;
       case "product_categories": {
@@ -243,7 +270,7 @@ export function ClarificationsTable(props: Props) {
                   minWidth={96}
                   className="sticky z-20 h-10 bg-layer-1"
                 >
-                  编号
+                  {CLARIFICATION_FIELD_LABELS.code}
                 </ResizableTableHead>
                 {visibleColumns.map((col) => (
                   <ResizableTableHead

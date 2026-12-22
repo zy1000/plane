@@ -25,27 +25,27 @@ import {
   Value,
   useTimelineDayLabel,
 } from "@/components/issues/issue-detail/issue-activity/timeline/timeline-primitives";
-import { CLARIFICATION_STATUS_LABEL } from "../constants";
+import { CLARIFICATION_FIELD_LABELS, CLARIFICATION_STATUS_LABEL } from "../constants";
 
 type TTabKey = "all" | "transition" | "edit";
 
 const MERGE_WINDOW_MS = 10 * 60 * 1000;
 
 const FIELD_LABELS: Record<string, string> = {
-  status: "状态",
-  assignee: "负责人",
-  proposer: "提出人",
-  open_date: "提出日期",
-  close_date: "关闭日期",
-  product_categories: "产品类别",
-  ref_doc: "参考文档",
-  original_requirement: "原始需求",
-  question: "问题",
-  answer: "回复",
-  remark: "备注",
+  status: CLARIFICATION_FIELD_LABELS.status,
+  assignee: CLARIFICATION_FIELD_LABELS.assignee,
+  proposer: CLARIFICATION_FIELD_LABELS.proposer,
+  open_date: CLARIFICATION_FIELD_LABELS.open_date,
+  close_date: CLARIFICATION_FIELD_LABELS.close_date,
+  product_categories: CLARIFICATION_FIELD_LABELS.product_categories,
+  ref_doc: CLARIFICATION_FIELD_LABELS.ref_doc,
+  original_requirement: CLARIFICATION_FIELD_LABELS.original_requirement,
+  question: CLARIFICATION_FIELD_LABELS.question,
+  answer: CLARIFICATION_FIELD_LABELS.answer,
+  remark: CLARIFICATION_FIELD_LABELS.remark,
   dev_requirement: "研发需求",
   customer_requirement: "客户需求",
-  attachment: "附件",
+  attachment: CLARIFICATION_FIELD_LABELS.attachments,
 };
 
 const RICH_FIELDS = new Set(["original_requirement", "question", "answer"]);
@@ -242,7 +242,7 @@ const EditGroupRow = ({
               return (
                 <li
                   key={act.id}
-                  className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-3 py-1 text-13 leading-5"
+                  className="grid grid-cols-[172px_minmax(0,1fr)] items-start gap-x-3 py-1 text-13 leading-5"
                 >
                   <span className="text-12 text-tertiary">{label}</span>
                   <div className="min-w-0">

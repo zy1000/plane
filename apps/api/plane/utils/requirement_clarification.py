@@ -10,7 +10,6 @@ from django.db.models.functions import Cast, Substr
 from django.utils import timezone
 
 from plane.db.models import (
-    CustomerRequirement,
     FileAsset,
     Requirement,
     RequirementClarification,
@@ -18,6 +17,7 @@ from plane.db.models import (
     RequirementClarificationCustomerRequirement,
     RequirementClarificationDevRequirement,
     RequirementClarificationProductCategory,
+    RequirementClarificationProposer,
     RequirementClarificationStatus,
 )
 from plane.utils.html_processor import strip_tags
@@ -126,6 +126,12 @@ def with_clarification_relations(queryset, include_detail=False):
         "product",
     ).prefetch_related(
         Prefetch(
+            "proposer_links",
+            queryset=RequirementClarificationProposer.objects.select_related(
+                "user", "user__avatar_asset"
+            ).order_by("created_at"),
+        ),
+        Prefetch(
             "category_links",
             queryset=RequirementClarificationProductCategory.objects.select_related(
                 "category_item", "category_item__dictionary"
@@ -206,6 +212,21 @@ def _user_label(user):
     return getattr(user, "display_name", "") or getattr(user, "first_name", "") or getattr(user, "email", "")
 
 
+def _users_label(users):
+    return "、".join(_user_label(u) for u in users if u is not None)
+
+
+def get_clarification_proposers(clarification):
+    """获取澄清的全部提出人（保序）：优先读 proposer_links，空时兜底主表 proposer。"""
+    links = list(clarification.proposer_links.all())
+    users = [link.user for link in links if link.user_id]
+    if users:
+        return users
+    if clarification.proposer_id and clarification.proposer is not None:
+        return [clarification.proposer]
+    return []
+
+
 def _date_label(value):
     return value.isoformat() if value else ""
 
@@ -244,6 +265,34 @@ def resolve_status_and_close_date(
 
 
 # --- 增改删 -----------------------------------------------------------------
+
+
+def _sync_proposer_links(clarification, proposers):
+    desired_ids = list(dict.fromkeys(user.id for user in proposers if user is not None))
+    existing_links = list(
+        RequirementClarificationProposer.objects.filter(clarification=clarification)
+    )
+    existing_ids = {link.user_id for link in existing_links}
+    desired_set = set(desired_ids)
+
+    to_delete = existing_ids - desired_set
+    if to_delete:
+        RequirementClarificationProposer.objects.filter(
+            clarification=clarification, user_id__in=to_delete
+        ).delete()
+
+    to_create = [uid for uid in desired_ids if uid not in existing_ids]
+    if to_create:
+        RequirementClarificationProposer.objects.bulk_create(
+            [
+                RequirementClarificationProposer(
+                    workspace_id=clarification.workspace_id,
+                    clarification=clarification,
+                    user_id=uid,
+                )
+                for uid in to_create
+            ]
+        )
 
 
 def _sync_category_links(clarification, category_items):
@@ -288,7 +337,14 @@ def create_clarification(*, workspace, actor, data, project=None, product=None, 
     )
 
     open_date = data.get("open_date") or beijing_today()
-    proposer = data.get("proposer") or actor
+    raw_proposers = data.get("proposers")
+    if raw_proposers:
+        proposers = list({u.id: u for u in raw_proposers if u is not None}.values())
+    elif data.get("proposer") is not None:
+        proposers = [data["proposer"]]
+    else:
+        proposers = [actor]
+    primary_proposer = proposers[0]
     assignee = data["assignee"]
     raw_status = data.get("status") or Status.OPEN
     has_close_date = "close_date" in data
@@ -315,7 +371,7 @@ def create_clarification(*, workspace, actor, data, project=None, product=None, 
             product=product,
             code=code,
             open_date=open_date,
-            proposer=proposer,
+            proposer=primary_proposer,
             assignee=assignee,
             status=status_val,
             close_date=close_date,
@@ -330,6 +386,7 @@ def create_clarification(*, workspace, actor, data, project=None, product=None, 
             created_by=actor,
             updated_by=actor,
         )
+        _sync_proposer_links(clarification, proposers)
         if category_items:
             _sync_category_links(clarification, category_items)
 
@@ -340,7 +397,7 @@ def create_clarification(*, workspace, actor, data, project=None, product=None, 
             batch_key=batch_key,
             extra={
                 "assignee_name": _user_label(assignee),
-                "proposer_name": _user_label(proposer),
+                "proposer_name": _users_label(proposers),
                 "status": status_val,
             },
         )
@@ -418,21 +475,52 @@ def update_clarification(clarification, *, actor, data, batch_key=None):
                 dict(verb="updated", field="open_date", old_value=old_val, new_value=_date_label(clarification.open_date))
             )
 
-        for fk_field in ("proposer", "assignee"):
-            if fk_field in data:
-                new_user = data[fk_field]
-                old_user = getattr(clarification, fk_field)
-                if (new_user.id if new_user else None) != getattr(clarification, f"{fk_field}_id"):
-                    setattr(clarification, fk_field, new_user)
-                    dirty.append(fk_field)
-                    activity_rows.append(
-                        dict(
-                            verb="updated",
-                            field=fk_field,
-                            old_value=_user_label(old_user),
-                            new_value=_user_label(new_user),
-                        )
+        if "assignee" in data:
+            new_user = data["assignee"]
+            old_user = clarification.assignee
+            if (new_user.id if new_user else None) != clarification.assignee_id:
+                clarification.assignee = new_user
+                dirty.append("assignee")
+                activity_rows.append(
+                    dict(
+                        verb="updated",
+                        field="assignee",
+                        old_value=_user_label(old_user),
+                        new_value=_user_label(new_user),
                     )
+                )
+
+        proposers_changed = False
+        incoming_proposers = None
+        if "proposers" in data:
+            incoming_proposers = list({u.id: u for u in (data["proposers"] or []) if u is not None}.values())
+        elif "proposer" in data and data["proposer"] is not None:
+            incoming_proposers = [data["proposer"]]
+
+        if incoming_proposers is not None:
+            old_links = list(
+                RequirementClarificationProposer.objects.filter(clarification=clarification)
+                .select_related("user")
+                .order_by("created_at")
+            )
+            old_proposers = [link.user for link in old_links if link.user_id]
+            if not old_proposers and clarification.proposer_id:
+                old_proposers = [clarification.proposer]
+            if {u.id for u in old_proposers} != {u.id for u in incoming_proposers}:
+                _sync_proposer_links(clarification, incoming_proposers)
+                proposers_changed = True
+                primary_proposer = incoming_proposers[0] if incoming_proposers else None
+                if (primary_proposer.id if primary_proposer else None) != clarification.proposer_id:
+                    clarification.proposer = primary_proposer
+                    dirty.append("proposer")
+                activity_rows.append(
+                    dict(
+                        verb="updated",
+                        field="proposer",
+                        old_value=_users_label(old_proposers),
+                        new_value=_users_label(incoming_proposers),
+                    )
+                )
 
         if "ref_doc" in data:
             new_ref = (data["ref_doc"] or "").strip()
@@ -496,7 +584,7 @@ def update_clarification(clarification, *, actor, data, batch_key=None):
                     )
                 )
 
-        if dirty or categories_changed:
+        if dirty or categories_changed or proposers_changed:
             clarification.updated_by = actor
             if "updated_by" not in dirty:
                 dirty.append("updated_by")
@@ -549,6 +637,7 @@ def delete_clarifications(clarifications):
         RequirementClarificationDevRequirement.objects.filter(clarification_id__in=ids).delete()
         RequirementClarificationCustomerRequirement.objects.filter(clarification_id__in=ids).delete()
         RequirementClarificationProductCategory.objects.filter(clarification_id__in=ids).delete()
+        RequirementClarificationProposer.objects.filter(clarification_id__in=ids).delete()
         FileAsset.objects.filter(
             requirement_clarification_id__in=ids,
             entity_type=FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE,

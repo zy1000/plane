@@ -15,10 +15,10 @@ import { getClarificationError } from "@/hooks/store/use-requirement-clarificati
 const STEPS = ["上传文件", "校验预览", "完成"] as const;
 
 const CLARIFICATION_IMPORT_RULES: { label: string; body: string }[] = [
-  { label: "编号", body: "留空视为新增（系统自动分配 RQYYMM001）；填写已有编号则按编号修改该条记录。" },
-  { label: "富文本保图", body: "原始需求、问题、回复按编号修改时，若纯文本与库内一致，将原样保留富文本格式与内嵌图片。" },
-  { label: "状态", body: "支持填写 待处理 / 待确认 / 已关闭，同时兼容 Open / Pending / Closed；改为已关闭且关闭日期为空时自动填当天。" },
-  { label: "人员与字典", body: "提出人 / 负责人按成员姓名或邮箱匹配；产品类别匹配数据字典值，多项用「、」分隔。" },
+  { label: "ID 编号", body: "留空视为新增（系统自动分配 RQYYMM001）；填写已有编号则按编号修改该条记录。兼容中英文表头及简道云样表表头。" },
+  { label: "富文本保图", body: "Original Requirement 原始需求、Question 问题、Reply 回复按编号修改时，若纯文本与库内一致，将原样保留富文本格式与内嵌图片。" },
+  { label: "Status 状态", body: "支持填写 Open / Pending / Closed（兼容 Close 及中文 待处理 / 待确认 / 已关闭）；改为 Closed 且关闭日期为空时自动填当天。" },
+  { label: "人员与字典", body: "Open By 提出人支持多人（以「、」或「,」分隔），Assigned to 负责人单选，均按姓名或邮箱匹配；Product 产品匹配产品类别数据字典。" },
   { label: "关联需求", body: "填写研发需求或客户需求编号（如 KF01A008-12、UR2612003），多项用「、」分隔。" },
 ];
 

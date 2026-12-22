@@ -3,6 +3,8 @@ import type { IUserLite } from "./users";
 
 export type TRequirementClarificationStatus = "open" | "pending" | "closed";
 
+export type TRequirementClarificationExportFormat = "standard" | "tracking_list";
+
 export type TRequirementClarificationScopeType = "project" | "product";
 
 export type TRequirementClarificationScope =
@@ -68,8 +70,10 @@ export type TRequirementClarification = {
   project_name: string | null;
   product_name: string | null;
   open_date: string;
-  proposer_id: string;
+  proposer_id: string | null;
   proposer_detail: IUserLite | null;
+  proposer_ids: string[];
+  proposers_detail: IUserLite[];
   assignee_id: string;
   assignee_detail: IUserLite | null;
   status: TRequirementClarificationStatus;
@@ -113,6 +117,7 @@ export type TRequirementClarificationOptions = {
 export type TRequirementClarificationWritePayload = {
   open_date?: string;
   proposer_id?: string;
+  proposer_ids?: string[];
   assignee_id?: string;
   status?: TRequirementClarificationStatus;
   close_date?: string | null;

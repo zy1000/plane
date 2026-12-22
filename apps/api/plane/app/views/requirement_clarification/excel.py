@@ -21,6 +21,7 @@ from plane.utils.requirement_clarification_excel import (
     ClarificationExcelError,
     build_export_workbook,
     build_template_workbook,
+    build_tracking_list_workbook,
     execute_excel_import,
     parse_and_validate_excel,
     summarize_validation,
@@ -58,10 +59,15 @@ def _xlsx_response(buf, filename):
 
 
 class RequirementClarificationExcelExportEndpoint(ClarificationScopeMixin, BaseAPIView):
-    """GET: ?template=1 下载空白模板（VIEW 权限）；否则导出当前作用域数据（EXPORT 权限）。"""
+    """GET: ?template=1 下载空白模板（VIEW 权限）；
+    ?export_format=tracking_list 按 PMS-78 简道云样表（Requirement Tracking List）导出（EXPORT 权限）；
+    默认导出标准 13 列数据（EXPORT 权限，可直接再导入修改）。
+    （注意：DRF 将 ?format= 保留作内容协商参数，这里使用 export_format 避让。）
+    """
 
     def get(self, request, slug, project_id=None, product_id=None):
         is_template = str(request.query_params.get("template", "")).lower() in ("1", "true", "yes")
+        export_format = str(request.query_params.get("export_format", "standard")).lower()
         needed = (VIEW,) if is_template else (EXPORT,)
         scope, err = self._resolve_scope(request, slug, project_id=project_id, product_id=product_id, required_keys=needed)
         if err:
@@ -71,6 +77,23 @@ class RequirementClarificationExcelExportEndpoint(ClarificationScopeMixin, BaseA
         if is_template:
             buf = build_template_workbook()
             return _xlsx_response(buf, f"{stem}-需求澄清导入模板.xlsx")
+
+        stamp = timezone.now().astimezone(BEIJING_TZ).strftime("%Y%m%d%H%M%S")
+        if export_format == "tracking_list":
+            qs = with_clarification_relations(self._scope_queryset(scope)).order_by("created_at", "id")
+            rows = list(qs)
+            if scope["kind"] == "project":
+                project_code = (scope["project"].rd_project_no or "").strip() or (scope["project"].identifier or "").strip()
+            else:
+                project_code = (scope["product"].identifier or "").strip()
+            buf = build_tracking_list_workbook(
+                rows,
+                title_name=stem,
+                project_code=project_code,
+                workspace=scope["workspace"],
+                request=request,
+            )
+            return _xlsx_response(buf, f"{stem}_RequirementTrackingList-{stamp}.xlsx")
 
         qs = with_clarification_relations(self._scope_queryset(scope)).order_by("-created_at")
         rows = list(qs)
@@ -97,7 +120,6 @@ class RequirementClarificationExcelExportEndpoint(ClarificationScopeMixin, BaseA
             visible_project_ids=vis_proj_ids,
             scoped_dev_requirement_ids=scoped_dev_ids,
         )
-        stamp = timezone.now().astimezone(BEIJING_TZ).strftime("%Y%m%d%H%M%S")
         return _xlsx_response(buf, f"{stem}-需求澄清-{stamp}.xlsx")
 
 

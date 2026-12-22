@@ -56,6 +56,7 @@ import {
   isClarificationHtmlEmpty,
 } from "../clarification-rich-text";
 import {
+  CLARIFICATION_FIELD_LABELS,
   CLARIFICATION_HEADER_ACTIONS_ID,
   CLARIFICATION_HEADER_TITLE_ID,
   CLARIFICATION_STATUSES,
@@ -74,7 +75,7 @@ const WIDGET_GROUP_LAYOUT =
   "inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
 const WIDGET_GROUP_TRIGGER_CLASS =
   "inline-flex h-7 w-auto min-w-0 items-center justify-center gap-1 rounded-none !border-0 !bg-transparent !px-2 text-secondary !shadow-none hover:bg-layer-2-hover";
-const RAIL_ROW_CLASS = "min-h-9 grid-cols-[84px_minmax(0,1fr)]";
+const RAIL_ROW_CLASS = "min-h-9 grid-cols-[152px_minmax(0,1fr)]";
 
 const useHeaderSlot = (id: string) => {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -367,7 +368,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* 左主内容区 */}
         <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
-          <Section title="原始需求" required={editSession.isEditing}>
+          <Section title={CLARIFICATION_FIELD_LABELS.original_requirement} required={editSession.isEditing}>
             {editSession.isEditing && editSession.draft ? (
               <ClarificationRichTextEditor
                 editorId={`detail-orig-${detail.id}`}
@@ -388,7 +389,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             )}
           </Section>
 
-          <Section title="问题" required={editSession.isEditing}>
+          <Section title={CLARIFICATION_FIELD_LABELS.question} required={editSession.isEditing}>
             {editSession.isEditing && editSession.draft ? (
               <ClarificationRichTextEditor
                 editorId={`detail-q-${detail.id}`}
@@ -409,7 +410,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             )}
           </Section>
 
-          <Section title="回复">
+          <Section title={CLARIFICATION_FIELD_LABELS.answer}>
             {editSession.isEditing && editSession.draft ? (
               <ClarificationRichTextEditor
                 editorId={`detail-a-${detail.id}`}
@@ -431,7 +432,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             )}
           </Section>
 
-          <Section title="备注">
+          <Section title={CLARIFICATION_FIELD_LABELS.remark}>
             {editSession.isEditing && editSession.draft ? (
               <textarea
                 rows={2}
@@ -596,9 +597,9 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
         </div>
 
         {/* 右侧属性栏 */}
-        <aside className="flex w-[316px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-subtle bg-layer-1 px-5 py-4">
+        <aside className="flex w-[376px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-subtle bg-layer-1 px-5 py-4">
           <PropertyRailGroup title="基本信息">
-            <PropertyRailRow label="状态" required className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.status} required className={RAIL_ROW_CLASS}>
               <CustomSelect
                 value={detail.status}
                 disabled={!canEdit}
@@ -619,7 +620,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               </CustomSelect>
             </PropertyRailRow>
 
-            <PropertyRailRow label="负责人" required className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.assignee} required className={RAIL_ROW_CLASS}>
               <MemberDropdown
                 projectId={projectId}
                 disabled={!canEdit}
@@ -634,22 +635,37 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               />
             </PropertyRailRow>
 
-            <PropertyRailRow label="提出人" required className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.proposer} required className={RAIL_ROW_CLASS}>
               <MemberDropdown
                 projectId={projectId}
                 disabled={!canEdit}
-                value={detail.proposer_id}
+                value={detail.proposer_ids?.length ? detail.proposer_ids : detail.proposer_id ? [detail.proposer_id] : []}
                 onChange={(next) => {
-                  if (typeof next === "string" && next) void handleInstantPatch({ proposer_id: next });
+                  const list = Array.isArray(next) ? next.filter(Boolean) : next ? [next] : [];
+                  if (list.length === 0) {
+                    setToast({
+                      type: TOAST_TYPE.WARNING,
+                      title: `${CLARIFICATION_FIELD_LABELS.proposer}至少保留一位`,
+                    });
+                    return;
+                  }
+                  void handleInstantPatch({ proposer_ids: list });
                 }}
-                multiple={false}
+                multiple
                 buttonVariant="transparent-with-text"
-                button={<MemberValueButton userIds={detail.proposer_id ? [detail.proposer_id] : []} placeholder="未设置" />}
+                button={
+                  <MemberValueButton
+                    userIds={
+                      detail.proposer_ids?.length ? detail.proposer_ids : detail.proposer_id ? [detail.proposer_id] : []
+                    }
+                    placeholder="未设置"
+                  />
+                }
                 className="h-9 w-full"
               />
             </PropertyRailRow>
 
-            <PropertyRailRow label="提出日期" required className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.open_date} required className={RAIL_ROW_CLASS}>
               <DateDropdown
                 disabled={!canEdit}
                 value={detail.open_date}
@@ -666,7 +682,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               />
             </PropertyRailRow>
 
-            <PropertyRailRow label="关闭日期" className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.close_date} className={RAIL_ROW_CLASS}>
               <DateDropdown
                 disabled={!canEdit}
                 value={detail.close_date}
@@ -683,7 +699,10 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               />
             </PropertyRailRow>
 
-            <PropertyRailRow label="产品类别" className="min-h-9 grid-cols-[84px_minmax(0,1fr)] items-start">
+            <PropertyRailRow
+              label={CLARIFICATION_FIELD_LABELS.product_categories}
+              className="min-h-9 grid-cols-[152px_minmax(0,1fr)] items-start"
+            >
               <DictionaryMultiItemSelect
                 disabled={!canEdit}
                 dictionary={productCategoryDictionary}
@@ -697,7 +716,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               />
             </PropertyRailRow>
 
-            <PropertyRailRow label="参考文档" className={RAIL_ROW_CLASS}>
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.ref_doc} className={RAIL_ROW_CLASS}>
               {editSession.isEditing && editSession.draft ? (
                 <input
                   type="text"

@@ -9,7 +9,7 @@ import { createFilterConfig, createOperatorConfigEntry, getFileURL, getMultiSele
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
-import { CLARIFICATION_STATUSES, CLARIFICATION_STATUS_LABEL } from "../constants";
+import { CLARIFICATION_FIELD_LABELS, CLARIFICATION_STATUSES, CLARIFICATION_STATUS_LABEL } from "../constants";
 import type { TClarificationFilterProperty } from "./types";
 import { CLARIFICATION_FILTER_ME, CLARIFICATION_FILTER_NONE } from "./types";
 
@@ -126,35 +126,35 @@ export const useClarificationFiltersConfig = ({
     return [
       createFilterConfig<TClarificationFilterProperty>({
         id: "status",
-        label: "状态",
+        label: CLARIFICATION_FIELD_LABELS.status,
         icon: CircleDot,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(statusOptions, params),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "assignee_id",
-        label: "负责人",
+        label: CLARIFICATION_FIELD_LABELS.assignee,
         icon: MembersPropertyIcon,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(memberOptions, params),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "proposer_id",
-        label: "提出人",
+        label: CLARIFICATION_FIELD_LABELS.proposer,
         icon: UserRound,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(memberOptions, params),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "product_category_id",
-        label: "产品类别",
+        label: CLARIFICATION_FIELD_LABELS.product_categories,
         icon: Tag,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(categoryOptions, params),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "answer_state",
-        label: "回复状态",
+        label: "Reply 回复状态",
         icon: MessageSquareReply,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(answerOptions, params),

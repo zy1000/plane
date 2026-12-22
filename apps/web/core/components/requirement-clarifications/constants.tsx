@@ -11,10 +11,28 @@ export const CLARIFICATION_HEADER_ACTIONS_ID = "requirement-clarification-detail
 export const CLARIFICATION_STATUSES: readonly TRequirementClarificationStatus[] = ["open", "pending", "closed"];
 
 export const CLARIFICATION_STATUS_LABEL: Record<TRequirementClarificationStatus, string> = {
-  open: "待处理",
-  pending: "待确认",
-  closed: "已关闭",
+  open: "Open",
+  pending: "Pending",
+  closed: "Closed",
 };
+
+/** 严格按 PMS-65 属性表定义的前端展示字段名 */
+export const CLARIFICATION_FIELD_LABELS = {
+  linked_requirements: "关联需求",
+  code: "ID 编号",
+  open_date: "Open Date 提出日期",
+  proposer: "Open By 提出人",
+  product_categories: "Product 产品",
+  ref_doc: "Ref. Doc 参考文档",
+  original_requirement: "Original Requirement 原始需求",
+  question: "Question 问题",
+  answer: "Reply 回复",
+  assignee: "Assigned to 负责人",
+  status: "Status 状态",
+  close_date: "Close Date 关闭日期",
+  remark: "Comments 备注",
+  attachments: "附件",
+} as const;
 
 export const CLARIFICATION_STATUS_STYLE: Record<TRequirementClarificationStatus, { badge: string; dot: string }> = {
   open: {
@@ -73,4 +91,26 @@ export const todayDateString = (): string => {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+};
+
+const escapeHtml = (text: string): string =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+/** 从研发需求或客户需求创建澄清时，将标题与描述组装为「Original Requirement 原始需求」默认富文本 */
+export const buildOriginalRequirementHtmlFromSource = (source: {
+  display_id?: string | null;
+  code?: string | null;
+  title?: string | null;
+  description_html?: string | null;
+}): string => {
+  const heading = [source.display_id || source.code, source.title].filter(Boolean).join(" ").trim();
+  const desc = (source.description_html || "").trim();
+  const headingHtml = heading ? `<p><strong>${escapeHtml(heading)}</strong></p>` : "";
+  if (headingHtml && desc) return `${headingHtml}${desc}`;
+  return desc || headingHtml;
 };

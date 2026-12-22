@@ -12,6 +12,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
   IUserLite,
   TRequirementClarification,
+  TRequirementClarificationExportFormat,
   TRequirementClarificationScope,
   TRequirementClarificationStatus,
 } from "@plane/types";
@@ -159,9 +160,9 @@ export const ProductRequirementClarificationsTab = observer(function ProductRequ
   };
 
   // ── 导出 / 批量动作 / 删除 ───────────────────────────────────────────────
-  const handleExport = async () => {
+  const handleExport = async (format: TRequirementClarificationExportFormat) => {
     try {
-      await excelExport.exportExcel();
+      await excelExport.exportExcel(format);
     } catch (error) {
       setToast({ type: TOAST_TYPE.ERROR, title: "导出失败", message: getClarificationError(error) });
     }
@@ -300,10 +301,11 @@ export const ProductRequirementClarificationsTab = observer(function ProductRequ
           hiddenColumns={hiddenColumns}
           onToggleColumn={toggleColumn}
           canCreate={canCreate}
+          canImport={canCreate || canEdit}
           canExport={canExport}
           isExporting={excelExport.isExporting}
           isMutating={store.isMutating}
-          onExport={() => void handleExport()}
+          onExport={(format) => void handleExport(format)}
           onImport={() => setIsImportOpen(true)}
           onCreate={() => setIsCreateOpen(true)}
         />

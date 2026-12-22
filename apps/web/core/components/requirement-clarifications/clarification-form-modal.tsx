@@ -41,12 +41,21 @@ import {
   isClarificationHtmlEmpty,
 } from "./clarification-rich-text";
 import {
+  CLARIFICATION_FIELD_LABELS,
   CLARIFICATION_STATUSES,
   CLARIFICATION_STATUS_LABEL,
   ClarificationStatusBadge,
   todayDateString,
 } from "./constants";
 import { useClarificationFormAttachments } from "./use-clarification-form-attachments";
+
+export type TClarificationFormSeed = {
+  originalRequirementHtml?: string;
+  devRequirements?: TLinkSelectionItem[];
+  customerRequirements?: TLinkSelectionItem[];
+  productCategoryIds?: string[];
+  modalTitle?: string;
+};
 
 type TFormValue = {
   originalRequirementHtml: string;
@@ -55,7 +64,7 @@ type TFormValue = {
   remark: string;
   status: TRequirementClarificationStatus;
   assigneeId: string | null;
-  proposerId: string | null;
+  proposerIds: string[];
   openDate: string;
   closeDate: string | null;
   productCategoryIds: string[];
@@ -63,7 +72,7 @@ type TFormValue = {
 };
 
 const NO_PLACEHOLDER = () => "";
-const RAIL_ROW_CLASS = "min-h-10 grid-cols-[84px_minmax(0,1fr)]";
+const RAIL_ROW_CLASS = "min-h-10 grid-cols-[156px_minmax(0,1fr)]";
 
 const toDateStr = (val: Date | null): string | null => {
   if (!val) return null;
@@ -75,6 +84,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   workspaceSlug,
   scope,
   productCategoryDictionary,
+  initialSeed,
   onClose,
   onCreate,
 }: {
@@ -82,6 +92,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   workspaceSlug: string;
   scope: TRequirementClarificationScope;
   productCategoryDictionary: TDataDictionary | null;
+  initialSeed?: TClarificationFormSeed | null;
   onClose: () => void;
   onCreate: (payload: TRequirementClarificationWritePayload) => Promise<TRequirementClarificationDetail>;
 }) {
@@ -89,20 +100,22 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   const projectId = scope.kind === "project" ? scope.projectId : undefined;
 
   const [value, setValue] = useState<TFormValue>(() => ({
-    originalRequirementHtml: "",
+    originalRequirementHtml: initialSeed?.originalRequirementHtml ?? "",
     questionHtml: "",
     answerHtml: "",
     remark: "",
     status: "open",
     assigneeId: null,
-    proposerId: currentUser?.id ?? null,
+    proposerIds: currentUser?.id ? [currentUser.id] : [],
     openDate: todayDateString(),
     closeDate: null,
-    productCategoryIds: [],
+    productCategoryIds: initialSeed?.productCategoryIds ?? [],
     refDoc: "",
   }));
-  const [selectedDevReqs, setSelectedDevReqs] = useState<TLinkSelectionItem[]>([]);
-  const [selectedCustReqs, setSelectedCustReqs] = useState<TLinkSelectionItem[]>([]);
+  const [selectedDevReqs, setSelectedDevReqs] = useState<TLinkSelectionItem[]>(() => initialSeed?.devRequirements ?? []);
+  const [selectedCustReqs, setSelectedCustReqs] = useState<TLinkSelectionItem[]>(
+    () => initialSeed?.customerRequirements ?? []
+  );
   const [isReqPickerOpen, setIsReqPickerOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -114,22 +127,23 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
     if (!isOpen) return;
     discardClarificationAssetDeletions();
     setValue({
-      originalRequirementHtml: "",
+      originalRequirementHtml: initialSeed?.originalRequirementHtml ?? "",
       questionHtml: "",
       answerHtml: "",
       remark: "",
       status: "open",
       assigneeId: null,
-      proposerId: currentUser?.id ?? null,
+      proposerIds: currentUser?.id ? [currentUser.id] : [],
       openDate: todayDateString(),
       closeDate: null,
-      productCategoryIds: [],
+      productCategoryIds: initialSeed?.productCategoryIds ?? [],
       refDoc: "",
     });
-    setSelectedDevReqs([]);
-    setSelectedCustReqs([]);
+    setSelectedDevReqs(initialSeed?.devRequirements ?? []);
+    setSelectedCustReqs(initialSeed?.customerRequirements ?? []);
     setErrors({});
     setSubmitError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, currentUser?.id]);
 
   const handleStatusChange = (nextStatus: TRequirementClarificationStatus) => {
@@ -147,11 +161,15 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   const handleSubmit = async () => {
     if (isSubmitting) return;
     const nextErrors: Record<string, string> = {};
-    if (isClarificationHtmlEmpty(value.originalRequirementHtml)) nextErrors.originalRequirementHtml = "请填写原始需求";
-    if (isClarificationHtmlEmpty(value.questionHtml)) nextErrors.questionHtml = "请填写问题";
-    if (!value.assigneeId) nextErrors.assigneeId = "请选择负责人";
-    if (!value.proposerId) nextErrors.proposerId = "请选择提出人";
-    if (!value.openDate) nextErrors.openDate = "请选择提出日期";
+    if (isClarificationHtmlEmpty(value.originalRequirementHtml)) {
+      nextErrors.originalRequirementHtml = `请填写 ${CLARIFICATION_FIELD_LABELS.original_requirement}`;
+    }
+    if (isClarificationHtmlEmpty(value.questionHtml)) {
+      nextErrors.questionHtml = `请填写 ${CLARIFICATION_FIELD_LABELS.question}`;
+    }
+    if (!value.assigneeId) nextErrors.assigneeId = `请选择 ${CLARIFICATION_FIELD_LABELS.assignee}`;
+    if (value.proposerIds.length === 0) nextErrors.proposerIds = `请选择 ${CLARIFICATION_FIELD_LABELS.proposer}`;
+    if (!value.openDate) nextErrors.openDate = `请选择 ${CLARIFICATION_FIELD_LABELS.open_date}`;
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -166,7 +184,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
     try {
       const created = await onCreate({
         open_date: value.openDate,
-        proposer_id: value.proposerId!,
+        proposer_ids: value.proposerIds,
         assignee_id: value.assigneeId!,
         status: value.status,
         close_date: value.closeDate,
@@ -217,11 +235,11 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
         handleClose={() => canClose && onClose()}
         position={EModalPosition.CENTER}
         width={EModalWidth.XXXXL}
-        className="rounded-2xl sm:max-w-[70rem]"
+        className="rounded-2xl sm:max-w-[74rem]"
       >
         <div className="flex h-[min(90vh,48rem)] min-h-0 flex-col overflow-hidden">
           <div className="flex h-13 shrink-0 items-center justify-between border-b border-subtle px-5">
-            <h2 className="text-16 font-semibold text-primary">新建需求澄清</h2>
+            <h2 className="text-16 font-semibold text-primary">{initialSeed?.modalTitle ?? "新建需求澄清"}</h2>
             <button
               type="button"
               disabled={!canClose}
@@ -234,10 +252,10 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
           </div>
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            {/* 左栏：原始需求 / 问题 / 回复 / 备注 / 附件 */}
+            {/* 左栏：Original Requirement / Question / Reply / Comments / 附件 */}
             <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
               <div className="flex flex-col gap-1.5">
-                <ModalFieldLabel required>原始需求</ModalFieldLabel>
+                <ModalFieldLabel required>{CLARIFICATION_FIELD_LABELS.original_requirement}</ModalFieldLabel>
                 <ClarificationRichTextEditor
                   editorId="create-orig"
                   workspaceSlug={workspaceSlug}
@@ -255,7 +273,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <ModalFieldLabel required>问题</ModalFieldLabel>
+                <ModalFieldLabel required>{CLARIFICATION_FIELD_LABELS.question}</ModalFieldLabel>
                 <ClarificationRichTextEditor
                   editorId="create-question"
                   workspaceSlug={workspaceSlug}
@@ -273,7 +291,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <ModalFieldLabel>回复</ModalFieldLabel>
+                <ModalFieldLabel>{CLARIFICATION_FIELD_LABELS.answer}</ModalFieldLabel>
                 <ClarificationRichTextEditor
                   editorId="create-answer"
                   workspaceSlug={workspaceSlug}
@@ -286,7 +304,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <ModalFieldLabel>备注</ModalFieldLabel>
+                <ModalFieldLabel>{CLARIFICATION_FIELD_LABELS.remark}</ModalFieldLabel>
                 <textarea
                   rows={2}
                   value={value.remark}
@@ -300,9 +318,9 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
             </div>
 
             {/* 右栏：基本信息 + 关联需求 */}
-            <aside className="flex w-[340px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-subtle bg-layer-1 px-5 py-4">
+            <aside className="flex w-[392px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-subtle bg-layer-1 px-5 py-4">
               <PropertyRailGroup title="基本信息">
-                <PropertyRailRow label="状态" required className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.status} required className={RAIL_ROW_CLASS}>
                   <CustomSelect
                     value={value.status}
                     onChange={(next: TRequirementClarificationStatus) => handleStatusChange(next)}
@@ -322,7 +340,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   </CustomSelect>
                 </PropertyRailRow>
 
-                <PropertyRailRow label="负责人" required className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.assignee} required className={RAIL_ROW_CLASS}>
                   <div className="w-full">
                     <MemberDropdown
                       projectId={projectId}
@@ -346,31 +364,32 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   </div>
                 </PropertyRailRow>
 
-                <PropertyRailRow label="提出人" required className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.proposer} required className={RAIL_ROW_CLASS}>
                   <div className="w-full">
                     <MemberDropdown
                       projectId={projectId}
-                      value={value.proposerId}
+                      value={value.proposerIds}
                       onChange={(next) => {
-                        setValue((prev) => ({ ...prev, proposerId: (next as string) || null }));
-                        if (errors.proposerId) setErrors((e) => ({ ...e, proposerId: "" }));
+                        const list = Array.isArray(next) ? next.filter(Boolean) : next ? [next] : [];
+                        setValue((prev) => ({ ...prev, proposerIds: list }));
+                        if (errors.proposerIds) setErrors((e) => ({ ...e, proposerIds: "" }));
                       }}
-                      multiple={false}
+                      multiple
                       buttonVariant="transparent-with-text"
                       button={
                         <MemberValueButton
-                          userIds={value.proposerId ? [value.proposerId] : []}
+                          userIds={value.proposerIds}
                           placeholder="未设置"
-                          error={errors.proposerId || null}
+                          error={errors.proposerIds || null}
                         />
                       }
                       className="h-9 w-full"
                     />
-                    {errors.proposerId && <ModalInlineError message={errors.proposerId} />}
+                    {errors.proposerIds && <ModalInlineError message={errors.proposerIds} />}
                   </div>
                 </PropertyRailRow>
 
-                <PropertyRailRow label="提出日期" required className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.open_date} required className={RAIL_ROW_CLASS}>
                   <DateDropdown
                     value={value.openDate}
                     onChange={(dt) => {
@@ -386,7 +405,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   />
                 </PropertyRailRow>
 
-                <PropertyRailRow label="关闭日期" className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.close_date} className={RAIL_ROW_CLASS}>
                   <DateDropdown
                     value={value.closeDate}
                     onChange={(dt) => setValue((prev) => ({ ...prev, closeDate: toDateStr(dt) }))}
@@ -399,7 +418,10 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   />
                 </PropertyRailRow>
 
-                <PropertyRailRow label="产品类别" className="min-h-10 grid-cols-[84px_minmax(0,1fr)] items-start">
+                <PropertyRailRow
+                  label={CLARIFICATION_FIELD_LABELS.product_categories}
+                  className="min-h-10 grid-cols-[156px_minmax(0,1fr)] items-start"
+                >
                   <DictionaryMultiItemSelect
                     dictionary={productCategoryDictionary}
                     value={value.productCategoryIds}
@@ -411,7 +433,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   />
                 </PropertyRailRow>
 
-                <PropertyRailRow label="参考文档" className={RAIL_ROW_CLASS}>
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.ref_doc} className={RAIL_ROW_CLASS}>
                   <input
                     type="text"
                     value={value.refDoc}
@@ -422,7 +444,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                 </PropertyRailRow>
               </PropertyRailGroup>
 
-              <PropertyRailGroup title="关联需求">
+              <PropertyRailGroup title={CLARIFICATION_FIELD_LABELS.linked_requirements}>
                 <div className="flex flex-col gap-1.5">
                   <div className="flex h-7 items-center justify-between text-13 text-tertiary">
                     <span>{scope.kind === "project" ? "研发 / 客户需求" : "研发需求"}</span>

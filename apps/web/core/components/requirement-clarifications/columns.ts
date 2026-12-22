@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
+import { CLARIFICATION_FIELD_LABELS } from "./constants";
 
 export type TClarificationColumnKey =
   | "question"
@@ -16,24 +17,24 @@ export type TClarificationColumnKey =
   | "remark";
 
 export const CLARIFICATION_COLUMNS: { key: TClarificationColumnKey; label: string; width: number }[] = [
-  { key: "question", label: "问题", width: 240 },
-  { key: "original_requirement", label: "原始需求", width: 210 },
-  { key: "answer", label: "回复", width: 200 },
-  { key: "status", label: "状态", width: 96 },
-  { key: "assignee", label: "负责人", width: 112 },
-  { key: "proposer", label: "提出人", width: 112 },
-  { key: "open_date", label: "提出日期", width: 114 },
-  { key: "product_categories", label: "产品类别", width: 176 },
-  { key: "ref_doc", label: "参考文档", width: 176 },
-  { key: "linked_requirements", label: "关联需求", width: 184 },
-  { key: "close_date", label: "关闭日期", width: 114 },
-  { key: "remark", label: "备注", width: 180 },
+  { key: "question", label: CLARIFICATION_FIELD_LABELS.question, width: 260 },
+  { key: "original_requirement", label: CLARIFICATION_FIELD_LABELS.original_requirement, width: 250 },
+  { key: "answer", label: CLARIFICATION_FIELD_LABELS.answer, width: 220 },
+  { key: "status", label: CLARIFICATION_FIELD_LABELS.status, width: 118 },
+  { key: "assignee", label: CLARIFICATION_FIELD_LABELS.assignee, width: 162 },
+  { key: "proposer", label: CLARIFICATION_FIELD_LABELS.proposer, width: 168 },
+  { key: "open_date", label: CLARIFICATION_FIELD_LABELS.open_date, width: 166 },
+  { key: "product_categories", label: CLARIFICATION_FIELD_LABELS.product_categories, width: 184 },
+  { key: "ref_doc", label: CLARIFICATION_FIELD_LABELS.ref_doc, width: 184 },
+  { key: "linked_requirements", label: CLARIFICATION_FIELD_LABELS.linked_requirements, width: 184 },
+  { key: "close_date", label: CLARIFICATION_FIELD_LABELS.close_date, width: 166 },
+  { key: "remark", label: CLARIFICATION_FIELD_LABELS.remark, width: 196 },
 ];
 
 export const DEFAULT_HIDDEN_CLARIFICATION_COLUMNS: TClarificationColumnKey[] = ["remark"];
 
 export const DEFAULT_CLARIFICATION_COLUMN_WIDTHS: Record<string, number> = {
-  code: 116,
+  code: 120,
   ...Object.fromEntries(CLARIFICATION_COLUMNS.map((c) => [c.key, c.width])),
 };
 

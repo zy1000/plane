@@ -229,8 +229,8 @@ export const ProductRequirementDetailPage = observer(function ProductRequirement
                       </Tooltip>
                     </>
                   }
-                  /* 关联不是内容、不走评审：拆分 / 关联 / 解除只看页面级写权限 */
-                  relations={{ canManage: canEdit, onChanged: () => void detail.refresh() }}
+                  /* 关联不是内容、不走评审：拆分 / 关联 / 解除只看页面级写权限；新建澄清单独校验创建权 */
+                  relations={{ canManage: canEdit, canCreate: store.canCreate, onChanged: () => void detail.refresh() }}
                 />
                 {/* 窄屏没有右栏，属性回落到主列底部 —— 与工作项详情同款处理 */}
                 <div className="mt-8 border-t border-subtle pt-6 lg:hidden">

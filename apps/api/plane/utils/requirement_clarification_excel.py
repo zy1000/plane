@@ -1,47 +1,63 @@
-"""需求澄清 Excel 模板生成、导出、校验预览与批量导入（新增 + 按编号修改）。
+"""需求澄清 Excel 模板生成、标准导出、Tracking List 模板导出、校验预览与批量导入（新增 + 按编号修改）。
 
 设计约定：
-1. 13 列全中文表头（附件不出列）。
-2. 「编号」为空走新增（自动分配 RQYYMM001）；非空则在当前作用域互通可编辑集合内按编号更新。
-3. 三个富文本字段（原始需求 / 问题 / 回复）：导出转为纯文本；按编号更新时，若规范化纯文本
-   与数据库已有 HTML 提取出的纯文本完全一致，则视为未改动，原样保留库内 HTML 与内嵌图片/表格；
-   仅在纯文本发生变化时转为段落 HTML 覆盖。
-4. 状态值同时识别中文「待处理 / 待确认 / 已关闭」及英文「Open / Pending / Closed」（不区分大小写）。
-5. 校验结果 JSON 结构与 ``TRequirementExcelValidation`` 完全同构，前端可直接复用校验对比组件。
+1. 标准模板 / 标准导出：13 列中英文表头（严格遵循 PMS-65 命名，附件不出列）。
+   导入时同时兼容中英文表头、旧版纯中文表头及简道云双语表头，并自动探测前 5 行的表头行。
+2. 「ID 编号」为空走新增（自动分配 RQYYMM001）；非空则在当前作用域互通可编辑集合内按编号更新。
+3. 三个富文本字段（Original Requirement 原始需求 / Question 问题 / Reply 回复）：导出转为纯文本；
+   按编号更新时，若规范化纯文本与数据库已有 HTML 提取出的纯文本完全一致，则视为未改动，原样保留
+   库内 HTML 与内嵌图片/表格；仅在纯文本发生变化时转为段落 HTML 覆盖。
+4. 状态值导出为英文（Open / Pending / Closed），导入同时兼容英文（含 Close）与中文（待处理 / 待确认 / 已关闭等）。
+5. 提出人支持多选（多项以「、」或「,」等分隔，导出以「、」或 Tracking List 中「, 」拼接）。
+6. Tracking List 模板导出（format=tracking_list，参考 PMS-78 简道云样表）：
+   - Sheet 名「Tracking List」，含 KAIFA Logo + 标题行 + 研发项目编号行 + 绿底 11 列双语表头；
+   - 含空的「Page / Section」列（不入库，仅导出占位）；
+   - 最后一列「图片」将富文本内嵌图与图片附件从对象存储拉取并直接嵌入单元格（纯标准库解析尺寸，零 Pillow 依赖）。
+7. 校验结果 JSON 结构与 ``TRequirementExcelValidation`` 完全同构，前端可直接复用校验对比组件。
 """
 
 from __future__ import annotations
 
 import datetime
+import math
+import os
 import re
+import struct
 import uuid
 import zipfile
 from io import BytesIO
 
+from django.conf import settings
 from django.db import transaction
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.comments import Comment
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from plane.db.models import (
-    CustomerRequirement,
-    CustomerRequirementStatus,
     DataDictionary,
     DataDictionaryItem,
+    FileAsset,
     Requirement,
     RequirementClarification,
     RequirementClarificationStatus,
     RequirementItemStatus,
     WorkspaceMember,
 )
+from plane.settings.storage import S3Storage
 from plane.utils.data_dictionary import ensure_system_dictionaries
+from plane.utils.network_zone import can_download_asset
 from plane.utils.requirement_clarification import (
     STATUS_LABELS,
     beijing_today,
     create_clarification,
+    get_clarification_proposers,
     is_html_blank,
     resolve_status_and_close_date,
     update_clarification,
@@ -60,27 +76,71 @@ MAX_FILE_SIZE = 5 * 1024 * 1024
 MAX_UNCOMPRESSED_SIZE = 48 * 1024 * 1024
 ALLOWED_EXTENSIONS = (".xlsx",)
 SHEET_NAME = "需求澄清"
+TRACKING_LIST_SHEET_NAME = "Tracking List"
 
 MULTI_VALUE_JOINER = "、"
+TRACKING_PROPOSER_JOINER = ", "
 _MULTI_VALUE_SPLIT_RE = re.compile(r"[、,，;；\n\r]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+_INLINE_ASSET_UUID_RE = re.compile(
+    r"""<(?:image-component|img)\b[^>]*\bsrc=["']([^"']+)["']""",
+    re.IGNORECASE,
+)
+_UUID_EXTRACT_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
+
+KAIFA_LOGO_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "logos", "kaifa-logo.png"
+)
 
 COLUMNS = (
-    ("code", "编号", 16, "留空为新增（自动生成 RQYYMM001）；填写已有编号则按编号修改。"),
-    ("open_date", "提出日期", 14, "格式 YYYY-MM-DD；新增留空默认当天。"),
-    ("proposer", "提出人", 14, "填写成员姓名或邮箱；新增留空默认当前导入人。"),
-    ("product_categories", "产品类别", 24, "匹配系统数据字典「产品类别」，多项用「、」分隔。"),
-    ("ref_doc", "参考文档", 24, "原始需求文档名称或章节号。"),
-    ("original_requirement", "原始需求", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
-    ("question", "问题", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
-    ("answer", "回复", 36, "非必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
-    ("assignee", "负责人", 14, "必填；填写成员姓名或邮箱。"),
-    ("status", "状态", 12, "待处理 / 待确认 / 已关闭（兼容 Open / Pending / Closed）；新增留空默认待处理。"),
-    ("close_date", "关闭日期", 14, "格式 YYYY-MM-DD；状态改为已关闭且留空时自动填当天。"),
-    ("remark", "备注", 28, "多行文本。"),
+    ("code", "ID 编号", 16, "留空为新增（自动生成 RQYYMM001）；填写已有编号则按编号修改。"),
+    ("open_date", "Open Date 提出日期", 18, "格式 YYYY-MM-DD；新增留空默认当天。"),
+    ("proposer", "Open By 提出人", 18, "填写成员姓名或邮箱，支持多人以「、」或「,」分隔；新增留空默认当前导入人。"),
+    ("product_categories", "Product 产品", 24, "匹配系统数据字典「产品类别」，多项用「、」分隔。"),
+    ("ref_doc", "Ref. Doc 参考文档", 24, "原始需求文档名称。"),
+    ("original_requirement", "Original Requirement 原始需求", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
+    ("question", "Question 问题", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
+    ("answer", "Reply 回复", 36, "非必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
+    ("assignee", "Assigned to 负责人", 18, "必填；填写成员姓名或邮箱。"),
+    ("status", "Status 状态", 14, "Open / Pending / Closed（兼容中文及 Close）；新增留空默认 Open。"),
+    ("close_date", "Close Date 关闭日期", 18, "格式 YYYY-MM-DD；状态改为 Closed 且留空时自动填当天。"),
+    ("remark", "Comments 备注", 28, "多行文本。"),
     ("linked_requirements", "关联需求", 26, "研发需求编号（如 KF01A008-12）或客户需求编号（如 UR2612003），多项用「、」分隔。"),
 )
 
-COLUMN_LABEL_TO_KEY = {normalize_header(label): key for key, label, _, _ in COLUMNS}
+
+def _normalize_col_header(value) -> str:
+    base = normalize_header(value)
+    if not base:
+        return ""
+    return _WHITESPACE_RE.sub(" ", base).lower()
+
+
+# 兼容 PMS-65 中英文表头、旧版纯中文表头及 PMS-78 简道云双语表头（Item No. 刻意不映射，避免误判为 RQ 编号）
+_RAW_HEADER_ALIASES = {
+    "code": ("ID 编号", "编号", "ID"),
+    "open_date": ("Open Date 提出日期", "提出日期", "Open Date 提出时间", "Open Date 问题提出时间", "提出时间", "问题提出时间"),
+    "proposer": ("Open By 提出人", "提出人", "问题提出人", "Open By"),
+    "product_categories": ("Product 产品", "产品类别", "产品"),
+    "ref_doc": ("Ref. Doc 参考文档", "参考文档", "Ref. Doc"),
+    "original_requirement": ("Original Requirement 原始需求", "原始需求", "Original Requirement"),
+    "question": ("Question 问题", "问题", "Question"),
+    "answer": ("Reply 回复", "回复", "Answer 回复", "Reply", "Answer"),
+    "assignee": ("Assigned to 负责人", "负责人", "Assign to 分配至", "Assigned to 分配至", "Assign to", "Assigned to"),
+    "status": ("Status 状态", "状态", "Status"),
+    "close_date": ("Close Date 关闭日期", "关闭日期", "Close Date"),
+    "remark": ("Comments 备注", "备注", "Comments"),
+    "linked_requirements": ("关联需求",),
+}
+
+COLUMN_LABEL_TO_KEY = {}
+for _key, _aliases in _RAW_HEADER_ALIASES.items():
+    for _alias in _aliases:
+        COLUMN_LABEL_TO_KEY[_normalize_col_header(_alias)] = _key
+
 COLUMN_KEY_TO_LABEL = {key: label for key, label, _, _ in COLUMNS}
 
 STATUS_ALIASES = {
@@ -92,6 +152,7 @@ STATUS_ALIASES = {
     "待定": RequirementClarificationStatus.PENDING.value,
     "挂起": RequirementClarificationStatus.PENDING.value,
     "closed": RequirementClarificationStatus.CLOSED.value,
+    "close": RequirementClarificationStatus.CLOSED.value,
     "已关闭": RequirementClarificationStatus.CLOSED.value,
     "关闭": RequirementClarificationStatus.CLOSED.value,
 }
@@ -99,6 +160,70 @@ STATUS_ALIASES = {
 
 class ClarificationExcelError(Exception):
     """整份工作簿级别的格式/大小错误。"""
+
+
+class _RawSpreadsheetImage(XLImage):
+    """免 Pillow 的 openpyxl 图片包装器，直接传入 PNG / JPEG / GIF 字节与像素尺寸。"""
+
+    def __init__(self, raw_bytes: bytes, *, width: int, height: int, img_format: str):
+        self.ref = None
+        self._raw_bytes = raw_bytes
+        self.width = int(width)
+        self.height = int(height)
+        self.format = img_format.lower()
+
+    def _data(self):
+        return self._raw_bytes
+
+
+def _probe_image_bytes(data: bytes) -> tuple[str, int, int] | None:
+    """用纯标准库解析 PNG / JPEG / GIF 的格式和原始像素宽高，不支持时返回 None。"""
+    if not data or len(data) < 24:
+        return None
+    # PNG
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", data[16:24])
+        if width > 0 and height > 0:
+            return "png", width, height
+        return None
+    # GIF
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        width, height = struct.unpack("<HH", data[6:10])
+        if width > 0 and height > 0:
+            return "gif", width, height
+        return None
+    # JPEG
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        n = len(data)
+        sof_markers = {
+            0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+            0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+        }
+        while i + 3 < n:
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            while i < n and data[i] == 0xFF:
+                i += 1
+            if i >= n:
+                break
+            marker = data[i]
+            i += 1
+            if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                continue
+            if i + 2 > n:
+                break
+            seg_len = struct.unpack(">H", data[i : i + 2])[0]
+            if seg_len < 2 or i + seg_len > n:
+                break
+            if marker in sof_markers and seg_len >= 7:
+                height, width = struct.unpack(">HH", data[i + 3 : i + 7])
+                if width > 0 and height > 0:
+                    return "jpeg", width, height
+                return None
+            i += seg_len
+    return None
 
 
 def _safe_cell_text(value):
@@ -158,6 +283,12 @@ def _normalize_plain(text):
     return "\n".join(collapsed).strip()
 
 
+def _user_display_name(user):
+    if user is None:
+        return ""
+    return getattr(user, "display_name", "") or getattr(user, "email", "")
+
+
 def _build_workbook(rows_data, *, include_comments=False):
     wb = Workbook()
     ws = wb.active
@@ -169,7 +300,7 @@ def _build_workbook(rows_data, *, include_comments=False):
     header_align = Alignment(horizontal="left", vertical="center", wrap_text=True)
     body_align = Alignment(horizontal="left", vertical="top", wrap_text=True)
 
-    ws.row_dimensions[1].height = 28
+    ws.row_dimensions[1].height = 30
     for idx, (_key, label, width, comment_text) in enumerate(COLUMNS, start=1):
         cell = ws.cell(row=1, column=idx, value=label)
         cell.fill = header_fill
@@ -188,10 +319,10 @@ def _build_workbook(rows_data, *, include_comments=False):
             cell.font = body_font
             cell.alignment = body_align
 
-    # 状态下拉验证
+    # 状态下拉验证（英文 Open / Pending / Closed）
     status_col_idx = next(i for i, (k, _, _, _) in enumerate(COLUMNS, start=1) if k == "status")
     status_letter = get_column_letter(status_col_idx)
-    dv = DataValidation(type="list", formula1='"待处理,待确认,已关闭"', allow_blank=True)
+    dv = DataValidation(type="list", formula1='"Open,Pending,Closed"', allow_blank=True)
     ws.add_data_validation(dv)
     dv.add(f"{status_letter}2:{status_letter}{max(500, len(rows_data) + 50)}")
 
@@ -219,13 +350,14 @@ def build_export_workbook(clarifications, *, visible_project_ids=None, scoped_de
             cr = cr_link.customer_requirement
             if visible_project_ids is None or cr.project_id in visible_project_ids:
                 linked_codes.append(requirement_display_code(cr))
-        proposer_name = getattr(item.proposer, "display_name", "") or getattr(item.proposer, "email", "")
-        assignee_name = getattr(item.assignee, "display_name", "") or getattr(item.assignee, "email", "")
+        proposers = get_clarification_proposers(item)
+        proposer_names = MULTI_VALUE_JOINER.join(_user_display_name(u) for u in proposers if _user_display_name(u))
+        assignee_name = _user_display_name(item.assignee)
         rows_data.append(
             [
                 item.code,
                 item.open_date.isoformat() if item.open_date else "",
-                proposer_name,
+                proposer_names,
                 MULTI_VALUE_JOINER.join(cats),
                 item.ref_doc or "",
                 html_to_text(item.original_requirement_html),
@@ -239,6 +371,291 @@ def build_export_workbook(clarifications, *, visible_project_ids=None, scoped_de
             ]
         )
     return _build_workbook(rows_data, include_comments=False)
+
+
+# --- Tracking List 模板导出（PMS-78 简道云样表）-----------------------------
+
+
+TRACKING_LIST_COLUMNS = (
+    ("item_no", "Item No.", 10, "center"),
+    ("open_date", "Open Date\n提出时间", 14, "center"),
+    ("open_by", "Open By\n提出人", 16, "center"),
+    ("ref_doc", "Ref. Doc\n参考文档", 22, "left"),
+    ("page_section", "Page / Section", 15, "center"),
+    ("original_requirement", "Original Requirement\n原始需求", 38, "left"),
+    ("question", "Question\n问题", 44, "left"),
+    ("assign_to", "Assign to\n分配至", 15, "center"),
+    ("reply", "Reply\n回复", 42, "left"),
+    ("status", "Status\n状态", 12, "center"),
+    ("images", "图片", 30, "center"),
+)
+
+
+def _extract_inline_asset_ids(html_text: str) -> list[str]:
+    if not html_text:
+        return []
+    found = []
+    seen = set()
+    for match in _INLINE_ASSET_UUID_RE.finditer(html_text):
+        src = match.group(1) or ""
+        uuids = _UUID_EXTRACT_RE.findall(src)
+        if not uuids:
+            continue
+        # 完整资产 URL 中可能含 project_id 与 asset_id，末尾 UUID 为资产 ID
+        aid = uuids[-1].lower()
+        if aid not in seen:
+            seen.add(aid)
+            found.append(aid)
+    return found
+
+
+def _is_image_asset(asset: FileAsset) -> bool:
+    attrs = asset.attributes or {}
+    mime = (attrs.get("type") or "").lower()
+    if mime.startswith("image/"):
+        return True
+    name = (attrs.get("name") or asset.filename or "").lower()
+    return name.endswith((".png", ".jpg", ".jpeg", ".gif"))
+
+
+def _fetch_asset_bytes(storage: S3Storage, asset: FileAsset) -> bytes | None:
+    key = asset.storage_key
+    if not key:
+        return None
+    try:
+        obj = storage.get_object(key)
+        if not obj or "Body" not in obj:
+            return None
+        return obj["Body"].read()
+    except Exception:
+        return None
+
+
+def _estimate_text_height_pt(values_and_widths: list[tuple[str, int]]) -> float:
+    max_lines = 1
+    for text, col_width in values_and_widths:
+        if not text:
+            continue
+        chars_per_line = max(8, int(col_width * 0.85))
+        total_lines = 0
+        for para in str(text).split("\n"):
+            # 中文字符近似按 1.8 个窄字符计宽度
+            visual_len = sum(1.8 if ord(ch) > 127 else 1.0 for ch in para)
+            total_lines += max(1, math.ceil(visual_len / chars_per_line))
+        if total_lines > max_lines:
+            max_lines = total_lines
+    return max(26.0, min(420.0, max_lines * 15.5 + 10.0))
+
+
+def build_tracking_list_workbook(
+    clarifications,
+    *,
+    title_name: str,
+    project_code: str = "",
+    workspace=None,
+    request=None,
+):
+    """按 PMS-78 简道云样表（Requirement Tracking List）格式生成 Excel。
+
+    - 固定增加空的 ``Page / Section`` 列（不入库，仅导出占位）；
+    - 最后一列「图片」嵌入该条澄清的富文本内嵌图与图片附件；
+    - 顶部嵌入 KAIFA Logo + 标题行 + 研发项目编号行，第 3 行为绿底中英双语表头。
+    """
+    wb = Workbook()
+    ws = wb.active
+    ws.title = TRACKING_LIST_SHEET_NAME
+
+    thin = Side(border_style="thin", color="808080")
+    grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    # Row 1: Logo + 标题行（白底）
+    ws.merge_cells("A1:J1")
+    title_cell = ws.cell(row=1, column=1, value=_safe_cell_text(f"{title_name}  Requirement Tracking List"))
+    title_cell.font = Font(name="Microsoft YaHei", size=16, bold=True, color="000000")
+    title_cell.alignment = Alignment(horizontal="center", vertical="center")
+    title_cell.fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+    ws.row_dimensions[1].height = 46
+
+    if os.path.isfile(KAIFA_LOGO_PATH):
+        try:
+            with open(KAIFA_LOGO_PATH, "rb") as fp:
+                logo_bytes = fp.read()
+            probed = _probe_image_bytes(logo_bytes)
+            if probed:
+                fmt, lw, lh = probed
+                target_h = 38
+                target_w = max(1, round(lw * target_h / lh))
+                logo_img = _RawSpreadsheetImage(logo_bytes, width=target_w, height=target_h, img_format=fmt)
+                logo_anchor = OneCellAnchor(
+                    _from=AnchorMarker(col=0, colOff=pixels_to_EMU(6), row=0, rowOff=pixels_to_EMU(10)),
+                    ext=XDRPositiveSize2D(pixels_to_EMU(target_w), pixels_to_EMU(target_h)),
+                )
+                ws.add_image(logo_img, logo_anchor)
+        except Exception:
+            pass
+
+    # Row 2: 研发项目编号行（灰底 #D9D9D9）
+    ws.merge_cells("A2:K2")
+    code_banner = f"{project_code}:" if project_code else ""
+    code_cell = ws.cell(row=2, column=1, value=_safe_cell_text(code_banner))
+    code_cell.font = Font(name="Microsoft YaHei", size=11, bold=True, italic=True, color="000000")
+    code_cell.alignment = Alignment(horizontal="left", vertical="center")
+    banner_fill = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
+    for c_idx in range(1, len(TRACKING_LIST_COLUMNS) + 1):
+        ws.cell(row=2, column=c_idx).fill = banner_fill
+    ws.row_dimensions[2].height = 22
+
+    # Row 3: 绿底中英双语表头（#92D050）
+    header_fill = PatternFill(start_color="92D050", end_color="92D050", fill_type="solid")
+    header_font = Font(name="Microsoft YaHei", size=10, bold=True, color="000000")
+    header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[3].height = 34
+    for c_idx, (_key, label, width, _halign) in enumerate(TRACKING_LIST_COLUMNS, start=1):
+        cell = ws.cell(row=3, column=c_idx, value=label)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = header_align
+        cell.border = grid_border
+        ws.column_dimensions[get_column_letter(c_idx)].width = width
+
+    # 批量收集所有富文本内嵌图片资产 ID，避免逐行查询数据库
+    inline_ids_by_clarif: dict[uuid.UUID, list[str]] = {}
+    all_inline_ids: set[str] = set()
+    for item in clarifications:
+        ids = []
+        seen = set()
+        for html_val in (item.original_requirement_html, item.question_html, item.answer_html):
+            for aid in _extract_inline_asset_ids(html_val or ""):
+                if aid not in seen:
+                    seen.add(aid)
+                    ids.append(aid)
+                    all_inline_ids.add(aid)
+        inline_ids_by_clarif[item.id] = ids
+
+    inline_asset_map: dict[str, FileAsset] = {}
+    if all_inline_ids:
+        workspace_id = getattr(workspace, "id", None) or (
+            clarifications[0].workspace_id if clarifications else None
+        )
+        inline_qs = FileAsset.objects.filter(
+            id__in=list(all_inline_ids), is_deleted=False, is_uploaded=True
+        ).select_related("path")
+        if workspace_id is not None:
+            inline_qs = inline_qs.filter(workspace_id=workspace_id)
+        for asset in inline_qs:
+            inline_asset_map[str(asset.id).lower()] = asset
+
+    storage = None
+    body_font = Font(name="Microsoft YaHei", size=10, color="111827")
+    img_col_idx = len(TRACKING_LIST_COLUMNS) - 1  # 0-based col index of K (10)
+    max_img_w = 190
+    max_img_h = 135
+    img_gap_px = 6
+
+    for idx, item in enumerate(clarifications, start=1):
+        r_idx = 3 + idx
+        proposers = get_clarification_proposers(item)
+        open_by_text = TRACKING_PROPOSER_JOINER.join(
+            _user_display_name(u) for u in proposers if _user_display_name(u)
+        )
+        orig_text = html_to_text(item.original_requirement_html)
+        q_text = html_to_text(item.question_html)
+        reply_text = html_to_text(item.answer_html)
+        row_values = [
+            str(idx),
+            item.open_date.isoformat() if item.open_date else "",
+            open_by_text,
+            item.ref_doc or "",
+            "",  # Page / Section：不入库，仅导出增加空列
+            orig_text,
+            q_text,
+            _user_display_name(item.assignee),
+            reply_text,
+            STATUS_LABELS.get(item.status, item.status),
+            "",  # 图片列内容由绘图对象承载
+        ]
+
+        for c_idx, ((_key, _lbl, _w, halign), val) in enumerate(zip(TRACKING_LIST_COLUMNS, row_values), start=1):
+            cell = ws.cell(row=r_idx, column=c_idx, value=_safe_cell_text(val))
+            cell.data_type = "s"
+            cell.font = body_font
+            cell.alignment = Alignment(horizontal=halign, vertical="center", wrap_text=True)
+            cell.border = grid_border
+
+        # 收集该行图片资产（富文本内嵌图 + 图片附件），去重保序
+        row_assets: list[FileAsset] = []
+        seen_asset_ids: set[str] = set()
+        for aid in inline_ids_by_clarif.get(item.id, []):
+            asset = inline_asset_map.get(aid)
+            if asset is not None and aid not in seen_asset_ids:
+                seen_asset_ids.add(aid)
+                row_assets.append(asset)
+        uploaded_assets = getattr(item, "uploaded_assets", None)
+        if uploaded_assets is None:
+            uploaded_assets = list(
+                item.assets.filter(
+                    entity_type=FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE,
+                    is_uploaded=True,
+                    is_deleted=False,
+                ).order_by("created_at")
+            )
+        for asset in uploaded_assets:
+            aid = str(asset.id).lower()
+            if aid not in seen_asset_ids and _is_image_asset(asset):
+                seen_asset_ids.add(aid)
+                row_assets.append(asset)
+
+        embedded_total_px = 0
+        if row_assets:
+            if storage is None:
+                storage = S3Storage(request=None)
+            y_px = img_gap_px
+            for asset in row_assets:
+                if request is not None and not can_download_asset(request, asset):
+                    continue
+                raw = _fetch_asset_bytes(storage, asset)
+                if not raw:
+                    continue
+                probed = _probe_image_bytes(raw)
+                if not probed:
+                    continue
+                fmt, orig_w, orig_h = probed
+                scale = min(max_img_w / orig_w, max_img_h / orig_h, 1.0)
+                draw_w = max(24, round(orig_w * scale))
+                draw_h = max(24, round(orig_h * scale))
+                xl_img = _RawSpreadsheetImage(raw, width=draw_w, height=draw_h, img_format=fmt)
+                anchor = OneCellAnchor(
+                    _from=AnchorMarker(
+                        col=img_col_idx,
+                        colOff=pixels_to_EMU(8),
+                        row=r_idx - 1,
+                        rowOff=pixels_to_EMU(y_px),
+                    ),
+                    ext=XDRPositiveSize2D(pixels_to_EMU(draw_w), pixels_to_EMU(draw_h)),
+                )
+                ws.add_image(xl_img, anchor)
+                y_px += draw_h + img_gap_px
+                embedded_total_px = y_px
+
+        text_height_pt = _estimate_text_height_pt(
+            [
+                (open_by_text, 16),
+                (item.ref_doc or "", 22),
+                (orig_text, 38),
+                (q_text, 44),
+                (reply_text, 42),
+            ]
+        )
+        img_height_pt = embedded_total_px * 0.78 if embedded_total_px > 0 else 0.0
+        ws.row_dimensions[r_idx].height = max(text_height_pt, img_height_pt)
+
+    ws.auto_filter.ref = f"A3:J{max(3, 3 + len(clarifications))}"
+    ws.freeze_panes = "A4"
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
 
 
 # --- 校验与导入解析 ---------------------------------------------------------
@@ -332,6 +749,32 @@ def _build_requirement_lookups(workspace, *, project=None, product=None, visible
     return dev_map, cr_map
 
 
+def _detect_header_row(ws):
+    """在前 5 行中探测包含最多可识别列名的表头行（兼容标准第 1 行与 Tracking List 第 3 行）。"""
+    best_row_num = 1
+    best_map = {}
+    best_ignored = []
+    for row_num, raw_row in enumerate(ws.iter_rows(min_row=1, max_row=5, values_only=True), start=1):
+        if not raw_row:
+            continue
+        col_map = {}
+        ignored = []
+        for idx, raw_header in enumerate(raw_row):
+            norm = _normalize_col_header(raw_header)
+            if not norm:
+                continue
+            key = COLUMN_LABEL_TO_KEY.get(norm)
+            if key and key not in col_map:
+                col_map[key] = idx
+            else:
+                ignored.append(str(raw_header).strip())
+        if len(col_map) > len(best_map):
+            best_row_num = row_num
+            best_map = col_map
+            best_ignored = ignored
+    return best_row_num, best_map, best_ignored
+
+
 def parse_and_validate_excel(
     file_obj,
     *,
@@ -348,22 +791,7 @@ def parse_and_validate_excel(
     sheet_name = ws.title or SHEET_NAME
     ignored_sheets = [name for name in wb.sheetnames[1:]]
 
-    header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), None)
-    if not header_row:
-        raise ClarificationExcelError("工作表首行为空，请先下载导入模板。")
-
-    col_index_by_key = {}
-    ignored_headers = []
-    for idx, raw_header in enumerate(header_row):
-        norm = normalize_header(raw_header)
-        if not norm:
-            continue
-        key = COLUMN_LABEL_TO_KEY.get(norm)
-        if key and key not in col_index_by_key:
-            col_index_by_key[key] = idx
-        else:
-            ignored_headers.append(str(raw_header).strip())
-
+    header_row_num, col_index_by_key, ignored_headers = _detect_header_row(ws)
     if not col_index_by_key:
         raise ClarificationExcelError("未识别到任何需求澄清表头列，请确认使用的是需求澄清导入模板。")
 
@@ -382,6 +810,7 @@ def parse_and_validate_excel(
     existing_by_code = {
         c.code.upper(): c
         for c in scope_qs.select_related("proposer", "assignee").prefetch_related(
+            "proposer_links__user",
             "category_links__category_item",
             "dev_requirement_links__requirement__product",
             "dev_requirement_links__requirement__origin_product",
@@ -393,7 +822,7 @@ def parse_and_validate_excel(
     seen_update_codes = set()
     data_row_count = 0
 
-    for row_num, raw_row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+    for row_num, raw_row in enumerate(ws.iter_rows(min_row=header_row_num + 1, values_only=True), start=header_row_num + 1):
         if raw_row is None or all(_cell_text(v) == "" for v in raw_row):
             continue
         data_row_count += 1
@@ -427,9 +856,9 @@ def parse_and_validate_excel(
         target_dev_reqs = None
         target_cust_reqs = None
 
-        # 1. 提出日期
+        # 1. Open Date 提出日期
         if "open_date" in col_index_by_key:
-            dt, err = _parse_date(get_raw("open_date"), "提出日期")
+            dt, err = _parse_date(get_raw("open_date"), "Open Date 提出日期")
             if err:
                 errors.append(err)
             elif dt is not None:
@@ -439,41 +868,47 @@ def parse_and_validate_excel(
         elif not is_update:
             payload["open_date"] = beijing_today()
 
-        # 2. 提出人
+        # 2. Open By 提出人（支持多人）
         if "proposer" in col_index_by_key:
-            text = _cell_text(get_raw("proposer"))
-            if text:
-                user, err = _resolve_member(text, by_email, by_name, "提出人")
-                if err:
-                    errors.append(err)
-                else:
-                    payload["proposer"] = user
+            names = _split_multi(get_raw("proposer"))
+            if names:
+                resolved_proposers = []
+                seen_uids = set()
+                for name in names:
+                    user, err = _resolve_member(name, by_email, by_name, "Open By 提出人")
+                    if err:
+                        errors.append(err)
+                    elif user.id not in seen_uids:
+                        seen_uids.add(user.id)
+                        resolved_proposers.append(user)
+                if resolved_proposers:
+                    payload["proposers"] = resolved_proposers
             elif not is_update:
-                payload["proposer"] = actor
+                payload["proposers"] = [actor]
         elif not is_update:
-            payload["proposer"] = actor
+            payload["proposers"] = [actor]
 
-        # 3. 负责人
+        # 3. Assigned to 负责人
         if "assignee" in col_index_by_key:
             text = _cell_text(get_raw("assignee"))
             if text:
-                user, err = _resolve_member(text, by_email, by_name, "负责人")
+                user, err = _resolve_member(text, by_email, by_name, "Assigned to 负责人")
                 if err:
                     errors.append(err)
                 else:
                     payload["assignee"] = user
             elif not is_update:
-                errors.append("负责人不能为空。")
+                errors.append("Assigned to 负责人不能为空。")
         elif not is_update:
-            errors.append("缺少必填列「负责人」。")
+            errors.append("缺少必填列「Assigned to 负责人」。")
 
-        # 4. 状态
+        # 4. Status 状态
         if "status" in col_index_by_key:
             text = _cell_text(get_raw("status"))
             if text:
                 mapped = STATUS_ALIASES.get(text.lower())
                 if not mapped:
-                    errors.append(f"状态「{text}」无效，请填写 待处理 / 待确认 / 已关闭（或 Open / Pending / Closed）。")
+                    errors.append(f"状态「{text}」无效，请填写 Open / Pending / Closed（兼容中文及 Close）。")
                 else:
                     payload["status"] = mapped
             elif not is_update:
@@ -481,11 +916,11 @@ def parse_and_validate_excel(
         elif not is_update:
             payload["status"] = RequirementClarificationStatus.OPEN.value
 
-        # 5. 关闭日期
+        # 5. Close Date 关闭日期
         if "close_date" in col_index_by_key:
             raw_cd = get_raw("close_date")
             if _cell_text(raw_cd):
-                dt, err = _parse_date(raw_cd, "关闭日期")
+                dt, err = _parse_date(raw_cd, "Close Date 关闭日期")
                 if err:
                     errors.append(err)
                 else:
@@ -493,20 +928,20 @@ def parse_and_validate_excel(
             elif is_update:
                 payload["close_date"] = None
 
-        # 6. 产品类别多选
+        # 6. Product 产品（产品类别多选）
         if "product_categories" in col_index_by_key:
             labels = _split_multi(get_raw("product_categories"))
             matched_items = []
             for lbl in labels:
                 item = cat_by_label.get(lbl)
                 if item is None:
-                    errors.append(f"产品类别「{lbl}」不在系统数据字典中。")
+                    errors.append(f"Product 产品「{lbl}」不在系统数据字典中。")
                 else:
                     matched_items.append(item)
             if not errors or matched_items or not labels:
                 payload["product_categories"] = matched_items
 
-        # 7. 参考文档 & 备注
+        # 7. Ref. Doc 参考文档 & Comments 备注
         if "ref_doc" in col_index_by_key:
             payload["ref_doc"] = _cell_text(get_raw("ref_doc"))
         if "remark" in col_index_by_key:
@@ -600,7 +1035,7 @@ def parse_and_validate_excel(
                         {
                             "kind": "scalar",
                             "field_key": "status",
-                            "label": "状态",
+                            "label": COLUMN_KEY_TO_LABEL["status"],
                             "before": STATUS_LABELS.get(existing.status, existing.status),
                             "after": STATUS_LABELS.get(resolved_status, resolved_status),
                         }
@@ -610,7 +1045,7 @@ def parse_and_validate_excel(
                         {
                             "kind": "scalar",
                             "field_key": "close_date",
-                            "label": "关闭日期",
+                            "label": COLUMN_KEY_TO_LABEL["close_date"],
                             "before": existing.close_date.isoformat() if existing.close_date else "",
                             "after": resolved_cd.isoformat() if resolved_cd else "",
                         }
@@ -620,23 +1055,34 @@ def parse_and_validate_excel(
                         {
                             "kind": "scalar",
                             "field_key": "open_date",
-                            "label": "提出日期",
+                            "label": COLUMN_KEY_TO_LABEL["open_date"],
                             "before": existing.open_date.isoformat(),
                             "after": payload["open_date"].isoformat(),
                         }
                     )
-                for fk_key, lbl in (("proposer", "提出人"), ("assignee", "负责人")):
-                    if fk_key in payload and payload[fk_key].id != getattr(existing, f"{fk_key}_id"):
-                        old_u = getattr(existing, fk_key)
+                if "proposers" in payload:
+                    old_proposers = get_clarification_proposers(existing)
+                    new_proposers = payload["proposers"]
+                    if {u.id for u in old_proposers} != {u.id for u in new_proposers}:
                         changes.append(
                             {
                                 "kind": "scalar",
-                                "field_key": fk_key,
-                                "label": lbl,
-                                "before": getattr(old_u, "display_name", "") or getattr(old_u, "email", ""),
-                                "after": getattr(payload[fk_key], "display_name", "") or getattr(payload[fk_key], "email", ""),
+                                "field_key": "proposer",
+                                "label": COLUMN_KEY_TO_LABEL["proposer"],
+                                "before": MULTI_VALUE_JOINER.join(_user_display_name(u) for u in old_proposers),
+                                "after": MULTI_VALUE_JOINER.join(_user_display_name(u) for u in new_proposers),
                             }
                         )
+                if "assignee" in payload and payload["assignee"].id != existing.assignee_id:
+                    changes.append(
+                        {
+                            "kind": "scalar",
+                            "field_key": "assignee",
+                            "label": COLUMN_KEY_TO_LABEL["assignee"],
+                            "before": _user_display_name(existing.assignee),
+                            "after": _user_display_name(payload["assignee"]),
+                        }
+                    )
                 if "product_categories" in payload:
                     old_cats = [l.category_item for l in existing.category_links.all()]
                     new_cats = payload["product_categories"]
@@ -645,7 +1091,7 @@ def parse_and_validate_excel(
                             {
                                 "kind": "scalar",
                                 "field_key": "product_categories",
-                                "label": "产品类别",
+                                "label": COLUMN_KEY_TO_LABEL["product_categories"],
                                 "before": MULTI_VALUE_JOINER.join(c.label for c in old_cats),
                                 "after": MULTI_VALUE_JOINER.join(c.label for c in new_cats),
                             }
@@ -655,7 +1101,7 @@ def parse_and_validate_excel(
                         {
                             "kind": "scalar",
                             "field_key": "ref_doc",
-                            "label": "参考文档",
+                            "label": COLUMN_KEY_TO_LABEL["ref_doc"],
                             "before": existing.ref_doc or "",
                             "after": payload["ref_doc"],
                         }
@@ -665,7 +1111,7 @@ def parse_and_validate_excel(
                         {
                             "kind": "scalar",
                             "field_key": "remark",
-                            "label": "备注",
+                            "label": COLUMN_KEY_TO_LABEL["remark"],
                             "before": existing.remark or "",
                             "after": payload["remark"],
                         }
@@ -709,7 +1155,7 @@ def parse_and_validate_excel(
                             {
                                 "kind": "scalar",
                                 "field_key": "linked_requirements",
-                                "label": "关联需求",
+                                "label": COLUMN_KEY_TO_LABEL["linked_requirements"],
                                 "before": MULTI_VALUE_JOINER.join(old_codes),
                                 "after": MULTI_VALUE_JOINER.join(new_codes),
                             }

@@ -1,13 +1,28 @@
 /**
- * 研发需求详情的「需求澄清」块：支持项目侧与产品侧双向查看、关联与解除关联。
- * 没有任何关联记录时不占位，关联入口统一收口在顶部紧凑纯图标操作条（不提供新建按钮）。
+ * 研发需求详情的「需求澄清」块：支持项目侧与产品侧双向查看、直接新建（转为 Q&A）、关联与解除关联。
+ * 没有任何关联记录时不占位，新建与关联入口统一收口在顶部紧凑纯图标操作条。
  */
+import { useEffect, useMemo, useState } from "react";
 import { MessageCircleQuestion } from "lucide-react";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import type { TRequirement, TRequirementClarificationScope } from "@plane/types";
-import { ClarificationLinkRows, ClarificationPickerModal } from "@/components/requirement-clarifications";
+import type {
+  TDataDictionary,
+  TRequirement,
+  TRequirementClarificationScope,
+  TRequirementClarificationWritePayload,
+} from "@plane/types";
+import {
+  ClarificationFormModal,
+  ClarificationLinkRows,
+  ClarificationPickerModal,
+  buildOriginalRequirementHtmlFromSource,
+  type TClarificationFormSeed,
+} from "@/components/requirement-clarifications";
 import { useDevRequirementClarifications } from "@/hooks/store/use-requirement-clarification-links";
+import { RequirementClarificationService } from "@/services/requirement-clarification.service";
 import { RequirementRelationCollapsible } from "./requirement-relation-collapsible";
+
+const clarificationService = new RequirementClarificationService();
 
 type TProps = {
   workspaceSlug: string;
@@ -16,6 +31,8 @@ type TProps = {
   /** 项目侧传本项目 ID；产品侧不传 */
   projectId?: string;
   canManage: boolean;
+  createModalOpen: boolean;
+  onCreateModalOpenChange: (open: boolean) => void;
   linkModalOpen: boolean;
   onLinkModalOpenChange: (open: boolean) => void;
 };
@@ -26,19 +43,63 @@ export function RequirementClarificationsSection({
   requirement,
   projectId,
   canManage,
+  createModalOpen,
+  onCreateModalOpenChange,
   linkModalOpen,
   onLinkModalOpenChange,
 }: TProps) {
-  const { clarifications, linkClarifications, unlinkClarification } = useDevRequirementClarifications({
+  const { clarifications, mutate, linkClarifications, unlinkClarification } = useDevRequirementClarifications({
     workspaceSlug,
     productId,
     requirementId: requirement.id,
     projectId,
   });
 
-  const detailScope: TRequirementClarificationScope = projectId
-    ? { kind: "project", projectId }
-    : { kind: "product", productId };
+  const detailScope: TRequirementClarificationScope = useMemo(
+    () => (projectId ? { kind: "project", projectId } : { kind: "product", productId }),
+    [projectId, productId]
+  );
+
+  const [productCategoryDict, setProductCategoryDict] = useState<TDataDictionary | null>(null);
+  const [loadedDictScopeKey, setLoadedDictScopeKey] = useState<string>("");
+  const scopeKey = `${workspaceSlug}:${projectId ? `project:${projectId}` : `product:${productId}`}`;
+
+  useEffect(() => {
+    if (!createModalOpen || loadedDictScopeKey === scopeKey) return;
+    let active = true;
+    void clarificationService
+      .options(workspaceSlug, detailScope)
+      .then((res) => {
+        if (!active) return;
+        setProductCategoryDict(res.product_category);
+        setLoadedDictScopeKey(scopeKey);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [createModalOpen, loadedDictScopeKey, scopeKey, workspaceSlug, detailScope]);
+
+  const initialSeed = useMemo<TClarificationFormSeed>(
+    () => ({
+      modalTitle: "新建需求澄清",
+      originalRequirementHtml: buildOriginalRequirementHtmlFromSource(requirement),
+      devRequirements: [
+        {
+          id: requirement.id,
+          code: requirement.display_id || "",
+          title: requirement.title,
+        },
+      ],
+    }),
+    [requirement]
+  );
+
+  const handleCreate = async (payload: TRequirementClarificationWritePayload) => {
+    const created = await clarificationService.create(workspaceSlug, detailScope, payload);
+    await mutate();
+    return created;
+  };
 
   const handleSubmit = async (ids: string[]) => {
     await linkClarifications(ids);
@@ -61,6 +122,16 @@ export function RequirementClarificationsSection({
           />
         </RequirementRelationCollapsible>
       )}
+
+      <ClarificationFormModal
+        isOpen={createModalOpen}
+        workspaceSlug={workspaceSlug}
+        scope={detailScope}
+        productCategoryDictionary={productCategoryDict}
+        initialSeed={initialSeed}
+        onClose={() => onCreateModalOpenChange(false)}
+        onCreate={handleCreate}
+      />
 
       <ClarificationPickerModal
         workspaceSlug={workspaceSlug}

@@ -20,7 +20,10 @@ const isNegated = (operator: TSupportedOperators) =>
 const candidatesOf = (row: TRequirementClarification, property: TClarificationFilterProperty): string[] => {
   if (property === "status") return [row.status];
   if (property === "assignee_id") return [row.assignee_id || CLARIFICATION_FILTER_NONE];
-  if (property === "proposer_id") return [row.proposer_id || CLARIFICATION_FILTER_NONE];
+  if (property === "proposer_id") {
+    const ids = row.proposer_ids?.length ? row.proposer_ids : row.proposer_id ? [row.proposer_id] : [];
+    return ids.length > 0 ? ids : [CLARIFICATION_FILTER_NONE];
+  }
   if (property === "product_category_id") {
     return row.product_category_ids.length > 0 ? row.product_category_ids : [CLARIFICATION_FILTER_NONE];
   }

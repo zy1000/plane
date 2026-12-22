@@ -258,5 +258,6 @@ from .requirement_clarification import (
     RequirementClarificationCustomerRequirement,
     RequirementClarificationDevRequirement,
     RequirementClarificationProductCategory,
+    RequirementClarificationProposer,
     RequirementClarificationStatus,
 )

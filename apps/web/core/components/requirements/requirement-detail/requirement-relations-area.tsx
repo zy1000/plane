@@ -34,6 +34,8 @@ import { useRequirementAttachmentUploads } from "./use-requirement-attachment-up
 export type TRequirementRelationsConfig = {
   /** 页面级写权限。关联不是内容、不走评审，所以不跟正文的 readOnly */
   canManage: boolean;
+  /** 产品侧创建权限（PROJECT_REQUIREMENT_CREATE）；控制「新建需求澄清」入口，项目侧由项目权限键判定 */
+  canCreate?: boolean;
   /** 关联 / 解除会改行上的工作项数与完成率，让调用方重拉这一行 */
   onChanged?: () => void;
   /**
@@ -86,6 +88,7 @@ const useRelationActions = ({
   const [isSplitOpen, setIsSplitOpen] = useState(false);
   const [isLinkIssueOpen, setIsLinkIssueOpen] = useState(false);
   const [isLinkCaseOpen, setIsLinkCaseOpen] = useState(false);
+  const [isCreateClarificationOpen, setIsCreateClarificationOpen] = useState(false);
   const [isLinkClarificationOpen, setIsLinkClarificationOpen] = useState(false);
   /** 「关联客户需求」弹窗落在哪个项目；null = 关着 */
   const [customerPickerProjectId, setCustomerPickerProjectId] = useState<string | null>(null);
@@ -137,6 +140,8 @@ const useRelationActions = ({
     setIsLinkIssueOpen,
     isLinkCaseOpen,
     setIsLinkCaseOpen,
+    isCreateClarificationOpen,
+    setIsCreateClarificationOpen,
     isLinkClarificationOpen,
     setIsLinkClarificationOpen,
     customerPickerProjectId,
@@ -183,6 +188,13 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
     (!relations?.projectId ||
       allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_PAGE_VIEW], workspaceSlug, relations.projectId));
 
+  const canCreateClarification =
+    Boolean(relations && productId) &&
+    requirement.status !== "closed" &&
+    (relations?.projectId
+      ? allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_CREATE], workspaceSlug, relations.projectId)
+      : Boolean(relations?.canCreate));
+
   const uploads = useRequirementAttachmentUploads({ workspaceSlug, entityId, onChange: onAttachmentsChange });
   const actions = useRelationActions({ workspaceSlug, productId, requirement, projectId: relations?.projectId });
   /** 拆分弹窗的预填来源：内容来自这一行，迭代只有项目侧能给 */
@@ -201,6 +213,7 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         onLinkCustomerRequirement={
           canLinkCustomerRequirements ? (pickedId) => actions.beginIssueAction("customer", pickedId) : undefined
         }
+        onCreateClarification={canCreateClarification ? () => actions.setIsCreateClarificationOpen(true) : undefined}
         onLinkClarification={
           canManage && requirement.status !== "closed" ? () => actions.setIsLinkClarificationOpen(true) : undefined
         }
@@ -291,7 +304,7 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         />
       )}
 
-      {/* 需求澄清：支持项目侧与产品侧双向查看与关联 */}
+      {/* 需求澄清：支持项目侧与产品侧双向查看、直接新建与关联 */}
       {relations && productId && (
         <RequirementClarificationsSection
           workspaceSlug={workspaceSlug}
@@ -299,6 +312,8 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
           requirement={requirement}
           projectId={relations.projectId}
           canManage={relations.canManage}
+          createModalOpen={actions.isCreateClarificationOpen}
+          onCreateModalOpenChange={actions.setIsCreateClarificationOpen}
           linkModalOpen={actions.isLinkClarificationOpen}
           onLinkModalOpenChange={actions.setIsLinkClarificationOpen}
         />

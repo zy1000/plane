@@ -27,6 +27,8 @@ const fileService = new FileService();
 const EMPTY_HTML = "<p></p>";
 
 const mountedEditors = new Set<React.MutableRefObject<EditorRefApi | null>>();
+/** 仅追踪本次新建/编辑会话内新上传或复制的资产，防止误删从研发/客户需求预填带入的共享原图 */
+const sessionUploadedAssets = new Set<string>();
 const pendingAssetDeletions = new Set<string>();
 
 export const areClarificationUploadsDone = (): boolean =>
@@ -34,7 +36,10 @@ export const areClarificationUploadsDone = (): boolean =>
 
 export const isClarificationHtmlEmpty = isRichTextValueEmpty;
 
-export const discardClarificationAssetDeletions = () => pendingAssetDeletions.clear();
+export const discardClarificationAssetDeletions = () => {
+  pendingAssetDeletions.clear();
+  sessionUploadedAssets.clear();
+};
 
 export const flushClarificationAssetDeletions = async (
   workspaceSlug: string,
@@ -42,8 +47,11 @@ export const flushClarificationAssetDeletions = async (
   savedHtml: (string | null | undefined)[]
 ) => {
   const saved = savedHtml.filter(Boolean).join("\n");
-  const targets = [...pendingAssetDeletions].filter((assetId) => !saved.includes(assetId));
+  const targets = [...pendingAssetDeletions].filter(
+    (assetId) => sessionUploadedAssets.has(assetId) && !saved.includes(assetId)
+  );
   pendingAssetDeletions.clear();
+  sessionUploadedAssets.clear();
   await Promise.all(
     targets.map((assetId) => {
       // 统一走工作区资产路径，避免跨作用域编辑时因项目不匹配删除失败
@@ -104,6 +112,7 @@ export const ClarificationRichTextEditor = observer(function ClarificationRichTe
         projectId,
         workspaceSlug,
       });
+      sessionUploadedAssets.add(asset_id);
       return asset_id;
     },
     [assetEntityType, entityId, projectId, uploadEditorAsset, workspaceSlug]
@@ -118,6 +127,7 @@ export const ClarificationRichTextEditor = observer(function ClarificationRichTe
         projectId,
         workspaceSlug,
       });
+      sessionUploadedAssets.add(asset_id);
       return asset_id;
     },
     [assetEntityType, duplicateEditorAsset, entityId, projectId, workspaceSlug]
@@ -157,7 +167,9 @@ export const ClarificationRichTextEditor = observer(function ClarificationRichTe
         duplicateFile={handleDuplicate}
         deferAssetDeletion
         onDeferredAssetDelete={async (assetId) => {
-          pendingAssetDeletions.add(assetId);
+          if (sessionUploadedAssets.has(assetId)) {
+            pendingAssetDeletions.add(assetId);
+          }
         }}
         containerClassName={cn("pt-2 pr-3", minHeightClassName ?? "min-h-[112px]")}
       />

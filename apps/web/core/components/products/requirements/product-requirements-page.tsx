@@ -848,7 +848,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
          * 产品侧抽屉的关联区与整页同一套（操作条 + 折叠块）。拆分/挂工作项要先落到具体项目
          * （需求未进项目时按钮会提示）；用例关联仍是需求级，不需要项目。
          */
-        relations={{ canManage: canEdit }}
+        relations={{ canManage: canEdit, canCreate }}
         pagination={{
           totalCount: store.requirementsPage.total_count ?? 0,
           pageOffset:

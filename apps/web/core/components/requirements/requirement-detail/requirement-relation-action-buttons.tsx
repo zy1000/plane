@@ -4,7 +4,16 @@
  * 决定出不出现；一段都没有就整条不渲染。
  */
 import type { ReactNode } from "react";
-import { FileText, FlaskConical, Link2, MessageCircleQuestion, Paperclip, Split, UserRound } from "lucide-react";
+import {
+  FileText,
+  FlaskConical,
+  Link2,
+  MessageCircleQuestion,
+  MessageSquarePlus,
+  Paperclip,
+  Split,
+  UserRound,
+} from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
@@ -34,7 +43,9 @@ type TProps = {
   onLinkTestCase?: () => void;
   /** 关联客户需求：与关联工作项一样落到具体项目（客户需求是项目里的） */
   onLinkCustomerRequirement?: (projectId?: string) => void;
-  /** 关联需求澄清：直接打开候选需求澄清选择器（不再提供新建入口） */
+  /** 新建需求澄清（从当前需求直接创建并自动关联） */
+  onCreateClarification?: () => void;
+  /** 关联需求澄清：打开候选需求澄清选择器 */
   onLinkClarification?: () => void;
   /** 关联文档：落到具体项目的项目文档 */
   onLinkDocument?: (projectId?: string) => void;
@@ -150,6 +161,7 @@ export const RequirementRelationActionButtons = (props: TProps) => {
     onLinkIssue,
     onLinkTestCase,
     onLinkCustomerRequirement,
+    onCreateClarification,
     onLinkClarification,
     onLinkDocument,
     issueProjects,
@@ -160,7 +172,13 @@ export const RequirementRelationActionButtons = (props: TProps) => {
   const linkIssueLabel = t("project_requirements.issues.link_existing");
   const linkCaseLabel = t("requirement_detail.test_cases.link_existing");
   const hasIssueActions = Boolean(
-    onSplit || onLinkIssue || onLinkTestCase || onLinkCustomerRequirement || onLinkClarification || onLinkDocument
+    onSplit ||
+      onLinkIssue ||
+      onLinkTestCase ||
+      onLinkCustomerRequirement ||
+      onCreateClarification ||
+      onLinkClarification ||
+      onLinkDocument
   );
   if (!hasIssueActions && !attachmentUploads) return null;
 
@@ -213,6 +231,20 @@ export const RequirementRelationActionButtons = (props: TProps) => {
             icon={<UserRound className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
             onPick={onLinkCustomerRequirement}
           />
+        </div>
+      )}
+      {onCreateClarification && (
+        <div className={WIDGET_GROUP_SEGMENT}>
+          <GroupTooltip content="新建需求澄清">
+            <IssueDetailWidgetButton
+              title="新建需求澄清"
+              showLabel={false}
+              variant="ghost"
+              className={`${WIDGET_GROUP_TRIGGER_CLASS} !px-2`}
+              icon={<MessageSquarePlus className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
+              onClick={onCreateClarification}
+            />
+          </GroupTooltip>
         </div>
       )}
       {onLinkClarification && (

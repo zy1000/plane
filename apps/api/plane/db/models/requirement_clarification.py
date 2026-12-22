@@ -6,10 +6,11 @@
 
 - 编号 ``code`` = ``RQ`` + 北京时间 YYMM + 至少三位流水号（如 RQ2612001，超 999 自动扩位），
   工作区内全局唯一、软删后永不复用（唯一约束不带 ``deleted_at`` 条件），在咨询锁内取号。
-- 状态 ``status``：``open``（待处理，默认）/ ``pending``（待确认）/ ``closed``（已关闭）。
+- 状态 ``status``：``open``（Open，默认）/ ``pending``（Pending）/ ``closed``（Closed）。
   切至 ``closed`` 时若关闭日期为空自动填当天，切回非关闭状态自动清空；``closed`` 状态下仍可编辑。
+- 提出人 ``proposer_links`` 多选绑定工作区成员（``proposer`` 字段保留同步记录首位提出人以兼容历史查询）。
 - 产品类别 ``category_links`` 多选绑定数据字典 ``product_category``（纯关系表，字典值硬删时自动级联清理）。
-- 关联需求：与研发需求（``Requirement``）、客户需求（``CustomerRequirement``）分别多对多关联。
+- 关联需求：与研发需求（``Requirement``）、客户需求（``Requirement``）分别多对多关联。
 - 活动日志 ``activities``：同步记录创建、字段修改（同一次保存共享 ``batch_key``）、状态流转、
   需求关联/解绑与附件增删。
 """
@@ -24,9 +25,9 @@ from .base import BaseModel
 
 
 class RequirementClarificationStatus(models.TextChoices):
-    OPEN = "open", "待处理"
-    PENDING = "pending", "待确认"
-    CLOSED = "closed", "已关闭"
+    OPEN = "open", "Open"
+    PENDING = "pending", "Pending"
+    CLOSED = "closed", "Closed"
 
 
 class RequirementClarification(BaseModel):
@@ -57,8 +58,10 @@ class RequirementClarification(BaseModel):
     proposer = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="proposed_requirement_clarifications",
-        verbose_name="提出人",
+        verbose_name="提出人（主/兼容）",
     )
     assignee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -120,6 +123,48 @@ class RequirementClarification(BaseModel):
 
     def __str__(self):
         return f"{self.code}"
+
+
+class RequirementClarificationProposer(models.Model):
+    """需求澄清多选「提出人（Open By）」关系表（硬删）。"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        "db.Workspace",
+        on_delete=models.CASCADE,
+        related_name="requirement_clarification_proposers",
+        verbose_name="所属工作区",
+    )
+    clarification = models.ForeignKey(
+        RequirementClarification,
+        on_delete=models.CASCADE,
+        related_name="proposer_links",
+        verbose_name="需求澄清",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="clarification_proposer_links",
+        verbose_name="提出人",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
+
+    class Meta:
+        db_table = "requirement_clarification_proposers"
+        ordering = ("created_at",)
+        verbose_name = "Requirement Clarification Proposer"
+        verbose_name_plural = "Requirement Clarification Proposers"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["clarification", "user"],
+                name="req_clarif_proposer_unique",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.workspace_id and self.clarification_id:
+            self.workspace_id = self.clarification.workspace_id
+        super().save(*args, **kwargs)
 
 
 class RequirementClarificationProductCategory(models.Model):

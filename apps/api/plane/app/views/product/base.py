@@ -216,6 +216,7 @@ class ProductViewSet(BaseViewSet):
             RequirementClarificationCustomerRequirement,
             RequirementClarificationDevRequirement,
             RequirementClarificationProductCategory,
+            RequirementClarificationProposer,
         )
 
         clarification_ids = list(
@@ -227,6 +228,9 @@ class ProductViewSet(BaseViewSet):
                 clarification_id__in=clarification_ids
             ).delete()
             RequirementClarificationProductCategory.objects.filter(
+                clarification_id__in=clarification_ids
+            ).delete()
+            RequirementClarificationProposer.objects.filter(
                 clarification_id__in=clarification_ids
             ).delete()
             RequirementClarification.objects.filter(id__in=clarification_ids).delete()

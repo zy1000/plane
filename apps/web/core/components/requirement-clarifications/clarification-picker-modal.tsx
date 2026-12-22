@@ -21,11 +21,16 @@ import {
 import { getClarificationError } from "@/hooks/store/use-requirement-clarifications";
 import { RequirementClarificationService } from "@/services/requirement-clarification.service";
 import { clarificationMatchesKeyword } from "./clarifications-toolbar";
-import { CLARIFICATION_STATUSES, CLARIFICATION_STATUS_LABEL, ClarificationStatusBadge } from "./constants";
+import {
+  CLARIFICATION_FIELD_LABELS,
+  CLARIFICATION_STATUSES,
+  CLARIFICATION_STATUS_LABEL,
+  ClarificationStatusBadge,
+} from "./constants";
 
 const service = new RequirementClarificationService();
 const PAGE_SIZE = 20;
-const GRID = "grid-cols-[1rem_7.25rem_minmax(0,1fr)_5.5rem_5.5rem_7.5rem_6.5rem]";
+const GRID = "grid-cols-[1rem_7.5rem_minmax(0,1fr)_5.5rem_6.75rem_9.5rem_8.5rem]";
 
 export type TClarificationPickerMode =
   | { kind: "dev_requirement"; productId: string; requirementId: string; projectId?: string }
@@ -68,12 +73,12 @@ const PickerTable = ({
         aria-label="全选"
         onChange={onToggleHead}
       />
-      <span>编号</span>
-      <span>问题</span>
+      <span>{CLARIFICATION_FIELD_LABELS.code}</span>
+      <span>{CLARIFICATION_FIELD_LABELS.question}</span>
       <span>来源</span>
-      <span>状态</span>
-      <span>负责人</span>
-      <span>提出日期</span>
+      <span>{CLARIFICATION_FIELD_LABELS.status}</span>
+      <span>{CLARIFICATION_FIELD_LABELS.assignee}</span>
+      <span>{CLARIFICATION_FIELD_LABELS.open_date}</span>
     </div>
     {rows.map((row) => {
       const selected = isSelected(row.id);
@@ -364,7 +369,7 @@ function ClarificationPickerContent(
           </label>
           <MultiSelectFilterChip
             icon={CircleDot}
-            label="状态"
+            label={CLARIFICATION_FIELD_LABELS.status}
             options={statusOptions}
             value={statusFilter}
             onChange={setStatusFilter}
@@ -372,7 +377,7 @@ function ClarificationPickerContent(
           />
           <MultiSelectFilterChip
             icon={User}
-            label="负责人"
+            label={CLARIFICATION_FIELD_LABELS.assignee}
             options={assigneeOptions}
             value={assigneeFilter}
             onChange={setAssigneeFilter}
