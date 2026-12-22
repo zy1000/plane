@@ -28,6 +28,7 @@ import type { TViewKindsParams, TViewSnapshot, TViewSummaryRow } from "@/compone
 import { useProject } from "@/hooks/store/use-project";
 import { useRequirementClarificationExcelExport } from "@/hooks/store/use-requirement-clarification-excel";
 import { getClarificationError, useRequirementClarifications } from "@/hooks/store/use-requirement-clarifications";
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import { ClarificationFormModal } from "./clarification-form-modal";
 import { ClarificationsTable } from "./clarifications-table";
@@ -193,6 +194,27 @@ export const ProjectRequirementClarificationsPage = observer(function ProjectReq
     setPeekInitialEdit(false);
     setPeekId(null);
   };
+
+  const navItems = useMemo(
+    () =>
+      visible.map((item) => ({
+        id: item.id,
+        identifier: item.code,
+        title: (item.question_stripped ?? "").trim().slice(0, 120),
+      })),
+    [visible]
+  );
+
+  const drawerNav = usePagedRecordNavigation({
+    items: navItems,
+    activeId: peekId,
+    onSelect: (item) => {
+      setPeekInitialEdit(false);
+      setPeekId(item.id);
+      const targetIndex = visible.findIndex((row) => row.id === item.id);
+      if (targetIndex >= 0) setPageIndex(Math.floor(targetIndex / perPage));
+    },
+  });
 
   // ── 导出 / 批量动作 / 删除 ───────────────────────────────────────────────
   const handleExport = async () => {
@@ -371,6 +393,7 @@ export const ProjectRequirementClarificationsPage = observer(function ProjectReq
           store.removeItems([id]);
           handleCloseDrawer();
         }}
+        recordNavigation={drawerNav}
       />
 
       <ClarificationFormModal

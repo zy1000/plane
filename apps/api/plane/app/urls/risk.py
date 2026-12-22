@@ -22,6 +22,11 @@ urlpatterns = [
         name="risk-detail",
     ),
     path(
+        f"{PROJECT}/risks/<uuid:pk>/adjacent/",
+        RiskViewSet.as_view({"get": "adjacent"}),
+        name="risk-adjacent",
+    ),
+    path(
         f"{PROJECT}/risks/<uuid:pk>/resync/",
         RiskViewSet.as_view({"post": "resync"}),
         name="risk-resync",

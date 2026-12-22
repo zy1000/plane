@@ -20,7 +20,7 @@ import { useSaveUserWorkPreferences, useUserWorkPending, useUserWorkSummary } fr
 import type { TUserWorkQuickBucket, TUserWorkRow, TUserWorkType } from "@/types/user-work";
 import { USER_WORK_TYPES } from "@/types/user-work";
 // local
-import { useOpenWorkRow } from "./use-open-work-row";
+import { useOpenWorkRow, useWorkRowsPeekNavigation } from "./use-open-work-row";
 import { ViewSettingsDrawer } from "./view-settings-drawer";
 import type { TWorkGroupBy } from "./work-groups";
 import { groupRows, sortRows } from "./work-groups";
@@ -150,6 +150,7 @@ export const ProfilePendingView = observer(function ProfilePendingView() {
     [selectedType, t]
   );
   const onOpen = useOpenWorkRow(ws);
+  const peekNav = useWorkRowsPeekNavigation(ws, groups);
 
   const railTypes = scope
     ? WORK_SCOPES[scope].types
@@ -227,7 +228,7 @@ export const ProfilePendingView = observer(function ProfilePendingView() {
             emptyText={selectedType === WORK_TYPE_ALL ? t("profile.work.empty.pending") : t("profile.work.empty.type")}
           />
         </div>
-        <IssuePeekOverview />
+        <IssuePeekOverview recordNavigation={peekNav} />
         {summary?.can_edit_config && config && (
           <ViewSettingsDrawer
             isOpen={isSettingsOpen}

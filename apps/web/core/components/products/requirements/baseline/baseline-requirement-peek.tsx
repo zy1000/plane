@@ -10,10 +10,13 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirementBaselineEntry, TRequirementTypeSchema } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { RequirementDetailContent } from "@/components/requirements/requirement-detail/requirement-detail-content";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import useKeypress from "@/hooks/use-keypress";
+import type { TDetailNavItem } from "@/lib/detail-nav-context";
 import { baselineEntryToRequirement, baselineEntryToRequirementType } from "./baseline-entry-adapter";
 
 type TProps = {
@@ -25,6 +28,14 @@ type TProps = {
   onClose: () => void;
   onOpenRequirement: (requirementId: string) => void;
   shareHref?: (requirementId: string) => string;
+  pagination?: {
+    totalCount?: number;
+    pageOffset?: number;
+    hasPrevPage?: boolean;
+    hasNextPage?: boolean;
+    onLoadPrevPage?: () => Promise<TRequirementBaselineEntry[] | null | undefined>;
+    onLoadNextPage?: () => Promise<TRequirementBaselineEntry[] | null | undefined>;
+  };
 };
 
 /**
@@ -41,6 +52,7 @@ export function BaselineRequirementPeek(props: TProps) {
     onClose,
     onOpenRequirement,
     shareHref,
+    pagination,
   } = props;
   const { t } = useTranslation();
   const isOpen = Boolean(requirementId);
@@ -96,6 +108,43 @@ export function BaselineRequirementPeek(props: TProps) {
     },
     [entryIds, heldEntry, onOpenRequirement]
   );
+
+  const toNavItems = useCallback(
+    (list: TRequirementBaselineEntry[]): TDetailNavItem[] =>
+      list.map((item) => {
+        const adapted = baselineEntryToRequirement(item, productId);
+        return {
+          id: item.requirement_id,
+          identifier: adapted.display_id ?? undefined,
+          title: adapted.title ?? undefined,
+        };
+      }),
+    [productId]
+  );
+
+  const navItems = useMemo(() => toNavItems(entries), [entries, toNavItems]);
+
+  const recordNav = usePagedRecordNavigation({
+    items: navItems,
+    activeId,
+    totalCount: pagination?.totalCount,
+    pageOffset: pagination?.pageOffset ?? 0,
+    hasPrevPage: pagination?.hasPrevPage,
+    hasNextPage: pagination?.hasNextPage,
+    onLoadPrevPage: pagination?.onLoadPrevPage
+      ? async () => {
+          const loaded = await pagination.onLoadPrevPage?.();
+          return loaded ? toNavItems(loaded) : null;
+        }
+      : undefined,
+    onLoadNextPage: pagination?.onLoadNextPage
+      ? async () => {
+          const loaded = await pagination.onLoadNextPage?.();
+          return loaded ? toNavItems(loaded) : null;
+        }
+      : undefined,
+    onSelect: (item) => onOpenRequirement(item.id),
+  });
 
   useKeypress("Escape", () => {
     if (isOpen) onClose();
@@ -172,6 +221,7 @@ export function BaselineRequirementPeek(props: TProps) {
                     );
                   }}
                 />
+                <DetailRecordNavigator controller={recordNav} isActive={isOpen} />
               </span>
             </div>
 

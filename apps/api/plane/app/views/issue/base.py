@@ -83,6 +83,7 @@ from plane.db.models import (
     UserRecentVisit,
     State,
 )
+from plane.utils.adjacent import find_adjacent_objects
 from plane.utils.filters import (
     ComplexFilterBackend,
     IssueComplexFilterBackend,
@@ -777,6 +778,82 @@ class IssueViewSet(BaseViewSet):
 
         serializer = IssueDetailSerializer(issue, expand=self.expand)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @allow_project_member
+    def adjacent(self, request, slug, project_id, pk=None):
+        """查询当前工作项在项目默认顺序（-created_at, -id）下的上一条与下一条记录。"""
+        scope, scope_error = _check_project_issue_page_scope_permission(
+            request, slug, project_id
+        )
+        if scope_error is not None:
+            return scope_error
+
+        project = (
+            Project.objects.filter(pk=project_id, workspace__slug=slug)
+            .only("id", "identifier")
+            .first()
+        )
+        if project is None:
+            return Response(
+                {"error": "Project not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        current = (
+            Issue.objects.filter(
+                project_id=project_id, workspace__slug=slug, pk=pk
+            )
+            .only("id", "created_at", "archived_at")
+            .first()
+        )
+        if current is None:
+            return Response(
+                {"error": "The required object does not exist."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if current.archived_at is not None:
+            base_qs = Issue.objects.filter(
+                Q(type__isnull=True) | Q(type__is_epic=False),
+                archived_at__isnull=False,
+                project_id=project_id,
+                workspace__slug=slug,
+            )
+        else:
+            base_qs = Issue.issue_objects.filter(
+                project_id=project_id, workspace__slug=slug
+            )
+            base_qs = _apply_project_issue_page_scope_filter(base_qs, scope)
+
+        prev_obj, next_obj = find_adjacent_objects(
+            base_qs,
+            current,
+            [("created_at", "desc"), ("id", "desc")],
+            only_fields=(
+                "id",
+                "sequence_id",
+                "name",
+                "project_id",
+                "archived_at",
+                "created_at",
+            ),
+        )
+
+        def _serialize(item):
+            if item is None:
+                return None
+            return {
+                "id": str(item.id),
+                "identifier": f"{project.identifier}-{item.sequence_id}",
+                "title": item.name or "",
+                "project_id": str(item.project_id),
+                "is_archived": item.archived_at is not None,
+            }
+
+        return Response(
+            {"prev": _serialize(prev_obj), "next": _serialize(next_obj)},
+            status=status.HTTP_200_OK,
+        )
 
     def partial_update(self, request, slug, project_id, pk=None):
         redis_client = redis_instance()

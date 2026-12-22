@@ -68,6 +68,11 @@ urlpatterns = [
         name="project-requirement-clarification-detail",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/requirement-clarifications/<uuid:pk>/adjacent/",
+        RequirementClarificationViewSet.as_view({"get": "adjacent"}),
+        name="project-requirement-clarification-adjacent",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/requirement-clarifications/<uuid:clarification_id>/files/",
         RequirementClarificationFileAPI.as_view({"get": "list", "post": "upload"}),
         name="project-requirement-clarification-files",
@@ -146,6 +151,11 @@ urlpatterns = [
             {"get": "retrieve", "patch": "partial_update", "delete": "destroy"}
         ),
         name="product-requirement-clarification-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirement-clarifications/<uuid:pk>/adjacent/",
+        RequirementClarificationViewSet.as_view({"get": "adjacent"}),
+        name="product-requirement-clarification-adjacent",
     ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirement-clarifications/<uuid:clarification_id>/files/",

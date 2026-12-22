@@ -16,6 +16,7 @@ import type {
 } from "@plane/types";
 import { AlertModalCore, CustomMenu, CustomSelect, Loader } from "@plane/ui";
 import { cn, renderFormattedDateTime, renderFormattedPayloadDate } from "@plane/utils";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import {
   MemberValueButton,
   PROPERTY_VALUE_CLASS,
@@ -36,7 +37,12 @@ import { RiskPeekModeSelect } from "@/components/risks/detail/risk-peek-mode";
 import { getDownloadErrorMessage } from "@/helpers/network-zone.helper";
 import { useRequirementClarificationDetail } from "@/hooks/store/use-requirement-clarification-detail";
 import { getClarificationError } from "@/hooks/store/use-requirement-clarifications";
+import { useAppRouter } from "@/hooks/use-app-router";
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import useKeypress from "@/hooks/use-keypress";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 import { RequirementClarificationService } from "@/services/requirement-clarification.service";
 import {
   ClarificationRequirementPickerModal,
@@ -100,6 +106,7 @@ export type TClarificationDetailRootProps = {
   onClose?: () => void;
   onUpdated?: (detail: TRequirementClarificationDetail) => void;
   onDeleted?: (id: string) => void;
+  recordNavigation?: TDetailRecordNavController | null;
 };
 
 export const ClarificationDetailRoot = observer(function ClarificationDetailRoot(props: TClarificationDetailRootProps) {
@@ -117,9 +124,25 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
     onClose,
     onUpdated,
     onDeleted,
+    recordNavigation,
   } = props;
 
+  const router = useAppRouter();
   const projectId = scope.kind === "project" ? scope.projectId : undefined;
+  const scopeId = scope.kind === "project" ? scope.projectId : scope.productId;
+  const navContextKey =
+    workspaceSlug && scopeId ? detailNavKeys.clarification(workspaceSlug, scope.kind, scopeId) : null;
+
+  const standaloneNav = useStandaloneRecordNavigation({
+    contextKey: navContextKey,
+    activeId: clarificationId,
+    enabled: variant === "page" && Boolean(workspaceSlug && scopeId && clarificationId),
+    fetchAdjacent: () =>
+      adjacentRecordService.getClarificationAdjacent(workspaceSlug, { kind: scope.kind, id: scopeId }, clarificationId!),
+    onSelect: (target) => router.push(clarificationDetailPath(workspaceSlug, scope, target.id)),
+  });
+
+  const activeNav = variant === "drawer" ? recordNavigation : standaloneNav;
 
   const {
     detail,
@@ -152,6 +175,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
   const hasSubOverlay = isDeleteOpen || isReqPickerOpen;
   useKeypress("Escape", () => {
     if (variant !== "drawer" || hasSubOverlay) return;
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     if (editSession.isEditing) editSession.cancel();
     else onClose?.();
   });
@@ -234,7 +258,10 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
           <Tooltip tooltipContent="在新页面中打开">
             <Link
               to={clarificationDetailPath(workspaceSlug, scope, detail.id)}
-              onClick={onClose}
+              onClick={() => {
+                if (navContextKey) recordNavigation?.persistForFullPage?.(navContextKey);
+                onClose?.();
+              }}
               className={HEAD_ICON_CLASS}
               aria-label="在新页面中打开"
             >
@@ -255,6 +282,12 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             </CustomMenu.MenuItem>
           </CustomMenu>
         )}
+        <DetailRecordNavigator
+          controller={activeNav}
+          hasUnsavedChanges={editSession.isDirty}
+          onDiscardChanges={editSession.cancel}
+          isActive={!hasSubOverlay}
+        />
         {variant === "drawer" && onClose && (
           <button type="button" onClick={onClose} className={HEAD_ICON_CLASS} aria-label="关闭">
             <X className="size-4" />

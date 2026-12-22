@@ -80,6 +80,11 @@ urlpatterns = [
         name="customer-requirement-detail",
     ),
     path(
+        f"{BASE}/<uuid:pk>/adjacent/",
+        ProjectCustomerRequirementViewSet.as_view({"get": "adjacent"}),
+        name="customer-requirement-adjacent",
+    ),
+    path(
         f"{BASE}/<uuid:pk>/status/",
         ProjectCustomerRequirementViewSet.as_view({"patch": "set_status"}),
         name="customer-requirement-status",

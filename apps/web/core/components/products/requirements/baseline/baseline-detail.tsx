@@ -8,10 +8,16 @@ import { useMemo } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import type { TRequirementBaseline, TRequirementBaselineEntry, TRequirementTypeSchema } from "@plane/types";
+import type {
+  TRequirementBaseline,
+  TRequirementBaselineEntriesResponse,
+  TRequirementBaselineEntry,
+  TRequirementTypeSchema,
+} from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
+import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementDefaultViewGrid } from "../requirement-default-view-grid";
 import { baselineEntryToRequirement } from "./baseline-entry-adapter";
 import { BaselineRequirementPeek } from "./baseline-requirement-peek";
@@ -36,6 +42,7 @@ type TProps = {
   onRequirementTypeChange: (requirementTypeId: string | undefined) => void;
   onPerPageChange: (value: number) => void;
   onCursorChange: (value: string | undefined) => void;
+  onLoadPageByCursor?: (cursor: string | undefined) => Promise<TRequirementBaselineEntriesResponse>;
   onOpenPeek: (requirementId: string | null) => void;
   onBack: () => void;
 };
@@ -61,6 +68,7 @@ export function BaselineDetail(props: TProps) {
     onRequirementTypeChange,
     onPerPageChange,
     onCursorChange,
+    onLoadPageByCursor,
     onOpenPeek,
     onBack,
   } = props;
@@ -175,6 +183,20 @@ export function BaselineDetail(props: TProps) {
         shareHref={(requirementId) =>
           `${workspaceSlug}/products/${productId}/requirements?tab=baselines&bl=${baseline.id}&peek=${requirementId}`
         }
+        pagination={{
+          totalCount,
+          pageOffset: getCurrentPageOffset(prevCursor, nextCursor, prevPageResults, nextPageResults) * perPage,
+          hasPrevPage: Boolean(prevPageResults && prevCursor),
+          hasNextPage: Boolean(nextPageResults && nextCursor),
+          onLoadPrevPage:
+            prevCursor && onLoadPageByCursor
+              ? async () => (await onLoadPageByCursor(prevCursor)).results
+              : undefined,
+          onLoadNextPage:
+            nextCursor && onLoadPageByCursor
+              ? async () => (await onLoadPageByCursor(nextCursor)).results
+              : undefined,
+        }}
       />
     </div>
   );

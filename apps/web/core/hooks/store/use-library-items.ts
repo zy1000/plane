@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   TRequirement,
   TRequirementBatchSavePayload,
@@ -64,6 +64,8 @@ export const useLibraryItems = ({
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId ?? null);
   const [cursor, setCursor] = useState<string | undefined>();
   const [perPage, setPerPage] = useState(20);
+  const fetchReqSeqRef = useRef(0);
+  const skipNextCursorEffectRef = useRef(false);
 
   const fetchConfiguration = useCallback(async () => {
     if (!workspaceSlug || !libraryId) return null;
@@ -81,30 +83,52 @@ export const useLibraryItems = ({
     }
   }, [libraryId, workspaceSlug]);
 
-  const fetchRequirements = useCallback(async () => {
-    if (!workspaceSlug || !libraryId) return EMPTY_PAGE;
-    setIsRequirementsLoading(true);
-    setRequirementsError(null);
-    try {
-      const response = await requirementService.listLibraryItems(workspaceSlug, libraryId, {
-        cursor,
-        perPage,
-        search,
-        filters,
-        excludeImportedIntoProduct,
-        moduleId: moduleId ?? undefined,
-      });
-      setRequirementsPage(response);
-      return response;
-    } catch (requestError) {
-      setRequirementsError(getErrorMessage(requestError));
-      throw requestError;
-    } finally {
-      setIsRequirementsLoading(false);
-    }
-  }, [cursor, excludeImportedIntoProduct, filters, libraryId, moduleId, perPage, search, workspaceSlug]);
+  const fetchRequirements = useCallback(
+    async (override?: { cursor: string | undefined }) => {
+      if (!workspaceSlug || !libraryId) return EMPTY_PAGE;
+      const seq = ++fetchReqSeqRef.current;
+      setIsRequirementsLoading(true);
+      setRequirementsError(null);
+      try {
+        const response = await requirementService.listLibraryItems(workspaceSlug, libraryId, {
+          cursor: override ? override.cursor : cursor,
+          perPage,
+          search,
+          filters,
+          excludeImportedIntoProduct,
+          moduleId: moduleId ?? undefined,
+        });
+        if (seq === fetchReqSeqRef.current) {
+          setRequirementsPage(response);
+        }
+        return response;
+      } catch (requestError) {
+        if (seq === fetchReqSeqRef.current) {
+          setRequirementsError(getErrorMessage(requestError));
+        }
+        throw requestError;
+      } finally {
+        if (seq === fetchReqSeqRef.current) {
+          setIsRequirementsLoading(false);
+        }
+      }
+    },
+    [cursor, excludeImportedIntoProduct, filters, libraryId, moduleId, perPage, search, workspaceSlug]
+  );
+
+  const loadPageByCursor = useCallback(
+    async (nextCursor: string | undefined) => {
+      if (nextCursor !== cursor) {
+        skipNextCursorEffectRef.current = true;
+        setCursor(nextCursor);
+      }
+      return fetchRequirements({ cursor: nextCursor });
+    },
+    [cursor, fetchRequirements]
+  );
 
   useEffect(() => {
+    fetchReqSeqRef.current += 1;
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
     setCursor(undefined);
@@ -112,6 +136,10 @@ export const useLibraryItems = ({
   }, [fetchConfiguration]);
 
   useEffect(() => {
+    if (skipNextCursorEffectRef.current) {
+      skipNextCursorEffectRef.current = false;
+      return;
+    }
     void fetchRequirements().catch(() => undefined);
   }, [fetchRequirements]);
 
@@ -285,6 +313,7 @@ export const useLibraryItems = ({
     setPerPage: updatePerPage,
     fetchConfiguration,
     fetchRequirements,
+    loadPageByCursor,
     createRequirement,
     updateRequirement,
     deleteRequirements,

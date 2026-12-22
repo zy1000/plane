@@ -15,6 +15,7 @@ import { TOAST_TYPE, setPromiseToast, setToast } from "@plane/propel/toast";
 import type { IWorkItemPeekOverview, TIssue } from "@plane/types";
 import { EIssueServiceType, EIssuesStoreType } from "@plane/types";
 // hooks
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
 import { prefetchIssueTransitionData } from "@/hooks/store/use-issue-available-transitions";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
@@ -32,13 +33,20 @@ import {
   type TIssueWorkflowUpdateError,
 } from "../workflow-error-utils";
 import { IssueView } from "./view";
+import { useStoreIssuePeekNavigation } from "./use-peek-issue-navigation";
 
-export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWorkItemPeekOverview) {
+export type TIssuePeekOverviewProps = IWorkItemPeekOverview & {
+  /** 非 BaseIssuesStore 页面（如产品工作项、个人工作台）可显式传入列表切换控制器 */
+  recordNavigation?: TDetailRecordNavController | null;
+};
+
+export const IssuePeekOverview = observer(function IssuePeekOverview(props: TIssuePeekOverviewProps) {
   const {
     embedIssue = false,
     embedRemoveCurrentNotification,
     is_draft = false,
     storeType: issueStoreFromProps,
+    recordNavigation: customRecordNavigation,
   } = props;
   const { t } = useTranslation();
   // router
@@ -306,6 +314,17 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
     }
   );
 
+  const storeRecordNavigation = useStoreIssuePeekNavigation({
+    storeType,
+    workspaceSlug: peekIssue?.workspaceSlug,
+    projectId: peekIssue?.projectId,
+    activeIssueId: peekIssue?.issueId,
+    isArchived: Boolean(peekIssue?.isArchived),
+    disabled: embedIssue || customRecordNavigation !== undefined,
+  });
+
+  const recordNavigation = customRecordNavigation !== undefined ? customRecordNavigation : storeRecordNavigation;
+
   if (!peekIssue?.workspaceSlug || !peekIssue?.projectId || !peekIssue?.issueId) return <></>;
 
   // 按类型的编辑权限（负责人本人直接放行），口径同后端
@@ -328,6 +347,7 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
       embedIssue={embedIssue}
       embedRemoveCurrentNotification={embedRemoveCurrentNotification}
       issueOperations={issueOperations}
+      recordNavigation={recordNavigation}
     />
   );
 });

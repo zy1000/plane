@@ -115,6 +115,7 @@ export const useProjectRequirements = ({
 
   /** 只认最后一次发出的请求。切筛选很快，慢的那次响应后到会把新结果连同游标一起盖掉 */
   const requestSequenceRef = useRef(0);
+  const skipNextCursorEffectRef = useRef(false);
 
   /**
    * override 用于 mutation 后立刻按新游标重拉：setCursor 之后闭包里的 cursor 仍是
@@ -164,6 +165,17 @@ export const useProjectRequirements = ({
     [cursor, filters, listFilters, moduleId, perPage, productId, projectId, requirementTypeId, search, workspaceSlug]
   );
 
+  const loadPageByCursor = useCallback(
+    async (nextCursor: string | undefined) => {
+      if (nextCursor !== cursor) {
+        skipNextCursorEffectRef.current = true;
+        setCursor(nextCursor);
+      }
+      return fetchRequirements({ cursor: nextCursor });
+    },
+    [cursor, fetchRequirements]
+  );
+
   useEffect(() => {
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
@@ -172,6 +184,10 @@ export const useProjectRequirements = ({
   }, [fetchConfiguration]);
 
   useEffect(() => {
+    if (skipNextCursorEffectRef.current) {
+      skipNextCursorEffectRef.current = false;
+      return;
+    }
     void fetchRequirements().catch(() => undefined);
   }, [fetchRequirements]);
 
@@ -412,6 +428,7 @@ export const useProjectRequirements = ({
     setRequirementTypeId,
     fetchConfiguration,
     fetchRequirements,
+    loadPageByCursor,
     linkRequirements,
     createRequirement,
     unlinkRequirements,

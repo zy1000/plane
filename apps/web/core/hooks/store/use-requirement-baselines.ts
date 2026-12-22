@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   TRequirementBaseline,
   TRequirementBaselineCompareResponse,
@@ -174,6 +174,8 @@ export const useRequirementBaselineDetail = ({
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | undefined>();
   const [perPage, setPerPage] = useState(20);
+  const fetchEntriesSeqRef = useRef(0);
+  const skipNextCursorEffectRef = useRef(false);
 
   const fetchBaseline = useCallback(async () => {
     if (!workspaceSlug || !productId || !baselineId) return null;
@@ -191,27 +193,50 @@ export const useRequirementBaselineDetail = ({
     }
   }, [baselineId, productId, workspaceSlug]);
 
-  const fetchEntries = useCallback(async () => {
-    if (!workspaceSlug || !productId || !baselineId) return EMPTY_ENTRIES;
-    setIsEntriesLoading(true);
-    try {
-      const response = await requirementService.listBaselineRequirements(workspaceSlug, productId, baselineId, {
-        cursor,
-        perPage,
-        requirementTypeId,
-      });
-      setEntriesPage(response);
-      return response;
-    } finally {
-      setIsEntriesLoading(false);
-    }
-  }, [baselineId, cursor, perPage, productId, requirementTypeId, workspaceSlug]);
+  const fetchEntries = useCallback(
+    async (override?: { cursor: string | undefined }) => {
+      if (!workspaceSlug || !productId || !baselineId) return EMPTY_ENTRIES;
+      const seq = ++fetchEntriesSeqRef.current;
+      setIsEntriesLoading(true);
+      try {
+        const response = await requirementService.listBaselineRequirements(workspaceSlug, productId, baselineId, {
+          cursor: override ? override.cursor : cursor,
+          perPage,
+          requirementTypeId,
+        });
+        if (seq === fetchEntriesSeqRef.current) {
+          setEntriesPage(response);
+        }
+        return response;
+      } finally {
+        if (seq === fetchEntriesSeqRef.current) {
+          setIsEntriesLoading(false);
+        }
+      }
+    },
+    [baselineId, cursor, perPage, productId, requirementTypeId, workspaceSlug]
+  );
+
+  const loadPageByCursor = useCallback(
+    async (nextCursor: string | undefined) => {
+      if (nextCursor !== cursor) {
+        skipNextCursorEffectRef.current = true;
+        setCursor(nextCursor);
+      }
+      return fetchEntries({ cursor: nextCursor });
+    },
+    [cursor, fetchEntries]
+  );
 
   useEffect(() => {
     void fetchBaseline().catch(() => undefined);
   }, [fetchBaseline]);
 
   useEffect(() => {
+    if (skipNextCursorEffectRef.current) {
+      skipNextCursorEffectRef.current = false;
+      return;
+    }
     void fetchEntries().catch(() => undefined);
   }, [fetchEntries]);
 
@@ -233,6 +258,8 @@ export const useRequirementBaselineDetail = ({
     setCursor,
     setPerPage: updatePerPage,
     fetchBaseline,
+    fetchEntries,
+    loadPageByCursor,
   };
 };
 

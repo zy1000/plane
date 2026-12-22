@@ -33,6 +33,7 @@ import { PageHead } from "@/components/core/page-title";
 import { isRequirementClosed } from "@/components/requirements";
 import { ProjectRequirementModuleSidebar } from "@/components/requirements/module-tree";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
+import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { ViewTabsRoot, getFilterPropertyLabels, getFilterSummaryRow } from "@/components/views/in-page";
@@ -370,12 +371,19 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
    * 找不到就按 id 单独取一次（列表端点支持 ?ids=），取到的行只用来喂抽屉，不并进列表。
    */
   const [fetchedPeekRow, setFetchedPeekRow] = useState<TProjectRequirement | null>(null);
-  const peekRow = useMemo(
+  const [heldPeekRow, setHeldPeekRow] = useState<TProjectRequirement | null>(null);
+  const directPeekRow = useMemo(
     () =>
       rows.find((row) => row.id === peekRequirementId) ??
       (fetchedPeekRow?.id === peekRequirementId ? fetchedPeekRow : null),
     [fetchedPeekRow, peekRequirementId, rows]
   );
+  // 跨页切换（如从第 1 页第 20 条切第 2 页第 21 条）期间保留当前抽屉挂载，避免翻页一瞬间卸载打断切换
+  useEffect(() => {
+    if (!peekRequirementId) setHeldPeekRow(null);
+    else if (directPeekRow) setHeldPeekRow(directPeekRow);
+  }, [directPeekRow, peekRequirementId]);
+  const peekRow = directPeekRow ?? (peekRequirementId ? heldPeekRow : null);
   const canEditPeek = useProductRequirementCanEdit({
     workspaceSlug: slug,
     productId: peekRow?.product_id ?? undefined,
@@ -657,6 +665,24 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
             canManage: canManage && !isRequirementClosed(peekRow),
             onChanged: () => void refreshRequirementRow(peekRow.id),
             linkedCycleIds: peekRow.linked_cycle_ids,
+          }}
+          pagination={{
+            totalCount: store.requirementsPage.total_count ?? 0,
+            pageOffset:
+              getCurrentPageOffset(
+                store.requirementsPage.prev_cursor,
+                store.requirementsPage.next_cursor,
+                store.requirementsPage.prev_page_results,
+                store.requirementsPage.next_page_results
+              ) * store.perPage,
+            hasPrevPage: Boolean(store.requirementsPage.prev_page_results && store.requirementsPage.prev_cursor),
+            hasNextPage: Boolean(store.requirementsPage.next_page_results && store.requirementsPage.next_cursor),
+            onLoadPrevPage: store.requirementsPage.prev_cursor
+              ? async () => (await store.loadPageByCursor(store.requirementsPage.prev_cursor)).results
+              : undefined,
+            onLoadNextPage: store.requirementsPage.next_cursor
+              ? async () => (await store.loadPageByCursor(store.requirementsPage.next_cursor)).results
+              : undefined,
           }}
         />
       )}

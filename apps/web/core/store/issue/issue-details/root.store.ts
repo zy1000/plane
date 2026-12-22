@@ -99,10 +99,13 @@ export interface IIssueDetail
   // computed
   isAnyModalOpen: boolean;
   isPeekOpen: boolean;
+  activeEditDirtyIssueId: string | null;
   // helper actions
   getIsIssuePeeked: (issueId: string) => boolean;
   // actions
   setPeekIssue: (peekIssue: TPeekIssue | undefined) => void;
+  setEditGuard: (issueId: string | null, hasChanges: boolean, discard?: () => void) => void;
+  discardActiveEdit: () => void;
   setIssueLinkData: (issueLinkData: TIssueLink | null) => void;
   toggleCreateIssueModal: (value: boolean) => void;
   toggleIssueLinkModal: (value: boolean) => void;
@@ -138,6 +141,8 @@ export interface IIssueDetail
 export abstract class IssueDetail implements IIssueDetail {
   // observables
   peekIssue: TPeekIssue | undefined = undefined;
+  activeEditDirtyIssueId: string | null = null;
+  private editDiscardHandler: (() => void) | null = null;
   relationKey: TIssueRelationTypes | null = null;
   issueLinkData: TIssueLink | null = null;
   issueCrudOperationState: TIssueCrudOperationState = {
@@ -185,6 +190,7 @@ export abstract class IssueDetail implements IIssueDetail {
     makeObservable(this, {
       // observables
       peekIssue: observable,
+      activeEditDirtyIssueId: observable.ref,
       relationKey: observable,
       issueLinkData: observable,
       issueCrudOperationState: observable,
@@ -207,6 +213,8 @@ export abstract class IssueDetail implements IIssueDetail {
       isPeekOpen: computed,
       // action
       setPeekIssue: action,
+      setEditGuard: action,
+      discardActiveEdit: action,
       setIssueLinkData: action,
       toggleCreateIssueModal: action,
       toggleIssueLinkModal: action,
@@ -271,6 +279,15 @@ export abstract class IssueDetail implements IIssueDetail {
   setRelationKey = (relationKey: TIssueRelationTypes | null) => (this.relationKey = relationKey);
   setIssueCrudOperationState = (state: TIssueCrudOperationState) => (this.issueCrudOperationState = state);
   setPeekIssue = (peekIssue: TPeekIssue | undefined) => (this.peekIssue = peekIssue);
+  setEditGuard = (issueId: string | null, hasChanges: boolean, discard?: () => void) => {
+    this.activeEditDirtyIssueId = hasChanges && issueId ? issueId : null;
+    this.editDiscardHandler = hasChanges && discard ? discard : null;
+  };
+  discardActiveEdit = () => {
+    this.editDiscardHandler?.();
+    this.activeEditDirtyIssueId = null;
+    this.editDiscardHandler = null;
+  };
   toggleCreateIssueModal = (value: boolean) => (this.isCreateIssueModalOpen = value);
   toggleIssueLinkModal = (value: boolean) => (this.isIssueLinkModalOpen = value);
   toggleWorkItemRequirementLinkModal = (value: boolean) => (this.isWorkItemRequirementLinkModalOpen = value);

@@ -20,6 +20,7 @@ import { cn } from "@plane/utils";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { useRequirementClarificationExcelExport } from "@/hooks/store/use-requirement-clarification-excel";
 import { getClarificationError, useRequirementClarifications } from "@/hooks/store/use-requirement-clarifications";
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { useUser } from "@/hooks/store/user";
 import { ClarificationFormModal } from "./clarification-form-modal";
 import { ClarificationsTable } from "./clarifications-table";
@@ -234,6 +235,27 @@ export const ProductRequirementClarificationsTab = observer(function ProductRequ
 
   const hasFilterOrSearch = sourceSegment !== "all" || conditions.length > 0 || search.trim().length > 0;
 
+  const navItems = useMemo(
+    () =>
+      visible.map((item) => ({
+        id: item.id,
+        identifier: item.code,
+        title: (item.question_stripped ?? "").trim().slice(0, 120),
+      })),
+    [visible]
+  );
+
+  const drawerNav = usePagedRecordNavigation({
+    items: navItems,
+    activeId: peekId,
+    onSelect: (item) => {
+      setPeekInitialEdit(false);
+      setPeekId(item.id);
+      const targetIndex = visible.findIndex((row) => row.id === item.id);
+      if (targetIndex >= 0) setPageIndex(Math.floor(targetIndex / perPage));
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-1">
       {/* 工具栏行：左分段开关 + 右搜索/筛选/显示/导出/导入/新建 */}
@@ -342,6 +364,7 @@ export const ProductRequirementClarificationsTab = observer(function ProductRequ
           store.removeItems([id]);
           handleCloseDrawer();
         }}
+        recordNavigation={drawerNav}
       />
 
       <ClarificationFormModal

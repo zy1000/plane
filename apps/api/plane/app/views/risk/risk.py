@@ -36,6 +36,7 @@ from plane.db.models import (
     Workspace,
 )
 from plane.settings.storage import S3Storage
+from plane.utils.adjacent import find_adjacent_objects
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, can_download_asset, download_disposition
 from plane.utils.asset_upload import presigned_post_for_asset
 from plane.utils.risk import (
@@ -154,6 +155,35 @@ class RiskViewSet(BaseViewSet):
         if risk is None:
             return _not_found()
         return Response(RiskDetailSerializer(risk).data, status=status.HTTP_200_OK)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RISK_VIEW)
+    def adjacent(self, request, slug, project_id, pk):
+        """按默认倒序（-created_at, -id）返回当前风险的上一条与下一条。"""
+        base_qs = Risk.objects.filter(workspace__slug=slug, project_id=project_id)
+        current = base_qs.filter(pk=pk).only("id", "created_at").first()
+        if current is None:
+            return _not_found()
+
+        prev_obj, next_obj = find_adjacent_objects(
+            base_qs,
+            current,
+            [("created_at", "desc"), ("id", "desc")],
+            only_fields=("id", "code", "name", "created_at"),
+        )
+
+        def _serialize(item):
+            if item is None:
+                return None
+            return {
+                "id": str(item.id),
+                "identifier": item.code or "",
+                "title": item.name or "",
+            }
+
+        return Response(
+            {"prev": _serialize(prev_obj), "next": _serialize(next_obj)},
+            status=status.HTTP_200_OK,
+        )
 
     @allow_fine_permission(PermissionKey.PROJECT_RISK_CREATE)
     def create(self, request, slug, project_id):

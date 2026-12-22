@@ -17,12 +17,16 @@ import type { TNameDescriptionLoader } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 import { CustomSelect } from "@plane/ui";
 import { copyUrlToClipboard, generateWorkItemLink } from "@plane/utils";
+// components
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 // hooks
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
 import { useUser } from "@/hooks/store/user";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+import { detailNavKeys } from "@/lib/detail-nav-context";
 // local imports
 import { IssueSubscription } from "../issue-detail/subscription";
 import { WorkItemDetailQuickActions } from "../issue-layouts/quick-action-dropdowns";
@@ -69,6 +73,9 @@ export type PeekOverviewHeaderProps = {
   editActions?: React.ReactNode;
   /** 关闭按钮的处理；编辑中有改动时要先确认，不传则直接 removeRoutePeekId */
   onRequestClose?: () => void;
+  recordNavigation?: TDetailRecordNavController | null;
+  hasUnsavedChanges?: boolean;
+  onDiscardChanges?: () => void;
 };
 
 export const IssuePeekOverviewHeader = observer(function IssuePeekOverviewHeader(props: PeekOverviewHeaderProps) {
@@ -90,6 +97,9 @@ export const IssuePeekOverviewHeader = observer(function IssuePeekOverviewHeader
     isSubmitting,
     editActions,
     onRequestClose,
+    recordNavigation,
+    hasUnsavedChanges = false,
+    onDiscardChanges,
   } = props;
   // ref
   const parentRef = useRef<HTMLDivElement>(null);
@@ -172,7 +182,13 @@ export const IssuePeekOverviewHeader = observer(function IssuePeekOverviewHeader
         </Tooltip>
 
         <Tooltip tooltipContent={t("issue.open_in_full_screen")} isMobile={isMobile}>
-          <Link href={workItemLink} onClick={() => removeRoutePeekId()}>
+          <Link
+            href={workItemLink}
+            onClick={() => {
+              recordNavigation?.persistForFullPage?.(detailNavKeys.workItem(workspaceSlug));
+              removeRoutePeekId();
+            }}
+          >
             <MoveDiagonal className="h-4 w-4 text-tertiary hover:text-secondary" />
           </Link>
         </Tooltip>
@@ -232,6 +248,12 @@ export const IssuePeekOverviewHeader = observer(function IssuePeekOverviewHeader
               isPeekMode
             />
           )}
+          <DetailRecordNavigator
+            controller={recordNavigation}
+            hasUnsavedChanges={hasUnsavedChanges}
+            onDiscardChanges={onDiscardChanges}
+            isActive={!embedIssue}
+          />
         </div>
       </div>
     </div>

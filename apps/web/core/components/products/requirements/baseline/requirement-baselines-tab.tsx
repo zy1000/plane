@@ -148,6 +148,7 @@ export function RequirementBaselinesTab(props: TProps) {
         onRequirementTypeChange={setRequirementTypeId}
         onPerPageChange={detail.setPerPage}
         onCursorChange={detail.setCursor}
+        onLoadPageByCursor={detail.loadPageByCursor}
         onOpenPeek={onOpenPeek}
         onBack={() => onOpenBaseline(null)}
       />

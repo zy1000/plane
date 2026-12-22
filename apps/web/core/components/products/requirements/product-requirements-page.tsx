@@ -51,6 +51,7 @@ import {
 } from "./requirement-data-views";
 import { ProductRequirementClarificationsTab } from "@/components/requirement-clarifications";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
+import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementDefaultViewGrid, type TRequirementExtraColumn } from "./requirement-default-view-grid";
 import { BulkScopeModal } from "./product-set/bulk-scope-modal";
 import { ConvertToOwnModal } from "./product-set/convert-to-own-modal";
@@ -848,6 +849,24 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
          * （需求未进项目时按钮会提示）；用例关联仍是需求级，不需要项目。
          */
         relations={{ canManage: canEdit }}
+        pagination={{
+          totalCount: store.requirementsPage.total_count ?? 0,
+          pageOffset:
+            getCurrentPageOffset(
+              store.requirementsPage.prev_cursor,
+              store.requirementsPage.next_cursor,
+              store.requirementsPage.prev_page_results,
+              store.requirementsPage.next_page_results
+            ) * store.perPage,
+          hasPrevPage: Boolean(store.requirementsPage.prev_page_results && store.requirementsPage.prev_cursor),
+          hasNextPage: Boolean(store.requirementsPage.next_page_results && store.requirementsPage.next_cursor),
+          onLoadPrevPage: store.requirementsPage.prev_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.prev_cursor)).results
+            : undefined,
+          onLoadNextPage: store.requirementsPage.next_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.next_cursor)).results
+            : undefined,
+        }}
       />
 
       {/*

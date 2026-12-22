@@ -183,6 +183,11 @@ urlpatterns = [
         ),
         name="requirement-library-item",
     ),
+    path(
+        "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/items/<uuid:pk>/adjacent/",
+        RequirementLibraryItemViewSet.as_view({"get": "adjacent"}),
+        name="requirement-library-item-adjacent",
+    ),
     # 需求级附件多选打 ZIP；单个下载走工作区级资产端点，不在这里
     path(
         "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/items/<uuid:pk>/attachments/batch-download/",
@@ -336,6 +341,11 @@ urlpatterns = [
             {"patch": "partial_update", "delete": "destroy"}
         ),
         name="product-requirement-item",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/<uuid:pk>/adjacent/",
+        RequirementViewSet.as_view({"get": "adjacent"}),
+        name="product-requirement-item-adjacent",
     ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/<uuid:pk>/rollback/",

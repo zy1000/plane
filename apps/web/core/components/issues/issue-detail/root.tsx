@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { PROJECT_ERROR_MESSAGES, isProjectPermissionError } from "@plane/constants";
@@ -103,6 +103,7 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
     removeIssueFromCycle,
     changeModulesInIssue,
     removeIssueFromModule,
+    setEditGuard,
   } = useIssueDetail();
   const {
     issues: { removeIssue: removeArchivedIssue },
@@ -322,6 +323,11 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
     isSubmitting,
     setIsSubmitting,
   });
+
+  useEffect(() => {
+    setEditGuard(issueId, session.isEditing && session.hasChanges, session.cancel);
+    return () => setEditGuard(null, false);
+  }, [issueId, session.cancel, session.hasChanges, session.isEditing, setEditGuard]);
   const isEditing = session.isEditing && !session.isSaving;
   const fieldsDisabled = !canEdit || !isEditing;
   const dropdownDisabled = !canEdit || session.isSaving;

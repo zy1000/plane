@@ -13,6 +13,7 @@ import type { TRequirementTypeSchema } from "@plane/types";
 import { Breadcrumbs, Header, Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -28,6 +29,9 @@ import { canEditRequirementContent } from "@/components/requirements/requirement
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 import { useLibraryConfiguration } from "@/hooks/store/use-library-configuration";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 import { useTemplatePermissions } from "../permissions";
 import { useRequirementLibrariesContext } from "./context";
 
@@ -114,6 +118,15 @@ export const RequirementLibraryItemPage = observer(function RequirementLibraryIt
     [currentLibraryId, requirementId, t, workspaceSlug]
   );
 
+  const recordNav = useStandaloneRecordNavigation({
+    contextKey: workspaceSlug && currentLibraryId ? detailNavKeys.libraryRequirement(workspaceSlug, currentLibraryId) : null,
+    activeId: requirementId,
+    enabled: Boolean(workspaceSlug && currentLibraryId && requirementId),
+    fetchAdjacent: () =>
+      adjacentRecordService.getLibraryRequirementAdjacent(workspaceSlug, currentLibraryId, requirementId!),
+    onSelect: (target) => openRequirement(target.id),
+  });
+
   /** 右栏与窄屏回落位置渲染的是同一份属性，只定义一次 */
   const properties = requirement && (
     <RequirementDetailProperties
@@ -168,6 +181,14 @@ export const RequirementLibraryItemPage = observer(function RequirementLibraryIt
                 />
               </Breadcrumbs>
             </Header.LeftItem>
+            <Header.RightItem className="shrink-0">
+              <DetailRecordNavigator
+                controller={recordNav}
+                showDivider={false}
+                hasUnsavedChanges={session.isEditing && session.hasChanges}
+                onDiscardChanges={session.cancel}
+              />
+            </Header.RightItem>
           </Header>
         }
       />

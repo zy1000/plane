@@ -69,8 +69,12 @@ export const useClarificationEditSession = (detail: TRequirementClarificationDet
     return payload;
   }, [detail, draft]);
 
+  const diffPayload = buildDiffPayload();
+  const isDirty = Boolean(isEditing && diffPayload && Object.keys(diffPayload).length > 0);
+
   return {
     isEditing,
+    isDirty,
     draft,
     start,
     cancel,

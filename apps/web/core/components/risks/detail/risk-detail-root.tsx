@@ -8,9 +8,14 @@ import { Tooltip } from "@plane/propel/tooltip";
 import type { TRiskDetail, TUpdateRiskPayload } from "@plane/types";
 import { Breadcrumbs, CustomMenu, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { useRiskDetail } from "@/hooks/store/use-risk-detail";
 import { useAppRouter } from "@/hooks/use-app-router";
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import useKeypress from "@/hooks/use-keypress";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 import { RiskStatusBadge } from "../badges";
 import { RISK_I18N } from "../constants";
 import { DeleteRiskModal } from "../delete-risk-modal";
@@ -90,6 +95,7 @@ export type TRiskDetailRootProps = {
   onUpdated?: (risk: TRiskDetail) => void;
   /** 删除成功后通知调用方（列表把那一行拿掉并关抽屉）；独立页自己跳回列表 */
   onDeleted?: (riskId: string) => void;
+  recordNavigation?: TDetailRecordNavController | null;
 };
 
 /**
@@ -114,10 +120,21 @@ export const RiskDetailRoot = ({
   onClose,
   onUpdated,
   onDeleted,
+  recordNavigation,
 }: TRiskDetailRootProps) => {
   const { t } = useTranslation();
   const router = useAppRouter();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+
+  const navContextKey = workspaceSlug && projectId ? detailNavKeys.risk(workspaceSlug, projectId) : null;
+  const standaloneNav = useStandaloneRecordNavigation({
+    contextKey: navContextKey,
+    activeId: riskId,
+    enabled: variant === "page" && Boolean(workspaceSlug && projectId && riskId),
+    fetchAdjacent: () => adjacentRecordService.getRiskAdjacent(workspaceSlug, projectId, riskId!),
+    onSelect: (target) => router.push(riskDetailPath(workspaceSlug, projectId, target.id)),
+  });
+  const activeNav = variant === "drawer" ? recordNavigation : standaloneNav;
   const {
     detail,
     attachments,
@@ -156,6 +173,7 @@ export const RiskDetailRoot = ({
   }, [detail, onUpdated]);
 
   useKeypress("Escape", () => {
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     if (isDrawer && onClose && riskId && !isDeleteOpen) onClose();
   });
 
@@ -260,12 +278,31 @@ export const RiskDetailRoot = ({
             {editActions && <span className="mr-2 flex">{editActions}</span>}
             {onPeekModeChange && <RiskPeekModeSelect mode={peekMode} onChange={onPeekModeChange} />}
             <Tooltip tooltipContent={t(`${RISK_I18N}.detail.open_in_page`)}>
-              <Link to={detailPath} onClick={onClose} aria-label={t(`${RISK_I18N}.detail.open_in_page`)} className={HEAD_ICON_CLASS}>
+              <Link
+                to={detailPath}
+                onClick={() => {
+                  if (navContextKey) recordNavigation?.persistForFullPage?.(navContextKey);
+                  onClose?.();
+                }}
+                aria-label={t(`${RISK_I18N}.detail.open_in_page`)}
+                className={HEAD_ICON_CLASS}
+              >
                 <MoveDiagonal className="size-4" />
               </Link>
             </Tooltip>
             {moreMenu}
-            <button type="button" onClick={onClose} aria-label={t(`${RISK_I18N}.detail.close`)} className={HEAD_ICON_CLASS}>
+            <DetailRecordNavigator
+              controller={activeNav}
+              hasUnsavedChanges={session.isDirty}
+              onDiscardChanges={session.cancel}
+              isActive={!isDeleteOpen}
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(`${RISK_I18N}.detail.close`)}
+              className={cn(HEAD_ICON_CLASS, "ml-0.5")}
+            >
               <X className="size-4" />
             </button>
           </span>
@@ -288,6 +325,12 @@ export const RiskDetailRoot = ({
                 {resyncButton}
                 {editActions}
                 {moreMenu}
+                <DetailRecordNavigator
+                  controller={activeNav}
+                  hasUnsavedChanges={session.isDirty}
+                  onDiscardChanges={session.cancel}
+                  isActive={!isDeleteOpen}
+                />
               </>,
               actionsHost
             )}

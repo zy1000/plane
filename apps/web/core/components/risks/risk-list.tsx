@@ -14,6 +14,7 @@ import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import { PLAIN_TABLE, PLAIN_TH } from "@/components/review-tailorings/plain-table";
 import { useRisks } from "@/hooks/store/use-risks";
 import { useUser } from "@/hooks/store/user";
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { RiskService } from "@/services/risk.service";
 import { RISK_I18N } from "./constants";
 import { DeleteRiskModal } from "./delete-risk-modal";
@@ -104,6 +105,22 @@ export const RiskList = observer(function RiskList({
   );
   const trackingCount = risks.filter((risk) => risk.status === ERiskStatus.TRACKING).length;
   const convertedCount = risks.filter((risk) => risk.status === ERiskStatus.CONVERTED).length;
+
+  const riskNavItems = useMemo(
+    () =>
+      visible.map((risk) => ({
+        id: risk.id,
+        identifier: risk.code ?? undefined,
+        title: risk.name,
+      })),
+    [visible]
+  );
+
+  const drawerNav = usePagedRecordNavigation({
+    items: riskNavItems,
+    activeId: openRiskId,
+    onSelect: (item) => setOpenRiskId(item.id),
+  });
 
   const toastFailure = (requestError: unknown) =>
     setToast({
@@ -270,6 +287,7 @@ export const RiskList = observer(function RiskList({
           setOpenRiskId(null);
           void refresh();
         }}
+        recordNavigation={drawerNav}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Transition } from "@headlessui/react";
 import type { TRiskDetail } from "@plane/types";
 import { cn } from "@plane/utils";
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
 import { RiskDetailRoot } from "./risk-detail-root";
 import type { TRiskPeekMode } from "./risk-peek-mode";
 import { RISK_PEEK_PANEL_CLASS } from "./risk-peek-mode";
@@ -23,6 +24,7 @@ export const RiskDrawer = ({
   onClose,
   onUpdated,
   onDeleted,
+  recordNavigation,
 }: {
   workspaceSlug: string;
   workspaceId: string;
@@ -36,6 +38,7 @@ export const RiskDrawer = ({
   onUpdated: (risk: TRiskDetail) => void;
   /** 删除成功后由列表把这一行拿掉并关抽屉 */
   onDeleted: (riskId: string) => void;
+  recordNavigation?: TDetailRecordNavController | null;
 }) => {
   const [peekMode, setPeekMode] = useState<TRiskPeekMode>("side-peek");
   const isOpen = Boolean(riskId);
@@ -87,6 +90,7 @@ export const RiskDrawer = ({
               onClose={onClose}
               onUpdated={onUpdated}
               onDeleted={onDeleted}
+              recordNavigation={recordNavigation}
             />
           </div>
         </Transition.Child>

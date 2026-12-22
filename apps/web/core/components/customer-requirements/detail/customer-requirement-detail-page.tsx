@@ -12,6 +12,7 @@ import type { IUserLite, TRequirementItemStatus, TRequirementStatusUpdatePayload
 import { Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import { SubmitReviewModal } from "@/components/products/requirements/approval/submit-review-modal";
@@ -28,11 +29,15 @@ import { RequirementIdentifier } from "@/components/requirements/requirement-ide
 import { canEditRequirementContent } from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 import { useMember } from "@/hooks/store/use-member";
+import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProjectCustomerRequirements } from "@/hooks/store/use-product-requirements";
 import { useProject } from "@/hooks/store/use-project";
 import { useRequirementChangeRequests } from "@/hooks/store/use-requirement-changes";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 import { CustomerRequirementCloseModal } from "../close-modal";
 import {
   CUSTOMER_REQUIREMENT_HEADER_ACTIONS_ID,
@@ -211,6 +216,15 @@ export const CustomerRequirementDetailPage = observer(function CustomerRequireme
     [projectId, requirementId, t, workspaceSlug]
   );
 
+  const { isPeekOpen } = useIssueDetail();
+  const recordNav = useStandaloneRecordNavigation({
+    contextKey: workspaceSlug && projectId ? detailNavKeys.customerRequirement(workspaceSlug, projectId) : null,
+    activeId: requirementId,
+    enabled: Boolean(workspaceSlug && projectId && requirementId),
+    fetchAdjacent: () => adjacentRecordService.getCustomerRequirementAdjacent(workspaceSlug, projectId, requirementId),
+    onSelect: (target) => openRequirement(target.id),
+  });
+
   if ((workspaceUserInfo && !permissions.canView) || store.configuration?.can_view === false) {
     return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
   }
@@ -244,6 +258,12 @@ export const CustomerRequirementDetailPage = observer(function CustomerRequireme
           onClick={copyLink}
         />
       </Tooltip>
+      <DetailRecordNavigator
+        controller={recordNav}
+        hasUnsavedChanges={session.isEditing && session.hasChanges}
+        onDiscardChanges={session.cancel}
+        isActive={!isPeekOpen}
+      />
     </>
   ) : null;
 

@@ -86,6 +86,7 @@ export const useProductRequirements = ({
   /** 产品属于某个产品集时的「全部 / 自有 / 引用」分段；undefined = 全部 */
   const [source, setSource] = useState<TRequirementSource | undefined>();
   const fetchReqSeqRef = useRef(0);
+  const skipNextCursorEffectRef = useRef(false);
 
   const fetchConfiguration = useCallback(async () => {
     if (!workspaceSlug || !ownerTarget) return null;
@@ -103,36 +104,50 @@ export const useProductRequirements = ({
     }
   }, [ownerTarget, workspaceSlug]);
 
-  const fetchRequirements = useCallback(async () => {
-    if (!workspaceSlug || !ownerTarget) return EMPTY_PAGE;
-    const seq = ++fetchReqSeqRef.current;
-    setIsRequirementsLoading(true);
-    setRequirementsError(null);
-    try {
-      const response = await requirementService.listRequirements(workspaceSlug, ownerTarget, {
-        cursor,
-        perPage,
-        search,
-        filters,
-        requirementTypeId: requirementTypeFilter,
-        moduleId: moduleId ?? undefined,
-        source: scopeKind === "product" ? source : undefined,
-      });
-      if (seq === fetchReqSeqRef.current) {
-        setRequirementsPage(response);
+  const fetchRequirements = useCallback(
+    async (override?: { cursor: string | undefined }) => {
+      if (!workspaceSlug || !ownerTarget) return EMPTY_PAGE;
+      const seq = ++fetchReqSeqRef.current;
+      setIsRequirementsLoading(true);
+      setRequirementsError(null);
+      try {
+        const response = await requirementService.listRequirements(workspaceSlug, ownerTarget, {
+          cursor: override ? override.cursor : cursor,
+          perPage,
+          search,
+          filters,
+          requirementTypeId: requirementTypeFilter,
+          moduleId: moduleId ?? undefined,
+          source: scopeKind === "product" ? source : undefined,
+        });
+        if (seq === fetchReqSeqRef.current) {
+          setRequirementsPage(response);
+        }
+        return response;
+      } catch (requestError) {
+        if (seq === fetchReqSeqRef.current) {
+          setRequirementsError(getErrorMessage(requestError));
+        }
+        throw requestError;
+      } finally {
+        if (seq === fetchReqSeqRef.current) {
+          setIsRequirementsLoading(false);
+        }
       }
-      return response;
-    } catch (requestError) {
-      if (seq === fetchReqSeqRef.current) {
-        setRequirementsError(getErrorMessage(requestError));
+    },
+    [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, source, workspaceSlug]
+  );
+
+  const loadPageByCursor = useCallback(
+    async (nextCursor: string | undefined) => {
+      if (nextCursor !== cursor) {
+        skipNextCursorEffectRef.current = true;
+        setCursor(nextCursor);
       }
-      throw requestError;
-    } finally {
-      if (seq === fetchReqSeqRef.current) {
-        setIsRequirementsLoading(false);
-      }
-    }
-  }, [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, source, workspaceSlug]);
+      return fetchRequirements({ cursor: nextCursor });
+    },
+    [cursor, fetchRequirements]
+  );
 
   useEffect(() => {
     fetchReqSeqRef.current += 1;
@@ -145,6 +160,10 @@ export const useProductRequirements = ({
   }, [fetchConfiguration]);
 
   useEffect(() => {
+    if (skipNextCursorEffectRef.current) {
+      skipNextCursorEffectRef.current = false;
+      return;
+    }
     void fetchRequirements().catch(() => undefined);
   }, [fetchRequirements]);
 
@@ -482,6 +501,7 @@ export const useProductRequirements = ({
     setRequirementTypeFilter: updateRequirementTypeFilter,
     fetchConfiguration,
     fetchRequirements,
+    loadPageByCursor,
     createRequirement,
     updateRequirement,
     updateStatus,

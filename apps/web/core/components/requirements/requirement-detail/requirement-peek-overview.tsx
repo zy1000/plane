@@ -17,11 +17,15 @@ import type {
 } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { canEditRequirementContent } from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useAppRouter } from "@/hooks/use-app-router";
 import useKeypress from "@/hooks/use-keypress";
+import type { TDetailNavItem } from "@/lib/detail-nav-context";
+import { detailNavKeys, saveDetailNavContext } from "@/lib/detail-nav-context";
 import { RequirementDetailContent } from "./requirement-detail-content";
 import { RequirementEditModeActions } from "./requirement-edit-mode-actions";
 import type { TRequirementRelationsConfig } from "./requirement-relations-area";
@@ -92,6 +96,15 @@ type TProps = {
    * 不这么做的话横幅会停在提交前的状态。
    */
   refreshToken?: number;
+  /** 分页列表场景传入，支持切到页首/页尾时自动加载上一页/下一页 */
+  pagination?: {
+    totalCount?: number;
+    pageOffset?: number;
+    hasPrevPage?: boolean;
+    hasNextPage?: boolean;
+    onLoadPrevPage?: () => Promise<TRequirement[] | null | undefined>;
+    onLoadNextPage?: () => Promise<TRequirement[] | null | undefined>;
+  };
 };
 
 /**
@@ -125,6 +138,7 @@ export const RequirementPeekOverview = (props: TProps) => {
     onOpenChangeRequest,
     isApprovalMutating,
     refreshToken,
+    pagination,
   } = props;
   const { t } = useTranslation();
   const router = useAppRouter();
@@ -270,6 +284,63 @@ export const RequirementPeekOverview = (props: TProps) => {
     };
   }, [handleStatusChange, onRequestCloseStatus, requirement, session]);
 
+  const toNavItems = useCallback(
+    (list: TRequirement[]): TDetailNavItem[] =>
+      list.map((row) => ({
+        id: row.id,
+        identifier: row.display_id ?? undefined,
+        title: row.title ?? undefined,
+      })),
+    []
+  );
+
+  const navItems = useMemo(() => toNavItems(rows), [rows, toNavItems]);
+
+  const recordNav = usePagedRecordNavigation({
+    items: navItems,
+    activeId,
+    totalCount: pagination?.totalCount,
+    pageOffset: pagination?.pageOffset ?? 0,
+    hasPrevPage: pagination?.hasPrevPage,
+    hasNextPage: pagination?.hasNextPage,
+    onLoadPrevPage: pagination?.onLoadPrevPage
+      ? async () => {
+          const loaded = await pagination.onLoadPrevPage?.();
+          return loaded ? toNavItems(loaded) : null;
+        }
+      : undefined,
+    onLoadNextPage: pagination?.onLoadNextPage
+      ? async () => {
+          const loaded = await pagination.onLoadNextPage?.();
+          return loaded ? toNavItems(loaded) : null;
+        }
+      : undefined,
+    onSelect: (item) => onOpenRequirement(item.id),
+  });
+
+  const persistForFullPage = useCallback(() => {
+    if (!entityId) return;
+    // 项目研发需求抽屉跨产品列表跳产品整页时，仅暂存同产品条目避免跳到其它产品路由 404
+    const scopedRows =
+      entityKind === "product"
+        ? rows.filter((row) => !row.product_id || row.product_id === entityId || row.is_reference)
+        : rows;
+    if (scopedRows.length === 0) return;
+    const contextKey =
+      entityKind === "library"
+        ? detailNavKeys.libraryRequirement(workspaceSlug, entityId)
+        : entityKind === "project_customer"
+          ? detailNavKeys.customerRequirement(workspaceSlug, entityId)
+          : detailNavKeys.productRequirement(workspaceSlug, entityId);
+    const sameCount = scopedRows.length === rows.length;
+    saveDetailNavContext({
+      key: contextKey,
+      items: toNavItems(scopedRows),
+      totalCount: sameCount ? pagination?.totalCount : scopedRows.length,
+      baseOffset: sameCount ? (pagination?.pageOffset ?? 0) : 0,
+    });
+  }, [entityId, entityKind, pagination?.pageOffset, pagination?.totalCount, rows, toNavItems, workspaceSlug]);
+
   /** 关抽屉（按钮 / 遮罩 / Esc / 打开整页）统一走这里：编辑中有改动先确认，然后丢草稿 */
   const requestClose = useCallback(() => {
     if (session.isEditing) {
@@ -352,6 +423,7 @@ export const RequirementPeekOverview = (props: TProps) => {
                         if (!activeId) return;
                         if (session.isEditing && session.hasChanges && !window.confirm(CLOSE_WHILE_EDITING_MESSAGE))
                           return;
+                        persistForFullPage();
                         session.cancel();
                         onClose();
                         router.push(
@@ -392,6 +464,12 @@ export const RequirementPeekOverview = (props: TProps) => {
                     }}
                   />
                 </Tooltip>
+                <DetailRecordNavigator
+                  controller={recordNav}
+                  hasUnsavedChanges={session.isEditing && session.hasChanges}
+                  onDiscardChanges={session.cancel}
+                  isActive={isOpen && !issueDetail.peekIssue}
+                />
               </div>
             </div>
 

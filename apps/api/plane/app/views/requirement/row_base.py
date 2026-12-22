@@ -60,8 +60,9 @@ from plane.utils.requirement import (
     soft_delete_requirement_references,
     source_display_id_map,
 )
+from plane.utils.adjacent import find_adjacent_objects
 from plane.utils.product_category import TEMPLATE_MISMATCH_CODE
-from plane.utils.requirement_scope import origin_identifier_map
+from plane.utils.requirement_scope import converted_display_id, origin_identifier_map
 from plane.utils.requirement_module import (
     expand_requirement_module_subtree_ids,
     module_name_map,
@@ -739,6 +740,69 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             RequirementSerializer(
                 row, context=self._row_context(layer, owner, [row])
             ).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def adjacent(self, request, *args, pk=None, **kwargs):
+        """按默认排序（sort_order, created_at, id）返回当前需求条目的上一条与下一条。"""
+        owner, error = self._owner_or_error(require_write=False)
+        if error is not None:
+            return error
+        layer = self.resolve_layer(owner)
+        base_qs = self.list_base_queryset(owner, layer)
+        current = base_qs.filter(id=pk).only("id", "sort_order", "created_at").first()
+        if current is None:
+            return Response(
+                {"error": "Requirement not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        prev_row, next_row = find_adjacent_objects(
+            base_qs,
+            current,
+            [("sort_order", "asc"), ("created_at", "asc"), ("id", "asc")],
+            only_fields=(
+                "id",
+                "title",
+                "code",
+                "sequence_id",
+                "library_id",
+                "product_id",
+                "origin_product_id",
+                "origin_sequence_id",
+                "sub_sequence_id",
+                "sort_order",
+                "created_at",
+            ),
+        )
+
+        neighbors = [r for r in (prev_row, next_row) if r is not None]
+        origin_ids = origin_identifier_map(neighbors) if neighbors else {}
+        row_scope_ids = self.row_scope_identifiers(owner) or {}
+        scope_identifier = layer.serializer_context.get("scope_identifier")
+
+        def _display_id(row):
+            if row.library_id:
+                return row.code or ""
+            converted = converted_display_id(row, origin_ids)
+            if converted:
+                return converted
+            prefix = row_scope_ids.get(row.product_id) or scope_identifier
+            if not prefix or row.sequence_id is None:
+                return ""
+            return f"{prefix}-{row.sequence_id}"
+
+        def _serialize(row):
+            if row is None:
+                return None
+            return {
+                "id": str(row.id),
+                "identifier": _display_id(row),
+                "title": row.title or "",
+            }
+
+        return Response(
+            {"prev": _serialize(prev_row), "next": _serialize(next_row)},
             status=status.HTTP_200_OK,
         )
 

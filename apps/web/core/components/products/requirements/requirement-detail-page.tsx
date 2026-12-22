@@ -11,6 +11,7 @@ import { Tooltip } from "@plane/propel/tooltip";
 import { Header, Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
 import { AppHeader } from "@/components/core/app-header";
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import {
@@ -25,8 +26,12 @@ import { RequirementIdentifier } from "@/components/requirements/requirement-ide
 import { canEditRequirementContent } from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 import { useProductRequirements } from "@/hooks/store/use-product-requirements";
+import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useRequirementChangeRequests } from "@/hooks/store/use-requirement-changes";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 import { SubmitReviewModal } from "./approval/submit-review-modal";
 import { useRequirementApprovalActions } from "./approval/use-requirement-approval-actions";
 
@@ -114,6 +119,15 @@ export const ProductRequirementDetailPage = observer(function ProductRequirement
     [product, requirementId, slug, t]
   );
 
+  const { isPeekOpen } = useIssueDetail();
+  const recordNav = useStandaloneRecordNavigation({
+    contextKey: slug && product ? detailNavKeys.productRequirement(slug, product) : null,
+    activeId: requirementId,
+    enabled: Boolean(slug && product && requirementId),
+    fetchAdjacent: () => adjacentRecordService.getProductRequirementAdjacent(slug, product, requirementId!),
+    onSelect: (target) => openRequirement(target.id),
+  });
+
   return (
     <>
       <PageHead title={requirement?.title || t("requirement_detail.untitled")} />
@@ -135,6 +149,15 @@ export const ProductRequirementDetailPage = observer(function ProductRequirement
                 enableClickToCopy
               />
             </Header.LeftItem>
+            <Header.RightItem className="shrink-0">
+              <DetailRecordNavigator
+                controller={recordNav}
+                showDivider={false}
+                hasUnsavedChanges={session.isEditing && session.hasChanges}
+                onDiscardChanges={session.cancel}
+                isActive={!isPeekOpen}
+              />
+            </Header.RightItem>
           </Header>
         }
       />

@@ -22,7 +22,7 @@ import { USER_WORK_TYPES } from "@/types/user-work";
 // local
 import { ownerOptions } from "./pending-view";
 import { useIssuesStoreContextValue } from "./use-issues-store-context";
-import { useOpenWorkRow } from "./use-open-work-row";
+import { useOpenWorkRow, useWorkRowsPeekNavigation } from "./use-open-work-row";
 import { ViewSettingsDrawer } from "./view-settings-drawer";
 import type { TWorkGroupBy } from "./work-groups";
 import { groupRows } from "./work-groups";
@@ -87,6 +87,7 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
   const groups = useMemo(() => groupRows(t, rows, effectiveGroupBy), [effectiveGroupBy, rows, t]);
   const columns = useMemo(() => buildColumns(t, "processed", null), [t]);
   const onOpen = useOpenWorkRow(ws);
+  const peekNav = useWorkRowsPeekNavigation(ws, groups);
 
   const railTypes = sortTypes(
     selectedType !== WORK_TYPE_ALL && !enabledTypes.includes(selectedType as TUserWorkType)
@@ -161,7 +162,7 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
             }
           />
         </div>
-        <IssuePeekOverview />
+        <IssuePeekOverview recordNavigation={peekNav} />
         {summary?.can_edit_config && config && (
           <ViewSettingsDrawer
             isOpen={isSettingsOpen}

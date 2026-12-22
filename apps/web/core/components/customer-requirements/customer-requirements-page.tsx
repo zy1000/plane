@@ -47,6 +47,7 @@ import {
 import { RequirementCreateModal } from "@/components/requirements/requirement-create-modal";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
+import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementGrid, type TRequirementGridHandle } from "@/components/requirements/requirement-grid";
 import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
 import { ViewTabsRoot } from "@/components/views/in-page";
@@ -793,6 +794,24 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
             onChanged={() => void store.fetchRequirements().catch(() => undefined)}
           />
         )}
+        pagination={{
+          totalCount: store.requirementsPage.total_count ?? 0,
+          pageOffset:
+            getCurrentPageOffset(
+              store.requirementsPage.prev_cursor,
+              store.requirementsPage.next_cursor,
+              store.requirementsPage.prev_page_results,
+              store.requirementsPage.next_page_results
+            ) * store.perPage,
+          hasPrevPage: Boolean(store.requirementsPage.prev_page_results && store.requirementsPage.prev_cursor),
+          hasNextPage: Boolean(store.requirementsPage.next_page_results && store.requirementsPage.next_cursor),
+          onLoadPrevPage: store.requirementsPage.prev_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.prev_cursor)).results
+            : undefined,
+          onLoadNextPage: store.requirementsPage.next_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.next_cursor)).results
+            : undefined,
+        }}
       />
 
       {isCreateOpen && (

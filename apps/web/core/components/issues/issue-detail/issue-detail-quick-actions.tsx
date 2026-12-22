@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { PROJECT_ERROR_MESSAGES, isProjectPermissionError } from "@plane/constants";
@@ -15,13 +15,20 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import { EIssuesStoreType } from "@plane/types";
 import { generateWorkItemLink, copyTextToClipboard } from "@plane/utils";
+// components
+import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 // hooks
+import { useStandaloneRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
 import { useUser } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+// lib & services
+import type { TDetailNavItem } from "@/lib/detail-nav-context";
+import { detailNavKeys } from "@/lib/detail-nav-context";
+import { adjacentRecordService } from "@/services/adjacent-record.service";
 // local imports
 import { WorkItemDetailQuickActions } from "../issue-layouts/quick-action-dropdowns";
 import { ISSUE_DETAIL_HEADER_EDIT_ACTIONS_ID } from "./edit-mode-actions";
@@ -51,6 +58,9 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
     issue: { getIssueById },
     removeIssue,
     archiveIssue,
+    activeEditDirtyIssueId,
+    discardActiveEdit,
+    isPeekOpen,
   } = useIssueDetail();
   const {
     issues: { restoreIssue },
@@ -61,6 +71,36 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
 
   // derived values
   const issue = getIssueById(issueId);
+
+  const handleNavigateRecord = useCallback(
+    (target: TDetailNavItem) => {
+      if (target.href) {
+        router.push(target.href);
+        return;
+      }
+      const targetProjectId = target.projectId || projectId;
+      const targetArchived = target.isArchived ?? Boolean(issue?.archived_at);
+      if (targetArchived) {
+        router.push(`/${workspaceSlug}/projects/${targetProjectId}/archives/issues/${target.id}`);
+        return;
+      }
+      if (target.identifier) {
+        router.push(`/${workspaceSlug}/browse/${target.identifier}`);
+        return;
+      }
+      router.push(`/${workspaceSlug}/projects/${targetProjectId}/issues/${target.id}`);
+    },
+    [issue?.archived_at, projectId, router, workspaceSlug]
+  );
+
+  const recordNav = useStandaloneRecordNavigation({
+    contextKey: detailNavKeys.workItem(workspaceSlug),
+    activeId: issueId,
+    enabled: Boolean(workspaceSlug && projectId && issueId),
+    fetchAdjacent: () => adjacentRecordService.getIssueAdjacent(workspaceSlug, projectId, issueId),
+    onSelect: handleNavigateRecord,
+  });
+
   if (!issue) return <></>;
 
   const projectIdentifier = getProjectIdentifierById(projectId);
@@ -174,6 +214,12 @@ export const IssueDetailQuickActions = observer(function IssueDetailQuickActions
               handleRestore={handleRestore}
             />
           </div>
+          <DetailRecordNavigator
+            controller={recordNav}
+            hasUnsavedChanges={activeEditDirtyIssueId === issueId}
+            onDiscardChanges={discardActiveEdit}
+            isActive={!isPeekOpen}
+          />
         </div>
       </div>
     </>

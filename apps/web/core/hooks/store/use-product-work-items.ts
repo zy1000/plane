@@ -10,6 +10,24 @@ import type { TProductWorkItemsQuery, TProductWorkItemsResponse } from "@/types/
 
 const productService = new ProductService();
 
+export const getProductWorkItemsKey = (
+  workspaceSlug: string | undefined,
+  productId: string | undefined,
+  query: TProductWorkItemsQuery
+) =>
+  workspaceSlug && productId
+    ? ([
+        "product-work-items",
+        workspaceSlug,
+        productId,
+        query.page,
+        query.per_page,
+        query.state_group ?? "",
+        query.search ?? "",
+        query.filters ?? "",
+      ] as const)
+    : null;
+
 /**
  * 产品「工作项」页签的一页数据 + 左栏状态组计数 + 筛选候选。
  * 翻页 / 切状态组 / 改筛选时保留上一页数据，避免表格闪成骨架。
@@ -23,19 +41,7 @@ export const useProductWorkItems = ({
   productId: string | undefined;
   query: TProductWorkItemsQuery;
 }) => {
-  const key =
-    workspaceSlug && productId
-      ? [
-          "product-work-items",
-          workspaceSlug,
-          productId,
-          query.page,
-          query.per_page,
-          query.state_group ?? "",
-          query.search ?? "",
-          query.filters ?? "",
-        ]
-      : null;
+  const key = getProductWorkItemsKey(workspaceSlug, productId, query);
 
   const { data, error, isLoading, mutate } = useSWR<TProductWorkItemsResponse>(
     key,

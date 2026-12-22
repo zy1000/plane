@@ -20,7 +20,7 @@ import { USER_WORK_INITIATED_TYPES } from "@/types/user-work";
 // local
 import { matchesSearch, ownerOptions } from "./pending-view";
 import { useIssuesStoreContextValue } from "./use-issues-store-context";
-import { useOpenWorkRow } from "./use-open-work-row";
+import { useOpenWorkRow, useWorkRowsPeekNavigation } from "./use-open-work-row";
 import type { TWorkGroupBy } from "./work-groups";
 import { groupRows } from "./work-groups";
 import { WorkTable, buildColumns } from "./work-table";
@@ -65,6 +65,7 @@ export const ProfileInitiatedView = observer(function ProfileInitiatedView() {
   const groups = useMemo(() => groupRows(t, filtered, effectiveGroupBy), [effectiveGroupBy, filtered, t]);
   const columns = useMemo(() => buildColumns(t, "initiated", null), [t]);
   const onOpen = useOpenWorkRow(ws);
+  const peekNav = useWorkRowsPeekNavigation(ws, groups);
   const groupOptions: TWorkGroupBy[] = selectedType === WORK_TYPE_ALL ? ["type", "owner", "none"] : ["owner", "none"];
 
   const setType = (type: string) => {
@@ -107,7 +108,7 @@ export const ProfileInitiatedView = observer(function ProfileInitiatedView() {
             emptyText={t("profile.work.empty.initiated")}
           />
         </div>
-        <IssuePeekOverview />
+        <IssuePeekOverview recordNavigation={peekNav} />
       </div>
     </StoreProvider>
   );

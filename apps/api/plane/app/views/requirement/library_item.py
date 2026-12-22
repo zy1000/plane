@@ -120,6 +120,12 @@ class RequirementLibraryItemViewSet(BaseRequirementRowViewSet):
         return super().list(request, *args, **kwargs)
 
     @allow_workspace_member
+    def adjacent(self, request, *args, **kwargs):
+        if not can_read_requirement_libraries(request.user, self.workspace_slug):
+            return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        return super().adjacent(request, *args, **kwargs)
+
+    @allow_workspace_member
     def batch_download_attachments(self, request, *args, **kwargs):
         if not can_read_requirement_libraries(request.user, self.workspace_slug):
             return Response({"error": "您没有查看需求标准库的权限。"}, status=status.HTTP_403_FORBIDDEN)

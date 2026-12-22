@@ -6,6 +6,7 @@ import { getRiskFilledMap, riskFormFromDetail, toRiskUpdatePayload } from "../fo
 
 export type TRiskEditSession = {
   isEditing: boolean;
+  isDirty: boolean;
   isSaving: boolean;
   /** 编辑中是草稿，查看时是详情本身换算出来的值 —— 正文和右栏只认这一份 */
   value: TRiskFormValue | null;
@@ -76,8 +77,13 @@ export const useRiskEditSession = (
     return "done" as const;
   };
 
+  const isDirty = Boolean(
+    detail && draft && Object.keys(toRiskUpdatePayload(riskFormFromDetail(detail), draft)).length > 0
+  );
+
   return {
     isEditing: draft !== null,
+    isDirty,
     isSaving,
     value: draft ?? (detail ? riskFormFromDetail(detail) : null),
     patch,

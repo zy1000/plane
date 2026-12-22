@@ -7,6 +7,7 @@
 """
 
 from django.conf import settings
+from django.db.models import Subquery
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -35,6 +36,7 @@ from plane.db.models import (
     WorkspaceMember,
 )
 from plane.settings.storage import S3Storage
+from plane.utils.adjacent import find_adjacent_objects
 from plane.utils.asset_upload import presigned_post_for_asset
 from plane.utils.data_dictionary import ensure_system_dictionaries
 from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, download_disposition
@@ -229,6 +231,42 @@ class RequirementClarificationViewSet(ClarificationScopeMixin, BaseViewSet):
         if clarif is None:
             return _not_found()
         return Response(self._serialize_detail(request, scope, clarif), status=status.HTTP_200_OK)
+
+    def adjacent(self, request, slug, pk, project_id=None, product_id=None):
+        """按默认倒序（-created_at, -id）返回当前需求澄清的上一条与下一条。"""
+        scope, err = self._resolve_scope(
+            request, slug, project_id=project_id, product_id=product_id, required_keys=(VIEW,)
+        )
+        if err:
+            return err
+        scope_qs = self._scope_queryset(scope)
+        current = scope_qs.filter(pk=pk).only("id", "created_at").first()
+        if current is None:
+            return _not_found()
+
+        dedup_qs = RequirementClarification.objects.filter(
+            id__in=Subquery(scope_qs.values("id"))
+        )
+        prev_obj, next_obj = find_adjacent_objects(
+            dedup_qs,
+            current,
+            [("created_at", "desc"), ("id", "desc")],
+            only_fields=("id", "code", "question_stripped", "created_at"),
+        )
+
+        def _serialize(item):
+            if item is None:
+                return None
+            return {
+                "id": str(item.id),
+                "identifier": item.code or "",
+                "title": (item.question_stripped or "").strip()[:120],
+            }
+
+        return Response(
+            {"prev": _serialize(prev_obj), "next": _serialize(next_obj)},
+            status=status.HTTP_200_OK,
+        )
 
     def partial_update(self, request, slug, pk, project_id=None, product_id=None):
         scope, err = self._resolve_scope(request, slug, project_id=project_id, product_id=product_id, required_keys=(EDIT,))

@@ -20,6 +20,7 @@ import {
   toAssignableModuleId,
 } from "@/components/requirements/module-tree";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
+import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementGrid } from "@/components/requirements/requirement-grid";
 import { getRequirementTypePath } from "@/components/template-management/requirement-types/navigation";
 import { useLibraryItems } from "@/hooks/store/use-library-items";
@@ -337,6 +338,24 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
           store.syncRequirements([requirement]);
         }}
         shareHref={(requirementId) => `${workspaceSlug}/templates/libraries/${libraryId}?peek=${requirementId}`}
+        pagination={{
+          totalCount: store.requirementsPage.total_count ?? 0,
+          pageOffset:
+            getCurrentPageOffset(
+              store.requirementsPage.prev_cursor,
+              store.requirementsPage.next_cursor,
+              store.requirementsPage.prev_page_results,
+              store.requirementsPage.next_page_results
+            ) * store.perPage,
+          hasPrevPage: Boolean(store.requirementsPage.prev_page_results && store.requirementsPage.prev_cursor),
+          hasNextPage: Boolean(store.requirementsPage.next_page_results && store.requirementsPage.next_cursor),
+          onLoadPrevPage: store.requirementsPage.prev_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.prev_cursor)).results
+            : undefined,
+          onLoadNextPage: store.requirementsPage.next_cursor
+            ? async () => (await store.loadPageByCursor(store.requirementsPage.next_cursor)).results
+            : undefined,
+        }}
       />
     </>
   );

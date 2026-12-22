@@ -154,7 +154,7 @@ export const ProductWorkItemsPage = observer(function ProductWorkItemsPage() {
           </div>
         </div>
       </ContentWrapper>
-      <IssuePeekOverview />
+      <IssuePeekOverview recordNavigation={view.recordNavigation} />
       {isProductSet && (
         <CreateUpdateIssueModal
           isOpen={isCreateOpen}

@@ -85,6 +85,11 @@ urlpatterns = [
         name="project-issue",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/adjacent/",
+        IssueViewSet.as_view({"get": "adjacent"}),
+        name="project-issue-adjacent",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issue-labels/",
         LabelViewSet.as_view({"get": "list", "post": "create"}),
         name="project-issue-labels",

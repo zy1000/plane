@@ -4,15 +4,18 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 // components
 import { customerRequirementDetailPath } from "@/components/customer-requirements/constants";
 import { reviewTailoringDetailPath, stageReviewDetailPath } from "@/components/reviews/routes";
 // hooks
+import { usePagedRecordNavigation } from "@/hooks/use-detail-record-navigation";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import type { TDetailNavItem } from "@/lib/detail-nav-context";
 // types
 import type { TUserWorkRow } from "@/types/user-work";
+import type { TWorkGroup } from "./work-groups";
 
 /**
  * 点一行怎么打开：工作项 / 缺陷 / 工作项审批走 peek（审批动作就在工作项详情里），
@@ -82,4 +85,45 @@ export const useOpenWorkRow = (workspaceSlug: string) => {
     },
     [navigate, setPeekIssue, workspaceSlug]
   );
+};
+
+/**
+ * 个人工作台表格内可走 IssuePeekOverview 打开的行（工作项 / 缺陷 / 工作项审批）抽屉上一条/下一条切换。
+ */
+export const useWorkRowsPeekNavigation = (workspaceSlug: string, groups: TWorkGroup[]) => {
+  const { peekIssue, setPeekIssue } = useIssueDetail();
+
+  const items = useMemo<TDetailNavItem[]>(() => {
+    const seen = new Set<string>();
+    const list: TDetailNavItem[] = [];
+    for (const group of groups) {
+      for (const row of group.rows) {
+        if (!row.project_id) continue;
+        let issueId: string | undefined;
+        if (row.type === "work_item" || row.type === "defect") {
+          issueId = row.id;
+        } else if (row.type === "issue_approval") {
+          issueId = row.meta?.issue_id;
+        }
+        if (!issueId || seen.has(issueId)) continue;
+        seen.add(issueId);
+        list.push({
+          id: issueId,
+          identifier: row.code ?? undefined,
+          title: row.title ?? undefined,
+          projectId: row.project_id,
+        });
+      }
+    }
+    return list;
+  }, [groups]);
+
+  return usePagedRecordNavigation({
+    items,
+    activeId: peekIssue?.issueId,
+    onSelect: (item) => {
+      if (!item.projectId) return;
+      setPeekIssue({ workspaceSlug, projectId: item.projectId, issueId: item.id });
+    },
+  });
 };

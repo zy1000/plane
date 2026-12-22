@@ -14,6 +14,7 @@ import type { TNameDescriptionLoader } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
 import { cn } from "@plane/utils";
 // hooks
+import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssueEditSession } from "@/hooks/use-issue-edit-session";
 import useKeypress from "@/hooks/use-keypress";
@@ -42,6 +43,7 @@ interface IIssueView {
   embedIssue?: boolean;
   embedRemoveCurrentNotification?: () => void;
   issueOperations: TIssueOperations;
+  recordNavigation?: TDetailRecordNavController | null;
 }
 
 export const IssueView = observer(function IssueView(props: IIssueView) {
@@ -56,6 +58,7 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
     embedIssue = false,
     embedRemoveCurrentNotification,
     issueOperations,
+    recordNavigation,
   } = props;
   // states
   const [peekMode, setPeekMode] = useState<TPeekModes>("side-peek");
@@ -118,8 +121,9 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
     issuePeekOverviewRef,
     () => {
       const isAnyDropbarOpen = editorRef.current?.isAnyDropbarOpen();
+      const hasActiveDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
       if (!embedIssue) {
-        if (!isAnyModalOpen && !isAnyEpicModalOpen && !isAnyLocalModalOpen && !isAnyDropbarOpen) {
+        if (!isAnyModalOpen && !isAnyEpicModalOpen && !isAnyLocalModalOpen && !isAnyDropbarOpen && !hasActiveDialog) {
           requestClose();
         }
       }
@@ -130,9 +134,10 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
 
   const handleKeyDown = () => {
     const editorImageFullScreenModalElement = document.querySelector(".editor-image-full-screen-modal");
+    const hasActiveDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
     const dropdownElement = document.activeElement?.tagName === "INPUT";
     const isAnyDropbarOpen = editorRef.current?.isAnyDropbarOpen();
-    if (!isAnyModalOpen && !dropdownElement && !isAnyDropbarOpen && !editorImageFullScreenModalElement) {
+    if (!isAnyModalOpen && !dropdownElement && !isAnyDropbarOpen && !editorImageFullScreenModalElement && !hasActiveDialog) {
       if (!requestClose()) return;
       const issueElement = document.getElementById(`issue-${issueId}`);
       if (issueElement) issueElement?.focus();
@@ -202,6 +207,9 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                 embedIssue={embedIssue}
                 editActions={<IssueEditModeActions session={session} canEdit={canEdit} />}
                 onRequestClose={() => void requestClose()}
+                recordNavigation={recordNavigation}
+                hasUnsavedChanges={session.isEditing && session.hasChanges}
+                onDiscardChanges={session.cancel}
               />
               {/* content */}
               <div className="vertical-scrollbar relative scrollbar-md h-full w-full overflow-hidden overflow-y-auto">
