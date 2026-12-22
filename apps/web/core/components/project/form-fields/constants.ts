@@ -35,7 +35,6 @@ export type TProjectFormFieldKey =
   | "rd_project_no"
   | "description"
   | "description_html"
-  | "pms_project_name"
   | "timezone"
   | "dev_mode"
   | TProjectDictionaryFieldKey
@@ -51,7 +50,6 @@ export const PROJECT_FORM_FIELD_KEYS: TProjectFormFieldKey[] = [
   "business_unit",
   "description",
   "description_html",
-  "pms_project_name",
   "timezone",
   "business_category",
   "project_type",

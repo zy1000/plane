@@ -43,7 +43,7 @@ import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useTimesheetCategories } from "@/hooks/store/use-timesheet-categories";
 import { useTimesheetReport } from "@/hooks/store/use-timesheet-report";
-import { EMPTY_PMS_PROJECT_NAME, type TTimesheetReportRow } from "@/services/issue/timesheet.service";
+import { EMPTY_RD_PROJECT_NO, type TTimesheetReportRow } from "@/services/issue/timesheet.service";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 
 type TTimesheetReportProps = {
@@ -96,7 +96,7 @@ const DATE_PRESETS: TDatePreset[] = [
   },
 ];
 
-type TFilterKey = "project" | "pmsProject" | "date" | "member" | "category";
+type TFilterKey = "project" | "rdProjectNo" | "date" | "member" | "category";
 
 type TPropertyConfig = {
   key: TFilterKey;
@@ -106,18 +106,18 @@ type TPropertyConfig = {
 
 const PROPERTY_CONFIGS: TPropertyConfig[] = [
   { key: "project", label: "项目", icon: FolderOpen },
-  { key: "pmsProject", label: "项目编号", icon: Hash },
+  { key: "rdProjectNo", label: "项目编号", icon: Hash },
   { key: "date", label: "日期", icon: Calendar },
   { key: "member", label: "成员", icon: User },
   { key: "category", label: "类别", icon: Tag },
 ];
 
 // 项目编号筛选中「空值」选项的展示文案
-const EMPTY_PMS_PROJECT_LABEL = "（项目编号为空）";
+const EMPTY_RD_PROJECT_NO_LABEL = "（项目编号为空）";
 
 // ---------- 列（显示）配置 ----------
 type TReportColumnKey =
-  | "pms_project_name"
+  | "rd_project_no"
   | "project_name"
   | "issue_name"
   | "issue_type_name"
@@ -137,7 +137,7 @@ type TReportColumn = {
 };
 
 const COLUMN_DEFS: TReportColumn[] = [
-  { key: "pms_project_name", title: "项目编号", width: 280, render: (r) => r.pms_project_name || "-" },
+  { key: "rd_project_no", title: "项目编号", width: 280, render: (r) => r.rd_project_no || "-" },
   { key: "project_name", title: "项目", width: 160, render: (r) => r.project_name || "-" },
   { key: "issue_name", title: "工作项", width: 140, render: (r) => r.issue_name || "-" },
   { key: "issue_type_name", title: "工作项类型", width: 110, render: (r) => r.issue_type_name || "-" },
@@ -244,18 +244,18 @@ export const TimesheetReport = observer(function TimesheetReport({
       .filter(Boolean) as { value: string; label: string }[];
   }, [workspaceProjectIds, getProjectById]);
 
-  // 项目编号选项：去重已配置的 pms_project_name，并把「空值」固定置顶
-  const pmsProjectOptions = useMemo(() => {
+  // 项目编号选项：去重已配置的研发项目编号（rd_project_no），并把「空值」固定置顶
+  const rdProjectNoOptions = useMemo(() => {
     const ids = workspaceProjectIds ?? [];
-    const names = new Set<string>();
+    const nos = new Set<string>();
     for (const id of ids) {
-      const name = getProjectById(id)?.pms_project_name?.trim();
-      if (name) names.add(name);
+      const no = getProjectById(id)?.rd_project_no?.trim();
+      if (no) nos.add(no);
     }
-    const realOptions = Array.from(names)
+    const realOptions = Array.from(nos)
       .sort((a, b) => a.localeCompare(b))
-      .map((name) => ({ value: name, label: name }));
-    return [{ value: EMPTY_PMS_PROJECT_NAME, label: EMPTY_PMS_PROJECT_LABEL }, ...realOptions];
+      .map((no) => ({ value: no, label: no }));
+    return [{ value: EMPTY_RD_PROJECT_NO, label: EMPTY_RD_PROJECT_NO_LABEL }, ...realOptions];
   }, [workspaceProjectIds, getProjectById]);
 
   const memberOptions = useMemo(() => {
@@ -286,7 +286,7 @@ export const TimesheetReport = observer(function TimesheetReport({
   );
 
   const hasProjectFilter = (filters.projectIds?.length ?? 0) > 0;
-  const hasPmsProjectFilter = (filters.pmsProjectNames?.length ?? 0) > 0;
+  const hasRdProjectNoFilter = (filters.rdProjectNos?.length ?? 0) > 0;
   const hasMemberFilter = (filters.memberIds?.length ?? 0) > 0;
   const hasCategoryFilter = (filters.categoryKeys?.length ?? 0) > 0;
   const hasDateFilter = !!filters.startDate || !!filters.endDate;
@@ -295,7 +295,7 @@ export const TimesheetReport = observer(function TimesheetReport({
   const [activeKeys, setActiveKeys] = useState<TFilterKey[]>(() => {
     const keys: TFilterKey[] = [];
     if (hasProjectFilter) keys.push("project");
-    if (hasPmsProjectFilter) keys.push("pmsProject");
+    if (hasRdProjectNoFilter) keys.push("rdProjectNo");
     if (hasDateFilter) keys.push("date");
     if (hasMemberFilter) keys.push("member");
     if (hasCategoryFilter) keys.push("category");
@@ -307,16 +307,16 @@ export const TimesheetReport = observer(function TimesheetReport({
     setActiveKeys((prev) => {
       const next = new Set(prev);
       if (hasProjectFilter) next.add("project");
-      if (hasPmsProjectFilter) next.add("pmsProject");
+      if (hasRdProjectNoFilter) next.add("rdProjectNo");
       if (hasDateFilter) next.add("date");
       if (hasMemberFilter) next.add("member");
       if (hasCategoryFilter) next.add("category");
       return Array.from(next);
     });
-  }, [hasProjectFilter, hasPmsProjectFilter, hasDateFilter, hasMemberFilter, hasCategoryFilter]);
+  }, [hasProjectFilter, hasRdProjectNoFilter, hasDateFilter, hasMemberFilter, hasCategoryFilter]);
 
   const hasAppliedConditions =
-    hasProjectFilter || hasPmsProjectFilter || hasMemberFilter || hasCategoryFilter || hasDateFilter;
+    hasProjectFilter || hasRdProjectNoFilter || hasMemberFilter || hasCategoryFilter || hasDateFilter;
   const hasAnyConditions = activeKeys.length > 0 || hasAppliedConditions;
 
   const visibleColumnDefs = useMemo(
@@ -367,7 +367,7 @@ export const TimesheetReport = observer(function TimesheetReport({
   const removeChip = (key: TFilterKey) => {
     setActiveKeys((prev) => prev.filter((k) => k !== key));
     if (key === "project") patchFilters({ projectIds: undefined });
-    if (key === "pmsProject") patchFilters({ pmsProjectNames: undefined });
+    if (key === "rdProjectNo") patchFilters({ rdProjectNos: undefined });
     if (key === "date") patchFilters({ startDate: undefined, endDate: undefined });
     if (key === "member") patchFilters({ memberIds: undefined });
     if (key === "category") patchFilters({ categoryKeys: undefined });
@@ -574,12 +574,12 @@ export const TimesheetReport = observer(function TimesheetReport({
                     />
                   );
                 }
-                if (key === "pmsProject") {
+                if (key === "rdProjectNo") {
                   return (
                     <FilterChip
                       key={key}
                       config={cfg}
-                      valueLabel={formatMultiValueLabel(filters.pmsProjectNames, pmsProjectOptions)}
+                      valueLabel={formatMultiValueLabel(filters.rdProjectNos, rdProjectNoOptions)}
                       onRemove={() => removeChip(key)}
                       valuePopover={
                         <div className="p-2">
@@ -593,11 +593,11 @@ export const TimesheetReport = observer(function TimesheetReport({
                             style={{ width: 260 }}
                             optionFilterProp="label"
                             placeholder="选择项目编号"
-                            value={filters.pmsProjectNames ?? []}
+                            value={filters.rdProjectNos ?? []}
                             onChange={(value: string[]) =>
-                              patchFilters({ pmsProjectNames: value.length > 0 ? value : undefined })
+                              patchFilters({ rdProjectNos: value.length > 0 ? value : undefined })
                             }
-                            options={pmsProjectOptions}
+                            options={rdProjectNoOptions}
                           />
                         </div>
                       }

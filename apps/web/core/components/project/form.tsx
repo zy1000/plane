@@ -231,40 +231,6 @@ export function ProjectDetailsForm(props: IProjectDetailsForm) {
                   )}
                 />
               </FormFieldShell>
-              <FormFieldShell
-                label={label("pms_project_name")}
-                required={false}
-                editable
-                error={errors.pms_project_name?.message}
-                styles={styles}
-              >
-                <Controller
-                  control={control}
-                  name="pms_project_name"
-                  rules={{
-                    maxLength: {
-                      value: 255,
-                      message: t("workspace_projects.validation.max_length", {
-                        field: label("pms_project_name"),
-                        max: 255,
-                      }),
-                    },
-                  }}
-                  render={({ field: { value, onChange, ref } }) => (
-                    <Input
-                      id="pms_project_name"
-                      name="pms_project_name"
-                      type="text"
-                      ref={ref}
-                      value={value ?? ""}
-                      onChange={onChange}
-                      hasError={Boolean(errors.pms_project_name)}
-                      className={styles.input}
-                      placeholder={t("workspace_projects.fields.pms_project_name_placeholder")}
-                    />
-                  )}
-                />
-              </FormFieldShell>
             </div>
           </ProjectSettingsGroup>
         </div>

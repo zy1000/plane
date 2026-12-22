@@ -177,7 +177,7 @@ class TimeSheetCopyPreviousWeekSerializer(serializers.Serializer):
 
 
 class TimeSheetReportListSerializer(serializers.ModelSerializer):
-    pms_project_name = serializers.CharField(source="project.pms_project_name", read_only=True)
+    rd_project_no = serializers.CharField(source="project.rd_project_no", read_only=True)
     issue_name = serializers.CharField(source="issue.name", read_only=True)
     issue_type_name = serializers.CharField(source="issue.type.name", read_only=True, default=None)
     case_name = serializers.CharField(source="test_case.name", read_only=True)
@@ -187,6 +187,6 @@ class TimeSheetReportListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TimeSheet
-        fields = ['id', 'pms_project_name', 'issue_name', 'issue_type_name', 'case_name', 'project_name', 'member_name', 'date',
+        fields = ['id', 'rd_project_no', 'issue_name', 'issue_type_name', 'case_name', 'project_name', 'member_name', 'date',
                   'start_time', 'end_time', 'hours', 'description', 'category_name']
         read_only_fields = fields

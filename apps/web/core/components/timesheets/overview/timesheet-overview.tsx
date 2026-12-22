@@ -94,7 +94,6 @@ export const TimesheetOverview = observer(function TimesheetOverview({ workspace
     kpis,
     dailyHours,
     projectDistribution,
-    pmsAlerts,
     alertDays,
     recentEntries,
     weekStart,
@@ -265,7 +264,7 @@ export const TimesheetOverview = observer(function TimesheetOverview({ workspace
             <OverviewRecentEntries entries={recentEntries} title={`最近填报（${modeLabel}）`} />
           </div>
           <div className="max-h-[466px] xl:col-span-5 [&>*]:h-full">
-            <OverviewMissingDaysAlert alertDays={alertDays} pmsAlerts={pmsAlerts} workspaceSlug={workspaceSlug} />
+            <OverviewMissingDaysAlert alertDays={alertDays} workspaceSlug={workspaceSlug} />
           </div>
         </div>
       </div>

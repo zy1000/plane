@@ -29,7 +29,7 @@ class TimeSheetReportViewSet(BaseViewSet):
     model = TimeSheet
     serializer_class = TimeSheetReportListSerializer
     export_columns = [
-        ("项目编号", "pms_project_name"),
+        ("项目编号", "rd_project_no"),
         ("项目名称", "project_name"),
         ("工作项", "issue_name"),
         ("工作项类型", "issue_type_name"),
@@ -82,19 +82,19 @@ class TimeSheetReportViewSet(BaseViewSet):
         if project_ids := _parse_ids(params.get("project_id", "")):
             query = query.filter(project_id__in=project_ids)
 
-        # 项目编号筛选：特殊值 "__empty__" 代表项目编号为空（null 或空串）
-        if pms_names := _parse_ids(params.get("pms_project_name", "")):
+        # 项目编号筛选：特殊值 "__empty__" 代表研发项目编号为空（null 或空串）
+        if rd_project_nos := _parse_ids(params.get("rd_project_no", "")):
             empty_sentinel = "__empty__"
-            real_names = [name for name in pms_names if name != empty_sentinel]
-            pms_query = Q()
-            if empty_sentinel in pms_names:
-                pms_query |= Q(project__pms_project_name__isnull=True) | Q(
-                    project__pms_project_name=""
+            real_nos = [no for no in rd_project_nos if no != empty_sentinel]
+            rd_no_query = Q()
+            if empty_sentinel in rd_project_nos:
+                rd_no_query |= Q(project__rd_project_no__isnull=True) | Q(
+                    project__rd_project_no=""
                 )
-            if real_names:
-                pms_query |= Q(project__pms_project_name__in=real_names)
-            if pms_query:
-                query = query.filter(pms_query)
+            if real_nos:
+                rd_no_query |= Q(project__rd_project_no__in=real_nos)
+            if rd_no_query:
+                query = query.filter(rd_no_query)
 
         if start_time := params.get("start_time"):
             query = query.filter(date__gte=start_time)
@@ -142,8 +142,8 @@ class TimeSheetReportViewSet(BaseViewSet):
         )
 
     def _format_export_value(self, record, key):
-        if key == "pms_project_name":
-            return record.project.pms_project_name or ""
+        if key == "rd_project_no":
+            return record.project.rd_project_no or ""
         if key == "project_name":
             return record.project.name or ""
         if key == "issue_name":
@@ -275,7 +275,7 @@ class TimeSheetReportViewSet(BaseViewSet):
                 department = getattr(extra_info, "department", "") or ""
 
         return {
-            "pms_project_name": record.project.pms_project_name or "",
+            "rd_project_no": record.project.rd_project_no or "",
             "issue_name": record.issue.name if record.issue_id else "",
             "module_names": TimeSheetReportViewSet._get_issue_module_names(
                 record.issue
@@ -315,13 +315,8 @@ class TimeSheetReportViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        queryset = (
-            self.get_queryset()
-            .filter(date__gte=first_day, date__lt=next_month_first)
-            .exclude(
-                Q(project__pms_project_name__isnull=True)
-                | Q(project__pms_project_name="")
-            )
+        queryset = self.get_queryset().filter(
+            date__gte=first_day, date__lt=next_month_first
         )
 
         user_param = (request.query_params.get("user") or "").strip()
@@ -354,13 +349,8 @@ class TimeSheetReportViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        queryset = (
-            self.get_queryset()
-            .filter(date__gte=first_day, date__lt=next_month_first)
-            .exclude(
-                Q(project__pms_project_name__isnull=True)
-                | Q(project__pms_project_name="")
-            )
+        queryset = self.get_queryset().filter(
+            date__gte=first_day, date__lt=next_month_first
         )
 
         user_param = (request.query_params.get("user") or "").strip()

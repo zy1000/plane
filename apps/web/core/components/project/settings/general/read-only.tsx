@@ -151,9 +151,6 @@ export const ProjectSettingsReadOnly = observer(function ProjectSettingsReadOnly
               <Clock3 className="size-4 shrink-0 text-placeholder" aria-hidden="true" />
               <Text value={project.timezone} />
             </ReadOnlyField>
-            <ReadOnlyField label={label("pms_project_name")}>
-              <Text value={project.pms_project_name} />
-            </ReadOnlyField>
           </div>
         </ProjectSettingsGroup>
       </div>

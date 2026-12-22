@@ -66,7 +66,7 @@ export type TTimesheetListParams = {
 
 export type TTimesheetReportRow = {
   id: string;
-  pms_project_name: string | null;
+  rd_project_no: string | null;
   project_name: string | null;
   issue_name: string | null;
   /** 工作项自身的类型名；工时类别只分到「工作项」这一级，细分看这列 */
@@ -87,8 +87,8 @@ export type TTimesheetReportParams = {
   member_id?: string | string[];
   category_id?: string | string[];
   category_key?: string | string[];
-  /** 项目编号筛选；特殊值 "__empty__" 代表项目编号为空。 */
-  pms_project_name?: string | string[];
+  /** 项目编号筛选（研发项目编号）；特殊值 "__empty__" 代表项目编号为空。 */
+  rd_project_no?: string | string[];
   start_time?: string;
   end_time?: string;
   cursor?: string;
@@ -96,7 +96,7 @@ export type TTimesheetReportParams = {
 };
 
 /** 项目编号筛选中代表「空值」的特殊标记，前后端约定一致。 */
-export const EMPTY_PMS_PROJECT_NAME = "__empty__";
+export const EMPTY_RD_PROJECT_NO = "__empty__";
 
 export type TTimesheetReportResponse = {
   total_count: number;
@@ -345,7 +345,7 @@ export class TimesheetService extends APIService {
     assignMultiValueParam(queryParams, "member_id", params.member_id);
     assignMultiValueParam(queryParams, "category_id", params.category_id);
     assignMultiValueParam(queryParams, "category_key", params.category_key);
-    assignMultiValueParam(queryParams, "pms_project_name", params.pms_project_name);
+    assignMultiValueParam(queryParams, "rd_project_no", params.rd_project_no);
     if (params.start_time) queryParams.start_time = params.start_time;
     if (params.end_time) queryParams.end_time = params.end_time;
     if (params.cursor) queryParams.cursor = params.cursor;
@@ -369,7 +369,7 @@ export class TimesheetService extends APIService {
     assignMultiValueParam(queryParams, "member_id", params.member_id);
     assignMultiValueParam(queryParams, "category_id", params.category_id);
     assignMultiValueParam(queryParams, "category_key", params.category_key);
-    assignMultiValueParam(queryParams, "pms_project_name", params.pms_project_name);
+    assignMultiValueParam(queryParams, "rd_project_no", params.rd_project_no);
     if (params.start_time) queryParams.start_time = params.start_time;
     if (params.end_time) queryParams.end_time = params.end_time;
     if (ids && ids.length > 0) queryParams.ids = ids.join(",");
