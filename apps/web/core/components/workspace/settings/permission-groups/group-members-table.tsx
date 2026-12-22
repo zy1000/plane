@@ -10,6 +10,7 @@ import { observer } from "mobx-react";
 import type { TPermissionGroupMember } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { JobRoleTag } from "@/components/workspace/settings/job-roles/job-role-tag";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
@@ -67,14 +68,14 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
   const teamCount = all.filter((member) => (member.teams?.length ?? 0) > 0).length;
   const jobRoleCount = all.filter((member) => member.job_role_ids.length > 0).length;
 
-  const keyword = query.trim().toLowerCase();
+  const terms = parseMemberSearchTerms(query);
   const rows = all
     .filter((member) => matchesSource(member, filter))
     .map((member) => ({ member, user: getUserDetails(member.id) }))
     .filter(({ user }) => {
-      if (!keyword) return true;
+      if (terms.length === 0) return true;
       const employeeId = (user as { employee_id?: string | null } | undefined)?.employee_id ?? "";
-      return `${getMemberDisplayName(user)} ${user?.email ?? ""} ${employeeId}`.toLowerCase().includes(keyword);
+      return matchesAnySearchTerm([getMemberDisplayName(user), user?.email, employeeId], terms);
     });
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -128,7 +129,7 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
             </div>
           ) : rows.length === 0 ? (
             <p className="py-14 text-center text-14 text-placeholder">
-              {keyword || filter !== "all" ? "没有匹配的成员" : "还没有成员"}
+              {terms.length > 0 || filter !== "all" ? "没有匹配的成员" : "还没有成员"}
             </p>
           ) : (
             pageRows.map(({ member, user }) => {

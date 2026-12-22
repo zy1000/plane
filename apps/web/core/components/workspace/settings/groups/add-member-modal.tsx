@@ -12,6 +12,7 @@ import { SearchIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { cn } from "@plane/utils";
 import { XIcon } from "lucide-react";
+import { matchesMemberSearch } from "@/helpers/member-search.helper";
 
 type TMemberOption = {
   id: string;
@@ -54,9 +55,7 @@ export function AddMemberModal({ isOpen, memberOptions, existingMembers, targetL
     () =>
       memberOptions.filter(
         (opt) =>
-          !existingMemberIds.has(opt.memberId) &&
-          (opt.displayName.toLowerCase().includes(search.toLowerCase()) ||
-            opt.email?.toLowerCase().includes(search.toLowerCase()))
+          !existingMemberIds.has(opt.memberId) && matchesMemberSearch([opt.displayName, opt.email], search)
       ),
     [memberOptions, existingMemberIds, search]
   );

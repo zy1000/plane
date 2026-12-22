@@ -4352,7 +4352,7 @@ export default {
   },
   /** Member dropdown (assignee / owner pickers) */
   member_dropdown: {
-    search_placeholder: "Search name, employee ID or department",
+    search_placeholder: "Search name, ID or department (space for multiple)",
     clear_search: "Clear search",
     same_department: "My department",
     no_department: "No department",

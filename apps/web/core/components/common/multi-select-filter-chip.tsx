@@ -5,6 +5,7 @@ import { Check, ChevronDown, Search, X } from "lucide-react";
 import { useOutsideClickDetector } from "@plane/hooks";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
+import { filterOptionsWithMultiTerm } from "@/helpers/member-search.helper";
 
 /** 一个选项。`hint` 是右侧那行小字（可添加几条），`dim` 表示这一项没什么可选的 */
 export type TMultiFilterOption = {
@@ -67,8 +68,10 @@ export const MultiSelectFilterChip = ({
   const picked = new Set(value);
   const active = value.length > 0;
   const shown = options.filter((option) => picked.has(option.id)).map((option) => option.label);
-  const keyword = query.trim().toLowerCase();
-  const visible = keyword ? options.filter((option) => option.label.toLowerCase().includes(keyword)) : options;
+  const visible = filterOptionsWithMultiTerm(options, query, (option) => option.label, {
+    preserveOrder: true,
+    wholePhraseFirst: true,
+  });
 
   const handleEscape = (event: React.KeyboardEvent) => {
     if (!isOpen || event.key !== "Escape") return;

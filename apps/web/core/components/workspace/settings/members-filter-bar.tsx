@@ -16,6 +16,7 @@ import {
   splitAssignablePermissionGroups,
 } from "@/components/workspace/settings/permission-group-kind";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 import { useMember } from "@/hooks/store/use-member";
 import { useWorkspaceRoles } from "@/hooks/store/use-workspace-roles";
 
@@ -183,6 +184,7 @@ export const WorkspaceMembersFilterBar = observer(function WorkspaceMembersFilte
             value={leaderFilter ?? ALL}
             onChange={(value: string) => onLeaderFilterChange(value === ALL ? null : value)}
             options={leaderOptions}
+            filterOptions={filterCustomSearchSelectOptions}
             customButton={
               <span className={leaderFilter ? FILTER_BUTTON_ACTIVE : FILTER_BUTTON}>
                 <span>上级</span>

@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { Check, ChevronDown, UserCog, Users, X } from "lucide-react";
 import { Avatar } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
 import { isIssueSchemeScopeKey } from "@/services/project/issue-scheme-scope";
@@ -119,16 +120,14 @@ export const PrincipalSelect: FC<TPrincipalSelectProps> = ({
   const filteredSpecialOptions = WORKFLOW_SPECIAL_APPROVER_OPTIONS.filter((option) =>
     `${option.label} ${option.description}`.toLowerCase().includes(query)
   );
-  const filteredMemberIds = query
-    ? memberIds.filter((id) => {
-        const user = getUserDetails(id);
-        return (
-          user?.display_name?.toLowerCase().includes(query) ||
-          user?.email?.toLowerCase().includes(query) ||
-          user?.employee_id?.toLowerCase().includes(query)
-        );
-      })
-    : memberIds;
+  const memberTerms = parseMemberSearchTerms(search);
+  const filteredMemberIds =
+    memberTerms.length > 0
+      ? memberIds.filter((id) => {
+          const user = getUserDetails(id);
+          return matchesAnySearchTerm([user?.display_name, user?.email, user?.employee_id], memberTerms);
+        })
+      : memberIds;
 
   const selectedPrincipals = useMemo<TSelectedPrincipal[]>(
     () =>

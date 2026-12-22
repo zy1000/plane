@@ -2,6 +2,7 @@ import { useTranslation } from "@plane/i18n";
 import { SearchIcon } from "@plane/propel/icons";
 import type { TDepartmentLeaderOption, TDepartmentLoginFilter } from "@plane/types";
 import { CustomSearchSelect, CustomSelect, ToggleSwitch } from "@plane/ui";
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 import { DEPARTMENTS_I18N as I18N } from "./helpers";
 
 type Props = {
@@ -72,6 +73,7 @@ export function DepartmentPeopleToolbar(props: Props) {
         value={leader ?? ALL}
         onChange={(value: string) => onLeaderChange(value === ALL ? null : value)}
         options={leaderOptions}
+        filterOptions={filterCustomSearchSelectOptions}
         customButton={
           <span className={FILTER_BUTTON}>
             {t(`${I18N}.people.leader`)}

@@ -16,6 +16,8 @@ import type {
 } from "@plane/types";
 import { CustomSearchSelect } from "@plane/ui";
 import { toFilterArray, getFilterValueLength } from "@plane/utils";
+// helpers
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 // local imports
 import { SelectedOptionsDisplay } from "./selected-options-display";
 import { getCommonCustomSearchSelectProps, getFormattedOptions, loadOptions } from "./shared";
@@ -51,6 +53,7 @@ export const MultiSelectFilterValueInput = observer(function MultiSelectFilterVa
       value={toFilterArray(condition.value)}
       onChange={handleSelectChange}
       options={formattedOptions}
+      filterOptions={filterCustomSearchSelectOptions}
       multiple
       disabled={loading || isDisabled}
       customButton={<SelectedOptionsDisplay<string> selectedValue={condition.value} options={options} />}

@@ -33,6 +33,7 @@ import {
   User,
 } from "lucide-react";
 import { PERMISSION_KEYS } from "@plane/constants";
+import { matchesMemberSearch } from "@/helpers/member-search.helper";
 import { Button as PropelButton, getButtonStyling } from "@plane/propel/button";
 import { FilterIcon, FilterAppliedIcon, CloseIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
@@ -651,6 +652,9 @@ export const TimesheetReport = observer(function TimesheetReport({
                             maxTagCount="responsive"
                             style={{ width: 260 }}
                             optionFilterProp="label"
+                            filterOption={(input, option) =>
+                              matchesMemberSearch(typeof option?.label === "string" ? option.label : "", input)
+                            }
                             placeholder="选择成员"
                             value={filters.memberIds ?? []}
                             onChange={(value: string[]) =>

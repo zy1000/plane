@@ -6,6 +6,7 @@
 
 import { useMemo, useState } from "react";
 import type { IProjectRoleSource, IUserLite, TProjectPermissionGroup } from "@plane/types";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { useMember } from "@/hooks/store/use-member";
 import type { TJobRoleGroup } from "./helpers";
 import { getJobRoleGroups } from "./helpers";
@@ -70,14 +71,16 @@ export const useProjectMembersTable = (projectId: string, groups: TProjectPermis
       .filter((row): row is TProjectMemberRow => row !== null);
 
   const filteredRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const terms = parseMemberSearchTerms(query);
     return rows.filter((row) => {
-      if (q) {
-        const haystack = [row.user.display_name, row.user.first_name, row.user.last_name, row.user.email, row.user.employee_id]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
+      if (
+        terms.length > 0 &&
+        !matchesAnySearchTerm(
+          [row.user.display_name, row.user.first_name, row.user.last_name, row.user.email, row.user.employee_id],
+          terms
+        )
+      ) {
+        return false;
       }
       if (jobRoleFilter.length && !jobRoleFilter.some((id) => row.jobRoleIds.includes(id))) return false;
       if (groupFilter.length) {

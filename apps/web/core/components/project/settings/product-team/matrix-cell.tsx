@@ -12,6 +12,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TJobRoleOption } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { useMember } from "@/hooks/store/use-member";
 import { errorMessage } from "../permission-groups/shared";
 
@@ -50,7 +51,7 @@ export const ProductTeamMatrixCell = observer(function ProductTeamMatrixCell(pro
 
   const projectMemberIds = getProjectMemberIds(projectId, true);
   const { matched, others } = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const terms = parseMemberSearchTerms(query);
     const result: { matched: { id: string; roles: string }[]; others: { id: string; roles: string }[] } = {
       matched: [],
       others: [],
@@ -58,10 +59,7 @@ export const ProductTeamMatrixCell = observer(function ProductTeamMatrixCell(pro
     (projectMemberIds ?? []).forEach((userId) => {
       const user = getUserDetails(userId);
       if (!user) return;
-      if (q) {
-        const haystack = [user.display_name, user.email, user.employee_id].filter(Boolean).join(" ").toLowerCase();
-        if (!haystack.includes(q)) return;
-      }
+      if (terms.length > 0 && !matchesAnySearchTerm([user.display_name, user.email, user.employee_id], terms)) return;
       const jobRoleIds = getProjectMemberDetails(userId, projectId)?.job_role_ids ?? [];
       const roles = jobRoleIds.map((id) => jobRoleMap.get(id)?.label).filter(Boolean).join("、");
       (jobRoleIds.includes(jobRole.id) ? result.matched : result.others).push({ id: userId, roles });

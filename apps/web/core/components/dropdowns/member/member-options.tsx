@@ -19,6 +19,7 @@ import type { IUserLite } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 // helpers
+import { findHighlightRanges, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
@@ -46,20 +47,26 @@ const findLastIndexValue = (indexes: number[], predicate: (index: number) => boo
 
 type TActiveState = { index: number | null; source: "keyboard" | "pointer" };
 
-function HighlightedText({ text, keyword }: { text: string; keyword: string }) {
-  const index = keyword ? text.toLowerCase().indexOf(keyword) : -1;
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <span className="font-semibold text-accent-primary">{text.slice(index, index + keyword.length)}</span>
-      {text.slice(index + keyword.length)}
-    </>
-  );
+function HighlightedText({ text, terms }: { text: string; terms: string[] }) {
+  const ranges = findHighlightRanges(text, terms);
+  if (ranges.length === 0) return <>{text}</>;
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start > cursor) nodes.push(text.slice(cursor, start));
+    nodes.push(
+      <span key={start} className="font-semibold text-accent-primary">
+        {text.slice(start, end)}
+      </span>
+    );
+    cursor = end;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return <>{nodes}</>;
 }
 
-function MemberOptionHeader(props: { row: TMemberOptionHeaderRow; keyword: string; showDivider: boolean }) {
-  const { row, keyword, showDivider } = props;
+function MemberOptionHeader(props: { row: TMemberOptionHeaderRow; terms: string[]; showDivider: boolean }) {
+  const { row, terms, showDivider } = props;
   const { t } = useTranslation();
 
   return (
@@ -79,7 +86,7 @@ function MemberOptionHeader(props: { row: TMemberOptionHeaderRow; keyword: strin
               {getDepartmentLeafName(row.department)}
             </>
           ) : (
-            <HighlightedText text={row.department} keyword={keyword} />
+            <HighlightedText text={row.department} terms={terms} />
           )}
         </span>
         <span className="ml-auto flex-shrink-0 font-normal text-placeholder tabular-nums">{row.count}</span>
@@ -94,12 +101,12 @@ type TMemberOptionItemProps = {
   isCurrentUser: boolean;
   isActive: boolean;
   isSelected: boolean;
-  keyword: string;
+  terms: string[];
   viewOnly: boolean;
 };
 
 function MemberOptionItem(props: TMemberOptionItemProps) {
-  const { row, user, isCurrentUser, isActive, isSelected, keyword, viewOnly } = props;
+  const { row, user, isCurrentUser, isActive, isSelected, terms, viewOnly } = props;
   const { t } = useTranslation();
 
   return (
@@ -118,7 +125,7 @@ function MemberOptionItem(props: TMemberOptionItemProps) {
         fallbackBackgroundColor={getUserAvatarFallbackBackgroundColor(user)}
       />
       <span className={cn("min-w-0 truncate text-13 font-medium", isSelected ? "text-accent-primary" : "text-primary")}>
-        {isCurrentUser ? t("you") : <HighlightedText text={user?.display_name ?? ""} keyword={keyword} />}
+        {isCurrentUser ? t("you") : <HighlightedText text={user?.display_name ?? ""} terms={terms} />}
       </span>
       <span className="ml-auto flex max-w-[55%] min-w-0 flex-shrink-0 items-center gap-1.5">
         {row.departmentLabel && (
@@ -128,7 +135,7 @@ function MemberOptionItem(props: TMemberOptionItemProps) {
         )}
         {row.employeeId && (
           <span className="flex-shrink-0 rounded-sm bg-layer-1 px-1.5 text-11 leading-5 text-secondary tabular-nums">
-            {row.employeeId}
+            <HighlightedText text={row.employeeId} terms={terms} />
           </span>
         )}
       </span>
@@ -219,7 +226,8 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
   }, [isOpen, isMobile]);
 
   const selectedIds = Array.isArray(value) ? value : value ? [value] : [];
-  const keyword = viewOnly ? "" : query.trim().toLowerCase();
+  const terms = viewOnly ? [] : parseMemberSearchTerms(query);
+  const hasQuery = terms.length > 0;
 
   // 停用成员不能再被选，选择器里直接不列；只读回显仍保留已选中的人
   const workspaceSlugValue = workspaceSlug?.toString();
@@ -228,7 +236,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
     ? buildMemberOptionRows({
         memberIds: candidateIds,
         getUserDetails,
-        query: keyword,
+        query: viewOnly ? "" : query,
         selectedIds,
         currentUserId: currentUser?.id,
         groupByDepartment: groupByDepartment && !viewOnly,
@@ -243,7 +251,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
   const activeIndex =
     active.index !== null && rows?.[active.index]?.type === "member"
       ? active.index
-      : keyword
+      : hasQuery
         ? (memberIndexes[0] ?? null)
         : null;
 
@@ -326,7 +334,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
           e.preventDefault();
           e.stopPropagation();
           selectMember(activeRow.userId);
-        } else if (keyword) {
+        } else if (hasQuery) {
           // 搜索无结果时回车不关闭下拉
           e.preventDefault();
           e.stopPropagation();
@@ -434,7 +442,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
                         : { height: item.size, transform: `translateY(${item.start}px)` }
                     }
                   >
-                    <MemberOptionHeader row={row} keyword={keyword} showDivider={item.index > 0 && !isStuck} />
+                    <MemberOptionHeader row={row} terms={terms} showDivider={item.index > 0 && !isStuck} />
                   </div>
                 );
               }
@@ -462,7 +470,7 @@ export const MemberOptions = observer(function MemberOptions(props: Props) {
                     isCurrentUser={currentUser?.id === row.userId}
                     isActive={!viewOnly && activeIndex === item.index}
                     isSelected={isSelected}
-                    keyword={keyword}
+                    terms={terms}
                     viewOnly={viewOnly}
                   />
                 </div>

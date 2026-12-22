@@ -11,6 +11,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TJobRole } from "@plane/types";
 import { AlertModalCore, CustomSelect } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { AddMemberModal } from "@/components/workspace/settings/groups/add-member-modal";
 import { JobRoleTags } from "@/components/workspace/settings/permission-groups/job-role-tags";
 import {
@@ -82,16 +83,14 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
     [getWorkspaceMemberIds, getUserDetails, workspaceMemberMap, workspaceSlug]
   );
 
-  const keyword = query.trim().toLowerCase();
+  const terms = parseMemberSearchTerms(query);
   const rows = holderIds
     .map((userId) => ({ userId, user: getUserDetails(userId) }))
     .filter(({ user }) => {
       const extra = user as TUserExtra | undefined;
       if (department !== ALL_DEPARTMENTS && extra?.department !== department) return false;
-      if (!keyword) return true;
-      return `${getMemberDisplayName(user)} ${user?.email ?? ""} ${extra?.employee_id ?? ""}`
-        .toLowerCase()
-        .includes(keyword);
+      if (terms.length === 0) return true;
+      return matchesAnySearchTerm([getMemberDisplayName(user), user?.email, extra?.employee_id], terms);
     });
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -165,7 +164,7 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
           </div>
           {pageRows.length === 0 ? (
             <p className="py-14 text-center text-14 text-placeholder">
-              {keyword || department !== ALL_DEPARTMENTS ? "没有匹配的成员" : "暂无成员"}
+              {terms.length > 0 || department !== ALL_DEPARTMENTS ? "没有匹配的成员" : "暂无成员"}
             </p>
           ) : (
             pageRows.map(({ userId, user }) => {

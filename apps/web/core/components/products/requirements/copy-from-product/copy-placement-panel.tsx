@@ -12,6 +12,7 @@ import {
   type TImportTargetModuleNode,
 } from "@/components/common/import-target-module-panel";
 import { ModuleFolderIcon, UnassignedModuleIcon } from "@/components/qa/module-tree";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import { useMember } from "@/hooks/store/use-member";
 import type {
@@ -140,10 +141,10 @@ export const CopyPlacementPanel = observer(function CopyPlacementPanel({
   }, [getUserDetails, getWorkspaceMemberDetails, workspaceMemberIds]);
 
   const filteredMembers = useMemo(() => {
-    const q = assigneeQuery.trim().toLowerCase();
-    if (!q) return activeMembers;
+    const terms = parseMemberSearchTerms(assigneeQuery);
+    if (terms.length === 0) return activeMembers;
     return activeMembers.filter((m) =>
-      `${m.display_name ?? ""} ${m.first_name ?? ""} ${m.last_name ?? ""} ${m.email ?? ""}`.toLowerCase().includes(q)
+      matchesAnySearchTerm([m.display_name, m.first_name, m.last_name, m.email], terms)
     );
   }, [activeMembers, assigneeQuery]);
 

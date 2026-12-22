@@ -10,6 +10,7 @@ import type { IProjectGroup, IProjectGroupMember } from "@plane/types";
 import { Button } from "@plane/propel/button";
 import { Avatar, Checkbox } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 
 type TMemberState = {
   data: IProjectGroupMember[];
@@ -54,14 +55,11 @@ export function TeamMemberPicker({
   const selectedGroup = groups.find((group) => group.id === selectedGroupId) ?? null;
   const memberState = selectedGroupId ? getGroupMembers(selectedGroupId) : null;
   const visibleMembers = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const terms = parseMemberSearchTerms(query);
     const members = memberState?.data ?? [];
-    if (!normalizedQuery) return members;
-    return members.filter(
-      (item) =>
-        item.member.display_name.toLocaleLowerCase().includes(normalizedQuery) ||
-        (item.member.employee_id ?? "").toLocaleLowerCase().includes(normalizedQuery) ||
-        (item.member.email ?? "").toLocaleLowerCase().includes(normalizedQuery)
+    if (terms.length === 0) return members;
+    return members.filter((item) =>
+      matchesAnySearchTerm([item.member.display_name, item.member.employee_id, item.member.email], terms)
     );
   }, [memberState?.data, query]);
   const selectableMembers = visibleMembers.filter(

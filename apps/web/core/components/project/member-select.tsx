@@ -12,6 +12,7 @@ import { Ban } from "lucide-react";
 import { Avatar, CustomSearchSelect } from "@plane/ui";
 // helpers
 import { getFileURL } from "@plane/utils";
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 
@@ -92,6 +93,7 @@ export const MemberSelect = observer(function MemberSelect(props: Props) {
         ]
       }
       maxHeight="md"
+      filterOptions={filterCustomSearchSelectOptions}
       onChange={onChange}
       disabled={isDisabled}
     />

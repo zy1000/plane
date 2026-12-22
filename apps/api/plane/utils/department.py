@@ -6,6 +6,7 @@
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 
 from plane.db.models import Department, User, WorkspaceMember
+from plane.utils.pinyin_search import match_user_ids_by_pinyin, parse_search_terms
 
 UNASSIGNED = "none"
 LOGIN_NEVER = "never"
@@ -103,14 +104,20 @@ def department_people(workspace, *, department=None, include_children=True, sear
         .order_by("-n", "extra_info__leader__display_name")
     )
     people = scope
-    search = (search or "").strip()
-    if search:
-        people = people.filter(
-            Q(display_name__icontains=search)
-            | Q(email__icontains=search)
-            | Q(extra_info__employee_id__icontains=search)
-            | Q(extra_info__ad_account__icontains=search)
-        )
+    terms = parse_search_terms(search)
+    if terms:
+        search_q = Q()
+        for term in terms:
+            search_q |= (
+                Q(display_name__icontains=term)
+                | Q(email__icontains=term)
+                | Q(extra_info__employee_id__icontains=term)
+                | Q(extra_info__ad_account__icontains=term)
+            )
+        pinyin_ids = match_user_ids_by_pinyin(scope.values_list("id", "display_name"), terms)
+        if pinyin_ids:
+            search_q |= Q(id__in=pinyin_ids)
+        people = people.filter(search_q)
     if leader:
         people = people.filter(extra_info__leader_id=leader)
     if login == LOGIN_NEVER:

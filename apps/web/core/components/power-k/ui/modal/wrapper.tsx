@@ -8,6 +8,8 @@ import React, { useState, useEffect, useCallback } from "react";
 import { Command } from "cmdk";
 import { observer } from "mobx-react";
 import { Dialog, Transition } from "@headlessui/react";
+// helpers
+import { matchesMemberSearch } from "@/helpers/member-search.helper";
 // hooks
 import { usePowerK } from "@/hooks/store/use-power-k";
 // local imports
@@ -147,6 +149,9 @@ export const ProjectsAppPowerKModalWrapper = observer(function ProjectsAppPowerK
                 <Command
                   filter={(i18nValue: string, search: string) => {
                     if (i18nValue === "no-results") return 1;
+                    if (activePage === "update-work-item-assignee" || activePage === "update-module-member") {
+                      return matchesMemberSearch(i18nValue, search) ? 1 : 0;
+                    }
                     if (i18nValue.toLowerCase().includes(search.toLowerCase())) return 1;
                     return 0;
                   }}

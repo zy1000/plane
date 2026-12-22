@@ -5,6 +5,12 @@
  */
 
 import type { IUserLite } from "@plane/types";
+import {
+  findFirstMatchedTermIndex,
+  matchPinyinIndices,
+  matchesAnySearchTerm,
+  parseMemberSearchTerms,
+} from "@/helpers/member-search.helper";
 
 /** 部门路径的层级分隔符，与后端 Department.path 一致 */
 const DEPARTMENT_PATH_SEPARATOR = " / ";
@@ -56,7 +62,10 @@ export const getDepartmentLeafName = (department: string) =>
  */
 export const buildMemberOptionRows = (args: TBuildMemberOptionRowsArgs): TMemberOptionRow[] => {
   const { memberIds, getUserDetails, query, selectedIds, currentUserId, groupByDepartment } = args;
-  const keyword = query.trim().toLowerCase();
+  const terms = parseMemberSearchTerms(query);
+  const hasQuery = terms.length > 0;
+  const normalizedPhrase = terms.length > 1 ? terms.join(" ") : "";
+  const compactPhrase = terms.length > 1 ? terms.join("") : "";
   const selectedSet = new Set(selectedIds);
   const departmentOf = (userId: string) => getUserDetails(userId)?.department || null;
   const currentDepartment = currentUserId ? departmentOf(currentUserId) : null;
@@ -76,7 +85,7 @@ export const buildMemberOptionRows = (args: TBuildMemberOptionRowsArgs): TMember
     const department = user?.department || null;
     const employeeId = user?.employee_id || null;
     const isDuplicateName = !!user?.display_name && (nameCount.get(user.display_name) ?? 0) > 1;
-    const matchesEmployeeId = !!keyword && !!employeeId?.toLowerCase().includes(keyword);
+    const matchesEmployeeId = hasQuery && !!employeeId && matchesAnySearchTerm(employeeId, terms);
     return {
       type: "member",
       key: `member:${userId}`,
@@ -110,14 +119,14 @@ export const buildMemberOptionRows = (args: TBuildMemberOptionRowsArgs): TMember
         type: "header",
         key: `header:${department ?? ""}`,
         department,
-        isSameDepartment: !keyword && isOwnDepartment(department),
+        isSameDepartment: !hasQuery && isOwnDepartment(department),
         count: members.length,
       };
       return [header, ...members.map((userId) => toMemberRow(userId, true))];
     });
   };
 
-  if (!keyword) {
+  if (!hasQuery) {
     const ordered = sortPinned(memberIds);
     if (!groupByDepartment) return ordered.map((userId) => toMemberRow(userId, false));
     const pinned = ordered.filter((userId) => pinRank(userId) < 2);
@@ -125,19 +134,69 @@ export const buildMemberOptionRows = (args: TBuildMemberOptionRowsArgs): TMember
     return [...pinned.map((userId) => toMemberRow(userId, false)), ...toGroupedRows(rest)];
   }
 
-  const personMatched = memberIds.filter((userId) => {
+  const personMatched: {
+    userId: string;
+    firstMatchIndex: number;
+    fullPhraseMatch: boolean;
+    exactMatch: boolean;
+  }[] = [];
+  const personMatchedSet = new Set<string>();
+  for (const userId of memberIds) {
     const user = getUserDetails(userId);
-    return `${user?.display_name} ${user?.first_name} ${user?.last_name} ${user?.employee_id ?? ""}`
-      .toLowerCase()
-      .includes(keyword);
-  });
-  const personMatchedSet = new Set(personMatched);
-  const departmentMatched = memberIds.filter(
-    (userId) => !personMatchedSet.has(userId) && !!departmentOf(userId)?.toLowerCase().includes(keyword)
-  );
-  const personRows = sortPinned(personMatched).map((userId) => toMemberRow(userId, false));
-  if (!groupByDepartment) {
-    return [...personRows, ...sortPinned(departmentMatched).map((userId) => toMemberRow(userId, false))];
+    const fields = [user?.display_name, user?.first_name, user?.last_name, user?.employee_id, user?.ad_account];
+    const firstMatchIndex = findFirstMatchedTermIndex(fields, terms);
+    if (firstMatchIndex === -1) continue;
+    personMatchedSet.add(userId);
+    const rawDisplayName = user?.display_name ?? "";
+    const displayName = rawDisplayName.toLowerCase();
+    const fullName = `${user?.first_name ?? ""} ${user?.last_name ?? ""}`.trim().toLowerCase().replace(/\s+/g, " ");
+    const employeeId = user?.employee_id?.toLowerCase() ?? "";
+    const adAccount = user?.ad_account?.toLowerCase() ?? "";
+    const fullPhraseMatch =
+      !!normalizedPhrase &&
+      (displayName.includes(normalizedPhrase) ||
+        fullName.includes(normalizedPhrase) ||
+        (!!rawDisplayName && !!matchPinyinIndices(rawDisplayName, compactPhrase)));
+    const exactMatch = terms.some(
+      (term) =>
+        term === displayName ||
+        (!!employeeId && term === employeeId) ||
+        (!!adAccount && term === adAccount) ||
+        (!!rawDisplayName && matchPinyinIndices(rawDisplayName, term)?.length === rawDisplayName.length)
+    );
+    personMatched.push({
+      userId,
+      firstMatchIndex,
+      fullPhraseMatch,
+      exactMatch,
+    });
   }
-  return [...personRows, ...toGroupedRows(departmentMatched)];
+  personMatched.sort((a, b) => {
+    const pinDiff = pinRank(a.userId) - pinRank(b.userId);
+    if (pinDiff !== 0) return pinDiff;
+    if (a.fullPhraseMatch !== b.fullPhraseMatch) return a.fullPhraseMatch ? -1 : 1;
+    if (a.firstMatchIndex !== b.firstMatchIndex) return a.firstMatchIndex - b.firstMatchIndex;
+    if (a.exactMatch !== b.exactMatch) return a.exactMatch ? -1 : 1;
+    return 0;
+  });
+
+  const departmentMatched: { userId: string; firstMatchIndex: number }[] = [];
+  for (const userId of memberIds) {
+    if (personMatchedSet.has(userId)) continue;
+    const department = departmentOf(userId);
+    if (!department) continue;
+    const firstMatchIndex = findFirstMatchedTermIndex(department, terms);
+    if (firstMatchIndex !== -1) departmentMatched.push({ userId, firstMatchIndex });
+  }
+
+  const personRows = personMatched.map(({ userId }) => toMemberRow(userId, false));
+  if (!groupByDepartment) {
+    departmentMatched.sort((a, b) => {
+      const pinDiff = pinRank(a.userId) - pinRank(b.userId);
+      if (pinDiff !== 0) return pinDiff;
+      return a.firstMatchIndex - b.firstMatchIndex;
+    });
+    return [...personRows, ...departmentMatched.map(({ userId }) => toMemberRow(userId, false))];
+  }
+  return [...personRows, ...toGroupedRows(departmentMatched.map(({ userId }) => userId))];
 };

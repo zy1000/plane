@@ -16,6 +16,7 @@ import type {
 } from "@plane/types";
 // plane-web constants
 // services
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { WorkspaceService } from "@/services/workspace.service";
 // types
 import type { IRouterStore } from "@/store/router.store";
@@ -211,16 +212,23 @@ export class WorkspaceMemberStore implements IWorkspaceMemberStore {
     if (!workspaceSlug) return null;
     const filteredMemberIds = this.getFilteredWorkspaceMemberIds(workspaceSlug);
     if (!filteredMemberIds) return null;
+    const terms = parseMemberSearchTerms(searchQuery);
+    if (terms.length === 0) return filteredMemberIds;
     const searchedWorkspaceMemberIds = filteredMemberIds.filter((userId) => {
       const memberDetails = this.getWorkspaceMemberDetails(userId);
       if (!memberDetails) return false;
       // 姓名 / 显示名 / 邮箱 / 工号 / 域账号（扩展字段存在 memberMap 上）
-      const employeeId = memberDetails.member.employee_id ?? "";
-      const adAccount = memberDetails.member.ad_account ?? "";
-      const memberSearchQuery = `${memberDetails.member.first_name} ${memberDetails.member.last_name} ${
-        memberDetails.member?.display_name
-      } ${memberDetails.member.email ?? ""} ${employeeId} ${adAccount}`;
-      return memberSearchQuery.toLowerCase()?.includes(searchQuery.toLowerCase());
+      return matchesAnySearchTerm(
+        [
+          memberDetails.member.first_name,
+          memberDetails.member.last_name,
+          memberDetails.member.display_name,
+          memberDetails.member.email,
+          memberDetails.member.employee_id,
+          memberDetails.member.ad_account,
+        ],
+        terms
+      );
     });
     return searchedWorkspaceMemberIds;
   });

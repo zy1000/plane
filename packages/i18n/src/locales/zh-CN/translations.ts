@@ -4549,7 +4549,7 @@ export default {
   },
   /** 人员下拉（负责人、处理人等选择器） */
   member_dropdown: {
-    search_placeholder: "搜索姓名、工号或部门",
+    search_placeholder: "搜索姓名、工号或部门（空格分隔多人）",
     clear_search: "清空搜索",
     same_department: "同部门",
     no_department: "未分配部门",

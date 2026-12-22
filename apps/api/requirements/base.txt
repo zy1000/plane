@@ -79,3 +79,5 @@ django-mptt
 
 # http client (plane/integrations 等对外调用)
 requests==2.32.5
+# chinese pinyin search
+pypinyin==0.56.0

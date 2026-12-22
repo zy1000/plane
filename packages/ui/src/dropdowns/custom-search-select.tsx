@@ -165,6 +165,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
     noChevron = false,
     onChange,
     options,
+    filterOptions,
     onOpen,
     onClose,
     optionsClassName = "",
@@ -194,9 +195,10 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
   // 引用稳定，避免父级每次渲染都让虚拟列表重算
   const filteredOptions = useMemo(() => {
     if (!options || query === "") return options;
+    if (filterOptions) return filterOptions(options, query);
     const lowerQuery = query.toLowerCase();
     return options.filter((option) => option.query.toLowerCase().includes(lowerQuery));
-  }, [options, query]);
+  }, [options, query, filterOptions]);
 
   const isSelected = (optionValue: unknown) =>
     multiple ? Array.isArray(value) && value.includes(optionValue) : value === optionValue;

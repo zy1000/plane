@@ -11,6 +11,7 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { AlertModalCore, Avatar } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { AddMemberModal } from "./add-member-modal";
 
 type TMemberOption = {
@@ -60,14 +61,11 @@ export function MembersPanel({
   const [isRemoveSubmitting, setIsRemoveSubmitting] = useState(false);
 
   const filteredMembers = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase();
-    if (!normalizedQuery) return members;
+    const terms = parseMemberSearchTerms(searchQuery);
+    if (terms.length === 0) return members;
     return members.filter((item) => {
       const user = item.member_detail?.member;
-      return (
-        getMemberDisplayName(item).toLowerCase().includes(normalizedQuery) ||
-        user?.email?.toLowerCase().includes(normalizedQuery)
-      );
+      return matchesAnySearchTerm([getMemberDisplayName(item), user?.email], terms);
     });
   }, [members, searchQuery]);
 

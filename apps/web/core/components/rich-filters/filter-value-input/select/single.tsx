@@ -14,6 +14,8 @@ import type {
   TFilterConditionNodeForDisplay,
 } from "@plane/types";
 import { CustomSearchSelect } from "@plane/ui";
+// helpers
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 // local imports
 import { SelectedOptionsDisplay } from "./selected-options-display";
 import { getCommonCustomSearchSelectProps, getFormattedOptions, loadOptions } from "./shared";
@@ -53,6 +55,7 @@ export const SingleSelectFilterValueInput = observer(function SingleSelectFilter
       value={condition.value}
       onChange={handleSelectChange}
       options={formattedOptions}
+      filterOptions={filterCustomSearchSelectOptions}
       multiple={false}
       disabled={loading || isDisabled}
       customButton={

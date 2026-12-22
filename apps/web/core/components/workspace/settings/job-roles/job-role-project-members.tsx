@@ -10,6 +10,7 @@ import { Link } from "react-router";
 import { Button } from "@plane/propel/button";
 import { Avatar, AvatarGroup, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { getMemberDisplayName } from "@/components/workspace/settings/permission-groups/member-identity-cell";
 import { PermissionGroupPager, PermissionGroupSearch } from "@/components/workspace/settings/permission-groups/ui";
 import { useMember } from "@/hooks/store/use-member";
@@ -30,13 +31,13 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
 
-  const keyword = query.trim().toLowerCase();
+  const terms = parseMemberSearchTerms(query);
   const rows = data
     .map((entry) => ({ ...entry, names: entry.member_ids.map((userId) => getMemberDisplayName(getUserDetails(userId))) }))
     .filter((entry) => {
-      if (!keyword) return true;
+      if (terms.length === 0) return true;
       const { name, rd_project_no, code, identifier } = entry.project;
-      return `${name} ${rd_project_no ?? ""} ${code} ${identifier} ${entry.names.join(" ")}`.toLowerCase().includes(keyword);
+      return matchesAnySearchTerm([name, rd_project_no, code, identifier, ...entry.names], terms);
     });
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -76,7 +77,7 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
               </Button>
             </div>
           ) : pageRows.length === 0 ? (
-            <p className="py-14 text-center text-14 text-placeholder">{keyword ? "没有匹配的项目" : "暂无项目成员"}</p>
+            <p className="py-14 text-center text-14 text-placeholder">{terms.length > 0 ? "没有匹配的项目" : "暂无项目成员"}</p>
           ) : (
             pageRows.map((entry) => (
               <div

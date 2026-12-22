@@ -33,6 +33,7 @@ from plane.bgtasks.event_tracking_task import track_event
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
+from plane.utils.pinyin_search import match_user_ids_by_pinyin, parse_search_terms
 from plane.utils.host import base_host
 from plane.utils.analytics_events import USER_JOINED_WORKSPACE, USER_INVITED_TO_WORKSPACE
 from .. import BaseViewSet
@@ -217,13 +218,20 @@ class WorkspaceInvitableUsersEndpoint(BaseAPIView):
                 ).values("email")
             )
         )
-        if search:
-            users = users.filter(
-                Q(display_name__icontains=search)
-                | Q(email__icontains=search)
-                | Q(first_name__icontains=search)
-                | Q(last_name__icontains=search)
-            )
+        terms = parse_search_terms(search)
+        if terms:
+            search_q = Q()
+            for term in terms:
+                search_q |= (
+                    Q(display_name__icontains=term)
+                    | Q(email__icontains=term)
+                    | Q(first_name__icontains=term)
+                    | Q(last_name__icontains=term)
+                )
+            pinyin_ids = match_user_ids_by_pinyin(users.values_list("id", "display_name"), terms)
+            if pinyin_ids:
+                search_q |= Q(id__in=pinyin_ids)
+            users = users.filter(search_q)
         users = users.select_related("avatar_asset").order_by("display_name")
 
         serializer = UserAdminLiteSerializer(users, many=True)

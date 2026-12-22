@@ -24,6 +24,7 @@ import type { TMembersViewMode } from "@/components/workspace/settings/members-n
 import { MembersNodeHeader } from "@/components/workspace/settings/members-node-header";
 import { MembersPendingInvitesDock } from "@/components/workspace/settings/members-pending-invites-dock";
 // hooks
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { useMember } from "@/hooks/store/use-member";
 import { useWorkspaceRoles } from "@/hooks/store/use-workspace-roles";
 import { getMemberSortKey, parseOrderKey } from "@/store/member/utils";
@@ -190,13 +191,19 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
     setPage(1);
   }, [storeFilterKey]);
   const groupMap = new Map(roles.map((role) => [role.id, role]));
-  const keyword = searchQuery.trim().toLowerCase();
+  const searchTerms = parseMemberSearchTerms(searchQuery);
 
   const filteredMembers = scopedMembers.filter((item) => {
-    if (keyword) {
+    if (searchTerms.length > 0) {
       const m = item.member;
-      const hay = `${m.first_name ?? ""} ${m.last_name ?? ""} ${m.display_name ?? ""} ${m.email ?? ""} ${m.employee_id ?? ""} ${m.ad_account ?? ""}`;
-      if (!hay.toLowerCase().includes(keyword)) return false;
+      if (
+        !matchesAnySearchTerm(
+          [m.first_name, m.last_name, m.display_name, m.email, m.employee_id, m.ad_account],
+          searchTerms
+        )
+      ) {
+        return false;
+      }
     }
 
     if (viewMode === "access") {
@@ -245,7 +252,7 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
   });
 
   const hasActiveFilters = Boolean(
-    keyword ||
+    searchTerms.length > 0 ||
       (viewMode === "access"
         ? roleFilterIds.length > 0 || groupFilterIds.length > 0 || statusFilter !== "all"
         : Boolean(leaderFilter) || Boolean(loginFilter))

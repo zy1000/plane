@@ -16,6 +16,7 @@ import { Avatar, Loader } from "@plane/ui";
 import { getFileURL } from "@plane/utils";
 import { FilterHeader, FilterOption } from "@/components/issues/issue-layouts/filters";
 // helpers
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectInbox } from "@/hooks/store/use-project-inbox";
@@ -42,8 +43,9 @@ export const FilterMember = observer(function FilterMember(props: Props) {
   const appliedFiltersCount = filterValue?.length ?? 0;
 
   const sortedOptions = useMemo(() => {
+    const terms = parseMemberSearchTerms(searchQuery);
     const filteredOptions = (memberIds || []).filter((memberId) =>
-      getUserDetails(memberId)?.display_name.toLowerCase().includes(searchQuery.toLowerCase())
+      matchesAnySearchTerm(getUserDetails(memberId)?.display_name, terms)
     );
 
     return sortBy(filteredOptions, [

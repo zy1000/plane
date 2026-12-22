@@ -3,6 +3,7 @@ import { useTranslation } from "@plane/i18n";
 import type { IUserLite, TStageReviewCandidates } from "@plane/types";
 import { Avatar, CustomSearchSelect } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 import { StageReviewService } from "@/services/stage-review.service";
 import { StageReviewPeople, StageReviewPeopleCell } from "../people";
 import { INLINE_FIELD_CLASS } from "./stage-review-content";
@@ -168,6 +169,7 @@ export const RoleMemberSelect = ({
         if (!isSameMembers(draftRef.current, value)) onChange(draftRef.current);
       }}
       options={options}
+      filterOptions={filterCustomSearchSelectOptions}
       maxHeight="lg"
       noResultsMessage={t(`${I18N}.detail.no_candidates`)}
       {...(isCell

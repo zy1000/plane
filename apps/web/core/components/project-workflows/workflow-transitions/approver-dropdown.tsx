@@ -9,6 +9,7 @@ import { useState, useRef } from "react";
 import { Check, ChevronDown, Minus, Plus, Users } from "lucide-react";
 import { Avatar } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { useMember } from "@/hooks/store/use-member";
 
 type TApproverDropdownProps = {
@@ -46,13 +47,14 @@ export const ApproverDropdown: FC<TApproverDropdownProps> = ({
 
   const isAllSelected = value.length === 0;
 
-  const filteredMemberIds = search
-    ? memberIds.filter((id) => {
-        const user = getUserDetails(id);
-        return user?.display_name?.toLowerCase().includes(search.toLowerCase()) ||
-          user?.email?.toLowerCase().includes(search.toLowerCase());
-      })
-    : memberIds;
+  const searchTerms = parseMemberSearchTerms(search);
+  const filteredMemberIds =
+    searchTerms.length > 0
+      ? memberIds.filter((id) => {
+          const user = getUserDetails(id);
+          return matchesAnySearchTerm([user?.display_name, user?.email], searchTerms);
+        })
+      : memberIds;
 
   const handleSelectAll = () => {
     onChange([], 1);

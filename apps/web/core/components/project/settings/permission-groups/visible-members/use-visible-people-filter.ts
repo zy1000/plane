@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import type { IUserLite, TProjectVisibleMembers, TProjectVisiblePerson } from "@plane/types";
+import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { hasProjectPermission, personInChannel } from "./helpers";
 import type { TVisibleChannel } from "./helpers";
 
@@ -44,14 +45,13 @@ export const useVisiblePeopleFilter = (
     .filter((item) => item.count > 0);
   const channel = channelItems.find((item) => item.channel.key === channelKey)?.channel;
   const activeChannelKey = channel ? channel.key : ALL_CHANNELS;
-  const keyword = query.trim().toLowerCase();
+  const terms = parseMemberSearchTerms(query);
+  const keyword = terms.join(" ");
   const filtered = scoped.filter((person) => {
     if (channel && !personInChannel(person, channel)) return false;
-    if (!keyword) return true;
+    if (terms.length === 0) return true;
     const user = getUserDetails(person.id);
-    return [user?.display_name ?? person.display_name, user?.employee_id, user?.department].some((value) =>
-      value?.toLowerCase().includes(keyword)
-    );
+    return matchesAnySearchTerm([user?.display_name ?? person.display_name, user?.employee_id, user?.department], terms);
   });
 
   const rows: TVisibleRow[] = [

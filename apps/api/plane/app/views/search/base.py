@@ -28,6 +28,7 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.views.base import BaseAPIView
+from plane.utils.pinyin_search import match_user_ids_by_pinyin, parse_search_terms
 from plane.db.models import (
     CustomerRequirement,
     Workspace,
@@ -365,20 +366,26 @@ class SearchEndpoint(BaseAPIView):
                         "member__last_name",
                         "member__display_name",
                     ]
+                    base_members = ProjectMember.objects.filter(
+                        is_active=True,
+                        workspace__slug=slug,
+                        member__is_bot=False,
+                        project_id=project_id,
+                    )
                     q = Q()
 
                     if query:
                         for field in fields:
                             q |= Q(**{f"{field}__icontains": query})
+                        pinyin_ids = match_user_ids_by_pinyin(
+                            base_members.values_list("member_id", "member__display_name"),
+                            parse_search_terms(query),
+                        )
+                        if pinyin_ids:
+                            q |= Q(member_id__in=pinyin_ids)
 
                     users = (
-                        ProjectMember.objects.filter(
-                            q,
-                            is_active=True,
-                            workspace__slug=slug,
-                            member__is_bot=False,
-                            project_id=project_id,
-                        )
+                        base_members.filter(q)
                         .annotate(
                             member__avatar_url=Case(
                                 When(
@@ -743,18 +750,24 @@ class SearchEndpoint(BaseAPIView):
                         "member__last_name",
                         "member__display_name",
                     ]
+                    base_members = WorkspaceMember.objects.filter(
+                        is_active=True,
+                        workspace__slug=slug,
+                        member__is_bot=False,
+                    )
                     q = Q()
 
                     if query:
                         for field in fields:
                             q |= Q(**{f"{field}__icontains": query})
-                    users = (
-                        WorkspaceMember.objects.filter(
-                            q,
-                            is_active=True,
-                            workspace__slug=slug,
-                            member__is_bot=False,
+                        pinyin_ids = match_user_ids_by_pinyin(
+                            base_members.values_list("member_id", "member__display_name"),
+                            parse_search_terms(query),
                         )
+                        if pinyin_ids:
+                            q |= Q(member_id__in=pinyin_ids)
+                    users = (
+                        base_members.filter(q)
                         .annotate(
                             member__avatar_url=Case(
                                 When(
