@@ -108,10 +108,11 @@ export const parseMemberSearchTerms = (query: string): string[] => {
   return terms;
 };
 
-type TSearchableFields = string | readonly (string | null | undefined)[];
+type TSearchableFields = string | null | undefined | readonly (string | null | undefined)[];
 
 const collectRawFields = (fields: TSearchableFields): string[] => {
-  if (typeof fields === "string") return fields ? [fields] : [];
+  if (!fields) return [];
+  if (typeof fields === "string") return [fields];
   const result: string[] = [];
   for (const field of fields) {
     if (field) result.push(field);
