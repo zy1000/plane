@@ -25,7 +25,13 @@ from plane.app.serializers.requirement import (
     RequirementBatchSaveSerializer,
     RequirementBatchUpdateSerializer,
 )
-from plane.db.models import RequirementType
+from plane.db.models import (
+    DataDictionaryItem,
+    DevModeCustomerRequirementModule,
+    RequirementType,
+    RequirementTypeScope,
+)
+from plane.utils.dev_mode_customer_module import project_controlling_dev_mode
 from plane.utils.product_category import locked_root_names, requirement_owner_template
 from plane.utils.requirement import (
     RequirementBatchConflict,
@@ -86,6 +92,10 @@ class RequirementExcelMixin:
 
     #: 标准库那一支置 True：内置列只出 4 列，且没有交付状态
     excel_is_library = False
+    #: 需求模板作用域：产品/标准库为 dev，项目客户需求为 customer
+    excel_type_scope = RequirementTypeScope.DEV
+    #: 导出与导入是否包含「关闭原因」「关闭原因说明」两列（项目客户需求为 True）
+    excel_include_close_reason = False
 
     # --- 子类可覆盖的钩子 -------------------------------------------------
 
@@ -95,15 +105,38 @@ class RequirementExcelMixin:
     def excel_import_type_ids(self, owner, layer):
         """导入时允许出现的需求类型。
 
-        与导出不同，这里**不能**只取「已被引用的类型」：空产品一条需求都没有，那样会
-        得到零个工作表，刚下载的模板反而导不进来。产品可以容纳工作区里的任何类型。
+        与导出不同，这里**不能**只取「已被引用的类型」：空产品/空项目一条需求都没有，那样会
+        得到零个工作表，刚下载的模板反而导不进来。
         """
         return list(
             RequirementType.objects.filter(
-                workspace_id=owner.workspace_id, is_active=True
+                workspace_id=owner.workspace_id,
+                scope=self.excel_type_scope,
+                is_active=True,
             )
             .order_by("sort_order", "created_at", "id")
             .values_list("id", flat=True)
+        )
+
+    def _excel_close_reason_items(self, owner):
+        if not self.excel_include_close_reason:
+            return []
+        from plane.utils.data_dictionary import ensure_system_dictionaries
+
+        workspace = (
+            getattr(owner, "workspace", None)
+            or getattr(getattr(owner, "project", None), "workspace", None)
+            or getattr(getattr(owner, "product", None), "workspace", None)
+        )
+        if workspace is not None:
+            ensure_system_dictionaries(workspace)
+        return list(
+            DataDictionaryItem.objects.filter(
+                workspace_id=owner.workspace_id,
+                dictionary__key="customer_requirement_close_reason",
+            )
+            .order_by("sort_order", "created_at", "id")
+            .values_list("id", "label")
         )
 
     # --- 共用 -------------------------------------------------------------
@@ -126,7 +159,9 @@ class RequirementExcelMixin:
 
         ordered = (
             RequirementType.objects.filter(
-                id__in=type_ids, workspace_id=owner.workspace_id
+                id__in=type_ids,
+                workspace_id=owner.workspace_id,
+                scope=self.excel_type_scope,
             )
             .order_by("sort_order", "created_at", "id")
             .values_list("id", "name", "builtin_field_layout")
@@ -137,6 +172,7 @@ class RequirementExcelMixin:
             fields_by_type=fields_by_type,
             is_library=self.excel_is_library,
             builtin_layout_by_type={item_id: layout for item_id, _, layout in rows},
+            include_close_reason=self.excel_include_close_reason,
         )
 
     def _excel_module_index(self, owner):
@@ -178,16 +214,20 @@ class RequirementExcelMixin:
                 module_id: xl.format_module_path(path)
                 for module_id, path in module_path_by_id.items()
             },
+            close_reason_by_id={
+                str(item_id): label
+                for item_id, label in self._excel_close_reason_items(owner)
+            },
         )
 
     # --- 导出 -------------------------------------------------------------
 
     def export_excel(self, request, *args, **kwargs):
         is_template = request.query_params.get("template") in ("1", "true")
-        # 导出数据要「需求 · 导出」；下载空白导入模板只要能看（标准库的 can_write 一律查维护 key）
+        # 导出数据要「导出」；下载空白导入模板只要能看（标准库的 can_write 一律查维护 key）
         owner, error = self._owner_or_error(
             require_write=not is_template,
-            permission_key=PermissionKey.PROJECT_REQUIREMENT_EXPORT,
+            permission_key=self.permission_key_for("export"),
         )
         if error is not None:
             return error
@@ -296,16 +336,33 @@ class RequirementExcelMixin:
         from plane.app.views.requirement.row_base import annotate_pending
 
         existing_rows = list(annotate_pending(layer.queryset))
-        # 设置了产品模板的产品：模块路径第一层只能是已有的一级模块（标准库不受控）
+        # 产品走产品模板一级锁定；项目客户需求走研发模式一级锁定
         template = requirement_owner_template(owner)
+        locked_roots = locked_root_names(owner)
+        locked_name = template.name if template is not None else ""
+        if locked_roots is None and getattr(owner, "project", None) is not None:
+            dev_mode = project_controlling_dev_mode(owner.project)
+            if dev_mode is not None:
+                locked_roots = set(
+                    DevModeCustomerRequirementModule.objects.filter(
+                        dev_mode_id=dev_mode.id, parent__isnull=True
+                    ).values_list("name", flat=True)
+                )
+                locked_name = f"研发模式「{dev_mode.name}」"
+
+        is_project_customer = bool(getattr(owner, "project_id", None))
         resolver = xl.RequirementImportResolver(
             scope_identifier=layer.serializer_context.get("scope_identifier"),
             existing_rows=existing_rows,
             members=xl.workspace_member_rows(owner.workspace_id),
             is_library=self.excel_is_library,
             module_index=self._excel_module_index(owner),
-            locked_root_names=locked_root_names(owner),
-            locked_category_name=template.name if template is not None else "",
+            locked_root_names=locked_roots,
+            locked_category_name=locked_name,
+            forbid_released=is_project_customer,
+            forbid_close_in_review=is_project_customer,
+            require_close_reason=is_project_customer,
+            close_reason_items=self._excel_close_reason_items(owner),
         )
         results = xl.resolve_groups(groups, resolver)
 
@@ -375,8 +432,8 @@ class RequirementExcelMixin:
     def validate_excel_import(self, request, *args, **kwargs):
         owner, error = self._owner_or_error(
             permission_key=(
-                PermissionKey.PROJECT_REQUIREMENT_CREATE,
-                PermissionKey.PROJECT_REQUIREMENT_EDIT,
+                self.permission_key_for("create"),
+                self.permission_key_for("edit"),
             )
         )
         if error is not None:
@@ -406,8 +463,8 @@ class RequirementExcelMixin:
             owner, error = self._owner_or_error(
                 for_update=True,
                 permission_key=(
-                    PermissionKey.PROJECT_REQUIREMENT_CREATE,
-                    PermissionKey.PROJECT_REQUIREMENT_EDIT,
+                    self.permission_key_for("create"),
+                    self.permission_key_for("edit"),
                 ),
             )
             if error is not None:
@@ -457,7 +514,7 @@ class RequirementExcelMixin:
                 _, existing_modules = self._excel_module_index(owner)
                 if any(path not in existing_modules for path in module_paths):
                     if not self.can_write(
-                        owner, PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE
+                        owner, self.permission_key_for("module_manage")
                     ):
                         transaction.set_rollback(True)
                         return Response(
@@ -553,6 +610,8 @@ class RequirementExcelMixin:
                     result.requirement_id,
                     status=result.status_value,
                     actor=request.user,
+                    close_reason_id=result.close_reason_id,
+                    close_reason_note=result.close_reason_note,
                 )
 
         payload = xl.summarize(

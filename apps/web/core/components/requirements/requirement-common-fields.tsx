@@ -185,6 +185,8 @@ type TCommonFieldCardProps = {
   field: TRequirementFieldDraft;
   /** 库里的这条定义；字段库还没拉回来或已被删时为空，只是不显示「使用的类型」 */
   definition?: TRequirementFieldDefinition;
+  /** 是否展示「纳入标准库」勾选项；客户需求无标准库，传 false 隐藏 */
+  showLibraryOption?: boolean;
   onToggleShowInLibrary: (next: boolean) => void;
   onCancel: () => void;
   onDone: () => void;
@@ -196,7 +198,7 @@ type TCommonFieldCardProps = {
  * 能改的只有「纳入标准库」—— 必填字段必须纳入，所以必填时这个勾也锁住。
  */
 export function RequirementCommonFieldCard(props: TCommonFieldCardProps) {
-  const { field, definition, onToggleShowInLibrary, onCancel, onDone, onOpenLibrary } = props;
+  const { field, definition, showLibraryOption = true, onToggleShowInLibrary, onCancel, onDone, onOpenLibrary } = props;
   const { t } = useTranslation();
   const options = field.field_type === "select" ? getRequirementSelectOptions(field) : [];
   const description = String(field.config.description ?? "").trim();
@@ -230,16 +232,18 @@ export function RequirementCommonFieldCard(props: TCommonFieldCardProps) {
           </div>
         )}
         <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-subtle pt-3 text-12 text-secondary">
-          <label className={cn("flex items-center gap-2", field.is_required && "cursor-not-allowed text-disabled")}>
-            <input
-              type="checkbox"
-              checked={field.show_in_library}
-              disabled={field.is_required}
-              onChange={(event) => onToggleShowInLibrary(event.target.checked)}
-              className="size-3.5 rounded border border-subtle accent-accent-primary disabled:cursor-not-allowed"
-            />
-            {t("requirement_fields.builder.library_title")}
-          </label>
+          {showLibraryOption && (
+            <label className={cn("flex items-center gap-2", field.is_required && "cursor-not-allowed text-disabled")}>
+              <input
+                type="checkbox"
+                checked={field.show_in_library}
+                disabled={field.is_required}
+                onChange={(event) => onToggleShowInLibrary(event.target.checked)}
+                className="size-3.5 rounded border border-subtle accent-accent-primary disabled:cursor-not-allowed"
+              />
+              {t("requirement_fields.builder.library_title")}
+            </label>
+          )}
           <label className="flex cursor-not-allowed items-center gap-2 text-disabled">
             <input
               type="checkbox"

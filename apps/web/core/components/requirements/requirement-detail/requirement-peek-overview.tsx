@@ -9,7 +9,12 @@ import { IconButton } from "@plane/propel/icon-button";
 import { CopyLinkIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TRequirement, TRequirementItemStatus, TRequirementTypeSchema } from "@plane/types";
+import type {
+  TRequirement,
+  TRequirementItemStatus,
+  TRequirementStatusUpdatePayload,
+  TRequirementTypeSchema,
+} from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
 import { canEditRequirementContent } from "@/components/requirements/requirement-status-cell";
@@ -28,8 +33,10 @@ const CLOSE_WHILE_EDITING_MESSAGE = "有未保存的修改，确定放弃并关�
 
 type TProps = {
   workspaceSlug: string;
-  /** 产品需求详情；与 libraryId 二选一 */
+  /** 产品需求详情 */
   productId?: string;
+  /** 项目客户需求详情；「打开整页」落到 projects/:id/requirements/customer/:rid */
+  projectCustomerId?: string;
   /** 标准库条目详情；「打开整页」落到 templates/libraries/:id/requirements/:rid */
   libraryId?: string;
   /** 打开哪一条；null = 关闭。上层会把它同步到 URL 的 ?peek=，刷新和分享都能还原 */
@@ -64,6 +71,13 @@ type TProps = {
    * 范围抽屉、个人页不传则只剩子需求与附件。
    */
   relations?: TRequirementRelationsConfig;
+  /** 客户需求等自定义的关联区插槽（传给 RequirementDetailContent） */
+  extraRelations?: (requirement: TRequirement) => ReactNode;
+  /** 客户需求将状态切换为「已关闭」时拦截并弹出关闭原因弹窗；若传入 onConfirm，优先经编辑会话一并保存未提交改动再关闭 */
+  onRequestCloseStatus?: (
+    requirement: TRequirement,
+    onConfirm?: (payload: TRequirementStatusUpdatePayload) => Promise<boolean>
+  ) => void;
   /**
    * 横幅上的审批动作，由产品需求页注入（弹窗与提交逻辑长在那一页上）：
    * 提交评审（变更中）、查看变更单 / 撤回评审（评审中）。其它调用方不传则横幅只出说明。
@@ -91,6 +105,7 @@ export const RequirementPeekOverview = (props: TProps) => {
   const {
     workspaceSlug,
     productId,
+    projectCustomerId,
     libraryId,
     requirementId,
     requirementTypes,
@@ -103,6 +118,8 @@ export const RequirementPeekOverview = (props: TProps) => {
     showDetailAction = true,
     productChip,
     relations,
+    extraRelations,
+    onRequestCloseStatus,
     onSubmitReview,
     onWithdrawReview,
     onOpenChangeRequest,
@@ -133,13 +150,20 @@ export const RequirementPeekOverview = (props: TProps) => {
    */
   const [isBodyMounted, setIsBodyMounted] = useState(isOpen);
 
-  const entityKind = libraryId && !productId ? "library" : "product";
-  const entityId = (entityKind === "library" ? libraryId : productId) ?? "";
+  const entityKind: "product" | "project_customer" | "library" =
+    libraryId && !productId && !projectCustomerId
+      ? "library"
+      : projectCustomerId && !productId
+        ? "project_customer"
+        : "product";
+  const entityId =
+    (entityKind === "library" ? libraryId : entityKind === "project_customer" ? projectCustomerId : productId) ?? "";
 
   const seed = useMemo(() => rows.find((row) => row.id === activeId) ?? null, [activeId, rows]);
   const detail = useRequirementDetail({
     workspaceSlug,
     productId: entityKind === "product" ? entityId : undefined,
+    projectCustomerId: entityKind === "project_customer" ? entityId : undefined,
     libraryId: entityKind === "library" ? entityId : undefined,
     requirementId: activeId,
     seed,
@@ -193,7 +217,7 @@ export const RequirementPeekOverview = (props: TProps) => {
 
   /** 改状态走独立端点；返回的是只合并了 status / can_submit_review 的行，同样回灌给网格 */
   const handleStatusChange = useCallback(
-    async (status: TRequirementItemStatus) => {
+    async (status: TRequirementItemStatus | TRequirementStatusUpdatePayload) => {
       const response = await detail.updateStatus(status);
       if (response) onRequirementUpdated?.(response);
       return response;
@@ -223,9 +247,28 @@ export const RequirementPeekOverview = (props: TProps) => {
     onPatch: handlePatch,
     // 从产品集引用的行：抽屉里只读。状态是本产品那一份，在列表的状态格里改；模块归产品集
     onStatusChange:
-      canEdit && entityKind === "product" && !requirement?.is_reference ? handleStatusChange : undefined,
+      canEdit && (entityKind === "product" || entityKind === "project_customer") && !requirement?.is_reference
+        ? handleStatusChange
+        : undefined,
     onModuleChange: canEdit && !requirement?.is_reference ? handleModuleChange : undefined,
   });
+
+  const wrappedStatusChange = useMemo(() => {
+    if (!session.onStatusChange) return undefined;
+    return (next: TRequirementItemStatus) => {
+      if (next === "closed" && onRequestCloseStatus && requirement) {
+        onRequestCloseStatus(requirement, async (payload) => {
+          if (session.isEditing) {
+            session.onStatusChange?.(payload);
+            return session.save();
+          }
+          return Boolean(await handleStatusChange(payload));
+        });
+        return;
+      }
+      session.onStatusChange?.(next);
+    };
+  }, [handleStatusChange, onRequestCloseStatus, requirement, session]);
 
   /** 关抽屉（按钮 / 遮罩 / Esc / 打开整页）统一走这里：编辑中有改动先确认，然后丢草稿 */
   const requestClose = useCallback(() => {
@@ -314,7 +357,9 @@ export const RequirementPeekOverview = (props: TProps) => {
                         router.push(
                           entityKind === "library"
                             ? `/${workspaceSlug}/templates/libraries/${entityId}/requirements/${activeId}`
-                            : `/${workspaceSlug}/products/${entityId}/requirements/${activeId}`
+                            : entityKind === "project_customer"
+                              ? `/${workspaceSlug}/projects/${entityId}/requirements/customer/${activeId}`
+                              : `/${workspaceSlug}/products/${entityId}/requirements/${activeId}`
                         );
                       }}
                     >
@@ -340,7 +385,9 @@ export const RequirementPeekOverview = (props: TProps) => {
                         shareHref?.(activeId) ??
                           (entityKind === "library"
                             ? `${workspaceSlug}/templates/libraries/${entityId}?peek=${activeId}`
-                            : `${workspaceSlug}/products/${entityId}/requirements/${activeId}`)
+                            : entityKind === "project_customer"
+                              ? `${workspaceSlug}/projects/${entityId}/requirements/customer/${activeId}`
+                              : `${workspaceSlug}/products/${entityId}/requirements/${activeId}`)
                       ).then(() => setToast({ type: TOAST_TYPE.SUCCESS, title: t("requirement_detail.link_copied") }));
                     }}
                   />
@@ -363,6 +410,7 @@ export const RequirementPeekOverview = (props: TProps) => {
                 <RequirementDetailContent
                   workspaceSlug={workspaceSlug}
                   productId={entityKind === "product" ? entityId : undefined}
+                  projectCustomerId={entityKind === "project_customer" ? entityId : undefined}
                   libraryId={entityKind === "library" ? entityId : undefined}
                   requirement={session.requirement ?? requirement}
                   requirementType={requirementType}
@@ -376,11 +424,12 @@ export const RequirementPeekOverview = (props: TProps) => {
                   onPatch={session.onPatch}
                   onAttachmentsChange={(updater) => void handlePatch({ attachments: updater })}
                   // 状态 / 模块由会话分发：编辑中暂存、随保存提交；评审中 / 已关闭进不了编辑态时直通（重开靠它）
-                  onStatusChange={session.onStatusChange}
+                  onStatusChange={wrappedStatusChange}
                   onModuleChange={session.onModuleChange}
                   onOpenRequirement={onOpenRequirement}
                   onRolledBack={() => void handleRolledBack()}
                   relations={relations}
+                  extraRelations={extraRelations?.(session.requirement ?? requirement)}
                   onSubmitReview={onSubmitReview && activeId ? () => onSubmitReview(activeId) : undefined}
                   onWithdrawReview={onWithdrawReview}
                   onOpenChangeRequest={onOpenChangeRequest}

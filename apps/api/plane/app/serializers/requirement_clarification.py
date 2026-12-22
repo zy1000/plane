@@ -148,10 +148,12 @@ class RequirementClarificationListSerializer(BaseSerializer):
                 continue
             if visible_project_ids is not None and cr.project_id not in visible_project_ids:
                 continue
+            code = requirement_display_code(cr)
             rows.append(
                 {
                     "id": str(cr.id),
-                    "code": cr.code,
+                    "code": code,
+                    "display_id": code,
                     "title": cr.title,
                     "status": cr.status,
                     "project_id": str(cr.project_id),
@@ -324,9 +326,12 @@ class RequirementClarificationWriteSerializer(serializers.Serializer):
                 if project is None:
                     raise serializers.ValidationError({"customer_requirement_ids": "产品侧不支持直接关联客户需求。"})
                 crs = list(
-                    CustomerRequirement.objects.filter(
-                        id__in=cr_ids, workspace=workspace, project=project, deleted_at__isnull=True
-                    )
+                    Requirement.objects.filter(
+                        id__in=cr_ids,
+                        workspace=workspace,
+                        project=project,
+                        deleted_at__isnull=True,
+                    ).select_related("project")
                 )
                 if len(crs) != len(cr_ids):
                     raise serializers.ValidationError({"customer_requirement_ids": "包含无效的客户需求。"})

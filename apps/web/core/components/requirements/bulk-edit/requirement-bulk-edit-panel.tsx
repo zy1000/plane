@@ -10,6 +10,7 @@ import type {
   TRequirement,
   TRequirementBuiltinFieldConfig,
   TRequirementBulkChanges,
+  TRequirementCloseReasonDetail,
   TRequirementData,
   TRequirementField,
   TRequirementFormRow,
@@ -26,7 +27,11 @@ import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { resolveBuiltinColumns } from "../requirement-builtin-layout";
 import { RequirementListPriority } from "../requirement-list-cells";
 import { getRequirementSelectMode, getRequirementSelectOptions } from "../requirement-select";
-import { getRequirementStatusStyle, isRequirementClosed } from "../requirement-status-cell";
+import {
+  CUSTOMER_REQUIREMENT_STATUSES,
+  getRequirementStatusStyle,
+  isRequirementClosed,
+} from "../requirement-status-cell";
 
 const I18N = "requirement_grid.bulk_edit";
 const LABEL_CLASS = "w-[88px] truncate";
@@ -197,13 +202,15 @@ export type TSubformRowBulkMode = {
 };
 
 export type TRequirementBulkEditPanelProps = {
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
   selectedCount: number;
   /** 选中项均在已加载缓存中时传入，用于展示当前值分布与只读行提示；跨页全选未加载全时传 null */
   knownRows: TRequirement[] | null;
   builtinLayout?: TRequirementBuiltinFieldConfig[] | null;
   typeName?: string;
   customFields?: TRequirementField[];
+  /** 仅项目客户需求传入：批量修改状态为「已关闭」时必填关闭原因 */
+  closeReasons?: TRequirementCloseReasonDetail[];
   /** 传入时切换为「按子表单记录行单独勾选」精准批量修改模式 */
   subformRowMode?: TSubformRowBulkMode;
   submitting: boolean;
@@ -219,14 +226,18 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
     builtinLayout = null,
     typeName,
     customFields,
+    closeReasons = [],
     subformRowMode,
     submitting,
     onCancel,
     onApply,
   } = props;
   const { t } = useTranslation();
+  const isCustomerScope = entityKind === "project_customer";
 
   const [status, setStatus] = useState<TRequirementItemStatus | undefined>(undefined);
+  const [closeReasonId, setCloseReasonId] = useState<string>("");
+  const [closeReasonNote, setCloseReasonNote] = useState<string>("");
   const [priority, setPriority] = useState<TRequirementPriority | undefined>(undefined);
   const [assigneeId, setAssigneeId] = useState<TNullableString>(undefined);
   const [startDate, setStartDate] = useState<TNullableString>(undefined);
@@ -239,9 +250,11 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
   const setNoneText = t(`${I18N}.set_none`);
   const clearText = t(`${I18N}.clear`);
   const clearedText = t(`${I18N}.cleared_value`);
+  const availableStatuses = isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : REQUIREMENT_STATUSES;
+  const needsCloseReason = isCustomerScope && status === "closed";
 
   const visibleBuiltinKeys = useMemo(() => {
-    if (entityKind === "product") {
+    if (entityKind === "product" || entityKind === "project_customer") {
       return new Set(["status", "priority", "assignee_id", "start_date", "target_date"]);
     }
     const resolved = resolveBuiltinColumns("library", builtinLayout);
@@ -312,7 +325,7 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
     if (subformRowMode) {
       return t(`${I18N}.subrow_req_scope`, { count: subformRowMode.touchedRequirementCount });
     }
-    if (entityKind !== "product" || !knownRows?.length) return null;
+    if ((entityKind !== "product" && entityKind !== "project_customer") || !knownRows?.length) return null;
     const refCount = knownRows.filter((row) => row.is_reference).length;
     const reviewCount = knownRows.filter((row) => !row.is_reference && row.is_locked).length;
     const isReopening = status !== undefined && status !== "closed";
@@ -342,7 +355,14 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
     }
 
     const changes: TRequirementBulkChanges = {};
-    if (visibleBuiltinKeys.has("status") && status !== undefined) changes.status = status;
+    if (visibleBuiltinKeys.has("status") && status !== undefined) {
+      changes.status = status;
+      if (needsCloseReason) {
+        if (!closeReasonId) return;
+        changes.close_reason_id = closeReasonId;
+        if (closeReasonNote.trim()) changes.close_reason_note = closeReasonNote.trim();
+      }
+    }
     if (visibleBuiltinKeys.has("priority") && priority !== undefined) changes.priority = priority;
     if (visibleBuiltinKeys.has("assignee_id") && assigneeId !== undefined) changes.assignee_id = assigneeId;
     if (visibleBuiltinKeys.has("start_date") && startDate !== undefined) changes.start_date = startDate;
@@ -690,10 +710,24 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
       <div className="flex max-h-[min(520px,calc(100vh-230px))] flex-col gap-2 overflow-y-auto px-4 py-1">
         {visibleBuiltinKeys.has("status") && (
           <BulkEditFieldRow label={t("requirement_fields.builtin.status")} labelClassName={LABEL_CLASS}>
-            <BulkEditFieldShell isSet={status !== undefined} onReset={() => setStatus(undefined)} resetLabel={resetLabel}>
+            <BulkEditFieldShell
+              isSet={status !== undefined}
+              onReset={() => {
+                setStatus(undefined);
+                setCloseReasonId("");
+                setCloseReasonNote("");
+              }}
+              resetLabel={resetLabel}
+            >
               <CustomSelect
                 value={status}
-                onChange={(next: TRequirementItemStatus) => setStatus(next)}
+                onChange={(next: TRequirementItemStatus) => {
+                  setStatus(next);
+                  if (next !== "closed") {
+                    setCloseReasonId("");
+                    setCloseReasonNote("");
+                  }
+                }}
                 className="h-full min-w-0 flex-1"
                 customButtonClassName="h-full w-full !justify-start !rounded-none !bg-transparent px-3 text-13 focus:outline-none"
                 optionsClassName="z-[50] min-w-56"
@@ -705,7 +739,7 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
                   </span>
                 }
               >
-                {REQUIREMENT_STATUSES.map((opt) => {
+                {availableStatuses.map((opt) => {
                   const current = countBuiltinValue("status", opt);
                   return (
                     <CustomSelect.Option key={opt} value={opt} className="text-13">
@@ -723,6 +757,67 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
               </CustomSelect>
             </BulkEditFieldShell>
           </BulkEditFieldRow>
+        )}
+
+        {needsCloseReason && (
+          <>
+            <BulkEditFieldRow
+              label={
+                <span>
+                  关闭原因<span className="ml-0.5 text-danger-primary">*</span>
+                </span>
+              }
+              labelClassName={LABEL_CLASS}
+            >
+              <BulkEditFieldShell
+                isSet={Boolean(closeReasonId)}
+                onReset={() => setCloseReasonId("")}
+                resetLabel={resetLabel}
+              >
+                <CustomSelect
+                  value={closeReasonId || undefined}
+                  onChange={(next: string) => setCloseReasonId(next)}
+                  className="h-full min-w-0 flex-1"
+                  customButtonClassName="h-full w-full !justify-start !rounded-none !bg-transparent px-3 text-13 focus:outline-none"
+                  optionsClassName="z-[50] min-w-56"
+                  placement="top-start"
+                  customButton={
+                    <span className="flex w-full min-w-0 items-center gap-2">
+                      {closeReasonId ? (
+                        <span className="truncate text-primary">
+                          {closeReasons.find((item) => item.id === closeReasonId)?.label ?? closeReasonId}
+                        </span>
+                      ) : (
+                        <span className="truncate text-placeholder">请选择关闭原因</span>
+                      )}
+                      {!closeReasonId && <ChevronDown className="ml-auto size-3.5 shrink-0 text-placeholder" />}
+                    </span>
+                  }
+                >
+                  {closeReasons.map((reason) => (
+                    <CustomSelect.Option key={reason.id} value={reason.id} className="text-13">
+                      <span className="truncate">{reason.label}</span>
+                    </CustomSelect.Option>
+                  ))}
+                </CustomSelect>
+              </BulkEditFieldShell>
+            </BulkEditFieldRow>
+            <BulkEditFieldRow label="关闭说明" labelClassName={LABEL_CLASS}>
+              <BulkEditFieldShell
+                isSet={Boolean(closeReasonNote.trim())}
+                onReset={() => setCloseReasonNote("")}
+                resetLabel={resetLabel}
+              >
+                <input
+                  type="text"
+                  value={closeReasonNote}
+                  onChange={(event) => setCloseReasonNote(event.target.value)}
+                  placeholder="补充关闭说明"
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-13 text-primary outline-none placeholder:text-placeholder"
+                />
+              </BulkEditFieldShell>
+            </BulkEditFieldRow>
+          </>
         )}
 
         {visibleBuiltinKeys.has("priority") && (
@@ -858,7 +953,13 @@ export function RequirementBulkEditPanel(props: TRequirementBulkEditPanelProps) 
         <Button variant="secondary" size="lg" onClick={onCancel} disabled={submitting}>
           {t("cancel")}
         </Button>
-        <Button variant="primary" size="lg" onClick={handleApply} disabled={changedCount === 0} loading={submitting}>
+        <Button
+          variant="primary"
+          size="lg"
+          onClick={handleApply}
+          disabled={changedCount === 0 || (needsCloseReason && !closeReasonId)}
+          loading={submitting}
+        >
           {t(`${I18N}.apply`, { count: selectedCount })}
         </Button>
       </div>

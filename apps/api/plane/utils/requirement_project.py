@@ -847,7 +847,14 @@ def resolve_scope_for_linked_requirement(requirement, *, for_update=False):
 _STATUS_LABELS = dict(RequirementItemStatus.choices)
 
 
-def set_requirement_status(requirement_id, *, status, actor=None):
+def set_requirement_status(
+    requirement_id,
+    *,
+    status,
+    actor=None,
+    close_reason_id=None,
+    close_reason_note="",
+):
     """需求状态的人工写入口，产品侧与项目侧共用。
 
     条件化 `.update()` 而不是 `row.save()`：绕开 `Requirement.save()` 的其他副作用，
@@ -855,14 +862,30 @@ def set_requirement_status(requirement_id, *, status, actor=None):
     （utils/requirement.NON_CONTENT_BUILTIN_COLUMNS），改它不该触发评审。
 
     不判 closed（closed → 任意非 closed 值就是「重开」）、不判 is_locked（评审轴与
-    状态轴正交）。status 的合法性由调用方的 ChoiceField 校验。
+    状态轴正交；项目客户需求的「评审中不可关闭」校验由调用方视图入口把关）。
+    关闭时同步写入 close_reason / close_reason_note / closed_at，重开时清空三列。
     """
-    old_status = Requirement.objects.filter(id=requirement_id).values_list("status", flat=True).first()
-    Requirement.objects.filter(id=requirement_id).update(
-        status=status,
-        updated_at=timezone.now(),
-        updated_by_id=actor.id if actor else None,
+    old_status = (
+        Requirement.objects.filter(id=requirement_id)
+        .values_list("status", flat=True)
+        .first()
     )
+    now = timezone.now()
+    update_fields = {
+        "status": status,
+        "updated_at": now,
+        "updated_by_id": actor.id if actor else None,
+    }
+    if status == RequirementItemStatus.CLOSED:
+        update_fields["close_reason_id"] = close_reason_id
+        update_fields["close_reason_note"] = close_reason_note or ""
+        update_fields["closed_at"] = now
+    else:
+        update_fields["close_reason_id"] = None
+        update_fields["close_reason_note"] = ""
+        update_fields["closed_at"] = None
+
+    Requirement.objects.filter(id=requirement_id).update(**update_fields)
     # 邮件：状态变化进负责人、创建人和订阅人的每日摘要
     if old_status is not None and old_status != status:
         emit(
@@ -872,6 +895,35 @@ def set_requirement_status(requirement_id, *, status, actor=None):
             actor_id=actor.id if actor else None,
             summary=f"状态 {_STATUS_LABELS.get(old_status, old_status)} → {_STATUS_LABELS.get(status, status)}",
         )
+
+
+def set_requirements_status_bulk(
+    requirement_ids,
+    *,
+    status,
+    actor=None,
+    close_reason_id=None,
+    close_reason_note="",
+):
+    """批量修改需求状态，统一维护 close_reason / close_reason_note / closed_at。"""
+    ids = list(requirement_ids)
+    if not ids:
+        return 0
+    now = timezone.now()
+    update_fields = {
+        "status": status,
+        "updated_at": now,
+        "updated_by_id": actor.id if actor else None,
+    }
+    if status == RequirementItemStatus.CLOSED:
+        update_fields["close_reason_id"] = close_reason_id
+        update_fields["close_reason_note"] = close_reason_note or ""
+        update_fields["closed_at"] = now
+    else:
+        update_fields["close_reason_id"] = None
+        update_fields["close_reason_note"] = ""
+        update_fields["closed_at"] = None
+    return Requirement.objects.filter(id__in=ids).update(**update_fields)
 
 
 def promote_on_project_link(requirement_ids):

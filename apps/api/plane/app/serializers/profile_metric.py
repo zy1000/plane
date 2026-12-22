@@ -38,6 +38,8 @@ class WorkspaceUserMetricQuerySerializer(serializers.Serializer):
 
 
 def _project_data(project):
+    if not project:
+        return None
     return {
         "id": project.id,
         "name": project.name,
@@ -46,6 +48,8 @@ def _project_data(project):
 
 
 def _product_data(product):
+    if not product:
+        return None
     return {
         "id": product.id,
         "name": product.name,
@@ -115,6 +119,7 @@ class WorkspaceUserMetricItemSerializer(serializers.Serializer):
                 "title": instance.title,
                 "display_id": requirement_display_id(instance),
                 "product": _product_data(instance.product),
+                "project": _project_data(instance.project),
                 "status": instance.status,
                 "approval_state": instance.approval_state,
                 "priority": instance.priority,
@@ -128,6 +133,7 @@ class WorkspaceUserMetricItemSerializer(serializers.Serializer):
                 "id": instance.id,
                 "sequence_id": instance.sequence_id,
                 "product": _product_data(instance.product),
+                "project": _project_data(instance.project),
                 "status": instance.status,
                 "approval_type": instance.approval_type,
                 "required_count": instance.required_count,

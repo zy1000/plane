@@ -1,5 +1,6 @@
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, IntegerField, OuterRef, Subquery, Value
+from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -11,8 +12,10 @@ from plane.app.serializers.requirement_type import (
 from plane.app.views.base import BaseAPIView, BaseViewSet
 from plane.db.models import (
     Requirement,
+    RequirementField,
     RequirementLibrary,
     RequirementType,
+    RequirementTypeScope,
     Workspace,
     WorkspaceMember,
 )
@@ -41,22 +44,31 @@ def is_workspace_member(user, slug):
     ).exists()
 
 
+def _count_subquery(model):
+    """独立聚合子查询，避免多张一对多子表同时 LEFT JOIN 产生笛卡尔积。"""
+    return Coalesce(
+        Subquery(
+            model.objects.filter(requirement_type_id=OuterRef("pk"))
+            .order_by()
+            .values("requirement_type_id")
+            .annotate(total=Count("id"))
+            .values("total")[:1],
+            output_field=IntegerField(),
+        ),
+        Value(0),
+        output_field=IntegerField(),
+    )
+
+
 def _requirement_type_queryset(slug):
-    """字段与标准库计数都要排除软删除行 —— 删过字段的类型否则会永久虚高。"""
+    """字段、标准库与需求计数均排除软删除行，并预加载 owner__avatar_asset 避免 file_assets N+1。"""
     return (
         RequirementType.objects.filter(workspace__slug=slug)
-        .select_related("workspace", "owner", "created_by", "updated_by")
+        .select_related("workspace", "owner", "owner__avatar_asset")
         .annotate(
-            field_count=Count(
-                "fields",
-                filter=Q(fields__deleted_at__isnull=True),
-                distinct=True,
-            ),
-            library_count=Count(
-                "libraries",
-                filter=Q(libraries__deleted_at__isnull=True),
-                distinct=True,
-            ),
+            field_count=_count_subquery(RequirementField),
+            library_count=_count_subquery(RequirementLibrary),
+            requirement_count=_count_subquery(Requirement),
         )
     )
 
@@ -80,10 +92,23 @@ class RequirementTypeViewSet(BaseViewSet):
         return context
 
     def _get_requirement_type(self, pk):
-        return self.get_queryset().filter(pk=pk).first()
+        return _requirement_type_queryset(self.workspace_slug).filter(pk=pk).first()
 
     def list(self, request, slug):
-        serializer = self.get_serializer(self.get_queryset(), many=True)
+        queryset = self.get_queryset()
+        raw_scope = (request.query_params.get("scope") or "").strip().lower()
+        # 不传 scope 时默认返回研发需求类型，防止未显式筛选的旧调用方串入客户需求类型；
+        # 显式传 scope=all 可一次拉回两类（供模板中心同时统计计数）
+        if not raw_scope:
+            queryset = queryset.filter(scope=RequirementTypeScope.DEV)
+        elif raw_scope in (RequirementTypeScope.DEV, RequirementTypeScope.CUSTOMER):
+            queryset = queryset.filter(scope=raw_scope)
+        elif raw_scope != "all":
+            return Response(
+                {"error": "Invalid scope parameter."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     def retrieve(self, request, slug, pk):
@@ -201,6 +226,7 @@ class RequirementTypeViewSet(BaseViewSet):
                     )
                 serializer = self.get_serializer(
                     data={
+                        "scope": source.scope,
                         "description": source.description,
                         "logo_props": source.logo_props,
                         **{

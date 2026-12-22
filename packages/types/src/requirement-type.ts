@@ -9,6 +9,12 @@ import type {
   TRequirementValue,
 } from "./requirement";
 
+/** 需求类型作用域：dev = 研发需求（产品/标准库）；customer = 客户需求（项目） */
+export type TRequirementTypeScope = "dev" | "customer";
+
+/** 新建客户需求类型时可勾选的预置常用字段 */
+export type TCustomerRequirementPresetFieldKey = "acceptance" | "source" | "category";
+
 /**
  * 需求类型：工作区级的字段定义源。
  *
@@ -17,14 +23,17 @@ import type {
 export type TRequirementType = {
   id: string;
   workspace_id: string;
+  scope: TRequirementTypeScope;
   name: string;
   /** 纯文本，不是 HTML */
   description: string;
   owner_id: string;
   owner_detail: IUserLite;
   field_count: number;
-  /** 有多少个标准库引用了它 —— 删除守卫与列表页的「被使用」列都看这个 */
+  /** 有多少个标准库引用了它 —— 删除守卫与研发需求列表页的「被使用」列看这个 */
   library_count: number;
+  /** 有多少条需求引用了它 —— 客户需求列表页与删除守卫看这个 */
+  requirement_count?: number;
   is_active: boolean;
   sort_order: number;
   /** 图标配置，与工作项类型同形状：{ icon: { name, color, background_color } } */
@@ -36,11 +45,14 @@ export type TRequirementType = {
 };
 
 export type TCreateRequirementTypePayload = {
+  scope?: TRequirementTypeScope;
   name: string;
   description?: string;
   owner_id?: string;
   is_active?: boolean;
   logo_props?: Partial<TLogoProps>;
+  /** 仅 scope="customer" 新建时生效：自动创建对应的客户需求预置字段 */
+  preset_fields?: TCustomerRequirementPresetFieldKey[];
 };
 
 export type TUpdateRequirementTypePayload = Partial<

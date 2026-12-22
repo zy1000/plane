@@ -4,15 +4,13 @@ from django.db import transaction
 from django.db.models import Q
 
 from plane.db.models import (
-    CustomerRequirement,
-    CustomerRequirementStatus,
     Requirement,
     RequirementClarification,
     RequirementClarificationCustomerRequirement,
     RequirementClarificationDevRequirement,
     RequirementItemStatus,
 )
-from plane.utils.customer_requirement import write_activity as write_customer_activity
+from plane.utils.requirement import requirement_display_id
 from plane.utils.requirement_clarification import (
     RequirementClarificationError,
     product_clarifications_queryset,
@@ -22,12 +20,11 @@ from plane.utils.requirement_clarification import (
 
 
 def requirement_display_code(requirement):
-    """兼容产品需求自有编号与产品集转为自有的副编号格式。"""
+    """兼容产品需求自有编号、产品集转为自有副编号与项目客户需求编号格式。"""
     if requirement.origin_product_id and requirement.origin_sequence_id and requirement.sub_sequence_id:
         prefix = getattr(requirement.origin_product, "identifier", "") or ""
         return f"{prefix}-{requirement.origin_sequence_id}-{requirement.sub_sequence_id}" if prefix else f"{requirement.origin_sequence_id}-{requirement.sub_sequence_id}"
-    prefix = getattr(requirement.product, "identifier", "") if requirement.product_id else ""
-    return f"{prefix}-{requirement.sequence_id}" if prefix else str(requirement.sequence_id)
+    return requirement_display_id(requirement) or str(requirement.sequence_id)
 
 
 def link_dev_requirements(clarification, requirements, *, actor, batch_key=None):
@@ -109,7 +106,7 @@ def unlink_dev_requirement(clarification, requirement_id, *, actor, batch_key=No
 
 
 def link_customer_requirements(clarification, customer_requirements, *, actor, batch_key=None):
-    """将一条需求澄清关联到若干客户需求（双向写活动日志；已关闭客户需求关联只读）。"""
+    """将一条需求澄清关联到若干项目客户需求（已关闭客户需求关联只读）。"""
     cr_list = list(customer_requirements)
     if not cr_list:
         return []
@@ -124,11 +121,12 @@ def link_customer_requirements(clarification, customer_requirements, *, actor, b
             ).values_list("customer_requirement_id", flat=True)
         )
         for cr in cr_list:
-            if cr.workspace_id != clarification.workspace_id:
+            if cr.workspace_id != clarification.workspace_id or not cr.project_id:
                 raise RequirementClarificationError("客户需求不属于当前工作区。", code="INVALID_CUSTOMER_REQUIREMENT")
-            if cr.status == CustomerRequirementStatus.CLOSED:
+            code = requirement_display_code(cr)
+            if cr.status == RequirementItemStatus.CLOSED:
                 raise RequirementClarificationError(
-                    f"客户需求「{cr.code}」已关闭，关联只读。",
+                    f"客户需求「{code}」已关闭，关联只读。",
                     code="CUSTOMER_REQUIREMENT_CLOSED",
                 )
             if cr.id in existing_ids:
@@ -147,21 +145,9 @@ def link_customer_requirements(clarification, customer_requirements, *, actor, b
                 actor=actor,
                 verb="linked",
                 field="customer_requirement",
-                new_value=cr.code,
+                new_value=code,
                 batch_key=batch_key,
-                extra={"target_id": str(cr.id), "target_code": cr.code, "target_title": cr.title},
-            )
-            write_customer_activity(
-                cr,
-                actor=actor,
-                verb="linked",
-                field="clarification",
-                new_value=clarification.code,
-                extra={
-                    "clarification_id": str(clarification.id),
-                    "code": clarification.code,
-                    "title": clarification.question_stripped[:120],
-                },
+                extra={"target_id": str(cr.id), "target_code": code, "target_title": cr.title},
             )
     return created_links
 
@@ -169,7 +155,9 @@ def link_customer_requirements(clarification, customer_requirements, *, actor, b
 def unlink_customer_requirement(clarification, customer_requirement_id, *, actor, batch_key=None):
     with transaction.atomic():
         link = (
-            RequirementClarificationCustomerRequirement.objects.select_related("customer_requirement")
+            RequirementClarificationCustomerRequirement.objects.select_related(
+                "customer_requirement", "customer_requirement__project"
+            )
             .filter(
                 clarification=clarification,
                 customer_requirement_id=customer_requirement_id,
@@ -180,9 +168,10 @@ def unlink_customer_requirement(clarification, customer_requirement_id, *, actor
         if link is None:
             return False
         cr = link.customer_requirement
-        if cr.status == CustomerRequirementStatus.CLOSED:
+        code = requirement_display_code(cr)
+        if cr.status == RequirementItemStatus.CLOSED:
             raise RequirementClarificationError(
-                f"客户需求「{cr.code}」已关闭，关联只读。",
+                f"客户需求「{code}」已关闭，关联只读。",
                 code="CUSTOMER_REQUIREMENT_CLOSED",
             )
         link.delete()
@@ -191,21 +180,9 @@ def unlink_customer_requirement(clarification, customer_requirement_id, *, actor
             actor=actor,
             verb="unlinked",
             field="customer_requirement",
-            old_value=cr.code,
+            old_value=code,
             batch_key=batch_key,
-            extra={"target_id": str(cr.id), "target_code": cr.code, "target_title": cr.title},
-        )
-        write_customer_activity(
-            cr,
-            actor=actor,
-            verb="unlinked",
-            field="clarification",
-            old_value=clarification.code,
-            extra={
-                "clarification_id": str(clarification.id),
-                "code": clarification.code,
-                "title": clarification.question_stripped[:120],
-            },
+            extra={"target_id": str(cr.id), "target_code": code, "target_title": cr.title},
         )
         return True
 
@@ -226,9 +203,9 @@ def link_clarifications_to_dev_requirement(requirement, clarifications, *, actor
 
 def link_clarifications_to_customer_requirement(customer_requirement, clarifications, *, actor):
     """从客户需求详情批量关联需求澄清。"""
-    if customer_requirement.status == CustomerRequirementStatus.CLOSED:
+    if customer_requirement.status == RequirementItemStatus.CLOSED:
         raise RequirementClarificationError(
-            f"客户需求「{customer_requirement.code}」已关闭，关联只读。",
+            f"客户需求「{requirement_display_code(customer_requirement)}」已关闭，关联只读。",
             code="CUSTOMER_REQUIREMENT_CLOSED",
         )
     linked = []

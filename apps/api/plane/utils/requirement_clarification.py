@@ -146,7 +146,7 @@ def with_clarification_relations(queryset, include_detail=False):
                 deleted_at__isnull=True,
                 customer_requirement__deleted_at__isnull=True,
             )
-            .select_related("customer_requirement")
+            .select_related("customer_requirement", "customer_requirement__project")
             .order_by("created_at"),
         ),
         Prefetch(

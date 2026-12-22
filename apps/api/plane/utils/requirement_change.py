@@ -260,8 +260,9 @@ def _validate_approvers(scope, approver_ids):
     )
     invalid = [str(item) for item in approver_ids if item not in eligible_ids]
     if invalid:
+        scope_label = "this product" if scope.product_id else "this project"
         raise RequirementChangeError(
-            "Approvers must be members of this product.",
+            f"Approvers must be members of {scope_label}.",
             code="REQUIREMENT_APPROVER_INVALID",
             detail={"approver_ids": invalid},
         )

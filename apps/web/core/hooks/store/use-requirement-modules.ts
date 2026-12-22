@@ -14,12 +14,13 @@ import { RequirementService } from "@/services/requirement.service";
 const requirementService = new RequirementService();
 
 /**
- * 模块树的三种归属：库 / 产品可增删改，项目只读（树来自已关联需求涉及的
+ * 模块树的四种归属：库 / 产品 / 项目客户需求可增删改，项目研发需求只读（树来自已关联需求涉及的
  * 产品模块，项目本身不落任何模块字段）。
  */
 export type TRequirementModulesScope =
   | { kind: "library"; libraryId: string }
   | { kind: "product"; productId: string }
+  | { kind: "project_customer"; projectId: string }
   | { kind: "project"; projectId: string };
 
 const getErrorMessage = (error: unknown) => {
@@ -58,14 +59,17 @@ export const useRequirementModules = (
   const [unassigned, setUnassigned] = useState(0);
   /** 产品属于某个产品集时：引用进来的需求所在的产品集模块（见 TRequirementModuleTreeResponse.referenced） */
   const [referenced, setReferenced] = useState<TRequirementModuleTreeResponse["referenced"]>();
+  const [lockedByDevModeName, setLockedByDevModeName] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && entityId));
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** 可写作用域（service 层的 URL 分派参数）；项目只读，恒为 null */
+  /** 可写作用域（service 层的 URL 分派参数）；项目研发需求只读，恒为 null */
   const writeScope: TRequirementModuleScope | null = useMemo(() => {
     if (!kind || !entityId || kind === "project") return null;
-    return kind === "library" ? { libraryId: entityId } : { productId: entityId };
+    if (kind === "library") return { libraryId: entityId };
+    if (kind === "project_customer") return { projectCustomerId: entityId };
+    return { productId: entityId };
   }, [kind, entityId]);
 
   const refresh = useCallback(async () => {
@@ -76,16 +80,22 @@ export const useRequirementModules = (
         const response = await requirementService.listProjectRequirementModules(workspaceSlug, entityId);
         setGroups(response.products);
         setTotal(response.total);
+        setLockedByDevModeName(null);
       } else {
         const response = await requirementService.listRequirementModules(
           workspaceSlug,
-          kind === "library" ? { libraryId: entityId } : { productId: entityId }
+          kind === "library"
+            ? { libraryId: entityId }
+            : kind === "project_customer"
+              ? { projectCustomerId: entityId }
+              : { productId: entityId }
         );
         setModules(response.modules);
         setTotal(response.total);
         // 后端树接口新增的字段，@plane/types 的响应类型里还没有
         setUnassigned((response as typeof response & { unassigned?: number }).unassigned ?? 0);
         setReferenced(response.referenced);
+        setLockedByDevModeName(response.locked_by_dev_mode_name ?? null);
       }
     } catch (requestError) {
       setError(getErrorMessage(requestError));
@@ -213,6 +223,7 @@ export const useRequirementModules = (
     /** 库 / 产品作用域内未挂靠模块的需求数，「未归类」节点的计数；项目作用域恒为 0 */
     unassigned,
     referenced,
+    lockedByDevModeName,
     isLoading,
     isMutating,
     error,

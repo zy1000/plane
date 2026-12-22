@@ -1151,11 +1151,12 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
     </>
   );
 
-  /** 绑定了通用字段的根字段展开后是只读卡片：能改的只有「纳入标准库」 */
+  /** 绑定了通用字段的根字段展开后是只读卡片：研发需求下仅可改「纳入标准库」，客户需求下全只读 */
   const renderCommonFieldCard = (rootKey: string, field: TRequirementFieldDraft) => (
     <RequirementCommonFieldCard
       field={field}
       definition={commonFields?.definitions.find((item) => item.id === field.library_field_id)}
+      showLibraryOption={showLibraryOption}
       onToggleShowInLibrary={(next) => writeField({ rootKey }, { ...field, show_in_library: next })}
       onCancel={cancelEditing}
       onDone={closeEditor}

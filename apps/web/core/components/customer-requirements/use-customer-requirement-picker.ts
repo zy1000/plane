@@ -1,10 +1,9 @@
 /**
- * 「关联客户需求」表格弹窗的数据。客户需求列表本来就是全量返回、前端筛选分页（同列表页），
- * 这里一次拉本项目的客户需求、模块树和字典，筛选 / 排序 / 分页都在本地做。
+ * 「关联客户需求」表格弹窗的数据。拉取本项目的统一客户需求与模块树，筛选 / 排序 / 分页在本地做。
  * 候选 = 本项目未关闭、且还没关联到对方（excludeIds）的客户需求。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { TDataDictionaryItem, TRequirementModule } from "@plane/types";
+import type { TRequirementModule } from "@plane/types";
 import useDebounce from "@/hooks/use-debounce";
 import { CustomerRequirementService } from "@/services/customer-requirement.service";
 import type { TCustomerRequirement } from "@/types/customer-requirement";
@@ -14,14 +13,14 @@ export const CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE = 50;
 export type TCustomerRequirementPickerOrderBy = "sequence_id" | "created_at" | "updated_at";
 export type TCustomerRequirementPickerSort = { orderBy: TCustomerRequirementPickerOrderBy; order: "asc" | "desc" };
 
-export type TCustomerRequirementPickerFilterKey = "moduleIds" | "statuses" | "reviews" | "priorityIds" | "ownerIds";
+export type TCustomerRequirementPickerFilterKey = "moduleIds" | "statuses" | "reviews" | "priorities" | "ownerIds";
 export type TCustomerRequirementPickerFilters = Record<TCustomerRequirementPickerFilterKey, string[]>;
 
 const EMPTY_FILTERS: TCustomerRequirementPickerFilters = {
   moduleIds: [],
   statuses: [],
   reviews: [],
-  priorityIds: [],
+  priorities: [],
   ownerIds: [],
 };
 
@@ -44,7 +43,6 @@ export const useCustomerRequirementPicker = (args: {
   const { workspaceSlug, projectId, excludeIds } = args;
   const [all, setAll] = useState<TCustomerRequirement[]>([]);
   const [modules, setModules] = useState<{ id: string; name: string }[]>([]);
-  const [priorityItems, setPriorityItems] = useState<TDataDictionaryItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
 
@@ -60,15 +58,13 @@ export const useCustomerRequirementPicker = (args: {
     setIsLoading(true);
     setHasError(false);
     Promise.all([
-      service.list(workspaceSlug, projectId),
+      service.list(workspaceSlug, projectId, { excludeClosed: true }),
       service.listModules(workspaceSlug, projectId).catch(() => null),
-      service.options(workspaceSlug, projectId).catch(() => null),
     ])
-      .then(([rows, tree, options]) => {
+      .then(([rows, tree]) => {
         if (cancelled) return;
         setAll(rows);
         setModules(flattenModules(tree?.modules ?? []));
-        setPriorityItems(options?.priority?.items ?? []);
       })
       .catch(() => {
         if (!cancelled) setHasError(true);
@@ -86,7 +82,8 @@ export const useCustomerRequirementPicker = (args: {
 
   const matching = useMemo(() => {
     const query = debouncedSearch.toLowerCase();
-    const has = (values: string[], value: string | null) => values.length === 0 || (!!value && values.includes(value));
+    const has = (values: string[], value: string | null | undefined) =>
+      values.length === 0 || (!!value && values.includes(value));
     const rows = all.filter(
       (row) =>
         row.status !== "closed" &&
@@ -95,7 +92,7 @@ export const useCustomerRequirementPicker = (args: {
         has(filters.moduleIds, row.module_id) &&
         has(filters.statuses, row.status) &&
         has(filters.reviews, row.review_status) &&
-        has(filters.priorityIds, row.priority_id) &&
+        has(filters.priorities, row.priority ?? "none") &&
         has(filters.ownerIds, row.owner_id)
     );
     const key = sort.orderBy === "sequence_id" ? "code" : sort.orderBy;
@@ -167,7 +164,6 @@ export const useCustomerRequirementPicker = (args: {
     total: matching.length,
     modules,
     moduleNameById,
-    priorityItems,
     isLoading,
     hasError,
     selectedRows,

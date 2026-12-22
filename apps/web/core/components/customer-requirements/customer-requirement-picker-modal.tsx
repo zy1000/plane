@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { REQUIREMENT_PRIORITIES } from "@plane/types";
 import { Avatar, Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import type { TMultiFilterOption } from "@/components/common/multi-select-filter-chip";
@@ -33,7 +34,7 @@ import {
   WorkItemPickerPager,
   WorkItemPickerSortMenu,
 } from "@/components/core/modals/add-work-items-modal";
-import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
+import { RequirementListPriority } from "@/components/requirements/requirement-list-cells";
 import { useMember } from "@/hooks/store/use-member";
 import type { TCustomerRequirement } from "@/types/customer-requirement";
 import { CUSTOMER_REQUIREMENT_REVIEW_STATUSES, CUSTOMER_REQUIREMENT_STATUSES } from "@/types/customer-requirement";
@@ -154,15 +155,7 @@ const CustomerRequirementPickerTable = (props: {
               <CustomerRequirementReviewBadge status={row.review_status} />
             </span>
             <span className="min-w-0">
-              {row.priority_detail ? (
-                <DictionaryValueTag
-                  label={row.priority_detail.label}
-                  color={resolveDictionaryItemColor(row.priority_detail)}
-                  className="text-13"
-                />
-              ) : (
-                <span className="text-placeholder">—</span>
-              )}
+              <RequirementListPriority priority={row.priority ?? "none"} />
             </span>
             <PickerAssignees ids={row.owner_id ? [row.owner_id] : []} />
           </label>
@@ -196,7 +189,10 @@ const CustomerRequirementPickerToolbar = observer(function CustomerRequirementPi
     id: status,
     label: CUSTOMER_REQUIREMENT_REVIEW_LABEL[status],
   }));
-  const priorityOptions: TMultiFilterOption[] = picker.priorityItems.map((item) => ({ id: item.id, label: item.label }));
+  const priorityOptions: TMultiFilterOption[] = REQUIREMENT_PRIORITIES.map((priority) => ({
+    id: priority,
+    label: t(priority),
+  }));
   const ownerOptions: TMultiFilterOption[] = memberIds.flatMap((memberId) => {
     const user = getUserDetails(memberId);
     if (!user) return [];
@@ -260,8 +256,8 @@ const CustomerRequirementPickerToolbar = observer(function CustomerRequirementPi
         icon={SignalHigh}
         label="优先级"
         options={priorityOptions}
-        value={picker.filters.priorityIds}
-        onChange={(value) => picker.setFilter("priorityIds", value)}
+        value={picker.filters.priorities}
+        onChange={(value) => picker.setFilter("priorities", value)}
         searchable={false}
       />
       <MultiSelectFilterChip

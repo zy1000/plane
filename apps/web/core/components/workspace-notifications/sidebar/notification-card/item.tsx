@@ -79,16 +79,25 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
     }
   };
 
-  /** 需求审批通知点开就去那张变更单 */
+  /** 需求审批通知点开就去那张变更单（支持产品研发需求与项目客户需求） */
   const handleRequirementNotification = async () => {
     if (isSnoozeStateModalOpen || customSnoozeModal) return;
     setCurrentSelectedNotificationId(notificationId);
     await markRead();
-    const productId = requirementChangeRequest?.product_id;
-    if (!productId || !requirementChangeRequest) return;
-    router.push(
-      `/${workspaceSlug}/products/${productId}/requirements?tab=changes&cr=${requirementChangeRequest.id}`
-    );
+    if (!requirementChangeRequest) return;
+    const productId = requirementChangeRequest.product_id;
+    if (productId) {
+      router.push(
+        `/${workspaceSlug}/products/${productId}/requirements?tab=changes&cr=${requirementChangeRequest.id}`
+      );
+      return;
+    }
+    const targetProjectId = requirementChangeRequest.project_id || projectId;
+    if (targetProjectId) {
+      router.push(
+        `/${workspaceSlug}/projects/${targetProjectId}/requirements?kind=customer&tab=changes&cr=${requirementChangeRequest.id}`
+      );
+    }
   };
 
   /** 裁剪表签批通知点开就去那张表 */
@@ -208,7 +217,12 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
 
           <div className="relative flex items-center gap-3 text-caption-sm-regular text-secondary">
             <div className="line-clamp-1 w-full truncate overflow-hidden break-words whitespace-normal">
-              {isTailoringNotification ? (
+              {isRequirementNotification ? (
+                <>
+                  CR-{requirementChangeRequest?.sequence_id}
+                  {requirementChangeRequest?.reason ? `\u00A0${requirementChangeRequest.reason}` : ""}
+                </>
+              ) : isTailoringNotification ? (
                 /* 裁剪表通知没有 issue，照原样渲染会剩一个孤零零的「-」 */
                 <>{reviewTailoring?.title}</>
               ) : isCustomerRequirementNotification ? (

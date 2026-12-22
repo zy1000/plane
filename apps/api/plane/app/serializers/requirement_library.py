@@ -1,7 +1,13 @@
 from rest_framework import serializers
 
 from plane.app.serializers.product import IDENTIFIER_PATTERN
-from plane.db.models import ProductCategory, RequirementLibrary, RequirementLibraryModule, RequirementType
+from plane.db.models import (
+    ProductCategory,
+    RequirementLibrary,
+    RequirementLibraryModule,
+    RequirementType,
+    RequirementTypeScope,
+)
 from plane.utils.requirement_library_module import next_library_sort_order
 
 from .base import BaseSerializer
@@ -149,6 +155,15 @@ class RequirementLibrarySerializer(BaseSerializer):
             raise serializers.ValidationError(
                 {
                     "requirement_type_id": "Requirement type does not belong to this workspace."
+                }
+            )
+        if (
+            requirement_type is not None
+            and requirement_type.scope != RequirementTypeScope.DEV
+        ):
+            raise serializers.ValidationError(
+                {
+                    "requirement_type_id": "标准需求库仅支持研发需求模板。"
                 }
             )
 

@@ -17,7 +17,7 @@ import type {
   TRequirementTypeSchema,
 } from "@plane/types";
 import { EFileAssetType } from "@plane/types";
-import { cn } from "@plane/utils";
+import { cn, renderFormattedDateTime } from "@plane/utils";
 import {
   BuiltinCellEditor,
   BuiltinCellValue,
@@ -28,7 +28,7 @@ import { RequirementModuleDropdown } from "@/components/requirements/module-tree
 import { LeafEditor, LeafValue, isRichRuleValueField } from "@/components/requirements/requirement-grid-shared";
 import { RequirementCodeInput } from "@/components/requirements/requirement-code-input";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
-import { RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
+import { CUSTOMER_REQUIREMENT_STATUSES, RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
 import {
   isBlankRequirementDescription,
   RequirementRichTextEditor,
@@ -63,12 +63,14 @@ const PROPERTY_COLUMN_KEYS: TRequirementBuiltinKey[] = [
 
 type TPatch = TRequirementDetailPatch;
 
-type TParentScope = { workspaceSlug: string; productId?: string; libraryId?: string };
+type TParentScope = { workspaceSlug: string; productId?: string; projectCustomerId?: string; libraryId?: string };
 
 type TProps = {
   workspaceSlug: string;
-  /** 产品需求详情；与 libraryId 二选一 */
+  /** 产品需求详情 */
   productId?: string;
+  /** 项目客户需求详情 */
+  projectCustomerId?: string;
   /** 标准库条目详情 */
   libraryId?: string;
   requirement: TRequirement;
@@ -118,6 +120,8 @@ type TProps = {
    * 不传：那些地方只有子需求与附件。
    */
   relations?: TRequirementRelationsConfig;
+  /** 项目客户需求等自定义的关联区插槽 */
+  extraRelations?: React.ReactNode;
   /**
    * 整页标题行右侧的动作（提交 / 撤回评审、复制链接）。抽屉自己有顶部工具条，不用这个。
    */
@@ -288,6 +292,7 @@ const PropertyGrid = ({
   propertyColumnKeys?: TRequirementBuiltinKey[];
 }) => {
   const { t } = useTranslation();
+  const isCustomerScope = Boolean(parentScope.projectCustomerId) && !parentScope.productId;
   return (
     <div className="grid grid-cols-[minmax(4rem,auto)_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
       {leadingRow && (
@@ -304,6 +309,7 @@ const PropertyGrid = ({
           <RequirementModuleDropdown
             workspaceSlug={parentScope.workspaceSlug}
             productId={parentScope.productId}
+            projectCustomerId={parentScope.projectCustomerId}
             libraryId={parentScope.libraryId}
             value={requirement.module_id}
             valueName={requirement.module_name}
@@ -336,7 +342,12 @@ const PropertyGrid = ({
                  * 状态格白名单：绕开 readOnly（内容级只读）。closed 行内容只读但状态要能
                  * 选回去重开，评审中也能改状态 —— 能不能改只看 onStatusChange 传没传。
                  */
-                <RequirementStatusCell status={requirement.status} onChange={onStatusChange} />
+                <RequirementStatusCell
+                  status={requirement.status}
+                  allowedStatuses={isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : undefined}
+                  disabledStatuses={isCustomerScope && requirement.is_locked ? ["closed"] : undefined}
+                  onChange={onStatusChange}
+                />
               ) : readOnly ? (
                 <BuiltinCellValue columnKey={columnKey} values={requirement} resolveParentTitle={resolveParentTitle} />
               ) : (
@@ -366,6 +377,7 @@ export const RequirementDetailContent = (props: TProps) => {
   const {
     workspaceSlug,
     productId,
+    projectCustomerId,
     libraryId,
     requirement,
     requirementType,
@@ -383,6 +395,7 @@ export const RequirementDetailContent = (props: TProps) => {
     onOpenRequirement,
     onRolledBack,
     relations,
+    extraRelations,
     headerActions,
     onSubmitReview,
     onWithdrawReview,
@@ -395,8 +408,16 @@ export const RequirementDetailContent = (props: TProps) => {
   // 描述与富文本字段把这套约定收进了 RequirementRichTextEditor 内部。
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
 
-  const isLibrary = Boolean(libraryId) && !productId;
-  const scopeEntityId = productId ?? libraryId ?? "";
+  const isCustomerScope = Boolean(projectCustomerId) && !productId;
+  const isLibrary = Boolean(libraryId) && !productId && !projectCustomerId;
+  const scopeEntityId = productId ?? projectCustomerId ?? libraryId ?? "";
+  const ownerScope = useMemo(
+    () =>
+      !isLibrary && scopeEntityId
+        ? ({ kind: isCustomerScope ? "project_customer" : "product", id: scopeEntityId } as const)
+        : undefined,
+    [isCustomerScope, isLibrary, scopeEntityId]
+  );
   // 不进编辑会话的动作（放弃改动 / 回滚 / 附件）看权限，不看此刻在不在编辑态
   const canModify = canEditContent ?? !readOnly;
 
@@ -423,7 +444,10 @@ export const RequirementDetailContent = (props: TProps) => {
   const leafFields = useMemo(() => activeFields.filter((field) => field.field_type !== "form"), [activeFields]);
   const formFields = useMemo(() => activeFields.filter((field) => field.field_type === "form"), [activeFields]);
 
-  const parentScope = useMemo(() => ({ workspaceSlug, productId, libraryId }), [libraryId, productId, workspaceSlug]);
+  const parentScope = useMemo(
+    () => ({ workspaceSlug, productId, projectCustomerId, libraryId }),
+    [libraryId, productId, projectCustomerId, workspaceSlug]
+  );
   const commitData = (data: TRequirementData) => void onPatch({ data });
 
   const isDrawer = layout === "drawer";
@@ -531,12 +555,29 @@ export const RequirementDetailContent = (props: TProps) => {
           )}
         </div>
 
+        {/* 客户需求已关闭时展示关闭原因与说明 */}
+        {isCustomerScope && requirement.status === "closed" && (
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border border-danger-subtle bg-danger-subtle/25 px-3 py-2 text-body-xs-regular">
+            <span className="font-medium text-danger-primary">
+              已关闭{requirement.close_reason_detail?.label ? ` · ${requirement.close_reason_detail.label}` : ""}
+            </span>
+            {requirement.close_reason_note && (
+              <span className="text-secondary">{requirement.close_reason_note}</span>
+            )}
+            {requirement.closed_at && (
+              <span className="ml-auto text-caption-sm-regular text-tertiary tabular-nums">
+                {renderFormattedDateTime(requirement.closed_at)}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* 已通过后又改过时，把「你看的不是已通过的那一版」直接说出来，并给出查看差异与
             放弃改动两个出口 —— 这两件事用户过去在系统里都找不到。标准库不走审批，没有这层。 */}
-        {!isLibrary && productId && (
+        {!isLibrary && ownerScope && (
           <RequirementModifiedBanner
             workspaceSlug={workspaceSlug}
-            productId={productId}
+            ownerScope={ownerScope}
             requirement={requirement}
             requirementTypeName={requirementType?.name ?? ""}
             fields={activeFields}
@@ -548,7 +589,7 @@ export const RequirementDetailContent = (props: TProps) => {
         )}
 
         {/* 评审中 / 删除待审：只读不是没权限，把原因和出口说出来。整页由标题行的审批面板承担 */}
-        {isDrawer && !isLibrary && productId && (
+        {isDrawer && !isLibrary && ownerScope && (
           <RequirementInReviewBanner
             requirement={requirement}
             isMutating={isApprovalMutating}
@@ -655,10 +696,11 @@ export const RequirementDetailContent = (props: TProps) => {
       <RequirementRelationsArea
         workspaceSlug={workspaceSlug}
         entityId={scopeEntityId}
-        entityKind={isLibrary ? "library" : "product"}
+        entityKind={isLibrary ? "library" : isCustomerScope ? "project_customer" : "product"}
         requirement={requirement}
         subRequirements={subRequirements}
         relations={relations}
+        extraRelations={extraRelations}
         readOnly={!canModify}
         onAttachmentsChange={onAttachmentsChange ?? ((updater) => void onPatch({ attachments: updater }))}
         onOpenRequirement={onOpenRequirement}
@@ -668,10 +710,10 @@ export const RequirementDetailContent = (props: TProps) => {
         历史区：轨迹含待审与被驳回的改动，版本只有通过审批的那些。
         整页和抽屉同一套：一个区块两个页签，默认停在轨迹。
       */}
-      {showHistory && !isLibrary && productId && (
+      {showHistory && !isLibrary && ownerScope && (
         <RequirementHistorySection
           workspaceSlug={workspaceSlug}
-          productId={productId}
+          ownerScope={ownerScope}
           requirementId={requirement.id}
           requirementType={requirementType}
           trail={trail}
@@ -701,6 +743,7 @@ export const RequirementDetailProperties = observer(function RequirementDetailPr
   canEdit,
   workspaceSlug,
   productId,
+  projectCustomerId,
   libraryId,
   resolveParentTitle,
   onPatch,
@@ -720,8 +763,10 @@ export const RequirementDetailProperties = observer(function RequirementDetailPr
    */
   canEdit: boolean;
   workspaceSlug: string;
-  /** 产品需求详情；与 libraryId 二选一 */
+  /** 产品需求详情 */
   productId?: string;
+  /** 项目客户需求详情 */
+  projectCustomerId?: string;
   /**
    * 标准库条目详情：没有交付状态、审批与所属项目，属性行按类型布局的 show_in_library
    * 过滤（与库网格的列一致）。
@@ -738,8 +783,12 @@ export const RequirementDetailProperties = observer(function RequirementDetailPr
 }) {
   const { t } = useTranslation();
   const { getUserDetails } = useMember();
-  const isLibrary = Boolean(libraryId) && !productId;
-  const parentScope = useMemo(() => ({ workspaceSlug, productId, libraryId }), [libraryId, productId, workspaceSlug]);
+  const isCustomerScope = Boolean(projectCustomerId) && !productId;
+  const isLibrary = Boolean(libraryId) && !productId && !projectCustomerId;
+  const parentScope = useMemo(
+    () => ({ workspaceSlug, productId, projectCustomerId, libraryId }),
+    [libraryId, productId, projectCustomerId, workspaceSlug]
+  );
   const creatorName = requirement.created_by ? getUserDetails(requirement.created_by)?.display_name : undefined;
   const updaterName = requirement.updated_by ? getUserDetails(requirement.updated_by)?.display_name : undefined;
   // 属性行顺序跟类型布局走（描述在主区，不进属性行）；拿不到布局时解析层回退现状顺序。
@@ -776,7 +825,7 @@ export const RequirementDetailProperties = observer(function RequirementDetailPr
         所以不进 PropertyGrid —— 那一栅格里的每一项都会走 onPatch 写回需求本体，而
         这里写的是关联表。
       */}
-      {!isLibrary && productId && (
+      {!isLibrary && !isCustomerScope && productId && (
         <RailGroup label={t("requirement_detail.projects.label")}>
           <RequirementProjectsSelect
             workspaceSlug={workspaceSlug}

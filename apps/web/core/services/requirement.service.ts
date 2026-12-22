@@ -58,6 +58,7 @@ import type {
   TRequirementScopeResponse,
   TRequirementSource,
   TRequirementsResponse,
+  TRequirementStatusUpdatePayload,
   TRequirementSubmitReviewPayload,
   TRequirementTestCase,
   TRequirementTrailResponse,
@@ -116,6 +117,9 @@ async function unwrapBlobError(error: any) {
 
 /** 需求接口的作用域。product = 归属（可写），project = 引用（只读） */
 export type TRequirementScope = { kind: "product" | "project"; id: string };
+
+/** 需求归属主体：产品研发需求或项目客户需求（传字符串默认视为 productId，兼容旧调用） */
+export type TRequirementOwnerTarget = string | { kind: "product" | "project_customer"; id: string };
 
 /** 跨页「选择全部 N 条」带回的单行轻量门控摘要，供同操作栏的移动 / 删除 / 提审直接判定 */
 export type TRequirementSelectionSummary = {
@@ -222,9 +226,17 @@ export class RequirementService extends APIService {
     return `/api/workspaces/${workspaceSlug}/${segment}/${scope.id}`;
   }
 
-  /** 产品需求条目的作用域前缀 */
-  private requirementsRoot(workspaceSlug: string, productId: string) {
-    return `${this.scopeRoot(workspaceSlug, { kind: "product", id: productId })}/requirements`;
+  private resolveOwnerTarget(target: TRequirementOwnerTarget): { kind: "product" | "project_customer"; id: string } {
+    return typeof target === "string" ? { kind: "product", id: target } : target;
+  }
+
+  /** 产品研发需求或项目客户需求条目的作用域前缀 */
+  private requirementsRoot(workspaceSlug: string, target: TRequirementOwnerTarget) {
+    const resolved = this.resolveOwnerTarget(target);
+    if (resolved.kind === "project_customer") {
+      return `/api/workspaces/${workspaceSlug}/projects/${resolved.id}/customer-requirements`;
+    }
+    return `${this.scopeRoot(workspaceSlug, { kind: "product", id: resolved.id })}/requirements`;
   }
 
   /** 项目引用的需求 */
@@ -261,9 +273,13 @@ export class RequirementService extends APIService {
     return `${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/test-cases`;
   }
 
-  /** 变更单的作用域前缀。**始终是产品** —— 项目只是提单入口，审批权威不下放 */
-  private changeRequestsRoot(workspaceSlug: string, productId: string) {
-    return `${this.scopeRoot(workspaceSlug, { kind: "product", id: productId })}/requirement-change-requests`;
+  /** 变更单的作用域前缀：支持产品研发需求与项目客户需求 */
+  private changeRequestsRoot(workspaceSlug: string, target: TRequirementOwnerTarget) {
+    const resolved = this.resolveOwnerTarget(target);
+    if (resolved.kind === "project_customer") {
+      return `/api/workspaces/${workspaceSlug}/projects/${resolved.id}/customer-requirement-change-requests`;
+    }
+    return `${this.scopeRoot(workspaceSlug, { kind: "product", id: resolved.id })}/requirement-change-requests`;
   }
 
   /** 基线快照的作用域前缀 */
@@ -272,13 +288,15 @@ export class RequirementService extends APIService {
   }
 
   /**
-   * Excel 导入 / 导出的作用域前缀。产品需求与标准库条目共用同一组 handler
-   * （后端挂在 BaseRequirementRowViewSet 上），这里只是把两条路径收敛成一个分派。
+   * Excel 导入 / 导出的作用域前缀。产品需求、项目客户需求与标准库条目共用同一组 handler
+   * （后端挂在 BaseRequirementRowViewSet 上），这里把三条路径收敛成一个分派。
    */
   private excelRoot(workspaceSlug: string, scope: TRequirementExcelScope, entityId: string) {
-    return scope === "product"
-      ? `${this.requirementsRoot(workspaceSlug, entityId)}/excel`
-      : `/api/workspaces/${workspaceSlug}/requirement-libraries/${entityId}/items/excel`;
+    if (scope === "product") return `${this.requirementsRoot(workspaceSlug, entityId)}/excel`;
+    if (scope === "project_customer") {
+      return `${this.requirementsRoot(workspaceSlug, { kind: "project_customer", id: entityId })}/excel`;
+    }
+    return `/api/workspaces/${workspaceSlug}/requirement-libraries/${entityId}/items/excel`;
   }
 
   /* --- 需求 Excel 导入 / 导出 ------------------------------------------- */
@@ -671,10 +689,13 @@ export class RequirementService extends APIService {
 
   /* --- 需求模块（标准库 / 产品各一棵独立的树） ----------------------------- */
 
-  /** 模块树的 URL 根：库与产品两组前缀，由 scope 分派 */
+  /** 模块树的 URL 根：库、产品与项目客户需求三组前缀，由 scope 分派 */
   private modulesRoot(workspaceSlug: string, scope: TRequirementModuleScope) {
     if ("libraryId" in scope) {
       return `/api/workspaces/${workspaceSlug}/requirement-libraries/${scope.libraryId}/modules`;
+    }
+    if ("projectCustomerId" in scope) {
+      return `/api/workspaces/${workspaceSlug}/projects/${scope.projectCustomerId}/customer-requirement-modules`;
     }
     return `/api/workspaces/${workspaceSlug}/products/${scope.productId}/requirement-modules`;
   }
@@ -683,6 +704,9 @@ export class RequirementService extends APIService {
   private setModuleRoot(workspaceSlug: string, scope: TRequirementModuleScope) {
     if ("libraryId" in scope) {
       return `/api/workspaces/${workspaceSlug}/requirement-libraries/${scope.libraryId}/items/set-module`;
+    }
+    if ("projectCustomerId" in scope) {
+      return `/api/workspaces/${workspaceSlug}/projects/${scope.projectCustomerId}/customer-requirements/set-module`;
     }
     return `/api/workspaces/${workspaceSlug}/products/${scope.productId}/requirements/set-module`;
   }
@@ -817,28 +841,47 @@ export class RequirementService extends APIService {
 
   /* --- 需求配置（字段/需求类型） ------------------------------------------ */
 
-  private configurationRoot(workspaceSlug: string, productId: string) {
-    return `/api/workspaces/${workspaceSlug}/products/${productId}/requirement-configuration`;
+  private configurationRoot(workspaceSlug: string, target: TRequirementOwnerTarget) {
+    const resolved = this.resolveOwnerTarget(target);
+    if (resolved.kind === "project_customer") {
+      return `/api/workspaces/${workspaceSlug}/projects/${resolved.id}/customer-requirement-configuration`;
+    }
+    return `/api/workspaces/${workspaceSlug}/products/${resolved.id}/requirement-configuration`;
   }
 
   /**
    * 配置只读：写权限、待审计数与网格字段/需求类型。
    *
-   * 没有写端点 —— 评审人与通过规则随每次提交评审给定（见 submitReview），产品级不再持有。
+   * 没有写端点 —— 评审人与通过规则随每次提交评审给定（见 submitReview）。
    */
-  async getConfiguration(workspaceSlug: string, productId: string): Promise<TRequirementConfiguration> {
-    return this.get(`${this.configurationRoot(workspaceSlug, productId)}/`)
+  async getConfiguration(
+    workspaceSlug: string,
+    target: TRequirementOwnerTarget
+  ): Promise<TRequirementConfiguration> {
+    return this.get(`${this.configurationRoot(workspaceSlug, target)}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
       });
   }
 
-  /* --- 产品需求条目 ------------------------------------------------------ */
+  /* --- 产品需求 / 项目客户需求条目 ---------------------------------------- */
+
+  async getRequirement(
+    workspaceSlug: string,
+    target: TRequirementOwnerTarget,
+    requirementId: string
+  ): Promise<TRequirement> {
+    return this.get(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
 
   async listRequirements(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     params: {
       cursor?: string;
       perPage?: number;
@@ -856,9 +899,12 @@ export class RequirementService extends APIService {
       moduleId?: string;
       /** 产品属于某个产品集时：只看自有 / 只看从产品集引用的 */
       source?: TRequirementSource;
+      /** 客户需求选择器：排除已关联到工作项/研发需求的行 */
+      excludeIssueId?: string;
+      excludeRequirementId?: string;
     } = {}
   ): Promise<TRequirementsResponse> {
-    return this.get(`${this.requirementsRoot(workspaceSlug, productId)}/`, {
+    return this.get(`${this.requirementsRoot(workspaceSlug, target)}/`, {
       params: {
         ...(params.cursor ? { cursor: params.cursor } : {}),
         ...(params.perPage ? { per_page: params.perPage } : {}),
@@ -870,6 +916,8 @@ export class RequirementService extends APIService {
         ...(params.status ? { status: params.status } : {}),
         ...(params.moduleId ? { module_id: params.moduleId } : {}),
         ...(params.source ? { source: params.source } : {}),
+        ...(params.excludeIssueId ? { exclude_issue_id: params.excludeIssueId } : {}),
+        ...(params.excludeRequirementId ? { exclude_requirement_id: params.excludeRequirementId } : {}),
       },
     })
       .then((response) => response?.data)
@@ -881,7 +929,7 @@ export class RequirementService extends APIService {
   /** 与 listRequirements 同筛选口径，返回全部命中行的轻量门控摘要，供底部批量条「选择全部 N 条」跨页全选用 */
   async listRequirementIds(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     params: {
       search?: string;
       filters?: TRequirementFilter[];
@@ -890,7 +938,7 @@ export class RequirementService extends APIService {
       source?: TRequirementSource;
     } = {}
   ): Promise<TRequirementSelectionSummary[]> {
-    return this.get(`${this.requirementsRoot(workspaceSlug, productId)}/`, {
+    return this.get(`${this.requirementsRoot(workspaceSlug, target)}/`, {
       params: {
         ids_only: "true",
         ...(params.search ? { search: params.search } : {}),
@@ -906,13 +954,13 @@ export class RequirementService extends APIService {
       });
   }
 
-  /** 批量修改产品需求的公共属性及单类型自定义字段 */
+  /** 批量修改需求的公共属性及单类型自定义字段 */
   async bulkUpdateRequirements(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     payload: TRequirementBulkUpdatePayload
   ): Promise<TRequirementBulkUpdateResponse> {
-    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/bulk-update/`, payload)
+    return this.post(`${this.requirementsRoot(workspaceSlug, target)}/bulk-update/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -995,7 +1043,7 @@ export class RequirementService extends APIService {
 
   async createRequirement(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     payload: {
       data: TRequirementData;
       /** 新行绑定哪个需求类型 —— 字段与校验都以它为准 */
@@ -1006,7 +1054,7 @@ export class RequirementService extends APIService {
       module_id?: string | null;
     }
   ): Promise<TRequirement> {
-    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/`, payload)
+    return this.post(`${this.requirementsRoot(workspaceSlug, target)}/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1045,7 +1093,7 @@ export class RequirementService extends APIService {
    */
   async updateRequirement(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementId: string,
     payload: {
       data: TRequirementData;
@@ -1055,7 +1103,7 @@ export class RequirementService extends APIService {
       attachments?: TRequirementAssetRef[];
     }
   ): Promise<TRequirement> {
-    return this.patch(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/`, payload)
+    return this.patch(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1063,21 +1111,19 @@ export class RequirementService extends APIService {
   }
 
   /**
-   * 改需求级交付状态（产品侧写入口）。
+   * 改需求级交付状态（产品研发需求 / 项目客户需求共用）。
    *
-   * 与内容 PATCH 分开：不带 version、不进内容 diff、评审中也能改；closed 行改成任意
-   * 非 closed 值即重开。返回整行，但调用方只该合并 status / can_submit_review ——
-   * 整行替换会与在飞的内容自动保存竞态。
+   * 与内容 PATCH 分开：不带 version、不进内容 diff；项目客户需求关闭时支持附带关闭原因与说明。
    */
   async updateRequirementStatus(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementId: string,
-    status: TRequirementItemStatus
+    statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload
   ): Promise<TRequirement> {
-    return this.patch(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/status/`, {
-      status,
-    })
+    const body: TRequirementStatusUpdatePayload =
+      typeof statusOrPayload === "string" ? { status: statusOrPayload } : statusOrPayload;
+    return this.patch(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/status/`, body)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1092,11 +1138,11 @@ export class RequirementService extends APIService {
    */
   async listRequirementTrail(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementId: string,
     params: { cursor?: string; perPage?: number; kind?: "content" | "schema" } = {}
   ): Promise<TRequirementTrailResponse> {
-    return this.get(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/trail/`, {
+    return this.get(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/trail/`, {
       params: {
         ...(params.cursor ? { cursor: params.cursor } : {}),
         ...(params.perPage ? { per_page: params.perPage } : {}),
@@ -1109,8 +1155,12 @@ export class RequirementService extends APIService {
       });
   }
 
-  async deleteRequirement(workspaceSlug: string, productId: string, requirementId: string): Promise<void> {
-    return this.delete(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/`)
+  async deleteRequirement(
+    workspaceSlug: string,
+    target: TRequirementOwnerTarget,
+    requirementId: string
+  ): Promise<void> {
+    return this.delete(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1119,10 +1169,10 @@ export class RequirementService extends APIService {
 
   async bulkDeleteRequirements(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementIds: string[]
   ): Promise<void> {
-    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/bulk-delete/`, {
+    return this.post(`${this.requirementsRoot(workspaceSlug, target)}/bulk-delete/`, {
       ids: requirementIds,
     })
       .then((response) => response?.data)
@@ -1133,10 +1183,10 @@ export class RequirementService extends APIService {
 
   async bulkSaveRequirements(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     payload: TRequirementBatchSavePayload
   ): Promise<TRequirementBatchSaveResponse> {
-    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/bulk-save/`, payload)
+    return this.post(`${this.requirementsRoot(workspaceSlug, target)}/bulk-save/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1146,7 +1196,7 @@ export class RequirementService extends APIService {
 
   async listChangeRequests(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     params: {
       cursor?: string;
       perPage?: number;
@@ -1157,7 +1207,7 @@ export class RequirementService extends APIService {
       requirementId?: string;
     } = {}
   ): Promise<TRequirementChangeRequestsResponse> {
-    return this.get(`${this.changeRequestsRoot(workspaceSlug, productId)}/`, {
+    return this.get(`${this.changeRequestsRoot(workspaceSlug, target)}/`, {
       params: {
         ...(params.cursor ? { cursor: params.cursor } : {}),
         ...(params.perPage ? { per_page: params.perPage } : {}),
@@ -1174,10 +1224,10 @@ export class RequirementService extends APIService {
 
   async getChangeRequest(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     changeRequestId: string
   ): Promise<TRequirementChangeRequestDetail> {
-    return this.get(`${this.changeRequestsRoot(workspaceSlug, productId)}/${changeRequestId}/`)
+    return this.get(`${this.changeRequestsRoot(workspaceSlug, target)}/${changeRequestId}/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1187,7 +1237,7 @@ export class RequirementService extends APIService {
   /** 条目多到详情内联不下时才走这里；N 通常是个位数 */
   async listChangeItems(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     changeRequestId: string,
     params: {
       cursor?: string;
@@ -1196,7 +1246,7 @@ export class RequirementService extends APIService {
       requirementTypeId?: string;
     } = {}
   ): Promise<TRequirementChangeItemsResponse> {
-    return this.get(`${this.changeRequestsRoot(workspaceSlug, productId)}/${changeRequestId}/items/`, {
+    return this.get(`${this.changeRequestsRoot(workspaceSlug, target)}/${changeRequestId}/items/`, {
       params: {
         ...(params.cursor ? { cursor: params.cursor } : {}),
         ...(params.perPage ? { per_page: params.perPage } : {}),
@@ -1221,10 +1271,10 @@ export class RequirementService extends APIService {
    */
   async submitReview(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     payload: TRequirementSubmitReviewPayload
   ): Promise<TRequirementChangeRequest> {
-    return this.post(`${this.changeRequestsRoot(workspaceSlug, productId)}/`, payload)
+    return this.post(`${this.changeRequestsRoot(workspaceSlug, target)}/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1233,11 +1283,11 @@ export class RequirementService extends APIService {
 
   async actOnChangeRequest(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     changeRequestId: string,
     payload: { action: TRequirementApprovalAction; comment?: string; revert?: boolean }
   ): Promise<TRequirementChangeRequest> {
-    return this.post(`${this.changeRequestsRoot(workspaceSlug, productId)}/${changeRequestId}/act/`, payload)
+    return this.post(`${this.changeRequestsRoot(workspaceSlug, target)}/${changeRequestId}/act/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1246,10 +1296,10 @@ export class RequirementService extends APIService {
 
   async cancelChangeRequest(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     changeRequestId: string
   ): Promise<TRequirementChangeRequest> {
-    return this.post(`${this.changeRequestsRoot(workspaceSlug, productId)}/${changeRequestId}/cancel/`)
+    return this.post(`${this.changeRequestsRoot(workspaceSlug, target)}/${changeRequestId}/cancel/`)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -1260,11 +1310,11 @@ export class RequirementService extends APIService {
 
   async listRequirementVersions(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementId: string,
     params: { cursor?: string; perPage?: number } = {}
   ): Promise<TRequirementVersionsResponse> {
-    return this.get(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/versions/`, {
+    return this.get(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/versions/`, {
       params: {
         ...(params.cursor ? { cursor: params.cursor } : {}),
         ...(params.perPage ? { per_page: params.perPage } : {}),
@@ -1284,11 +1334,11 @@ export class RequirementService extends APIService {
    */
   async rollbackRequirement(
     workspaceSlug: string,
-    productId: string,
+    target: TRequirementOwnerTarget,
     requirementId: string,
     version: number
   ): Promise<TRequirement> {
-    return this.post(`${this.requirementsRoot(workspaceSlug, productId)}/${requirementId}/rollback/`, {
+    return this.post(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/rollback/`, {
       version,
     })
       .then((response) => response?.data)
@@ -1300,19 +1350,19 @@ export class RequirementService extends APIService {
   /* --- 待我审批 --------------------------------------------------------- */
 
   /**
-   * 跨产品聚合当前用户名下的变更单。
+   * 跨产品 / 跨项目聚合当前用户名下的变更单。
    *
-   * 作用域是工作区而不是产品 —— 一个人可能是三个产品的审批人，产品级的入口等于让他
-   * 记住自己要去哪三个地方看。产品页头部的入口用 productId 收窄到当前产品。
+   * 产品页头部用 productId 收窄，项目客户需求页头部用 projectId 收窄。
    */
   async listMyApprovals(
     workspaceSlug: string,
-    params: { tab?: "pending" | "processed"; productId?: string } = {}
+    params: { tab?: "pending" | "processed"; productId?: string; projectId?: string } = {}
   ): Promise<TRequirementApprovalInboxResponse> {
     return this.get(`/api/workspaces/${workspaceSlug}/requirement-approvals/`, {
       params: {
         ...(params.tab ? { tab: params.tab } : {}),
         ...(params.productId ? { product_id: params.productId } : {}),
+        ...(params.projectId ? { project_id: params.projectId } : {}),
       },
     })
       .then((response) => response?.data)
@@ -1930,14 +1980,14 @@ export class RequirementService extends APIService {
    */
   async batchDownloadRequirementAttachments(
     workspaceSlug: string,
-    scope: { kind: "product" | "library"; id: string },
+    scope: { kind: "product" | "project_customer" | "library"; id: string },
     requirementId: string,
     assetIds: string[]
   ): Promise<{ blob: Blob; skipped: number }> {
     const root =
-      scope.kind === "product"
-        ? `${this.requirementsRoot(workspaceSlug, scope.id)}/${requirementId}`
-        : `/api/workspaces/${workspaceSlug}/requirement-libraries/${scope.id}/items/${requirementId}`;
+      scope.kind === "library"
+        ? `/api/workspaces/${workspaceSlug}/requirement-libraries/${scope.id}/items/${requirementId}`
+        : `${this.requirementsRoot(workspaceSlug, { kind: scope.kind, id: scope.id })}/${requirementId}`;
     return this.get(
       `${root}/attachments/batch-download/`,
       { params: { asset_ids: assetIds.join(",") } },

@@ -180,7 +180,7 @@ def validate_project_entities(
         valid.update(("requirement", eid) for eid in existing)
 
     if grouped["customer_requirement"]:
-        existing = CustomerRequirement.objects.filter(
+        existing = Requirement.objects.filter(
             project_id=project_id,
             id__in=grouped["customer_requirement"],
         ).values_list("id", flat=True)
@@ -587,25 +587,27 @@ def _load_entities_meta_map(
                     "is_archived": False,
                 }
 
-    # 3. 客户需求
+    # 3. 客户需求（已统一落于 Requirement.project）
     cr_ids = grouped_ids.get("customer_requirement") or set()
     if cr_ids and _user_can_view_entity_type(user, slug, str(project_id), "customer_requirement", grant):
-        crs = CustomerRequirement.objects.filter(
+        from plane.utils.requirement import requirement_display_id
+
+        crs = Requirement.objects.filter(
             project_id=project_id,
             id__in=cr_ids,
-        ).select_related("owner")
+        ).select_related("project", "assignee", "requirement_type")
         for cr in crs:
             meta[("customer_requirement", str(cr.id))] = {
                 "entity_type": "customer_requirement",
                 "entity_id": str(cr.id),
-                "code": cr.code or "",
+                "code": requirement_display_id(cr) or "",
                 "title": cr.title or "",
-                "status_label": _CR_STATUS_LABELS.get(cr.status, cr.status or ""),
+                "status_label": _REQ_STATUS_LABELS.get(cr.status, _CR_STATUS_LABELS.get(cr.status, cr.status or "")),
                 "status_color": "",
                 "status_group": cr.status or "",
-                "type_name": "客户需求",
-                "assignee_name": _format_user_name(cr.owner),
-                "assignee_ids": [str(cr.owner_id)] if cr.owner_id else [],
+                "type_name": cr.requirement_type.name if cr.requirement_type else "客户需求",
+                "assignee_name": _format_user_name(cr.assignee),
+                "assignee_ids": [str(cr.assignee_id)] if cr.assignee_id else [],
                 "project_id": str(cr.project_id),
                 "product_id": None,
                 "is_archived": False,

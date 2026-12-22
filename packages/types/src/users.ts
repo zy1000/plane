@@ -270,12 +270,13 @@ export interface IProfileMetricProduct {
 
 export interface IProfileMetricRequirement {
   approval_state: TRequirementApprovalState;
-  /** 产品标识 + 序号（KF01A008-12） */
+  /** 产品标识 + 序号（KF01A008-12）或项目客户需求编号（EUR24-UR-1） */
   display_id: string | null;
   entity_type: "requirement";
   id: string;
   priority: TRequirementPriority;
-  product: IProfileMetricProduct;
+  product: IProfileMetricProduct | null;
+  project?: IProfileMetricProject | null;
   start_date: string | null;
   status: TRequirementItemStatus;
   target_date: string | null;
@@ -290,7 +291,8 @@ export interface IProfileMetricRequirementChange {
   deleted_count: number;
   entity_type: "requirement_change";
   id: string;
-  product: IProfileMetricProduct;
+  product: IProfileMetricProduct | null;
+  project?: IProfileMetricProject | null;
   required_count: number | null;
   sequence_id: number;
   status: string;

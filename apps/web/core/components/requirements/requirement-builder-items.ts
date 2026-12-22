@@ -60,7 +60,11 @@ export type TRuleValueConfigIssue =
  * 「动态取值」字段的配置问题：没选规则来源（或来源已不在同级），或者自己纳入了标准库而来源没纳入
  * —— 标准库里没有规则，这个取值就没法填。根字段一层、每个表单的子字段各一层，逐层检查。
  */
-export const findRuleValueConfigIssue = (roots: TRequirementFieldDraft[]): TRuleValueConfigIssue | null => {
+export const findRuleValueConfigIssue = (
+  roots: TRequirementFieldDraft[],
+  options: { checkLibrary?: boolean } = {}
+): TRuleValueConfigIssue | null => {
+  const { checkLibrary = true } = options;
   const checkLevel = (fields: TRequirementFieldDraft[]): TRuleValueConfigIssue | null => {
     const active = fields.filter((field) => field.is_active);
     for (const field of active) {
@@ -69,7 +73,7 @@ export const findRuleValueConfigIssue = (roots: TRequirementFieldDraft[]): TRule
         (candidate) => candidate.field_type === "rule" && requirementFieldKey(candidate) === field.config.rule_field_id
       );
       if (!source) return { kind: "source", name: field.name };
-      if (field.show_in_library && !source.show_in_library) {
+      if (checkLibrary && field.show_in_library && !source.show_in_library) {
         return { kind: "library", name: field.name, source: source.name };
       }
     }

@@ -2,24 +2,28 @@ import type {
   IUserLite,
   TDataDictionary,
   TDataDictionaryItemLite,
+  TRequirementApprovalState,
   TRequirementApprovalType,
   TRequirementBuiltinFieldConfig,
   TRequirementData,
   TRequirementField,
   TRequirementFieldWritePayload,
+  TRequirementPriority,
   TRiskAttachment,
 } from "@plane/types";
 
 /**
- * 客户需求（项目「需求」页里与研发需求并排的另一类视图）。后端口径见
- * apps/api/plane/db/models/customer_requirement.py。
+ * 客户需求（项目「需求」页里与研发需求并排的另一类视图）。
+ * 统一到 Requirement(project=...) 引擎后，此文件主要服务于外围关联行 / 选择器与关闭弹窗的类型兼容。
  */
 
-export const CUSTOMER_REQUIREMENT_STATUSES = ["not_started", "initiated", "in_progress", "closed"] as const;
-export type TCustomerRequirementStatus = (typeof CUSTOMER_REQUIREMENT_STATUSES)[number];
+export const CUSTOMER_REQUIREMENT_STATUSES = ["not_started", "projected", "in_progress", "closed"] as const;
+export type TCustomerRequirementStatus = (typeof CUSTOMER_REQUIREMENT_STATUSES)[number] | "initiated";
 
-export const CUSTOMER_REQUIREMENT_REVIEW_STATUSES = ["draft", "in_review", "rejected", "approved"] as const;
-export type TCustomerRequirementReviewStatus = (typeof CUSTOMER_REQUIREMENT_REVIEW_STATUSES)[number];
+export const CUSTOMER_REQUIREMENT_REVIEW_STATUSES = ["draft", "in_review", "approved", "modified"] as const;
+export type TCustomerRequirementReviewStatus =
+  | TRequirementApprovalState
+  | "rejected";
 
 /** 一轮评审的结局；撤回的轮次留着记录，但不算结论 */
 export type TCustomerRequirementRoundStatus = "in_review" | "approved" | "rejected" | "withdrawn";
@@ -65,34 +69,43 @@ export type TUpdateCustomerRequirementConfigurationPayload = {
 /** 列表行：带描述、验收标准与自定义字段 data，支持表格列显隐与逐格行内编辑 */
 export type TCustomerRequirement = {
   id: string;
-  workspace: string;
-  project: string;
+  workspace?: string;
+  project?: string;
+  project_id?: string | null;
   code: string;
+  display_id?: string | null;
   title: string;
   description_html: string;
-  acceptance_criteria_html: string;
+  acceptance_criteria_html?: string;
   data: TRequirementData;
   module_id: string | null;
+  module_name?: string | null;
+  requirement_type_id?: string | null;
+  requirement_type_name?: string | null;
   owner_id: string | null;
+  assignee_id?: string | null;
   owner_detail: IUserLite | null;
-  source_id: string | null;
-  source_detail: TDataDictionaryItemLite | null;
-  requirement_type_id: string | null;
-  requirement_type_detail: TDataDictionaryItemLite | null;
-  priority_id: string | null;
-  priority_detail: TDataDictionaryItemLite | null;
+  assignee_detail?: IUserLite | null;
+  source_id?: string | null;
+  source_detail?: TDataDictionaryItemLite | null;
+  requirement_type_detail?: TDataDictionaryItemLite | null;
+  priority?: TRequirementPriority;
+  priority_id?: string | null;
+  priority_detail?: TDataDictionaryItemLite | null;
   status: TCustomerRequirementStatus;
   close_reason_id: string | null;
   close_reason_detail: TDataDictionaryItemLite | null;
   close_reason_note: string;
   closed_at: string | null;
   review_status: TCustomerRequirementReviewStatus;
+  approval_state?: TRequirementApprovalState;
+  approved_version?: number | null;
   /** 当前这一轮提交时选的评审人；草稿时为空 */
-  reviewer_ids: string[];
+  reviewer_ids?: string[];
   /** 当前这一轮是谁提交的：只有提交人能撤回 */
-  review_submitted_by: string | null;
+  review_submitted_by?: string | null;
   /** 结论落定（已通过 / 不通过）的时间 */
-  reviewed_at: string | null;
+  reviewed_at?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;

@@ -530,7 +530,11 @@ def get_requirement_eligible_user_ids(
         return eligible
 
     if project_id:
-        project_member_ids = set(
+        from plane.app.permissions.keys import PermissionKey
+        from plane.db.models import WorkspaceMemberRole, WorkspaceRole
+        from plane.utils.group_job_roles import workspace_job_role_user_ids
+
+        eligible = set(
             ProjectMember.objects.filter(
                 project_id=project_id,
                 member_id__in=workspace_member_ids,
@@ -538,7 +542,42 @@ def get_requirement_eligible_user_ids(
                 deleted_at__isnull=True,
             ).values_list("member_id", flat=True)
         )
-        return workspace_member_ids.intersection(project_member_ids)
+        workspace_owner_id = (
+            Workspace.objects.filter(id=workspace_id)
+            .values_list("owner_id", flat=True)
+            .first()
+        )
+        if workspace_owner_id in candidate_ids:
+            eligible.add(workspace_owner_id)
+        eligible |= set(
+            User.objects.filter(
+                id__in=workspace_member_ids, is_superuser=True
+            ).values_list("id", flat=True)
+        )
+        # 通过工作区权限组被授予客户需求查看/编辑权限的非项目成员同样可作为审批人
+        grant_keys = {
+            PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW.value,
+            PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT.value,
+        }
+        group_ids = [
+            role.id
+            for role in WorkspaceRole.objects.filter(workspace_id=workspace_id)
+            if grant_keys & set((role.permissions or {}).get("permission_keys", []))
+        ]
+        if group_ids:
+            eligible |= set(
+                WorkspaceMemberRole.objects.filter(
+                    workspace_id=workspace_id,
+                    role_id__in=group_ids,
+                    member__member_id__in=workspace_member_ids,
+                    member__is_active=True,
+                ).values_list("member__member_id", flat=True)
+            )
+            eligible |= (
+                workspace_job_role_user_ids(workspace_id, group_ids)
+                & set(workspace_member_ids)
+            )
+        return eligible
 
     return workspace_member_ids
 
@@ -1318,16 +1357,19 @@ def _sequence_allocator(scope):
 
 
 def requirement_display_id(requirement):
-    """需求编号（如 ECOM-12）。
+    """需求编号（产品需求 ECOM-12，项目客户需求 PROJ-UR-12）。
 
-    product 可空（历史行 / 库内草稿）、sequence_id 也可空，此时给 None —— 与
+    product/project 可空（历史行 / 库内草稿）、sequence_id 也可空，此时给 None —— 与
     MultiProductRequirementSerializer.get_display_id 的口径一致。轻量反查列表不走
     序列化器，直接用它拼编号。
     """
-    product = requirement.product
-    if product is None or requirement.sequence_id is None:
+    if requirement.sequence_id is None:
         return None
-    return f"{product.identifier}-{requirement.sequence_id}"
+    if requirement.product_id and requirement.product is not None:
+        return f"{requirement.product.identifier}-{requirement.sequence_id}"
+    if requirement.project_id and requirement.project is not None:
+        return f"{requirement.project.identifier}-UR-{requirement.sequence_id}"
+    return None
 
 
 def source_display_id_map(rows):
@@ -1463,6 +1505,10 @@ class RequirementScopeHandle(NamedTuple):
     def for_product(cls, product):
         return cls(workspace_id=product.workspace_id, product=product)
 
+    @classmethod
+    def for_project(cls, project):
+        return cls(workspace_id=project.workspace_id, project=project)
+
 
 def scope_row_filter(scope):
     """一个产品/项目作用域下的需求行的过滤条件。标准库的行永远不在其中。"""
@@ -1549,12 +1595,24 @@ def soft_delete_requirement_references(requirement_ids):
         CustomerRequirementDevRequirement,
     ):
         link_model.objects.filter(requirement_id__in=ids).delete()
-    from plane.db.models import RequirementClarificationDevRequirement
+    from plane.db.models import (
+        CustomerRequirementIssue,
+        RequirementClarificationCustomerRequirement,
+        RequirementClarificationDevRequirement,
+    )
 
+    CustomerRequirementIssue.objects.filter(customer_requirement_id__in=ids).delete()
+    CustomerRequirementDevRequirement.objects.filter(
+        customer_requirement_id__in=ids
+    ).delete()
     RequirementClarificationDevRequirement.objects.filter(requirement_id__in=ids).delete()
+    RequirementClarificationCustomerRequirement.objects.filter(
+        customer_requirement_id__in=ids
+    ).delete()
     from plane.utils.page_relations import soft_delete_page_entity_relations_for_entities
 
     soft_delete_page_entity_relations_for_entities("requirement", ids)
+    soft_delete_page_entity_relations_for_entities("customer_requirement", ids)
     # 产品集需求的使用范围：引用它的产品不该再看到一条已删的需求
     RequirementProductScope.objects.filter(requirement_id__in=ids).delete(soft=False)
     Requirement.objects.filter(parent_id__in=ids).exclude(id__in=ids).update(

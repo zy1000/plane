@@ -552,31 +552,36 @@ class SearchEndpoint(BaseAPIView):
                         response_data["customer_requirement"] = []
                         continue
 
+                    from plane.utils.requirement import requirement_display_id
+
                     q = Q()
                     if query:
-                        q |= Q(title__icontains=query) | Q(code__icontains=query)
+                        q |= Q(title__icontains=query)
+                        tail = query.strip().rsplit("-", 1)[-1]
+                        if tail.isdigit():
+                            q |= Q(sequence_id=int(tail))
 
                     cr_rows = list(
-                        CustomerRequirement.objects.filter(
+                        Requirement.objects.filter(
                             q,
                             workspace__slug=slug,
                             project_id=project_id,
                         )
-                        .select_related("owner")
+                        .select_related("project", "assignee")
                         .order_by("-updated_at")[:count]
                     )
                     response_data["customer_requirement"] = [
                         {
                             "id": cr.id,
-                            "code": cr.code or "",
+                            "code": requirement_display_id(cr) or "",
                             "title": cr.title or "",
                             "status": cr.status,
                             "project_id": cr.project_id,
                             "owner_name": (
-                                cr.owner.display_name
-                                or f"{cr.owner.first_name or ''} {cr.owner.last_name or ''}".strip()
+                                cr.assignee.display_name
+                                or f"{cr.assignee.first_name or ''} {cr.assignee.last_name or ''}".strip()
                             )
-                            if cr.owner
+                            if cr.assignee
                             else "",
                         }
                         for cr in cr_rows

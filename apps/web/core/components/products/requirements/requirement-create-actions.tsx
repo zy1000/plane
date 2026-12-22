@@ -5,6 +5,7 @@ import { Button, getButtonStyling } from "@plane/propel/button";
 import { CustomMenu } from "@plane/ui";
 import type {
   TRequirementExcelImportResponse,
+  TRequirementExcelScope,
   TRequirementFilter,
   TRequirementModule,
   TRequirementTypeSchema,
@@ -21,7 +22,7 @@ import { RequirementFillFromProductModal } from "./fill-from-product";
 
 type TRequirementCreateActionsProps = {
   onManualEntry: () => void;
-  onImport: () => void;
+  onImport?: () => void;
   /** 从其他产品导入/复制整条需求（在内部管理弹窗开关，避免点开时整页需求网格重渲染） */
   copyFromProduct?: {
     workspaceSlug: string;
@@ -46,11 +47,16 @@ type TRequirementCreateActionsProps = {
   canExport?: boolean;
   /** 没有「查看需求标准库」时不给「从标准库导入」入口（后端同样 403） */
   canImportFromLibrary?: boolean;
+  /** 添加主按钮文案；默认「添加需求」 */
+  createButtonLabel?: string;
   onImportPrefetch?: () => void;
   /** Excel 出入口。给了才渲染导入菜单里的 Excel 项，以及导出按钮 */
   excel?: {
     workspaceSlug: string;
-    productId: string;
+    /** 默认 product；项目客户需求传 project_customer */
+    scope?: TRequirementExcelScope;
+    productId?: string;
+    entityId?: string;
     search?: string;
     filters?: TRequirementFilter[];
     /** 类型视图下的那一个需求类型；默认视图不传，导出按类型分 Sheet 导全部 */
@@ -71,17 +77,20 @@ export function RequirementCreateActions({
   canCreate = true,
   canExport = true,
   canImportFromLibrary = true,
+  createButtonLabel,
   onImportPrefetch,
   excel,
 }: TRequirementCreateActionsProps) {
   const { t } = useTranslation();
   const [isFillOpen, setIsFillOpen] = useState(false);
   const [isCopyFromProductOpen, setIsCopyFromProductOpen] = useState(false);
+  const excelScope: TRequirementExcelScope = excel?.scope ?? "product";
+  const excelEntityId = excel?.entityId ?? excel?.productId ?? "";
 
   const excelActions = useRequirementExcelActions({
     workspaceSlug: excel?.workspaceSlug ?? "",
-    scope: "product",
-    entityId: excel?.productId ?? "",
+    scope: excelScope,
+    entityId: excelEntityId,
     search: excel?.search,
     filters: excel?.filters,
     requirementTypeIds: excel?.requirementTypeIds,
@@ -144,7 +153,7 @@ export function RequirementCreateActions({
               </CustomMenu.MenuItem>
             )}
           </CustomMenu>
-        ) : canImportFromLibrary ? (
+        ) : canImportFromLibrary && onImport ? (
           <Button variant="secondary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onImport}>
             {t("common.import")}
           </Button>
@@ -154,6 +163,15 @@ export function RequirementCreateActions({
             size="xl"
             className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
             onClick={() => setIsCopyFromProductOpen(true)}
+          >
+            {t("common.import")}
+          </Button>
+        ) : excel ? (
+          <Button
+            variant="secondary"
+            size="xl"
+            className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
+            onClick={excelActions.openImport}
           >
             {t("common.import")}
           </Button>
@@ -186,8 +204,8 @@ export function RequirementCreateActions({
           isOpen={excelActions.isImportOpen}
           onClose={excelActions.closeImport}
           workspaceSlug={excel.workspaceSlug}
-          scope="product"
-          entityId={excel.productId}
+          scope={excelScope}
+          entityId={excelEntityId}
           requirementTypeIds={excel.requirementTypeIds}
           onImported={excel.onImported}
         />
@@ -218,7 +236,7 @@ export function RequirementCreateActions({
       )}
       {canCreate && (
         <Button variant="primary" size="xl" className={REQUIREMENT_TOOLBAR_BUTTON_CLASS} onClick={onManualEntry}>
-          {t("requirement_grid.data.add")}
+          {createButtonLabel ?? t("requirement_grid.data.add")}
         </Button>
       )}
     </div>

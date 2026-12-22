@@ -187,6 +187,7 @@ from .requirement import (
     RequirementScope,
     RequirementTestCase,
     RequirementType,
+    RequirementTypeScope,
     RequirementTypeSchemaRevision,
     RequirementVersion,
 )

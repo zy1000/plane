@@ -6,11 +6,17 @@ import type {
   TRequirementBuiltinValues,
   TRequirementData,
   TRequirementItemStatus,
+  TRequirementStatusUpdatePayload,
 } from "@plane/types";
 import useReloadConfirmations from "@/hooks/use-reload-confirmation";
 import type { TRequirementDetailPatch } from "./use-requirement-detail";
 
 const LEAVE_MESSAGE = "有未保存的修改，确定离开吗？";
+
+type TStatusInput = TRequirementItemStatus | TRequirementStatusUpdatePayload;
+
+const statusValueOf = (status: TStatusInput): TRequirementItemStatus =>
+  typeof status === "string" ? status : status.status;
 
 /** 本次会话里改过的东西；每一项「没碰过」与「改成空」要分得开，所以用 null 表示没碰过 */
 type TDraft = {
@@ -18,13 +24,13 @@ type TDraft = {
   data: TRequirementData | null;
   code: string | null;
   /** 状态与模块各走旁路接口，不在内容 PATCH 里，单独记 */
-  status: TRequirementItemStatus | null;
+  status: TStatusInput | null;
   module: { id: string | null; name: string | null } | null;
 };
 
 const emptyDraft = (): TDraft => ({ builtin: {}, data: null, code: null, status: null, module: null });
 
-type TStatusHandler = (status: TRequirementItemStatus) => void;
+type TStatusHandler = (status: TStatusInput) => void;
 type TModuleHandler = (moduleId: string | null, moduleName: string | null) => void;
 
 export type TRequirementEditSession = {
@@ -62,7 +68,7 @@ type TArgs = {
    * 真正改状态 / 模块的旁路提交（updateStatus / updateModule 或其包装），成功要 resolve 成真值。
    * 不传 = 这一页没有这条轴（标准库没有状态）或没有页面级写权限。
    */
-  onStatusChange?: (status: TRequirementItemStatus) => Promise<unknown>;
+  onStatusChange?: (status: TStatusInput) => Promise<unknown>;
   onModuleChange?: (moduleId: string | null, moduleName: string | null) => Promise<unknown>;
 };
 
@@ -191,7 +197,7 @@ export const useRequirementEditSession = ({
   /** 状态 / 模块与当前行不同才算改了 */
   const pendingStatus = (base: TRequirement) => {
     const { status } = draftRef.current;
-    return status !== null && status !== base.status ? status : null;
+    return status !== null && statusValueOf(status) !== base.status ? status : null;
   };
   const pendingModule = (base: TRequirement) => {
     const { module } = draftRef.current;
@@ -221,7 +227,8 @@ export const useRequirementEditSession = ({
         draft.code = null;
       } else failed = true;
     }
-    if (nextStatus) {
+    // 内容保存失败时不要接着关单，否则 enabled 变 false 会退出编辑态并丢失草稿
+    if (nextStatus && !(failed && statusValueOf(nextStatus) === "closed")) {
       const saved = await realStatusRef.current?.(nextStatus);
       if (saved) draft.status = null;
       else failed = true;
@@ -249,7 +256,7 @@ export const useRequirementEditSession = ({
       ...draft.builtin,
       data: draft.data ?? requirement.data,
       ...(draft.code !== null ? { code: draft.code } : {}),
-      ...(draft.status !== null ? { status: draft.status } : {}),
+      ...(draft.status !== null ? { status: statusValueOf(draft.status) } : {}),
       ...(draft.module ? { module_id: draft.module.id, module_name: draft.module.name } : {}),
     };
     // draftVersion 是 ref 变化的信号

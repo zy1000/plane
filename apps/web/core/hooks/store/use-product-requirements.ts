@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
   TRequirement,
+  TRequirementCloseReasonDetail,
   TRequirementConfiguration,
   TRequirementBatchSavePayload,
   TRequirementBuiltinValues,
@@ -13,9 +14,10 @@ import type {
   TRequirementItemStatus,
   TRequirementSource,
   TRequirementsResponse,
+  TRequirementStatusUpdatePayload,
   TRequirementTypeSchema,
 } from "@plane/types";
-import { RequirementService } from "@/services/requirement.service";
+import { RequirementService, type TRequirementOwnerTarget } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
 
@@ -38,27 +40,38 @@ const EMPTY_PAGE: TRequirementsResponse = {
 
 /** 稳定引用，避免每次渲染都产生新数组把下游 memo 打穿 */
 const EMPTY_REQUIREMENT_TYPES: TRequirementTypeSchema[] = [];
+const EMPTY_CLOSE_REASONS: TRequirementCloseReasonDetail[] = [];
 
 /**
- * 一个产品的需求：只读配置（写权限 / 待审计数 / 字段与需求类型）+ 游标分页的需求条目。
+ * 产品研发需求 / 项目客户需求的统一数据入口：只读配置（写权限 / 待审计数 / 字段与需求类型）+ 游标分页的需求条目。
  *
- * 配置没有写入口 —— 评审人与通过规则随每次提交评审给定，产品级不再持有。
+ * 配置没有写入口 —— 评审人与通过规则随每次提交评审给定。
  */
 export const useProductRequirements = ({
   workspaceSlug,
   productId,
+  ownerScope,
   initialModuleId,
 }: {
   workspaceSlug: string | undefined;
-  productId: string | undefined;
+  productId?: string | undefined;
+  /** 传 ownerScope 时按指定作用域请求（如 project_customer）；不传默认走 productId */
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   /** 首屏就带着模块过滤（URL ?moduleId=）时传进来，免得挂载后再追平初值、多打一次列表 */
   initialModuleId?: string | null;
 }) => {
   const { t } = useTranslation();
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId;
+  const ownerTarget = useMemo<TRequirementOwnerTarget | undefined>(
+    () => (entityId ? { kind: scopeKind, id: entityId } : undefined),
+    [entityId, scopeKind]
+  );
+
   const [configuration, setConfiguration] = useState<TRequirementConfiguration | null>(null);
   const [requirementsPage, setRequirementsPage] = useState<TRequirementsResponse>(EMPTY_PAGE);
-  const [isConfigurationLoading, setIsConfigurationLoading] = useState(Boolean(workspaceSlug && productId));
-  const [isRequirementsLoading, setIsRequirementsLoading] = useState(Boolean(workspaceSlug && productId));
+  const [isConfigurationLoading, setIsConfigurationLoading] = useState(Boolean(workspaceSlug && entityId));
+  const [isRequirementsLoading, setIsRequirementsLoading] = useState(Boolean(workspaceSlug && entityId));
   const [isMutating, setIsMutating] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(null);
   const [requirementsError, setRequirementsError] = useState<string | null>(null);
@@ -75,11 +88,11 @@ export const useProductRequirements = ({
   const fetchReqSeqRef = useRef(0);
 
   const fetchConfiguration = useCallback(async () => {
-    if (!workspaceSlug || !productId) return null;
+    if (!workspaceSlug || !ownerTarget) return null;
     setIsConfigurationLoading(true);
     setConfigurationError(null);
     try {
-      const response = await requirementService.getConfiguration(workspaceSlug, productId);
+      const response = await requirementService.getConfiguration(workspaceSlug, ownerTarget);
       setConfiguration(response);
       return response;
     } catch (requestError) {
@@ -88,22 +101,22 @@ export const useProductRequirements = ({
     } finally {
       setIsConfigurationLoading(false);
     }
-  }, [productId, workspaceSlug]);
+  }, [ownerTarget, workspaceSlug]);
 
   const fetchRequirements = useCallback(async () => {
-    if (!workspaceSlug || !productId) return EMPTY_PAGE;
+    if (!workspaceSlug || !ownerTarget) return EMPTY_PAGE;
     const seq = ++fetchReqSeqRef.current;
     setIsRequirementsLoading(true);
     setRequirementsError(null);
     try {
-      const response = await requirementService.listRequirements(workspaceSlug, productId, {
+      const response = await requirementService.listRequirements(workspaceSlug, ownerTarget, {
         cursor,
         perPage,
         search,
         filters,
         requirementTypeId: requirementTypeFilter,
         moduleId: moduleId ?? undefined,
-        source,
+        source: scopeKind === "product" ? source : undefined,
       });
       if (seq === fetchReqSeqRef.current) {
         setRequirementsPage(response);
@@ -119,7 +132,7 @@ export const useProductRequirements = ({
         setIsRequirementsLoading(false);
       }
     }
-  }, [cursor, filters, moduleId, perPage, search, requirementTypeFilter, source, productId, workspaceSlug]);
+  }, [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, source, workspaceSlug]);
 
   useEffect(() => {
     fetchReqSeqRef.current += 1;
@@ -141,10 +154,10 @@ export const useProductRequirements = ({
       requirementTypeId: string,
       position: { before_id?: string; after_id?: string; module_id?: string | null } = {}
     ) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.createRequirement(workspaceSlug, productId, {
+        const response = await requirementService.createRequirement(workspaceSlug, ownerTarget, {
           data,
           requirement_type_id: requirementTypeId,
           ...position,
@@ -155,24 +168,21 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [fetchRequirements, productId, workspaceSlug]
+    [fetchRequirements, ownerTarget, workspaceSlug]
   );
 
   /**
-   * 从一个或多个标准库导入。
-   *
-   * 导入弹窗允许跨库勾选，而接口一次只收一个 library_id，所以这里按库分组顺序调用，
-   * 最后只刷新一次。返回各批次的响应供调用方统计条数与判断是否真的导进了东西。
+   * 从一个或多个标准库导入（仅产品研发需求使用）。
    */
   const importFromLibraries = useCallback(
     async (payloads: TRequirementImportPayload[]) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !entityId || scopeKind !== "product") throw new Error("Product is required.");
       if (!payloads.length) return [];
       setIsMutating(true);
       try {
         const responses = [];
         for (const payload of payloads) {
-          responses.push(await requirementService.importLibraryItems(workspaceSlug, productId, payload));
+          responses.push(await requirementService.importLibraryItems(workspaceSlug, entityId, payload));
         }
         // 先刷配置：引用的需求类型集合可能变大了，视图切换器与默认视图的字段都要跟上
         await fetchConfiguration();
@@ -182,7 +192,7 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [fetchConfiguration, fetchRequirements, productId, workspaceSlug]
+    [entityId, fetchConfiguration, fetchRequirements, scopeKind, workspaceSlug]
   );
 
   /** builtin 必须整组传：后端按缺省值补齐没传的列，漏传等于把它清空 */
@@ -191,12 +201,12 @@ export const useProductRequirements = ({
       requirementId: string,
       payload: { data: TRequirementData; builtin: TRequirementBuiltinValues; version: number }
     ) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
         const response = await requirementService.updateRequirement(
           workspaceSlug,
-          productId,
+          ownerTarget,
           requirementId,
           payload
         );
@@ -209,7 +219,7 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [productId, workspaceSlug]
+    [ownerTarget, workspaceSlug]
   );
 
   /**
@@ -238,20 +248,31 @@ export const useProductRequirements = ({
    * 失败在这里统一 toast，调用方 void 掉即可。
    */
   const updateStatus = useCallback(
-    async (requirementId: string, status: TRequirementItemStatus) => {
-      if (!workspaceSlug || !productId) return null;
+    async (
+      requirementId: string,
+      statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload
+    ) => {
+      if (!workspaceSlug || !ownerTarget) return null;
       try {
         const response = await requirementService.updateRequirementStatus(
           workspaceSlug,
-          productId,
+          ownerTarget,
           requirementId,
-          status
+          statusOrPayload
         );
         setRequirementsPage((current) => ({
           ...current,
           results: current.results.map((item) =>
             item.id === requirementId
-              ? { ...item, status: response.status, can_submit_review: response.can_submit_review }
+              ? {
+                  ...item,
+                  status: response.status,
+                  can_submit_review: response.can_submit_review,
+                  close_reason_id: response.close_reason_id,
+                  close_reason_detail: response.close_reason_detail,
+                  close_reason_note: response.close_reason_note,
+                  closed_at: response.closed_at,
+                }
               : item
           ),
         }));
@@ -266,7 +287,7 @@ export const useProductRequirements = ({
         return null;
       }
     },
-    [productId, t, workspaceSlug]
+    [ownerTarget, t, workspaceSlug]
   );
 
   /** 产品集的需求改完使用范围：把新的产品 id 回写到列表那一行 */
@@ -296,13 +317,13 @@ export const useProductRequirements = ({
    */
   const convertReferences = useCallback(
     async (requirementIds: string[]) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !entityId || scopeKind !== "product") throw new Error("Product is required.");
       const failed: { id: string; error?: string }[] = [];
       setIsMutating(true);
       try {
         for (const requirementId of requirementIds) {
           try {
-            await requirementService.convertReferencedRequirement(workspaceSlug, productId, requirementId);
+            await requirementService.convertReferencedRequirement(workspaceSlug, entityId, requirementId);
           } catch (error) {
             failed.push({ id: requirementId, error: (error as { error?: string } | null)?.error });
           }
@@ -313,35 +334,35 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [fetchConfiguration, fetchRequirements, productId, workspaceSlug]
+    [entityId, fetchConfiguration, fetchRequirements, scopeKind, workspaceSlug]
   );
 
   const deleteRequirements = useCallback(
     async (requirementIds: string[]) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       if (!requirementIds.length) return;
       setIsMutating(true);
       try {
         if (requirementIds.length === 1) {
-          await requirementService.deleteRequirement(workspaceSlug, productId, requirementIds[0]);
+          await requirementService.deleteRequirement(workspaceSlug, ownerTarget, requirementIds[0]);
         } else {
-          await requirementService.bulkDeleteRequirements(workspaceSlug, productId, requirementIds);
+          await requirementService.bulkDeleteRequirements(workspaceSlug, ownerTarget, requirementIds);
         }
         await fetchRequirements();
       } finally {
         setIsMutating(false);
       }
     },
-    [fetchRequirements, productId, workspaceSlug]
+    [fetchRequirements, ownerTarget, workspaceSlug]
   );
 
   const saveRequirementBatch = useCallback(
     async (payload: TRequirementBatchSavePayload) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.bulkSaveRequirements(workspaceSlug, productId, payload);
-        // 配置里的需求类型只含本产品已用到的：新建用了新类型（含空产品建第一条）要先重取配置，
+        const response = await requirementService.bulkSaveRequirements(workspaceSlug, ownerTarget, payload);
+        // 配置里的需求类型只含当前作用域已用到的：新建用了新类型（含空状态建第一条）要先重取配置，
         // 否则页面还停在空状态、视图切换器也没有这个类型
         const knownTypeIds = new Set(configuration?.requirement_types.map((item) => item.id));
         if (response.created.some((item) => !knownTypeIds.has(item.requirement.requirement_type_id))) {
@@ -358,26 +379,26 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [configuration, fetchConfiguration, fetchRequirements, productId, syncRequirements, workspaceSlug]
+    [configuration, fetchConfiguration, fetchRequirements, ownerTarget, syncRequirements, workspaceSlug]
   );
 
   const fetchAllMatchingIds = useCallback(async () => {
-    if (!workspaceSlug || !productId) return [];
-    return requirementService.listRequirementIds(workspaceSlug, productId, {
+    if (!workspaceSlug || !ownerTarget) return [];
+    return requirementService.listRequirementIds(workspaceSlug, ownerTarget, {
       search,
       filters,
       requirementTypeId: requirementTypeFilter,
       moduleId: moduleId ?? undefined,
-      source,
+      source: scopeKind === "product" ? source : undefined,
     });
-  }, [filters, moduleId, productId, requirementTypeFilter, search, source, workspaceSlug]);
+  }, [filters, moduleId, ownerTarget, requirementTypeFilter, scopeKind, search, source, workspaceSlug]);
 
   const bulkUpdateProperties = useCallback(
     async (payload: TRequirementBulkUpdatePayload) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.bulkUpdateRequirements(workspaceSlug, productId, payload);
+        const response = await requirementService.bulkUpdateRequirements(workspaceSlug, ownerTarget, payload);
         if (response.updated_rows.length > 0) {
           syncRequirements(response.updated_rows);
         }
@@ -386,7 +407,7 @@ export const useProductRequirements = ({
         setIsMutating(false);
       }
     },
-    [productId, syncRequirements, workspaceSlug]
+    [ownerTarget, syncRequirements, workspaceSlug]
   );
 
   const updateSearch = useCallback((value: string) => {
@@ -436,6 +457,9 @@ export const useProductRequirements = ({
     canManageBaselines: configuration?.can_manage_baselines ?? false,
     pendingChangeRequestCount: configuration?.pending_change_request_count ?? 0,
     requirementTypes: configuration?.requirement_types ?? EMPTY_REQUIREMENT_TYPES,
+    closeReasons: configuration?.close_reasons ?? EMPTY_CLOSE_REASONS,
+    lockedByDevModeName: configuration?.locked_by_dev_mode_name ?? null,
+    scopeIdentifier: configuration?.scope_identifier,
     requirementsPage,
     isConfigurationLoading,
     isRequirementsLoading,
@@ -471,4 +495,25 @@ export const useProductRequirements = ({
     fetchAllMatchingIds,
     bulkUpdateProperties,
   };
+};
+
+/** 项目客户需求页的薄封装：走同一套统一需求引擎，仅作用域为 project_customer */
+export const useProjectCustomerRequirements = ({
+  workspaceSlug,
+  projectId,
+  initialModuleId,
+}: {
+  workspaceSlug: string | undefined;
+  projectId: string | undefined;
+  initialModuleId?: string | null;
+}) => {
+  const ownerScope = useMemo(
+    () => (projectId ? ({ kind: "project_customer", id: projectId } as const) : undefined),
+    [projectId]
+  );
+  return useProductRequirements({
+    workspaceSlug,
+    ownerScope,
+    initialModuleId,
+  });
 };

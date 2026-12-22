@@ -16,8 +16,9 @@ const PER_PAGE = 20;
 
 type Props = {
   workspaceSlug: string;
-  /** 产品需求传 productId，标准库条目传 libraryId，二选一 —— 父项只能在同一归属内选 */
+  /** 产品需求传 productId，项目客户需求传 projectCustomerId，标准库条目传 libraryId —— 父项只能在同一归属内选 */
   productId?: string;
+  projectCustomerId?: string;
   libraryId?: string;
   value: string | null;
   onChange: (parentId: string | null) => void;
@@ -49,6 +50,7 @@ type Props = {
 export const RequirementParentDropdown = ({
   workspaceSlug,
   productId,
+  projectCustomerId,
   libraryId,
   value,
   onChange,
@@ -83,10 +85,19 @@ export const RequirementParentDropdown = ({
           ...query,
           ...(params.ids?.length ? {} : { excludeClosed: true }),
         });
+      if (projectCustomerId)
+        return requirementService.listRequirements(
+          workspaceSlug,
+          { kind: "project_customer", id: projectCustomerId },
+          {
+            ...query,
+            ...(params.ids?.length ? {} : { excludeClosed: true }),
+          }
+        );
       if (libraryId) return requirementService.listLibraryItems(workspaceSlug, libraryId, query);
       return null;
     },
-    [workspaceSlug, productId, libraryId]
+    [workspaceSlug, productId, projectCustomerId, libraryId]
   );
 
   // 只在打开时检索；关着的单元格没必要为一个可能永远不点的下拉发请求

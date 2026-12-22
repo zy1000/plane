@@ -30,6 +30,7 @@ import { useRequirementVersions } from "./use-requirement-versions";
 export const RequirementHistorySection = ({
   workspaceSlug,
   productId,
+  ownerScope,
   requirementId,
   requirementType,
   trail,
@@ -38,7 +39,8 @@ export const RequirementHistorySection = ({
   onRolledBack,
 }: {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   requirementId: string;
   requirementType: TRequirementTypeSchema | null;
   trail: TRequirementTrailEntry[];
@@ -53,6 +55,7 @@ export const RequirementHistorySection = ({
   const { versions, isLoading, isRollingBack, error, refresh, rollback } = useRequirementVersions({
     workspaceSlug,
     productId,
+    ownerScope,
     requirementId,
     enabled: trail.length > 0 || approvedVersion !== null,
   });

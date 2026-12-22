@@ -46,7 +46,7 @@ export function RequirementLibraryFormModal() {
     moduleStore,
     selectedModuleId,
   } = useRequirementLibrariesContext();
-  const { requirementTypes, isLoading: isRequirementTypesLoading } = useRequirementTypes(workspaceSlug);
+  const { requirementTypes, isLoading: isRequirementTypesLoading } = useRequirementTypes(workspaceSlug, "dev");
   const isEditMode = libraryToEdit !== null;
   const isOpen = isCreateModalOpen || isEditMode;
   const [name, setName] = useState("");

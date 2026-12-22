@@ -22,7 +22,7 @@ type TProps = {
   propertyColumns: TResolvedBuiltinEntry[];
   builtin: TRequirementBuiltinValues;
   onChange: (patch: Partial<TRequirementBuiltinValues>) => void;
-  parentScope: { workspaceSlug: string; productId?: string; libraryId?: string };
+  parentScope: { workspaceSlug: string; productId?: string; projectCustomerId?: string; libraryId?: string };
   moduleId: string | null;
   moduleName: string | null;
   onModuleChange: (moduleId: string | null, moduleName: string | null) => void;
@@ -117,6 +117,7 @@ export const RequirementCreatePropertyRail = ({
           <RequirementModuleDropdown
             workspaceSlug={parentScope.workspaceSlug}
             productId={parentScope.productId}
+            projectCustomerId={parentScope.projectCustomerId}
             libraryId={parentScope.libraryId}
             value={moduleId}
             valueName={moduleName}

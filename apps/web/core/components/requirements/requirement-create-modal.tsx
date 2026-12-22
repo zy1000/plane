@@ -86,9 +86,9 @@ export type TRequirementCreateScopeField = {
 type TProps = {
   isOpen: boolean;
   workspaceSlug: string;
-  /** 附件挂在哪个实体上：产品需求传 productId，标准库条目传 libraryId */
+  /** 附件挂在哪个实体上：产品需求传 productId，项目客户需求传 projectId，标准库条目传 libraryId */
   entityId: string;
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
   /** 这一行绑定的需求类型。标准库不用传（库本身固定了类型） */
   requirementTypeId?: string;
   /**
@@ -254,7 +254,10 @@ export const RequirementCreateModal = ({
    * 可选类型 = 工作区里所有启用的类型，不是产品配置里那份 —— 后者只含「这个产品下已经
    * 有行」的类型，拿它当候选就永远建不出某个类型的第一条需求。弹窗关着时不发这个请求。
    */
-  const { requirementTypes } = useRequirementTypes(allowTypeSelection ? workspaceSlug : undefined);
+  const { requirementTypes } = useRequirementTypes(
+    allowTypeSelection ? workspaceSlug : undefined,
+    entityKind === "project_customer" ? "customer" : "dev"
+  );
   const selectableTypes = useMemo(
     () => requirementTypes.filter((requirementType) => requirementType.is_active),
     [requirementTypes]
@@ -465,7 +468,11 @@ export const RequirementCreateModal = ({
       : t("requirement_grid.data.field_required", { field: field.name });
 
   const parentScope =
-    entityKind === "product" ? { workspaceSlug, productId: entityId } : { workspaceSlug, libraryId: entityId };
+    entityKind === "product"
+      ? { workspaceSlug, productId: entityId }
+      : entityKind === "project_customer"
+        ? { workspaceSlug, projectCustomerId: entityId }
+        : { workspaceSlug, libraryId: entityId };
   const patchBuiltin = (patch: Partial<TRequirementBuiltinValues>) =>
     setBuiltin((current) => ({ ...current, ...patch }));
 

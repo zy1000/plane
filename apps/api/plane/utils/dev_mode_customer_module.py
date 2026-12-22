@@ -19,11 +19,11 @@ from django.db.models import Count
 from django.utils import timezone
 
 from plane.db.models import (
-    CustomerRequirement,
-    CustomerRequirementModule,
     DevMode,
     DevModeCustomerRequirementModule,
     Project,
+    Requirement,
+    RequirementModule,
 )
 
 CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE = "CUSTOMER_REQUIREMENT_MODULE_LOCKED"
@@ -136,19 +136,19 @@ def _ordered_template_tree(dev_mode_id):
 
 def _merge_unmanaged_into_bound(source_id, target_id):
     """把同名未受控模块下的客户需求与子模块无损并入受控模块，并硬删空壳未受控模块。"""
-    CustomerRequirement.all_objects.filter(module_id=source_id).update(module_id=target_id)
+    Requirement.all_objects.filter(module_id=source_id).update(module_id=target_id)
     target_children = {
         row.name.lower(): row.id
-        for row in CustomerRequirementModule.objects.filter(parent_id=target_id)
+        for row in RequirementModule.objects.filter(parent_id=target_id)
     }
-    for child in list(CustomerRequirementModule.objects.filter(parent_id=source_id)):
+    for child in list(RequirementModule.objects.filter(parent_id=source_id)):
         dup_target_child_id = target_children.get(child.name.lower())
         if dup_target_child_id:
             _merge_unmanaged_into_bound(child.id, dup_target_child_id)
         else:
-            CustomerRequirementModule.objects.filter(pk=child.id).update(parent_id=target_id)
+            RequirementModule.objects.filter(pk=child.id).update(parent_id=target_id)
             target_children[child.name.lower()] = child.id
-    CustomerRequirementModule.all_objects.filter(pk=source_id).delete()
+    RequirementModule.all_objects.filter(pk=source_id).delete(soft=False)
 
 
 def reconcile_dev_mode_modules_to_projects(dev_mode_id, *, project_ids=None, actor=None):
@@ -170,7 +170,7 @@ def reconcile_dev_mode_modules_to_projects(dev_mode_id, *, project_ids=None, act
         return
 
     target_proj_ids = [p["id"] for p in projects]
-    existing_rows = list(CustomerRequirementModule.objects.filter(project_id__in=target_proj_ids))
+    existing_rows = list(RequirementModule.objects.filter(project_id__in=target_proj_ids))
 
     bound_by_key = {}
     unmanaged_by_slot = {}
@@ -230,7 +230,7 @@ def reconcile_dev_mode_modules_to_projects(dev_mode_id, *, project_ids=None, act
                     to_update.append(adopt)
                 continue
 
-            new_row = CustomerRequirementModule(
+            new_row = RequirementModule(
                 id=uuid.uuid4(),
                 project_id=proj_id,
                 workspace_id=ws_id,
@@ -248,9 +248,9 @@ def reconcile_dev_mode_modules_to_projects(dev_mode_id, *, project_ids=None, act
         _merge_unmanaged_into_bound(source_id, target_id)
 
     if to_create:
-        CustomerRequirementModule.objects.bulk_create(to_create, batch_size=_BATCH_SIZE)
+        RequirementModule.objects.bulk_create(to_create, batch_size=_BATCH_SIZE)
     if to_update:
-        CustomerRequirementModule.objects.bulk_update(
+        RequirementModule.objects.bulk_update(
             to_update,
             ["name", "parent_id", "sort_order", "dev_mode_module_id", "updated_at"],
             batch_size=_BATCH_SIZE,
@@ -287,7 +287,7 @@ def preview_delete_dev_mode_module(dev_mode_module):
     template_child_count = max(0, len(tpl_subtree_ids) - 1)
 
     proj_roots = list(
-        CustomerRequirementModule.objects.filter(
+        RequirementModule.objects.filter(
             dev_mode_module_id=dev_mode_module.id,
             project__deleted_at__isnull=True,
             project__is_template=False,
@@ -308,7 +308,7 @@ def preview_delete_dev_mode_module(dev_mode_module):
     root_id_by_proj = {row["project_id"]: row["id"] for row in proj_roots}
 
     all_proj_mods = list(
-        CustomerRequirementModule.objects.filter(project_id__in=proj_ids).values(
+        RequirementModule.objects.filter(project_id__in=proj_ids).values(
             "id", "parent_id", "project_id", "dev_mode_module_id"
         )
     )
@@ -343,7 +343,8 @@ def preview_delete_dev_mode_module(dev_mode_module):
         all_affected_mod_ids.extend(visited)
 
     req_count_by_proj = dict(
-        CustomerRequirement.objects.filter(
+        Requirement.objects.filter(
+            project_id__isnull=False,
             module_id__in=all_affected_mod_ids,
             project__deleted_at__isnull=True,
         )
@@ -383,7 +384,7 @@ def delete_dev_mode_module_and_sync(dev_mode_module):
         lock_dev_mode(dev_mode_module.dev_mode_id)
         tpl_subtree_ids = _expand_template_subtree_ids(dev_mode_module.id)
         bound_rows = list(
-            CustomerRequirementModule.all_objects.filter(dev_mode_module_id__in=tpl_subtree_ids).values(
+            RequirementModule.all_objects.filter(dev_mode_module_id__in=tpl_subtree_ids).values(
                 "id", "project_id"
             )
         )
@@ -391,7 +392,7 @@ def delete_dev_mode_module_and_sync(dev_mode_module):
             proj_ids = list({row["project_id"] for row in bound_rows})
             seed_ids = [row["id"] for row in bound_rows]
             all_proj_mods = list(
-                CustomerRequirementModule.all_objects.filter(project_id__in=proj_ids).values("id", "parent_id")
+                RequirementModule.all_objects.filter(project_id__in=proj_ids).values("id", "parent_id")
             )
             children_by_parent = defaultdict(list)
             for mod in all_proj_mods:
@@ -408,7 +409,7 @@ def delete_dev_mode_module_and_sync(dev_mode_module):
                 stack.extend(children_by_parent.get(cur_id, []))
 
             if all_to_delete_ids:
-                CustomerRequirement.all_objects.filter(module_id__in=all_to_delete_ids).update(module=None)
-                CustomerRequirementModule.all_objects.filter(id__in=all_to_delete_ids).delete()
+                Requirement.all_objects.filter(module_id__in=all_to_delete_ids).update(module=None)
+                RequirementModule.all_objects.filter(id__in=all_to_delete_ids).delete(soft=False)
 
         dev_mode_module.delete(soft=False)

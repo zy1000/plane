@@ -1,8 +1,19 @@
+from uuid import uuid4
+
 from django.db import transaction
 from rest_framework import serializers
 
 from plane.app.serializers.user import UserLiteSerializer
-from plane.db.models import RequirementField, RequirementFieldType, RequirementType, User
+from plane.db.models import (
+    DataDictionary,
+    DataDictionaryItem,
+    RequirementField,
+    RequirementFieldType,
+    RequirementType,
+    RequirementTypeScope,
+    User,
+)
+from plane.utils.data_dictionary import ensure_system_dictionaries
 from plane.utils.requirement import (
     LIBRARY_LOCKED_HIDDEN_BUILTIN_COLUMNS,
     ORDERABLE_BUILTIN_COLUMNS,
@@ -22,8 +33,95 @@ from .requirement import (
 )
 
 
+CUSTOMER_PRESET_FIELD_KEYS = ("acceptance", "source", "category")
+_FALLBACK_SOURCE_OPTIONS = ["竞品", "研发", "测试", "标书", "客户反馈", "售前", "其他"]
+_FALLBACK_CATEGORY_OPTIONS = ["功能需求", "安全需求", "技术需求", "认证需求", "体验优化"]
+
+
+def _dictionary_labels(workspace, key, fallback):
+    ensure_system_dictionaries(workspace)
+    dictionary = DataDictionary.objects.filter(workspace=workspace, key=key).only("id").first()
+    if dictionary is None:
+        return list(fallback)
+    labels = list(
+        DataDictionaryItem.objects.filter(dictionary=dictionary)
+        .order_by("sort_order", "created_at", "id")
+        .values_list("label", flat=True)
+    )
+    return labels or list(fallback)
+
+
+def _create_customer_preset_fields(requirement_type, preset_keys, actor=None):
+    """新建客户需求模板时按勾选项写入预置字段（验收标准 / 来源 / 需求分类）。"""
+    workspace = requirement_type.workspace
+    sort_order = 1000.0
+    for key in preset_keys:
+        if key == "acceptance":
+            RequirementField.objects.create(
+                requirement_type=requirement_type,
+                name="验收标准",
+                field_type=RequirementFieldType.RICH_TEXT,
+                is_required=False,
+                is_active=True,
+                sort_order=sort_order,
+                config={},
+                default_value=None,
+                show_in_library=True,
+                created_by=actor,
+                updated_by=actor,
+            )
+            sort_order += 1000.0
+        elif key == "source":
+            labels = _dictionary_labels(
+                workspace, "customer_requirement_source", _FALLBACK_SOURCE_OPTIONS
+            )
+            RequirementField.objects.create(
+                requirement_type=requirement_type,
+                name="来源",
+                field_type=RequirementFieldType.SELECT,
+                is_required=False,
+                is_active=True,
+                sort_order=sort_order,
+                config={
+                    "selection_mode": "single",
+                    "options": [{"id": str(uuid4()), "label": lbl} for lbl in labels],
+                },
+                default_value=None,
+                show_in_library=True,
+                created_by=actor,
+                updated_by=actor,
+            )
+            sort_order += 1000.0
+        elif key == "category":
+            labels = _dictionary_labels(
+                workspace, "customer_requirement_type", _FALLBACK_CATEGORY_OPTIONS
+            )
+            RequirementField.objects.create(
+                requirement_type=requirement_type,
+                name="需求分类",
+                field_type=RequirementFieldType.SELECT,
+                is_required=False,
+                is_active=True,
+                sort_order=sort_order,
+                config={
+                    "selection_mode": "single",
+                    "options": [{"id": str(uuid4()), "label": lbl} for lbl in labels],
+                },
+                default_value=None,
+                show_in_library=True,
+                created_by=actor,
+                updated_by=actor,
+            )
+            sort_order += 1000.0
+
+
 class RequirementTypeSerializer(BaseSerializer):
     workspace_id = serializers.UUIDField(read_only=True)
+    scope = serializers.ChoiceField(
+        choices=RequirementTypeScope.choices,
+        required=False,
+        default=RequirementTypeScope.DEV,
+    )
     owner_id = serializers.PrimaryKeyRelatedField(
         source="owner",
         queryset=User.objects.all(),
@@ -34,18 +132,27 @@ class RequirementTypeSerializer(BaseSerializer):
     description = serializers.CharField(required=False, allow_blank=True)
     field_count = serializers.SerializerMethodField()
     library_count = serializers.SerializerMethodField()
+    requirement_count = serializers.SerializerMethodField()
+    preset_fields = serializers.ListField(
+        child=serializers.ChoiceField(choices=CUSTOMER_PRESET_FIELD_KEYS),
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = RequirementType
         fields = [
             "id",
             "workspace_id",
+            "scope",
             "name",
             "description",
             "owner_id",
             "owner_detail",
             "field_count",
             "library_count",
+            "requirement_count",
+            "preset_fields",
             "is_active",
             "sort_order",
             "logo_props",
@@ -60,6 +167,7 @@ class RequirementTypeSerializer(BaseSerializer):
             "owner_detail",
             "field_count",
             "library_count",
+            "requirement_count",
             "created_at",
             "updated_at",
             "created_by",
@@ -74,6 +182,10 @@ class RequirementTypeSerializer(BaseSerializer):
         annotated_count = getattr(obj, "library_count", None)
         return annotated_count if annotated_count is not None else obj.libraries.count()
 
+    def get_requirement_count(self, obj):
+        annotated_count = getattr(obj, "requirement_count", None)
+        return annotated_count if annotated_count is not None else obj.requirements.count()
+
     def validate_name(self, value):
         name = value.strip()
         if not name:
@@ -85,10 +197,23 @@ class RequirementTypeSerializer(BaseSerializer):
         if workspace is None:
             raise serializers.ValidationError({"workspace": "Workspace is required."})
 
+        if self.instance is not None:
+            submitted_scope = attrs.pop("scope", None)
+            if submitted_scope is not None and submitted_scope != self.instance.scope:
+                raise serializers.ValidationError(
+                    {"scope": "Requirement type scope cannot be changed after creation."}
+                )
+            scope = self.instance.scope
+        else:
+            scope = attrs.get("scope", RequirementTypeScope.DEV)
+            attrs["scope"] = scope
+
         name = attrs.get("name", getattr(self.instance, "name", None))
         if not name:
             raise serializers.ValidationError({"name": "This field is required."})
-        duplicates = RequirementType.objects.filter(workspace=workspace, name=name)
+        duplicates = RequirementType.objects.filter(
+            workspace=workspace, scope=scope, name=name
+        )
         if self.instance:
             duplicates = duplicates.exclude(pk=self.instance.pk)
         if duplicates.exists():
@@ -117,14 +242,25 @@ class RequirementTypeSerializer(BaseSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
-        # 新类型的自定义字段为空是正常状态 —— 八个内置字段是条目表上的列，
-        # 每个类型天然就有，不需要在这里生成任何字段行
+        preset_fields = validated_data.pop("preset_fields", None)
         requirement_type = RequirementType(**validated_data)
         requirement_type.full_clean(exclude=["created_by", "updated_by"])
         requirement_type.save()
+        if (
+            requirement_type.scope == RequirementTypeScope.CUSTOMER
+            and preset_fields
+        ):
+            request = self.context.get("request")
+            actor = getattr(request, "user", None)
+            if actor is not None and actor.is_anonymous:
+                actor = None
+            _create_customer_preset_fields(
+                requirement_type, list(dict.fromkeys(preset_fields)), actor=actor
+            )
         return requirement_type
 
     def update(self, instance, validated_data):
+        validated_data.pop("preset_fields", None)
         for attribute, value in validated_data.items():
             setattr(instance, attribute, value)
         instance.full_clean(exclude=["created_by", "updated_by"])
@@ -169,9 +305,16 @@ class RequirementTypeConfigurationWriteSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"builtin_fields": "Exactly the seven orderable builtin fields are required."}
             )
+        requirement_type = self.context.get("requirement_type")
+        is_customer_scope = (
+            requirement_type is not None
+            and requirement_type.scope == RequirementTypeScope.CUSTOMER
+        )
         for entry in builtin_fields:
-            # 显式报错而不是静默改写 —— 勾选框在前端就该是禁用的，走到这里是前端 bug
-            if (
+            if is_customer_scope:
+                if entry["key"] in LIBRARY_LOCKED_HIDDEN_BUILTIN_COLUMNS:
+                    entry["show_in_library"] = False
+            elif (
                 entry["key"] in LIBRARY_LOCKED_HIDDEN_BUILTIN_COLUMNS
                 and entry["show_in_library"]
             ):

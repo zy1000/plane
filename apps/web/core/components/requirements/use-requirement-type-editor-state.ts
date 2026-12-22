@@ -230,7 +230,8 @@ export const useRequirementTypeEditorState = ({
         });
         return false;
       }
-      const ruleValueIssue = findRuleValueConfigIssue(customFields);
+      const isCustomerScope = detailsStore.configuration.requirement_type.scope === "customer";
+      const ruleValueIssue = findRuleValueConfigIssue(customFields, { checkLibrary: !isCustomerScope });
       if (ruleValueIssue) {
         setToast({
           type: TOAST_TYPE.ERROR,
@@ -274,7 +275,13 @@ export const useRequirementTypeEditorState = ({
           // position = 统一列表下标；恒发送，回退顺序合成的载荷也幂等
           builtin_fields: items.flatMap((item, index) =>
             item.kind === "builtin"
-              ? [{ key: item.key as TRequirementBuiltinSortableKey, show_in_library: item.show_in_library, position: index }]
+              ? [
+                  {
+                    key: item.key as TRequirementBuiltinSortableKey,
+                    show_in_library: isCustomerScope ? true : item.show_in_library,
+                    position: index,
+                  },
+                ]
               : []
           ),
           confirm_data_loss: confirmDataLoss,

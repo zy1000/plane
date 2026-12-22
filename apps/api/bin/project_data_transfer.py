@@ -917,6 +917,7 @@ class Importer:
         case_root_module=None,
         email_map=None,
         filestore_subdirs=None,
+        case_repo_module=None,
     ):
         self.manifest = manifest
         self.data = data
@@ -957,6 +958,7 @@ class Importer:
         self.with_comments = with_comments
         self.add_members_wanted = add_members
         self.case_root_module = (case_root_module or "").strip() or None
+        self.case_repo_module = (case_repo_module or "").strip() or None
         self.comments = []
         self.added_members = []
         self.skipped_issue_ids = set()
@@ -2557,6 +2559,23 @@ class Importer:
 
         if not self.repositories:
             return
+        repo_module_by_product = {}
+        if self.case_repo_module:
+            from plane.db.models.qa import CaseRepositoryModule
+
+            for source_project_id in sorted({row["project_id"] for row in self.repositories}):
+                product = self.plan[source_project_id][1]
+                anchor = CaseRepositoryModule.objects.filter(
+                    product_id=product.id,
+                    parent__isnull=True,
+                    name=self.case_repo_module,
+                ).first()
+                if anchor is None:
+                    raise ImportAbort(
+                        f"产品 {product.identifier}（{product.name}）没有名为「{self.case_repo_module}」的用例库一级模块"
+                        "（请检查目标产品的产品模板配置）"
+                    )
+                repo_module_by_product[str(product.id)] = str(anchor.id)
         self.insert(
             TestCaseRepository,
             [
@@ -2568,13 +2587,15 @@ class Importer:
                     project_id=None,
                     product_id=self.product_of(row["project_id"]),
                     is_template=False,
-                    module_id=None,
+                    module_id=repo_module_by_product.get(self.product_of(row["project_id"])),
                     product_category_id=None,
                     **self.audit(row),
                 )
                 for row in self.repositories
             ],
         )
+        if self.case_repo_module:
+            self.note(f"用例库已归入产品分组「{self.case_repo_module}」", len(self.repositories))
         module_ids = set(ids_of(self.case_modules))
         root_anchors = {}
         if self.case_root_module:
@@ -3654,6 +3675,7 @@ def cmd_import(args):
         args.case_root_module,
         args.email_map,
         args.filestore_subdir,
+        args.case_repo_module,
     )
     has_work = False
     try:
@@ -3778,7 +3800,12 @@ def main():
     load.add_argument(
         "--case-root-module",
         metavar="一级模块名",
-        help="把导入的用例库原有一级目录全部挂到该受控一级模块下（如 软件），不做顶级目录",
+        help="把导入的用例库原有一级目录全部挂到库内的该一级模块下（如 软件），不做顶级目录",
+    )
+    load.add_argument(
+        "--case-repo-module",
+        metavar="分组模块名",
+        help="把导入的用例库整体归入目标产品下的该受控一级用例库分组模块（如 软件），库内保留原目录结构",
     )
     load.add_argument(
         "--filestore-subdir",

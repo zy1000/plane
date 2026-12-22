@@ -21,6 +21,13 @@ class RequirementScope(models.TextChoices):
     PROJECT = "project", "项目"
 
 
+class RequirementTypeScope(models.TextChoices):
+    """需求模板适用作用域：研发需求（产品/标准库）与客户需求（项目）相互隔离。"""
+
+    DEV = "dev", "研发需求"
+    CUSTOMER = "customer", "客户需求"
+
+
 class RequirementFieldType(models.TextChoices):
     TEXT = "text", "文本"
     MEMBER = "member", "成员"
@@ -174,6 +181,13 @@ class RequirementType(BaseModel):
         related_name="requirement_types",
         verbose_name="所属工作区",
     )
+    scope = models.CharField(
+        max_length=20,
+        choices=RequirementTypeScope.choices,
+        default=RequirementTypeScope.DEV,
+        db_index=True,
+        verbose_name="需求模板作用域",
+    )
     name = models.CharField(max_length=255, verbose_name="需求类型名称")
     description = models.TextField(blank=True, default="", verbose_name="需求类型描述")
     owner = models.ForeignKey(
@@ -213,7 +227,7 @@ class RequirementType(BaseModel):
         ordering = ("sort_order", "created_at", "id")
         constraints = [
             models.UniqueConstraint(
-                fields=["workspace", "name"],
+                fields=["workspace", "scope", "name"],
                 condition=Q(deleted_at__isnull=True),
                 name="requirement_type_unique_workspace_name_active",
             )
@@ -456,6 +470,14 @@ class RequirementModule(BaseModel):
         blank=True,
         verbose_name="所属产品",
     )
+    project = models.ForeignKey(
+        "db.Project",
+        on_delete=models.CASCADE,
+        related_name="requirement_modules",
+        null=True,
+        blank=True,
+        verbose_name="所属项目",
+    )
     # CASCADE：删模块连带删整棵子树；挂靠的需求走 Requirement.module 的
     # SET_NULL 回到「全部」，不会被带走。
     parent = models.ForeignKey(
@@ -480,18 +502,28 @@ class RequirementModule(BaseModel):
         blank=True,
         verbose_name="来源产品分类模块",
     )
+    # 非空 = 来自研发模式的多级客户需求模块（受控锁定，实时跟随；仅出现在 project 作用域模块上）
+    dev_mode_module = models.ForeignKey(
+        "db.DevModeCustomerRequirementModule",
+        on_delete=models.SET_NULL,
+        related_name="project_requirement_modules",
+        null=True,
+        blank=True,
+        verbose_name="来源研发模式模块",
+    )
 
     class Meta:
         db_table = "requirement_modules"
         ordering = ("sort_order", "created_at", "id")
         constraints = [
             models.CheckConstraint(
-                check=Q(library__isnull=False, product__isnull=True)
-                | Q(library__isnull=True, product__isnull=False),
+                check=Q(library__isnull=False, product__isnull=True, project__isnull=True)
+                | Q(library__isnull=True, product__isnull=False, project__isnull=True)
+                | Q(library__isnull=True, product__isnull=True, project__isnull=False),
                 name="req_module_owner_exactly_one",
             ),
             # 同级不重名。根级与子级分开判（parent 为 NULL 时不参与唯一索引比较，
-            # 必须单独一条），库/产品两个作用域各自独立。
+            # 必须单独一条），库/产品/项目三个作用域各自独立。
             models.UniqueConstraint(
                 fields=["library", "name"],
                 condition=Q(
@@ -528,6 +560,24 @@ class RequirementModule(BaseModel):
                 ),
                 name="req_module_unique_product_child_name",
             ),
+            models.UniqueConstraint(
+                fields=["project", "name"],
+                condition=Q(
+                    project__isnull=False,
+                    parent__isnull=True,
+                    deleted_at__isnull=True,
+                ),
+                name="req_module_unique_project_root_name",
+            ),
+            models.UniqueConstraint(
+                fields=["project", "name", "parent"],
+                condition=Q(
+                    project__isnull=False,
+                    parent__isnull=False,
+                    deleted_at__isnull=True,
+                ),
+                name="req_module_unique_project_child_name",
+            ),
             # 一个产品里每个产品模板模块只对应一个根模块
             models.UniqueConstraint(
                 fields=["product", "category_module"],
@@ -536,6 +586,15 @@ class RequirementModule(BaseModel):
                     deleted_at__isnull=True,
                 ),
                 name="req_module_unique_product_category_module",
+            ),
+            # 一个项目里每个研发模式客户需求模块只对应一个模块
+            models.UniqueConstraint(
+                fields=["project", "dev_mode_module"],
+                condition=Q(
+                    dev_mode_module__isnull=False,
+                    deleted_at__isnull=True,
+                ),
+                name="req_module_unique_project_dev_mode_mod",
             ),
         ]
 
@@ -548,7 +607,11 @@ class RequirementModule(BaseModel):
             raise ValidationError(
                 {"category_module": "只有产品的根模块可以来自产品大类。"}
             )
-        # 跨行规则，DB 表达不了：父模块必须同属一个库/产品
+        if self.dev_mode_module_id and not self.project_id:
+            raise ValidationError(
+                {"dev_mode_module": "只有项目客户需求模块可以来自研发模式。"}
+            )
+        # 跨行规则，DB 表达不了：父模块必须同属一个库/产品/项目
         if self.parent_id:
             if self.parent_id == self.id:
                 raise ValidationError({"parent": "模块不能以自身作为父模块。"})
@@ -556,9 +619,10 @@ class RequirementModule(BaseModel):
             if (
                 parent.library_id != self.library_id
                 or parent.product_id != self.product_id
+                or parent.project_id != self.project_id
             ):
                 raise ValidationError(
-                    {"parent": "父模块必须属于同一个标准库或产品。"}
+                    {"parent": "父模块必须属于同一个标准库、产品或项目。"}
                 )
 
     def save(self, *args, **kwargs):
@@ -567,6 +631,8 @@ class RequirementModule(BaseModel):
                 self.workspace_id = self.library.workspace_id
             elif self.product_id:
                 self.workspace_id = self.product.workspace_id
+            elif self.project_id:
+                self.workspace_id = self.project.workspace_id
         return super().save(*args, **kwargs)
 
 
@@ -816,6 +882,19 @@ class Requirement(BaseModel):
         db_index=True,
         verbose_name="需求状态",
     )
+    # 关单原因三列（非内容列：不进 BUILTIN_COLUMNS / 版本快照 / 变更单 diff，重开时清空）
+    close_reason = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="关闭原因",
+    )
+    close_reason_note = models.TextField(
+        blank=True, default="", verbose_name="关闭原因说明"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True, verbose_name="关闭时间")
     priority = models.CharField(
         max_length=30,
         choices=RequirementPriority.choices,
@@ -906,6 +985,10 @@ class Requirement(BaseModel):
             models.Index(
                 fields=["product", "requirement_type", "sort_order"],
                 name="req_product_type_sort",
+            ),
+            models.Index(
+                fields=["project", "requirement_type", "sort_order"],
+                name="req_project_type_sort",
             ),
             models.Index(
                 fields=["pending_change_item"],
@@ -1048,16 +1131,27 @@ class Requirement(BaseModel):
             raise ValidationError(
                 {"requirement_type": "标准库条目的需求类型必须与所属标准库一致。"}
             )
-        # 模块必须与本行同属一个库/产品。项目作用域的行两列皆空，而模块恒有
-        # 一个归属（req_module_owner_exactly_one），所以项目行天然挂不了模块。
+        # 模块必须与本行同属一个库/产品/项目
         if self.module_id:
             module = self.module
             if (
                 module.library_id != self.library_id
                 or module.product_id != self.product_id
+                or module.project_id != self.project_id
             ):
                 raise ValidationError(
-                    {"module": "模块必须属于需求所在的标准库或产品。"}
+                    {"module": "模块必须属于需求所在的标准库、产品或项目。"}
+                )
+        # 需求模板作用域必须与条目归属匹配
+        if self.requirement_type_id:
+            expected_scope = (
+                RequirementTypeScope.CUSTOMER
+                if self.project_id
+                else RequirementTypeScope.DEV
+            )
+            if self.requirement_type.scope != expected_scope:
+                raise ValidationError(
+                    {"requirement_type": "需求类型与所属作用域不匹配。"}
                 )
 
     def save(self, *args, **kwargs):

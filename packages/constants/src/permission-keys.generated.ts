@@ -82,6 +82,7 @@ export const PERMISSION_KEYS = {
   PROJECT_CUSTOMER_REQUIREMENT_CREATE: "project.customer_requirement.create",
   PROJECT_CUSTOMER_REQUIREMENT_EDIT: "project.customer_requirement.edit",
   PROJECT_CUSTOMER_REQUIREMENT_DELETE: "project.customer_requirement.delete",
+  PROJECT_CUSTOMER_REQUIREMENT_EXPORT: "project.customer_requirement.export",
   PROJECT_CUSTOMER_REQUIREMENT_SUBMIT: "project.customer_requirement.submit",
   PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE: "project.customer_requirement_module.manage",
   PROJECT_CYCLE_VIEW: "project.cycle.view",
@@ -950,6 +951,12 @@ export const PERMISSION_CATALOG: TPermissionCatalog = {
               "key": "project.customer_requirement.delete",
               "action": "delete",
               "label": "删除",
+              "type_limitable": false
+            },
+            {
+              "key": "project.customer_requirement.export",
+              "action": "export",
+              "label": "导出",
               "type_limitable": false
             },
             {

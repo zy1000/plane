@@ -46,12 +46,13 @@ export const useOpenWorkRow = (workspaceSlug: string) => {
           return;
         case "requirement":
           if (row.product_id) navigate(`/${workspaceSlug}/products/${row.product_id}/requirements?peek=${row.id}`);
+          else if (row.project_id) navigate(customerRequirementDetailPath(workspaceSlug, row.project_id, row.id));
           return;
         case "requirement_change":
           if (row.product_id)
             navigate(`/${workspaceSlug}/products/${row.product_id}/requirements?tab=changes&cr=${row.id}`);
           else if (row.project_id)
-            navigate(`/${workspaceSlug}/projects/${row.project_id}/requirements?tab=changes&cr=${row.id}`);
+            navigate(`/${workspaceSlug}/projects/${row.project_id}/requirements?kind=customer&tab=changes&cr=${row.id}`);
           return;
         case "case_execution":
           if (row.project_id && meta.plan_id)

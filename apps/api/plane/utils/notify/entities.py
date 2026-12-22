@@ -222,7 +222,7 @@ def _requirement_change(entity_id):
     if change.product_id:
         url_path = f"/{slug}/products/{change.product_id}/requirements?tab=changes&cr={change.id}"
     elif change.project_id:
-        url_path = f"/{slug}/projects/{change.project_id}/requirements?tab=changes&cr={change.id}"
+        url_path = f"/{slug}/projects/{change.project_id}/requirements?kind=customer&tab=changes&cr={change.id}"
     else:
         url_path = ""
     return EntityContext(
@@ -238,22 +238,32 @@ def _requirement_change(entity_id):
 
 
 def _requirement(entity_id):
-    requirement = Requirement.objects.filter(pk=entity_id).select_related("workspace").first()
+    from plane.utils.requirement import requirement_display_id
+
+    requirement = (
+        Requirement.objects.filter(pk=entity_id)
+        .select_related("workspace", "product", "project")
+        .first()
+    )
     if not requirement:
         return None
     slug = requirement.workspace.slug
+    display_id = requirement_display_id(requirement) or requirement.code or ""
+    if requirement.product_id:
+        url_path = f"/{slug}/products/{requirement.product_id}/requirements?peek={requirement.id}"
+    elif requirement.project_id:
+        url_path = f"/{slug}/projects/{requirement.project_id}/requirements/customer/{requirement.id}"
+    else:
+        url_path = ""
     return EntityContext(
         entity_type="requirement",
         entity_id=requirement.id,
         workspace_id=requirement.workspace_id,
         workspace_slug=slug,
         project_id=requirement.project_id,
-        title=f"{requirement.code} {requirement.title}".strip(),
-        url_path=(
-            f"/{slug}/products/{requirement.product_id}/requirements?peek={requirement.id}"
-            if requirement.product_id
-            else ""
-        ),
+        project_name=requirement.project.name if requirement.project_id and requirement.project else "",
+        title=f"{display_id} {requirement.title}".strip(),
+        url_path=url_path,
         roles={"assignee": _ids(requirement.assignee_id), "creator": _ids(requirement.created_by_id)},
         subscribers=object_subscribers("requirement", requirement.id),
     )

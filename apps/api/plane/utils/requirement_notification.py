@@ -109,8 +109,8 @@ def _create(change_request, *, receiver_ids, sender, field, actor, title):
         [
             Notification(
                 workspace_id=change_request.workspace_id,
-                # 需求归产品，没有 project —— 通知卡片必须容忍 project 为空
-                project=None,
+                # 产品需求变更单 project_id 为空；项目客户需求变更单带上 project_id
+                project_id=change_request.project_id,
                 sender=sender,
                 triggered_by=actor,
                 receiver_id=receiver_id,

@@ -592,13 +592,18 @@ def _pending_issues(ctx, wanted):
 
 
 def _requirement_row(requirement, **extra):
+    if requirement.project_id:
+        owner = _project_owner(requirement.project)
+    else:
+        owner = _product_owner(requirement.product) if requirement.product_id else None
     return _row(
         "requirement",
         requirement.id,
         code=requirement_display_id(requirement) or "",
         title=requirement.title,
-        owner=_product_owner(requirement.product),
+        owner=owner,
         product_id=str(requirement.product_id) if requirement.product_id else None,
+        project_id=str(requirement.project_id) if requirement.project_id else None,
         status=_status(requirement.status, RequirementItemStatus(requirement.status).label),
         due_date=requirement.target_date,
         priority=requirement.priority,
@@ -611,7 +616,7 @@ def _pending_requirements(ctx):
     queryset = (
         _assigned_requirement_queryset(ctx.slug, ctx.user_id, ctx.viewer)
         .filter(status__in=OPEN_REQUIREMENT_STATUSES)
-        .select_related("product")
+        .select_related("product", "project")
     )
     for requirement in queryset:
         yield _requirement_row(requirement, action={"key": "handle", "role": "assignee"})
@@ -783,22 +788,9 @@ _CUSTOMER_REVIEW_RELATED = ("review", "review__requirement", "review__requiremen
 
 
 def _pending_customer_reviews(ctx):
-    queryset = CustomerRequirementReviewer.objects.filter(
-        reviewer_id=ctx.user_id,
-        decision=CustomerRequirementReviewDecision.PENDING,
-        review__status=CustomerRequirementReviewRoundStatus.IN_REVIEW,
-        review__deleted_at__isnull=True,
-        review__requirement__deleted_at__isnull=True,
-        review__requirement__current_review=F("review"),
-        review__workspace__slug=ctx.slug,
-        review__project_id__in=ctx.project_ids,
-    ).select_related(*_CUSTOMER_REVIEW_RELATED)
-    for row in queryset:
-        yield _customer_review_row(
-            row.review,
-            status=_customer_review_status(CustomerRequirementReviewStatus.IN_REVIEW),
-            action={"key": "customer_review", "role": "reviewer"},
-        )
+    """客户需求已统一并入 RequirementChangeRequest 变更单体系，不再从旧轮次表产出待办。"""
+    return
+    yield  # pragma: no cover
 
 
 # ──────────────────────────────── 待处理 ────────────────────────────────
@@ -1040,11 +1032,11 @@ def _processed_issues(ctx, since, wanted):
 
 
 def _processed_requirements(ctx, since):
-    # 需求没有「关闭时间」，用最后更新时间近似
+    # 需求没有统一关闭时间（产品需求可能无 closed_at），用最后更新时间近似
     queryset = (
         _assigned_requirement_queryset(ctx.slug, ctx.user_id, ctx.viewer)
         .filter(status__in=(RequirementItemStatus.RELEASED, RequirementItemStatus.CLOSED), updated_at__gte=since)
-        .select_related("product")
+        .select_related("product", "project")
     )
     for requirement in queryset:
         yield _processed(
@@ -1119,29 +1111,9 @@ def _processed_plan_reviews(ctx, since):
 
 
 def _processed_customer_reviews(ctx, since):
-    queryset = (
-        CustomerRequirementReviewer.objects.filter(
-            reviewer_id=ctx.user_id,
-            decided_at__gte=since,
-            review__deleted_at__isnull=True,
-            review__requirement__deleted_at__isnull=True,
-            review__workspace__slug=ctx.slug,
-            review__project_id__in=ctx.project_ids,
-        )
-        .exclude(decision=CustomerRequirementReviewDecision.PENDING)
-        .select_related(*_CUSTOMER_REVIEW_RELATED)
-    )
-    for row in queryset:
-        approved = row.decision == CustomerRequirementReviewDecision.APPROVED
-        yield _processed(
-            _customer_review_row(
-                row.review, status=_customer_review_status(row.review.requirement.review_status)
-            ),
-            row.decided_at,
-            "customer_review_approved" if approved else "customer_review_rejected",
-            comment=row.comment,
-            suffix=row.id,
-        )
+    """客户需求已统一并入 RequirementChangeRequest 变更单体系，不再从旧轮次表产出已办。"""
+    return
+    yield  # pragma: no cover
 
 
 def build_processed_rows(slug, user_id, viewer, types, days):
@@ -1192,11 +1164,11 @@ def build_initiated_rows(slug, user_id, viewer, types):
                 rows.append(_issue_row(issue, type_))
     if "requirement" in wanted:
         queryset = Requirement.objects.filter(
+            Q(product_id__in=ctx.product_ids) | Q(project_id__in=ctx.project_ids),
             workspace__slug=ctx.slug,
             created_by_id=ctx.user_id,
             status__in=OPEN_REQUIREMENT_STATUSES,
-            product_id__in=ctx.product_ids,
-        ).select_related("product")
+        ).select_related("product", "project")
         rows.extend(_requirement_row(requirement) for requirement in queryset)
     if "requirement_change" in wanted:
         queryset = (
@@ -1224,18 +1196,8 @@ def build_initiated_rows(slug, user_id, viewer, types):
         ).select_related("project", "submitted_by")
         rows.extend(_tailoring_row(tailoring, status=_status("pending_sign")) for tailoring in queryset)
     if "customer_requirement_review" in wanted:
-        queryset = CustomerRequirementReview.objects.filter(
-            workspace__slug=ctx.slug,
-            submitted_by_id=ctx.user_id,
-            status=CustomerRequirementReviewRoundStatus.IN_REVIEW,
-            requirement__deleted_at__isnull=True,
-            requirement__current_review=F("pk"),
-            project_id__in=ctx.project_ids,
-        ).select_related("requirement", "requirement__project", "submitted_by")
-        rows.extend(
-            _customer_review_row(review, status=_customer_review_status(CustomerRequirementReviewStatus.IN_REVIEW))
-            for review in queryset
-        )
+        # 客户需求变更单已并入 requirement_change，这里不再重复查旧表
+        pass
     rows.sort(key=lambda row: row["created_at"] or timezone.now(), reverse=True)
     return _finalize(rows, ctx.today)
 

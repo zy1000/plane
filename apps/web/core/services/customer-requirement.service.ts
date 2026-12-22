@@ -1,32 +1,18 @@
 import { API_BASE_URL } from "@plane/constants";
-import { FileUploadService, generateFileUploadPayload, getFileMetaDataForUpload } from "@plane/services";
 import type {
   TCreateRequirementModulePayload,
-  TFileSignedURLResponse,
   TProjectRequirement,
   TProjectRequirementsResponse,
+  TRequirement,
   TRequirementIssue,
+  TRequirementsResponse,
   TMoveRequirementModulePayload,
   TRequirementModule,
   TUpdateRequirementModulePayload,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
 import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
-import type {
-  TCustomerRequirement,
-  TCustomerRequirementActivity,
-  TCustomerRequirementAttachment,
-  TCustomerRequirementBulkResult,
-  TCustomerRequirementConfiguration,
-  TCustomerRequirementDecisionPayload,
-  TCustomerRequirementDetail,
-  TCustomerRequirementOptions,
-  TCustomerRequirementReview,
-  TCustomerRequirementStatusPayload,
-  TCustomerRequirementSubmitReviewPayload,
-  TCustomerRequirementWritePayload,
-  TUpdateCustomerRequirementConfigurationPayload,
-} from "@/types/customer-requirement";
+import type { TCustomerRequirement, TCustomerRequirementStatus } from "@/types/customer-requirement";
 
 /** 反方向关联从哪一侧看：工作项详情 / 研发需求详情 */
 export type TCustomerRequirementLinkOwner = "issue" | "requirement";
@@ -42,11 +28,41 @@ export type TCustomerRequirementModuleTree = {
   locked_by_dev_mode_name?: string | null;
 };
 
+/** 把统一 Requirement 行规范化为外围关联选择器兼容的 TCustomerRequirement 形状 */
+const toCustomerRequirementCompat = (row: TRequirement): TCustomerRequirement => ({
+  id: row.id,
+  project: row.project_id ?? undefined,
+  project_id: row.project_id,
+  code: row.display_id ?? row.code ?? "",
+  display_id: row.display_id,
+  title: row.title,
+  description_html: row.description_html ?? "",
+  data: row.data ?? {},
+  module_id: row.module_id,
+  module_name: row.module_name,
+  requirement_type_id: row.requirement_type_id,
+  owner_id: row.assignee_id,
+  assignee_id: row.assignee_id,
+  owner_detail: null,
+  priority: row.priority,
+  status: row.status as TCustomerRequirementStatus,
+  close_reason_id: row.close_reason_id ?? null,
+  close_reason_detail: row.close_reason_detail ?? null,
+  close_reason_note: row.close_reason_note ?? "",
+  closed_at: row.closed_at ?? null,
+  review_status: row.approval_state,
+  approval_state: row.approval_state,
+  approved_version: row.approved_version,
+  created_by: row.created_by,
+  updated_by: row.updated_by,
+  created_at: row.created_at,
+  updated_at: row.updated_at,
+});
+
 /**
- * 客户需求：项目级资源，权限沿用项目的「需求」那组 key。
- *
- * create / update / 评审动作都返回**完整详情**；批量动作返回改了的列表行 + 跳过的说明。
- * 列表一次全量返回（不带两段富文本），筛选 / 分页在前端做。
+ * 客户需求关联与选择器适配服务。
+ * 主列表 / 详情 / 变更审批 / 版本 / Excel 已统一走 RequirementService({ kind: "project_customer", id: projectId })；
+ * 这里保留外围关联接口（工作项 / 研发需求双向关联）以及给外围选择器拉取客户需求清单的兼容方法。
  */
 export class CustomerRequirementService extends APIService {
   constructor() {
@@ -70,149 +86,33 @@ export class CustomerRequirementService extends APIService {
       });
   }
 
-  // --- 工作区级全局客户需求字段配置（模板中心）--------------------------------
-
-  getConfiguration(workspaceSlug: string): Promise<TCustomerRequirementConfiguration> {
-    return this.unwrap(this.get(`/api/workspaces/${workspaceSlug}/customer-requirement-configuration/`));
-  }
-
-  updateConfiguration(
-    workspaceSlug: string,
-    payload: TUpdateCustomerRequirementConfigurationPayload
-  ): Promise<TCustomerRequirementConfiguration> {
-    return this.unwrap(this.put(`/api/workspaces/${workspaceSlug}/customer-requirement-configuration/`, payload));
-  }
-
-  // --- 需求本身 ---------------------------------------------------------------
-
-  list(workspaceSlug: string, projectId: string): Promise<TCustomerRequirement[]> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/`));
-  }
-
-  /** 来源 / 需求类型 / 优先级 / 关闭原因四本字典 */
-  options(workspaceSlug: string, projectId: string): Promise<TCustomerRequirementOptions> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/options/`));
-  }
-
-  retrieve(workspaceSlug: string, projectId: string, requirementId: string): Promise<TCustomerRequirementDetail> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/`));
-  }
-
-  create(
+  /**
+   * 顺着游标分页拉取项目下的客户需求列表，并转换成外围选择器（工作项 / 研发需求 / 澄清 / 文档）
+   * 通用的轻量结构。
+   */
+  async list(
     workspaceSlug: string,
     projectId: string,
-    payload: TCustomerRequirementWritePayload
-  ): Promise<TCustomerRequirementDetail> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/`, payload));
-  }
-
-  update(
-    workspaceSlug: string,
-    projectId: string,
-    requirementId: string,
-    payload: Partial<TCustomerRequirementWritePayload>
-  ): Promise<TCustomerRequirementDetail> {
-    return this.unwrap(this.patch(`${this.base(workspaceSlug, projectId)}/${requirementId}/`, payload));
-  }
-
-  // --- 批量（详情里的单条操作也走这里，ids 只给一个）-----------------------------
-
-  bulkSetModule(
-    workspaceSlug: string,
-    projectId: string,
-    ids: string[],
-    moduleId: string | null
-  ): Promise<TCustomerRequirementBulkResult> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/bulk/module/`, { ids, module_id: moduleId }));
-  }
-
-  bulkSetStatus(
-    workspaceSlug: string,
-    projectId: string,
-    ids: string[],
-    payload: TCustomerRequirementStatusPayload
-  ): Promise<TCustomerRequirementBulkResult> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/bulk/status/`, { ids, ...payload }));
-  }
-
-  bulkSubmitReview(
-    workspaceSlug: string,
-    projectId: string,
-    ids: string[],
-    payload: TCustomerRequirementSubmitReviewPayload
-  ): Promise<TCustomerRequirementBulkResult> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/bulk/submit-review/`, { ids, ...payload }));
-  }
-
-  bulkDelete(workspaceSlug: string, projectId: string, ids: string[]): Promise<{ deleted_ids: string[] }> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/bulk/delete/`, { ids }));
-  }
-
-  // --- 评审 -------------------------------------------------------------------
-
-  /** 全部轮次，新的在前 */
-  listReviews(workspaceSlug: string, projectId: string, requirementId: string): Promise<TCustomerRequirementReview[]> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/reviews/`));
-  }
-
-  withdrawReview(workspaceSlug: string, projectId: string, requirementId: string): Promise<TCustomerRequirementDetail> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/reviews/withdraw/`, {}));
-  }
-
-  decideReview(
-    workspaceSlug: string,
-    projectId: string,
-    requirementId: string,
-    payload: TCustomerRequirementDecisionPayload
-  ): Promise<TCustomerRequirementDetail> {
-    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/reviews/decide/`, payload));
-  }
-
-  listActivities(
-    workspaceSlug: string,
-    projectId: string,
-    requirementId: string
-  ): Promise<TCustomerRequirementActivity[]> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/activities/`));
-  }
-
-  // --- 附件：两步预签名上传，口径同风险附件 --------------------------------------
-
-  listFiles(workspaceSlug: string, projectId: string, requirementId: string): Promise<TCustomerRequirementAttachment[]> {
-    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/files/`));
-  }
-
-  /** 换预签名地址 → 直传 S3/MinIO → 标成已上传。最后一步不能省，后端只列 is_uploaded 的行 */
-  async uploadFile(
-    workspaceSlug: string,
-    projectId: string,
-    requirementId: string,
-    file: File,
-    onProgress?: (percentage: number) => void
-  ): Promise<TCustomerRequirementAttachment> {
-    const filesUrl = `${this.base(workspaceSlug, projectId)}/${requirementId}/files`;
-    const metadata = await getFileMetaDataForUpload(file);
-    const credentials = await this.unwrap<{ upload_data: TFileSignedURLResponse["upload_data"]; asset_id: string }>(
-      this.post(`${filesUrl}/`, metadata)
-    );
-    const payload = generateFileUploadPayload(
-      { upload_data: credentials.upload_data, asset_id: credentials.asset_id, asset_url: "" } as TFileSignedURLResponse,
-      file
-    );
-    await new FileUploadService().uploadFile(credentials.upload_data.url, payload, (event) => {
-      if (onProgress && event.total) onProgress(Math.round((event.loaded / event.total) * 100));
-    });
-    return this.unwrap(this.patch(`${filesUrl}/${credentials.asset_id}/uploaded/`, {}));
-  }
-
-  deleteFile(workspaceSlug: string, projectId: string, requirementId: string, assetId: string): Promise<void> {
-    return this.unwrap(this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/files/${assetId}/`));
-  }
-
-  getFileDownloadUrl(workspaceSlug: string, projectId: string, requirementId: string, assetId: string): Promise<string> {
-    return this.unwrap<{ download_url: string }>(
-      this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/files/${assetId}/download/`)
-    ).then((data) => data?.download_url);
+    params: { excludeClosed?: boolean } = {}
+  ): Promise<TCustomerRequirement[]> {
+    const url = `${this.base(workspaceSlug, projectId)}/`;
+    const rows: TCustomerRequirement[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.unwrap<TRequirementsResponse | TCustomerRequirement[]>(
+        this.get(url, {
+          params: {
+            per_page: 100,
+            ...(params.excludeClosed ? { exclude_closed: "true" } : {}),
+            ...(cursor ? { cursor } : {}),
+          },
+        })
+      );
+      if (Array.isArray(page)) return page;
+      rows.push(...(page?.results ?? []).map(toCustomerRequirementCompat));
+      if (!page?.next_page_results || !page.next_cursor) return rows;
+      cursor = page.next_cursor;
+    }
   }
 
   // --- 关联：工作项 / 研发需求（三处入口同一份数据，规则在后端 utils/customer_requirement_link.py） ---

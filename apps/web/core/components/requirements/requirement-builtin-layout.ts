@@ -73,7 +73,7 @@ export const resolveBuiltinLayout = (
 
 /** 这批需求行该显示哪些内置属性列（不含 title）。标准库藏掉未纳入的 */
 export const resolveBuiltinColumns = (
-  entityKind: "product" | "library",
+  entityKind: "product" | "project_customer" | "library",
   configs?: TRequirementBuiltinFieldConfig[] | null
 ): TResolvedBuiltinEntry[] => {
   const layout = resolveBuiltinLayout(configs);
@@ -90,7 +90,7 @@ export type TRequirementColumnDescriptor =
  * 后端解析器与 Excel 归并是同一条规则。fields 需已按 sort_order 升序（接口即如此）。
  */
 export const mergeBuiltinAndFields = (
-  entityKind: "product" | "library",
+  entityKind: "product" | "project_customer" | "library",
   configs: TRequirementBuiltinFieldConfig[] | null | undefined,
   fields: TRequirementField[]
 ): TRequirementColumnDescriptor[] => {

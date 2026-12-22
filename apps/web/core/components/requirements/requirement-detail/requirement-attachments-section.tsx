@@ -44,9 +44,9 @@ const requirementService = new RequirementService();
 
 type TProps = {
   workspaceSlug: string;
-  /** 资产的归属方：产品或标准库的 id */
+  /** 资产的归属方：产品、项目或标准库的 id */
   entityId: string;
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
   requirementId: string;
   attachments: TRequirementAssetRef[];
   readOnly: boolean;

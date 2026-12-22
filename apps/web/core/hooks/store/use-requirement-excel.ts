@@ -75,8 +75,11 @@ export const useRequirementExcelExport = (args: TExportArgs) => {
     setIsDownloadingTemplate(true);
     try {
       let typeIds = requirementTypeIds ?? [];
-      if (typeIds.length === 0 && scope === "product") {
-        const types = await requirementTypeService.listRequirementTypes(workspaceSlug);
+      if (typeIds.length === 0 && (scope === "product" || scope === "project_customer")) {
+        const types = await requirementTypeService.listRequirementTypes(
+          workspaceSlug,
+          scope === "project_customer" ? "customer" : "dev"
+        );
         typeIds = types.filter((item) => item.is_active).map((item) => item.id);
       }
       const { blob, filename } = await requirementService.exportRequirementsExcel(workspaceSlug, scope, entityId, {

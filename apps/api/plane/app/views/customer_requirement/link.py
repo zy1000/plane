@@ -1,4 +1,4 @@
-"""客户需求 ↔ 工作项 / 研发需求的关联接口。
+"""客户需求（Requirement.project） ↔ 工作项 / 研发需求的关联接口。
 
 三处入口用同一套规则（``utils/customer_requirement_link.py``）：
 - 客户需求详情：``customer-requirements/<id>/issues/``、``customer-requirements/<id>/dev-requirements/``
@@ -12,16 +12,17 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from plane.app.permissions import PermissionKey, allow_fine_permission
-from plane.app.serializers.customer_requirement import CustomerRequirementListSerializer
+from plane.app.serializers.user import UserLiteSerializer
 from plane.app.views.base import BaseViewSet
-from plane.app.views.customer_requirement.base import EDIT, VIEW, _requirement_queryset, error_response
+from plane.app.views.customer_requirement.base import EDIT, VIEW, error_response
 from plane.app.views.requirement.container import BaseRequirementContainerViewSet
 from plane.app.views.requirement.issue import lightweight_issue_rows
+from plane.app.views.requirement.row_base import annotate_pending
 from plane.db.models import (
-    CustomerRequirement,
     CustomerRequirementDevRequirement,
     CustomerRequirementIssue,
     Issue,
+    Requirement,
 )
 from plane.utils.customer_requirement import CustomerRequirementError
 from plane.utils.customer_requirement_link import (
@@ -30,6 +31,7 @@ from plane.utils.customer_requirement_link import (
     unlink_dev_requirement,
     unlink_issue,
 )
+from plane.utils.requirement import requirement_display_id
 
 
 def _payload_ids(request, key):
@@ -47,12 +49,50 @@ def _link_not_found():
     return Response({"error": "Link not found."}, status=status.HTTP_404_NOT_FOUND)
 
 
-def _customer_requirement_rows(queryset):
-    return CustomerRequirementListSerializer(queryset.order_by("-created_at"), many=True).data
+def _linked_customer_requirement_rows(slug, project_id, queryset):
+    rows = list(
+        annotate_pending(
+            queryset.filter(workspace__slug=slug, project_id=project_id).select_related(
+                "project", "assignee", "module", "requirement_type"
+            )
+        ).order_by("-created_at")
+    )
+    results = []
+    for row in rows:
+        display_id = requirement_display_id(row) or ""
+        assignee_detail = UserLiteSerializer(row.assignee).data if row.assignee_id else None
+        results.append(
+            {
+                "id": str(row.id),
+                "project_id": str(row.project_id),
+                "code": display_id,
+                "display_id": display_id,
+                "title": row.title,
+                "status": row.status,
+                "approval_state": row.approval_state,
+                "approved_version": row.approved_version,
+                "review_status": row.approval_state,
+                "priority": row.priority,
+                "requirement_type_id": str(row.requirement_type_id),
+                "requirement_type_name": (
+                    row.requirement_type.name if row.requirement_type_id else ""
+                ),
+                "module_id": str(row.module_id) if row.module_id else None,
+                "module_name": row.module.name if row.module_id and row.module else None,
+                "assignee_id": str(row.assignee_id) if row.assignee_id else None,
+                "assignee_detail": assignee_detail,
+                # 兼容字段：工作项/研发需求关联行旧组件仍可能读取 owner_id / owner_detail
+                "owner_id": str(row.assignee_id) if row.assignee_id else None,
+                "owner_detail": assignee_detail,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            }
+        )
+    return results
 
 
 class CustomerRequirementIssueViewSet(BaseViewSet):
-    """客户需求 → 工作项（客户需求详情的「工作项」块）。行的形状与研发需求的「工作项」块相同。"""
+    """客户需求 → 工作项（客户需求详情的「工作项」块）。"""
 
     model = CustomerRequirementIssue
 
@@ -99,14 +139,10 @@ class CustomerRequirementIssueViewSet(BaseViewSet):
 
 
 class CustomerRequirementDevRequirementViewSet(BaseRequirementContainerViewSet):
-    """客户需求 → 研发需求（客户需求详情的「研发需求」块）。
-
-    列表直接用容器基类（分页的 ProjectRequirementSerializer 行，与工作项详情「关联需求」同形）；
-    写入走客户需求的关联规则（要拦已关闭的客户需求、要记变更历史），所以 create / destroy 自己写。
-    """
+    """客户需求 → 研发需求（客户需求详情的「研发需求」块）。"""
 
     model = CustomerRequirementDevRequirement
-    container_model = CustomerRequirement
+    container_model = Requirement
     link_model = CustomerRequirementDevRequirement
     container_attr = "customer_requirement"
     read_permission_keys = (
@@ -152,10 +188,14 @@ class IssueCustomerRequirementViewSet(BaseViewSet):
 
     @allow_fine_permission(VIEW)
     def list(self, request, slug, project_id, issue_id):
-        queryset = _requirement_queryset(slug, project_id).filter(
-            issue_links__issue_id=issue_id, issue_links__deleted_at__isnull=True
+        queryset = Requirement.objects.filter(
+            customer_issue_links__issue_id=issue_id,
+            customer_issue_links__deleted_at__isnull=True,
         )
-        return Response(_customer_requirement_rows(queryset), status=status.HTTP_200_OK)
+        return Response(
+            _linked_customer_requirement_rows(slug, project_id, queryset),
+            status=status.HTTP_200_OK,
+        )
 
     @allow_fine_permission(EDIT)
     def create(self, request, slug, project_id, issue_id):
@@ -194,11 +234,14 @@ class RequirementCustomerRequirementViewSet(BaseViewSet):
 
     @allow_fine_permission(VIEW)
     def list(self, request, slug, project_id, requirement_id):
-        queryset = _requirement_queryset(slug, project_id).filter(
+        queryset = Requirement.objects.filter(
             dev_requirement_links__requirement_id=requirement_id,
             dev_requirement_links__deleted_at__isnull=True,
         )
-        return Response(_customer_requirement_rows(queryset), status=status.HTTP_200_OK)
+        return Response(
+            _linked_customer_requirement_rows(slug, project_id, queryset),
+            status=status.HTTP_200_OK,
+        )
 
     @allow_fine_permission(EDIT)
     def create(self, request, slug, project_id, requirement_id):

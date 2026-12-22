@@ -17,22 +17,27 @@ export type TChangeStatusCounts = Partial<Record<"all" | (typeof CHANGE_STATUS_F
 export const useChangeRequestStatusCounts = ({
   workspaceSlug,
   productId,
+  ownerScope,
   refreshKey,
 }: {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   refreshKey: unknown;
 }) => {
   const [counts, setCounts] = useState<TChangeStatusCounts>({});
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId;
 
   useEffect(() => {
-    if (!workspaceSlug || !productId) return;
+    if (!workspaceSlug || !entityId) return;
     let isStale = false;
     const statuses = [undefined, ...CHANGE_STATUS_FILTERS];
+    const target = { kind: scopeKind, id: entityId } as const;
     void Promise.all(
       statuses.map((status) =>
         requirementService
-          .listChangeRequests(workspaceSlug, productId, { perPage: 1, status })
+          .listChangeRequests(workspaceSlug, target, { perPage: 1, status })
           .then((response) => response?.total_count ?? 0)
       )
     )
@@ -46,7 +51,7 @@ export const useChangeRequestStatusCounts = ({
     return () => {
       isStale = true;
     };
-  }, [productId, refreshKey, workspaceSlug]);
+  }, [entityId, refreshKey, scopeKind, workspaceSlug]);
 
   return counts;
 };

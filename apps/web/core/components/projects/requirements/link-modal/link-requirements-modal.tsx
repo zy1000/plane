@@ -80,7 +80,7 @@ export const LinkRequirementsModal = (props: TProps) => {
     search: debouncedSearch,
     requirementTypeId: typeFilter,
   });
-  const { requirementTypes } = useRequirementTypes(isOpen ? workspaceSlug : undefined);
+  const { requirementTypes } = useRequirementTypes(isOpen ? workspaceSlug : undefined, "dev");
 
   const handleClose = useCallback(() => {
     sessionRef.current += 1;

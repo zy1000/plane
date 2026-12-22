@@ -14,13 +14,13 @@ import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { PriorityDropdown } from "@/components/dropdowns/priority";
 import { RequirementModuleDropdown } from "../module-tree/requirement-module-dropdown";
 import { RequirementParentDropdown } from "../requirement-parent-dropdown";
-import { RequirementStatusCell } from "../requirement-status-cell";
+import { CUSTOMER_REQUIREMENT_STATUSES, RequirementStatusCell } from "../requirement-status-cell";
 
 type TProps = {
   requirement: TRequirement;
   readOnly: boolean;
-  /** 父项选择器的检索范围：产品需求传 productId，标准库条目传 libraryId */
-  parentScope: { workspaceSlug: string; productId?: string; libraryId?: string };
+  /** 父项选择器的检索范围：产品需求传 productId，项目客户需求传 projectCustomerId，标准库条目传 libraryId */
+  parentScope: { workspaceSlug: string; productId?: string; projectCustomerId?: string; libraryId?: string };
   onPatch: (patch: { builtin?: Partial<TRequirementBuiltinValues> }) => Promise<unknown>;
   /**
    * 改需求级交付状态。不走 onPatch、不受 readOnly 管 —— closed 行内容只读但状态要能
@@ -53,7 +53,8 @@ export const RequirementPropertyBar = (props: TProps) => {
   const { t } = useTranslation();
 
   const patch = (builtin: Partial<TRequirementBuiltinValues>) => void onPatch({ builtin });
-  const isLibrary = Boolean(parentScope.libraryId) && !parentScope.productId;
+  const isCustomerScope = Boolean(parentScope.projectCustomerId) && !parentScope.productId;
+  const isLibrary = Boolean(parentScope.libraryId) && !parentScope.productId && !parentScope.projectCustomerId;
 
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
@@ -63,6 +64,7 @@ export const RequirementPropertyBar = (props: TProps) => {
           <RequirementModuleDropdown
             workspaceSlug={parentScope.workspaceSlug}
             productId={parentScope.productId}
+            projectCustomerId={parentScope.projectCustomerId}
             libraryId={parentScope.libraryId}
             value={requirement.module_id}
             valueName={requirement.module_name}
@@ -86,6 +88,8 @@ export const RequirementPropertyBar = (props: TProps) => {
         <RequirementStatusCell
           variant="chip"
           status={requirement.status}
+          allowedStatuses={isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : undefined}
+          disabledStatuses={isCustomerScope && requirement.is_locked ? ["closed"] : undefined}
           onChange={onStatusChange}
           className="h-7 rounded-md border border-subtle px-2 transition-colors hover:border-strong hover:bg-layer-2-hover"
         />

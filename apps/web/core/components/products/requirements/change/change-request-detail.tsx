@@ -31,7 +31,8 @@ import { useChangeItemFilters } from "./use-change-item-filters";
 
 type TProps = {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   changeRequestId: string;
   fields: TRequirementField[];
   /** 引用到的需求类型（含各自的内置字段布局），diff 列序按当前类型的布局排 */
@@ -43,7 +44,9 @@ type TProps = {
 };
 
 export function ChangeRequestDetail(props: TProps) {
-  const { workspaceSlug, productId, changeRequestId, fields, requirementTypes, members, onBack, onSettled } = props;
+  const { workspaceSlug, productId, ownerScope, changeRequestId, fields, requirementTypes, members, onBack, onSettled } =
+    props;
+  const resolvedScope = ownerScope ?? (productId ? { kind: "product" as const, id: productId } : undefined);
   const { t } = useTranslation();
   const {
     changeType,
@@ -57,6 +60,7 @@ export function ChangeRequestDetail(props: TProps) {
   const store = useRequirementChangeRequestDetail({
     workspaceSlug,
     productId,
+    ownerScope: resolvedScope,
     changeRequestId,
     changeType,
     requirementTypeId: requestedRequirementTypeId,
@@ -300,6 +304,7 @@ export function ChangeRequestDetail(props: TProps) {
           // 条目多到内联不下（整个类型视图一次提交），回落到分页网格
           <RequirementDiffGrid
             workspaceSlug={workspaceSlug}
+            ownerScope={resolvedScope}
             fields={requirementTypeFields}
             builtinLayout={gridBuiltinLayout}
             changedFieldIds={changeRequest.changed_field_ids}

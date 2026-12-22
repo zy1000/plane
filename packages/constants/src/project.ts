@@ -237,6 +237,7 @@ export const PROJECT_CUSTOMER_REQUIREMENT_VIEW_PERMISSION_KEY = "project.custome
 export const PROJECT_CUSTOMER_REQUIREMENT_CREATE_PERMISSION_KEY = "project.customer_requirement.create" as const;
 export const PROJECT_CUSTOMER_REQUIREMENT_EDIT_PERMISSION_KEY = "project.customer_requirement.edit" as const;
 export const PROJECT_CUSTOMER_REQUIREMENT_DELETE_PERMISSION_KEY = "project.customer_requirement.delete" as const;
+export const PROJECT_CUSTOMER_REQUIREMENT_EXPORT_PERMISSION_KEY = "project.customer_requirement.export" as const;
 export const PROJECT_CUSTOMER_REQUIREMENT_SUBMIT_PERMISSION_KEY = "project.customer_requirement.submit" as const;
 export const PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE_PERMISSION_KEY =
   "project.customer_requirement_module.manage" as const;

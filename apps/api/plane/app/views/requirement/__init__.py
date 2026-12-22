@@ -1,8 +1,14 @@
 from .base import (
+    ProjectCustomerRequirementConfigurationAPIView,
+    ProjectCustomerRequirementViewSet,
     RequirementConfigurationAPIView,
     RequirementViewSet,
 )
 from .change import (
+    ProjectCustomerRequirementChangeItemViewSet,
+    ProjectCustomerRequirementChangeRequestViewSet,
+    ProjectCustomerRequirementChangeTrailViewSet,
+    ProjectCustomerRequirementVersionViewSet,
     RequirementApprovalInboxAPIView,
     RequirementBaselineViewSet,
     RequirementChangeItemViewSet,
@@ -53,6 +59,12 @@ from .type import (
 __all__ = [
     "CycleRequirementViewSet",
     "IssueRequirementViewSet",
+    "ProjectCustomerRequirementChangeItemViewSet",
+    "ProjectCustomerRequirementChangeRequestViewSet",
+    "ProjectCustomerRequirementChangeTrailViewSet",
+    "ProjectCustomerRequirementConfigurationAPIView",
+    "ProjectCustomerRequirementVersionViewSet",
+    "ProjectCustomerRequirementViewSet",
     "ProjectRequirementModuleTreeAPIView",
     "ProjectProductRequirementModuleTreeAPIView",
     "ProjectProductRequirementModuleBulkTreeAPIView",

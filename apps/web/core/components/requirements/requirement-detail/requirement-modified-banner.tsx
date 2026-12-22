@@ -30,6 +30,7 @@ export const BANNER_GHOST_BUTTON =
 export const RequirementModifiedBanner = ({
   workspaceSlug,
   productId,
+  ownerScope,
   requirement,
   requirementTypeName,
   fields,
@@ -39,7 +40,8 @@ export const RequirementModifiedBanner = ({
   onSubmitReview,
 }: {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   requirement: TRequirement;
   requirementTypeName: string;
   fields: TRequirementField[];
@@ -55,14 +57,15 @@ export const RequirementModifiedBanner = ({
   const [isDiffOpen, setIsDiffOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
+  const resolvedScope = ownerScope ?? (productId ? { kind: "product" as const, id: productId } : undefined);
 
   const approvedVersion = requirement.approved_version;
-  if (requirement.approval_state !== "modified" || approvedVersion === null) return null;
+  if (requirement.approval_state !== "modified" || approvedVersion === null || !resolvedScope) return null;
 
   const discard = async () => {
     setIsDiscarding(true);
     try {
-      await requirementService.rollbackRequirement(workspaceSlug, productId, requirement.id, approvedVersion);
+      await requirementService.rollbackRequirement(workspaceSlug, resolvedScope, requirement.id, approvedVersion);
       setToast({
         type: TOAST_TYPE.SUCCESS,
         title: t("success"),
@@ -124,7 +127,7 @@ export const RequirementModifiedBanner = ({
         <div className="mt-2.5 border-t border-warning-subtle pt-3">
           <RequirementApprovedDiff
             workspaceSlug={workspaceSlug}
-            productId={productId}
+            ownerScope={resolvedScope}
             requirement={requirement}
             requirementTypeName={requirementTypeName}
             fields={fields}

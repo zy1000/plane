@@ -173,7 +173,7 @@ _PROJECT = [
             (
                 "project.customer_requirement",
                 "客户需求",
-                _actions("view", "create", "edit", "delete", ("submit", "提交评审")),
+                _actions("view", "create", "edit", "delete", "export", ("submit", "提交评审")),
             ),
             ("project.customer_requirement_module", "客户需求模块", _actions("manage")),
         ],

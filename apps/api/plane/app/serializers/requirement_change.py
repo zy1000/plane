@@ -240,28 +240,34 @@ class RequirementChangeRequestDetailSerializer(RequirementChangeRequestSerialize
         items = list(obj.items.all())
         if len(items) > self.INLINE_ITEM_LIMIT:
             return None
-        return RequirementChangeItemSerializer(items, many=True).data
+        return RequirementChangeItemSerializer(
+            items, many=True, context=self.context
+        ).data
 
     def get_requirement_type_stats(self, obj):
         return self.context.get("requirement_type_stats") or []
 
 
 class RequirementApprovalInboxSerializer(RequirementChangeRequestSerializer):
-    """收件箱里的一张单。
+    """收件箱里的一张单：跨产品与跨项目聚合，带上归属产品名或项目名。"""
 
-    比列表项多一个产品名 —— 收件箱是跨产品的，只给 CR-3 这样的编号，人分不出这是哪个
-    产品的单。
-    """
-
-    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_name = serializers.SerializerMethodField()
+    project_name = serializers.SerializerMethodField()
     my_action = serializers.SerializerMethodField()
 
     class Meta(RequirementChangeRequestSerializer.Meta):
         fields = RequirementChangeRequestSerializer.Meta.fields + [
             "product_name",
+            "project_name",
             "my_action",
         ]
         read_only_fields = fields
+
+    def get_product_name(self, obj):
+        return obj.product.name if obj.product_id and obj.product else None
+
+    def get_project_name(self, obj):
+        return obj.project.name if obj.project_id and obj.project else None
 
     def get_my_action(self, obj):
         """我在这张单上表过什么态。已办页要靠它区分「我批了」和「我驳了」。"""

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useNavigate, useParams } from "react-router";
 import { ChevronDown, Save, Settings2 } from "lucide-react";
@@ -7,7 +7,7 @@ import { Button } from "@plane/propel/button";
 import { RequirementIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TRequirementFieldDraft } from "@plane/types";
+import type { TRequirementFieldDraft, TRequirementTypeScope } from "@plane/types";
 import { Breadcrumbs, Header, Loader } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { TypeIcon } from "@/components/common/type-icon-picker";
@@ -31,7 +31,7 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { workspaceSlug, requirementTypeId } = useParams();
-  const { requirementTypes, upsertRequirementType } = useRequirementTypes(workspaceSlug);
+  const { requirementTypes, upsertRequirementType } = useRequirementTypes(workspaceSlug, "all");
   const editor = useRequirementTypeEditorState({
     workspaceSlug,
     requirementTypeId,
@@ -40,7 +40,17 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
   const library = useRequirementFieldLibrary(workspaceSlug);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  const listPath = getRequirementTypePath(workspaceSlug ?? "");
+  const currentScope: TRequirementTypeScope = editor.requirementType?.scope === "customer" ? "customer" : "dev";
+  const isCustomerScope = currentScope === "customer";
+  const sameScopeTypes = useMemo(
+    () =>
+      requirementTypes.filter((item) =>
+        isCustomerScope ? item.scope === "customer" : item.scope !== "customer"
+      ),
+    [isCustomerScope, requirementTypes]
+  );
+
+  const listPath = getRequirementTypePath(workspaceSlug ?? "", undefined, currentScope);
   const handleBack = () => {
     if (!editor.confirmDiscard()) return;
     navigate(listPath);
@@ -83,6 +93,7 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
 
   const { metadata } = editor;
   const libraryCount = editor.requirementType?.library_count ?? 0;
+  const requirementCount = editor.requirementType?.requirement_count ?? 0;
 
   if (editor.isLoading || !metadata) {
     return (
@@ -152,7 +163,7 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
                           className="h-7 max-w-72 appearance-none truncate rounded-md border border-transparent bg-transparent pr-7 pl-1 text-13 font-medium text-primary outline-none hover:border-subtle hover:bg-layer-transparent-hover"
                           aria-label={t("workspace_templates.requirement_types.switch_requirement_type")}
                         >
-                          {requirementTypes.map((item) => (
+                          {sameScopeTypes.map((item) => (
                             <option key={item.id} value={item.id}>
                               {/* 当前项用草稿名称，否则在设置里改名未保存时下拉显示的还是旧名 */}
                               {item.id === requirementTypeId ? metadata.name : item.name}
@@ -166,19 +177,25 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
                           {t("workspace_templates.requirement_types.editor.unsaved")}
                         </span>
                       )}
-                      {libraryCount > 0 && (
-                        /* 只做提示，不链到标准需求库页 */
-                        <Tooltip
-                          tooltipContent={t("workspace_templates.requirement_types.editor.used_by_hint")}
-                          position="bottom"
-                        >
-                          <span className="text-accent-primary shrink-0 rounded border border-accent-primary/25 bg-accent-primary/[0.06] px-1.5 py-0.5 text-10">
-                            {t("workspace_templates.requirement_types.editor.used_by_count", {
-                              count: libraryCount,
-                            })}
-                          </span>
-                        </Tooltip>
-                      )}
+                      {isCustomerScope
+                        ? requirementCount > 0 && (
+                            <span className="text-accent-primary shrink-0 rounded border border-accent-primary/25 bg-accent-primary/[0.06] px-1.5 py-0.5 text-10">
+                              {`${requirementCount} 条客户需求`}
+                            </span>
+                          )
+                        : libraryCount > 0 && (
+                            /* 只做提示，不链到标准需求库页 */
+                            <Tooltip
+                              tooltipContent={t("workspace_templates.requirement_types.editor.used_by_hint")}
+                              position="bottom"
+                            >
+                              <span className="text-accent-primary shrink-0 rounded border border-accent-primary/25 bg-accent-primary/[0.06] px-1.5 py-0.5 text-10">
+                                {t("workspace_templates.requirement_types.editor.used_by_count", {
+                                  count: libraryCount,
+                                })}
+                              </span>
+                            </Tooltip>
+                          )}
                     </div>
                   }
                   isLast
@@ -212,6 +229,7 @@ export const RequirementTypeEditor = observer(function RequirementTypeEditor() {
             items={editor.items}
             onChange={editor.setItems}
             fieldValueCounts={editor.configuration?.field_value_counts ?? {}}
+            showLibraryOption={!isCustomerScope}
             commonFields={{
               definitions: library.fields,
               isLoading: library.isLoading && !library.hasLoaded,

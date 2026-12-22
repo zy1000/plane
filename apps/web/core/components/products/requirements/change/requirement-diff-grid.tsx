@@ -243,6 +243,7 @@ function BuiltinDiffCell({
 
 type TProps = {
   workspaceSlug: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   fields: TRequirementField[];
   /** 当前需求类型的内置字段布局；null 回退现状顺序（内置在前） */
   builtinLayout?: TRequirementBuiltinFieldConfig[] | null;
@@ -274,6 +275,7 @@ type TProps = {
 export function RequirementDiffGrid(props: TProps) {
   const {
     workspaceSlug,
+    ownerScope,
     fields,
     builtinLayout = null,
     changedFieldIds,
@@ -313,6 +315,8 @@ export function RequirementDiffGrid(props: TProps) {
 
   // 父项列存的是 UUID：先用本页变更项自带的快照凑标题，剩下的批量取一次
   const { productId } = useParams();
+  const resolvedKind = ownerScope?.kind ?? "product";
+  const resolvedEntityId = ownerScope?.id ?? productId ?? "";
   const snapshots = useMemo(
     () =>
       items.flatMap((item) =>
@@ -324,8 +328,8 @@ export function RequirementDiffGrid(props: TProps) {
   );
   const parentTitles = useRequirementTitles({
     workspaceSlug,
-    entityKind: "product",
-    entityId: productId ?? "",
+    entityKind: resolvedKind,
+    entityId: resolvedEntityId,
     knownRows: snapshots,
     parentIds: useMemo(() => snapshots.map((snapshot) => snapshot.parent_id), [snapshots]),
   });

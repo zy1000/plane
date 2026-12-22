@@ -32,8 +32,11 @@ from plane.app.serializers import (
 from plane.app.views.base import BaseAPIView, BaseViewSet
 from plane.app.permissions.keys import PermissionKey
 from plane.app.views.requirement.mixins import (
+    can_view_customer_requirements,
     can_view_requirements,
+    can_write_customer_requirements,
     can_write_requirements,
+    get_project_customer_requirement_scope,
     get_requirement_scope,
 )
 from plane.app.views.requirement.type import is_workspace_member
@@ -113,11 +116,80 @@ def paginate_sequence(view, request, items, *, total=None, default_per_page=DEFA
     )
 
 
-class ProductScopedMixin:
-    """变更相关端点共用的作用域解析与写权限校验。"""
+class RequirementScopedMixin:
+    """变更单 / 版本 / 轨迹共用的作用域抽象基类（支持 product 与 project_customer 两套作用域）。"""
+
+    submit_permission_key = PermissionKey.PROJECT_CHANGE_REQUEST_CREATE
 
     def resolve_scope(self, *, for_update=False):
-        """返回 (product, scope)；产品不存在或不可见时两者都是 None。"""
+        raise NotImplementedError
+
+    def can_read_scope(self, user, owner):
+        raise NotImplementedError
+
+    def can_write_scope(self, user, owner, permission_key=None):
+        raise NotImplementedError
+
+    def scope_filter(self):
+        raise NotImplementedError
+
+    def snapshot_context(self, scope):
+        return {
+            "scope_identifier": (
+                scope.product.identifier
+                if scope.product_id
+                else f"{scope.project.identifier}-UR"
+            )
+        }
+
+    @staticmethod
+    def not_found():
+        return Response(
+            {"error": "Scope not found."}, status=status.HTTP_404_NOT_FOUND
+        )
+
+    @staticmethod
+    def forbidden():
+        return Response(
+            {"error": "You do not have permission to maintain requirements."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    def read_scope(self, *, change_request_id=None):
+        owner, scope = self.resolve_scope()
+        if scope is None:
+            return None, None, self.not_found()
+        user = self.request.user
+        if self.can_read_scope(user, owner):
+            return owner, scope, None
+        if (
+            change_request_id
+            and RequirementChangeRequest.objects.filter(
+                Q(approvals__approver=user) | Q(created_by=user),
+                id=change_request_id,
+                **self.scope_filter(),
+            ).exists()
+        ):
+            return owner, scope, None
+        return None, None, Response(
+            {"error": "您没有查看需求的权限。"}, status=status.HTTP_403_FORBIDDEN
+        )
+
+    def scope_for_write(self, *, for_update=False, permission_key=None):
+        owner, scope = self.resolve_scope(for_update=for_update)
+        if owner is None:
+            return None, self.not_found()
+        if not self.can_write_scope(self.request.user, owner, permission_key):
+            return None, self.forbidden()
+        return scope, None
+
+
+class ProductScopedMixin(RequirementScopedMixin):
+    """产品研发需求作用域。"""
+
+    submit_permission_key = PermissionKey.PROJECT_CHANGE_REQUEST_CREATE
+
+    def resolve_scope(self, *, for_update=False):
         return get_requirement_scope(
             self.request.user,
             slug=self.kwargs.get("slug"),
@@ -125,44 +197,19 @@ class ProductScopedMixin:
             for_update=for_update,
         )
 
-    def snapshot_context(self, scope):
-        """快照序列化用的 context：把编号前缀带进去。
+    def can_read_scope(self, user, owner):
+        return can_view_requirements(user, owner)
 
-        快照里只存 sequence_id 不存拼好的编号 —— 产品改标识后，历史版本、变更单与
-        基线里的编号要跟着变，所以前缀一律读时解析。作用域内是常量，零额外查询。
-        """
-        return {
-            "scope_identifier": (
-                scope.product.identifier if scope.product_id else scope.project.identifier
-            )
-        }
+    def can_write_scope(self, user, owner, permission_key=None):
+        return can_write_requirements(user, owner, permission_key)
+
+    def scope_filter(self):
+        return {"product_id": self.kwargs.get("product_id")}
 
     @staticmethod
     def not_found():
         return Response(
             {"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND
-        )
-
-    def read_scope(self, *, change_request_id=None):
-        """读接口用：返回 (product, scope, error)。要产品可见 + 「需求 · 查看」；
-        变更单的审批人 / 提交人看自己那张单（详情、明细）不受 view 限制，否则审批不了。"""
-        product, scope = self.resolve_scope()
-        if scope is None:
-            return None, None, self.not_found()
-        user = self.request.user
-        if can_view_requirements(user, product):
-            return product, scope, None
-        if (
-            change_request_id
-            and RequirementChangeRequest.objects.filter(
-                Q(approvals__approver=user) | Q(created_by=user),
-                id=change_request_id,
-                product_id=product.id,
-            ).exists()
-        ):
-            return product, scope, None
-        return None, None, Response(
-            {"error": "您没有查看需求的权限。"}, status=status.HTTP_403_FORBIDDEN
         )
 
     @staticmethod
@@ -172,18 +219,41 @@ class ProductScopedMixin:
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    def scope_for_write(self, *, for_update=False, permission_key=None):
-        """返回 (scope, error_response)。permission_key 缺省是「编辑需求」。"""
-        product, scope = self.resolve_scope(for_update=for_update)
-        if product is None:
-            return None, self.not_found()
-        if not can_write_requirements(self.request.user, product, permission_key):
-            return None, self.forbidden()
-        return scope, None
+
+class ProjectCustomerScopedMixin(RequirementScopedMixin):
+    """项目客户需求作用域（Requirement.project）。"""
+
+    submit_permission_key = PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_SUBMIT
+
+    def resolve_scope(self, *, for_update=False):
+        return get_project_customer_requirement_scope(
+            self.request.user,
+            slug=self.kwargs.get("slug"),
+            project_id=self.kwargs.get("project_id"),
+            for_update=for_update,
+        )
+
+    def can_read_scope(self, user, owner):
+        return can_view_customer_requirements(user, owner)
+
+    def can_write_scope(self, user, owner, permission_key=None):
+        return can_write_customer_requirements(user, owner, permission_key)
 
     def scope_filter(self):
-        product_id = self.kwargs.get("product_id")
-        return {"product_id": product_id}
+        return {"project_id": self.kwargs.get("project_id")}
+
+    @staticmethod
+    def not_found():
+        return Response(
+            {"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND
+        )
+
+    @staticmethod
+    def forbidden():
+        return Response(
+            {"error": "您没有维护项目客户需求的权限。"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
 
 def change_requests_with_relations():
@@ -210,16 +280,16 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
     def get_queryset(self):
         return change_requests_with_relations().filter(
             **self.scope_filter(),
-            product__workspace__slug=self.workspace_slug,
+            workspace__slug=self.workspace_slug,
         )
 
-    def list(self, request, slug, product_id):
-        product, scope = self.resolve_scope()
+    def list(self, request, *args, **kwargs):
+        owner, scope = self.resolve_scope()
         if scope is None:
             return self.not_found()
         queryset = self.get_queryset()
-        if not can_view_requirements(request.user, product):
-            # 没有「需求 · 查看」：只列自己提交的、自己是审批人的单
+        if not self.can_read_scope(request.user, owner):
+            # 没有查看权限：只列自己提交的、自己是审批人的单
             queryset = queryset.filter(
                 Q(created_by=request.user) | Q(approvals__approver=request.user)
             ).distinct()
@@ -234,10 +304,10 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             queryset = queryset.filter(status=change_status)
 
         # scope 是「谁的单」：mine = 我提交的，to_review = 等我审批的
-        scope = request.query_params.get("scope")
-        if scope == "mine":
+        scope_param = request.query_params.get("scope")
+        if scope_param == "mine":
             queryset = queryset.filter(created_by=request.user)
-        elif scope == "to_review":
+        elif scope_param == "to_review":
             queryset = queryset.filter(
                 status=RequirementChangeStatus.PENDING,
                 approvals__approver=request.user,
@@ -259,8 +329,9 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             max_per_page=MAX_PER_PAGE,
         )
 
-    def retrieve(self, request, slug, product_id, pk):
-        if (error := self.read_scope(change_request_id=pk)[2]) is not None:
+    def retrieve(self, request, *args, pk=None, **kwargs):
+        _, scope, error = self.read_scope(change_request_id=pk)
+        if error is not None:
             return error
         change_request = self.get_queryset().filter(id=pk).first()
         if change_request is None:
@@ -273,6 +344,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
                 change_request,
                 context={
                     "request": request,
+                    **self.snapshot_context(scope),
                     "requirement_type_stats": build_change_requirement_type_stats(
                         change_request.id
                     ),
@@ -281,7 +353,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    def create(self, request, slug, product_id):
+    def create(self, request, *args, **kwargs):
         """提交 1..N 条需求进入评审。评审人与规则随这次提交给定，只对这张单有效。"""
         serializer = RequirementChangeSubmitSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -290,7 +362,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             with transaction.atomic():
                 scope, error = self.scope_for_write(
                     for_update=True,
-                    permission_key=PermissionKey.PROJECT_CHANGE_REQUEST_CREATE,
+                    permission_key=self.submit_permission_key,
                 )
                 if error is not None:
                     return error
@@ -313,7 +385,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    def act(self, request, slug, product_id, pk):
+    def act(self, request, *args, pk=None, **kwargs):
         serializer = RequirementChangeActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -347,7 +419,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    def cancel(self, request, slug, product_id, pk):
+    def cancel(self, request, *args, pk=None, **kwargs):
         try:
             with transaction.atomic():
                 if self.resolve_scope(for_update=True)[1] is None:
@@ -391,15 +463,18 @@ class RequirementChangeItemViewSet(ProductScopedMixin, BaseViewSet):
     model = RequirementChangeItem
     serializer_class = RequirementChangeItemSerializer
 
-    def list(self, request, slug, product_id, pk):
+    def list(self, request, *args, pk=None, **kwargs):
         _, scope, error = self.read_scope(change_request_id=pk)
         if error is not None:
             return error
+        scope_filters = {
+            f"change_request__{k}": v for k, v in self.scope_filter().items()
+        }
         queryset = (
             RequirementChangeItem.objects.filter(
                 change_request_id=pk,
-                change_request__product_id=product_id,
-                change_request__product__workspace__slug=self.workspace_slug,
+                change_request__workspace__slug=self.workspace_slug,
+                **scope_filters,
             )
             .select_related("requirement_type")
             .order_by("proposed_sort_order", "created_at", "id")
@@ -432,13 +507,13 @@ class RequirementVersionViewSet(ProductScopedMixin, BaseViewSet):
     model = RequirementVersion
     serializer_class = RequirementVersionSerializer
 
-    def list(self, request, slug, product_id, requirement_id):
+    def list(self, request, *args, requirement_id=None, **kwargs):
         _, scope, error = self.read_scope()
         if error is not None:
             return error
         queryset = (
             RequirementVersion.objects.filter(
-                target_id=requirement_id, product_id=product_id
+                target_id=requirement_id, **self.scope_filter()
             )
             .select_related("created_by", "change_request", "schema_revision")
             .order_by("-version")
@@ -465,11 +540,12 @@ class RequirementChangeTrailViewSet(ProductScopedMixin, BaseViewSet):
     model = RequirementChangeItem
     serializer_class = RequirementChangeItemSerializer
 
-    def list(self, request, slug, product_id, requirement_id):
-        if (error := self.read_scope()[2]) is not None:
+    def list(self, request, *args, requirement_id=None, **kwargs):
+        _, scope, error = self.read_scope()
+        if error is not None:
             return error
         requirement = Requirement.objects.filter(
-            id=requirement_id, product_id=product_id
+            id=requirement_id, **self.scope_filter()
         ).first()
         if requirement is None:
             return Response(
@@ -547,10 +623,11 @@ class RequirementChangeTrailViewSet(ProductScopedMixin, BaseViewSet):
             ).values_list("change_item_id", "version")
         )
 
+        snapshot_ctx = self.snapshot_context(scope)
         results = []
         for occurred_at, _, entry_kind, row in window:
             if entry_kind == TRAIL_CONTENT:
-                payload = RequirementChangeItemSerializer(row).data
+                payload = RequirementChangeItemSerializer(row, context=snapshot_ctx).data
                 payload.update(
                     {
                         "kind": TRAIL_CONTENT,
@@ -813,18 +890,25 @@ class RequirementApprovalInboxAPIView(BaseAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # 「我是审批人」本身就是最强的作用域约束 —— 只在此之上按工作区与产品收窄
-        scope = Q(product__workspace__slug=slug)
+        # 「我是审批人」本身就是最强的作用域约束 —— 按工作区聚合产品与项目变更单，并支持按产品或项目收窄
+        scope = Q(workspace__slug=slug)
         product_id = request.query_params.get("product_id")
         if product_id:
             scope &= Q(product_id=product_id)
+        project_id = request.query_params.get("project_id")
+        if project_id:
+            scope &= Q(project_id=project_id)
 
         mine = Q(approvals__approver=request.user)
         pending = mine & Q(
             approvals__action__isnull=True, status=RequirementChangeStatus.PENDING
         )
 
-        queryset = change_requests_with_relations().filter(scope).select_related("product")
+        queryset = (
+            change_requests_with_relations()
+            .filter(scope)
+            .select_related("product", "project")
+        )
         queryset = (
             queryset.filter(pending)
             if tab == "pending"
@@ -848,3 +932,27 @@ class RequirementApprovalInboxAPIView(BaseAPIView):
         )
         response["X-Pending-Count"] = str(pending_count)
         return response
+
+
+class ProjectCustomerRequirementChangeRequestViewSet(
+    ProjectCustomerScopedMixin, RequirementChangeRequestViewSet
+):
+    """项目客户需求的变更单读写与审批入口。"""
+
+
+class ProjectCustomerRequirementChangeItemViewSet(
+    ProjectCustomerScopedMixin, RequirementChangeItemViewSet
+):
+    """项目客户需求变更单条目分页。"""
+
+
+class ProjectCustomerRequirementVersionViewSet(
+    ProjectCustomerScopedMixin, RequirementVersionViewSet
+):
+    """项目客户需求版本链。"""
+
+
+class ProjectCustomerRequirementChangeTrailViewSet(
+    ProjectCustomerScopedMixin, RequirementChangeTrailViewSet
+):
+    """项目客户需求变更轨迹（内容变更 + 字段结构修订）。"""

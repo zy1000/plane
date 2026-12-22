@@ -391,7 +391,7 @@ class CustomerRequirementPageRelationViewSet(BaseEntityPageRelationViewSet):
     entity_kwarg = "customer_requirement_id"
 
     def _get_host(self, slug, project_id, entity_id):
-        return CustomerRequirement.objects.filter(
+        return Requirement.objects.filter(
             workspace__slug=slug,
             project_id=project_id,
             pk=entity_id,

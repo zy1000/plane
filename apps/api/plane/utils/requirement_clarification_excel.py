@@ -218,7 +218,7 @@ def build_export_workbook(clarifications, *, visible_project_ids=None, scoped_de
         for cr_link in item.customer_requirement_links.all():
             cr = cr_link.customer_requirement
             if visible_project_ids is None or cr.project_id in visible_project_ids:
-                linked_codes.append(cr.code)
+                linked_codes.append(requirement_display_code(cr))
         proposer_name = getattr(item.proposer, "display_name", "") or getattr(item.proposer, "email", "")
         assignee_name = getattr(item.assignee, "display_name", "") or getattr(item.assignee, "email", "")
         rows_data.append(
@@ -325,10 +325,10 @@ def _build_requirement_lookups(workspace, *, project=None, product=None, visible
 
     cr_map = {}
     if project is not None:
-        for cr in CustomerRequirement.objects.filter(
+        for cr in Requirement.objects.filter(
             workspace=workspace, project=project, deleted_at__isnull=True
-        ):
-            cr_map[cr.code.upper()] = cr
+        ).select_related("project"):
+            cr_map[requirement_display_code(cr).upper()] = cr
     return dev_map, cr_map
 
 
@@ -559,7 +559,7 @@ def parse_and_validate_excel(
                         dev_list.append(req)
                 elif upper in cr_map:
                     cr = cr_map[upper]
-                    if cr.status == CustomerRequirementStatus.CLOSED and (
+                    if cr.status == RequirementItemStatus.CLOSED and (
                         not existing
                         or not any(l.customer_requirement_id == cr.id for l in existing.customer_requirement_links.all())
                     ):
@@ -575,8 +575,8 @@ def parse_and_validate_excel(
                     old_cr = link.customer_requirement
                     if visible_project_ids is not None and old_cr.project_id not in visible_project_ids:
                         continue
-                    if old_cr.id not in new_cr_id_set and old_cr.status == CustomerRequirementStatus.CLOSED:
-                        errors.append(f"客户需求「{old_cr.code}」已关闭，不能取消关联。")
+                    if old_cr.id not in new_cr_id_set and old_cr.status == RequirementItemStatus.CLOSED:
+                        errors.append(f"客户需求「{requirement_display_code(old_cr)}」已关闭，不能取消关联。")
             target_dev_reqs = dev_list
             target_cust_reqs = cr_list
 
@@ -698,13 +698,13 @@ def parse_and_validate_excel(
                         old_codes = [requirement_display_code(l.requirement) for l in old_scoped_dev_links]
                         if project is not None:
                             old_codes.extend(
-                                l.customer_requirement.code
+                                requirement_display_code(l.customer_requirement)
                                 for l in existing.customer_requirement_links.all()
                                 if visible_project_ids is None or l.customer_requirement.project_id in visible_project_ids
                             )
                         new_codes = [requirement_display_code(r) for r in target_dev_reqs]
                         if project is not None:
-                            new_codes.extend(cr.code for cr in (target_cust_reqs or []))
+                            new_codes.extend(requirement_display_code(cr) for cr in (target_cust_reqs or []))
                         changes.append(
                             {
                                 "kind": "scalar",

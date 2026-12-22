@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import type { TRequirement, TRequirementApprovalSpec, TRequirementChangeType } from "@plane/types";
+import type { IUserLite, TRequirement, TRequirementApprovalSpec, TRequirementChangeType } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { useProductMemberCandidates } from "../../use-product-member-candidates";
 import { RequirementApprovalRuleFields } from "./approval-rule-fields";
@@ -18,6 +18,7 @@ export function SubmitReviewModal({
   isSubmitting,
   workspaceSlug,
   productId,
+  memberOptions: externalMemberOptions,
   changeType,
   requirementIds = [],
   requirements = [],
@@ -27,7 +28,9 @@ export function SubmitReviewModal({
   isOpen: boolean;
   isSubmitting: boolean;
   workspaceSlug: string | undefined;
-  productId: string | undefined;
+  productId?: string | undefined;
+  /** 可选外部审批人候选池（项目客户需求传项目成员列表）；不传则按 productId 取产品候选人 */
+  memberOptions?: IUserLite[];
   /** "delete" 时这张单是删除评审：标题要说清楚，通过即删行 */
   changeType?: TRequirementChangeType;
   /** 这次提交的需求 id —— 决定副标题里的条数 */
@@ -41,8 +44,12 @@ export function SubmitReviewModal({
   const form = useSubmitReviewForm({ isOpen });
   const isDelete = changeType === "delete";
 
-  /** 候选池 = 工作区活跃成员（含当前用户：提交人可以把自己选为审批人）；资格由后端校验 */
-  const { members: memberOptions } = useProductMemberCandidates(workspaceSlug, productId ? { id: productId } : null);
+  /** 候选池：外部给了直接用（项目客户需求），否则查产品候选人 */
+  const { members: productMemberOptions } = useProductMemberCandidates(
+    externalMemberOptions ? undefined : workspaceSlug,
+    externalMemberOptions || !productId ? null : { id: productId }
+  );
+  const memberOptions = externalMemberOptions ?? productMemberOptions;
 
   const rows = useMemo(() => {
     const byId = new Map(requirements.map((row) => [row.id, row]));

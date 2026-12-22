@@ -1,12 +1,17 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ChevronRight, Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { RequirementIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { TCreateRequirementTypePayload, TRequirementType, TUpdateRequirementTypePayload } from "@plane/types";
+import type {
+  TCreateRequirementTypePayload,
+  TRequirementType,
+  TRequirementTypeScope,
+  TUpdateRequirementTypePayload,
+} from "@plane/types";
 import { AlertModalCore, CustomMenu, Loader, ToggleSwitch } from "@plane/ui";
 import { TypeIcon } from "@/components/common/type-icon-picker";
 import { RequirementTypeSettingsModal } from "@/components/requirements/requirement-type-settings-modal";
@@ -52,6 +57,7 @@ const getCopyName = (name: string, takenNames: string[]) => {
 
 type Props = {
   workspaceSlug: string;
+  scope?: TRequirementTypeScope;
   canEdit: boolean;
   headerAfter?: ReactNode;
   requirementTypes: TRequirementType[];
@@ -71,6 +77,7 @@ type Props = {
 export function RequirementTypesList(props: Props) {
   const {
     workspaceSlug,
+    scope = "dev",
     canEdit,
     headerAfter,
     requirementTypes,
@@ -83,6 +90,7 @@ export function RequirementTypesList(props: Props) {
     updateRequirementType,
     deleteRequirementType,
   } = props;
+  const isCustomerScope = scope === "customer";
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -178,7 +186,7 @@ export function RequirementTypesList(props: Props) {
       <TemplatePageSearch value={search} onChange={setSearch} placeholder="搜索类型" />
       {canEdit && (
         <Button variant="primary" size="xl" className="px-3" onClick={() => setIsCreateOpen(true)}>
-          {t("workspace_templates.requirement_types.create")}
+          {isCustomerScope ? "新建客户需求类型" : t("workspace_templates.requirement_types.create")}
         </Button>
       )}
     </TemplatePageHeader>
@@ -223,17 +231,13 @@ export function RequirementTypesList(props: Props) {
             <RequirementIcon className="size-5" />
           </span>
           <p className="mt-3 text-13 font-medium text-primary">
-            {t("workspace_templates.requirement_types.empty.title")}
+            {isCustomerScope ? "暂无客户需求类型" : t("workspace_templates.requirement_types.empty.title")}
           </p>
           <p className="mt-1 max-w-md text-12 text-secondary">
-            {t("workspace_templates.requirement_types.empty.description")}
+            {isCustomerScope
+              ? "新建客户需求类型后，项目可在客户需求中按类型录入、筛选与审批。"
+              : t("workspace_templates.requirement_types.empty.description")}
           </p>
-          {canEdit && (
-            <Button className="mt-4" variant="primary" size="sm" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="size-3.5" />
-              {t("workspace_templates.requirement_types.create")}
-            </Button>
-          )}
         </div>
       );
     }
@@ -257,7 +261,8 @@ export function RequirementTypesList(props: Props) {
       <div className="flex flex-col divide-y divide-subtle rounded-lg border border-subtle px-5 py-1.5">
         {visibleTypes.map((requirementType) => {
           const detailPath = getRequirementTypePath(workspaceSlug, requirementType.id);
-          const isInUse = requirementType.library_count > 0;
+          const requirementCount = requirementType.requirement_count ?? 0;
+          const isInUse = isCustomerScope ? requirementCount > 0 : requirementType.library_count > 0;
           return (
             <div key={requirementType.id} className="py-1.5 first:pt-0 last:pb-0">
               <div className="-mx-3 rounded-md px-3 transition-colors hover:bg-layer-1-hover">
@@ -279,13 +284,15 @@ export function RequirementTypesList(props: Props) {
                         count: requirementType.field_count,
                       })}
                     </StatusBadge>
-                    {isInUse && (
-                      <StatusBadge tone="blue">
-                        {t("workspace_templates.requirement_types.list.used_by_count", {
-                          count: requirementType.library_count,
-                        })}
-                      </StatusBadge>
-                    )}
+                    {isCustomerScope
+                      ? requirementCount > 0 && <StatusBadge tone="blue">{`${requirementCount} 条客户需求`}</StatusBadge>
+                      : requirementType.library_count > 0 && (
+                          <StatusBadge tone="blue">
+                            {t("workspace_templates.requirement_types.list.used_by_count", {
+                              count: requirementType.library_count,
+                            })}
+                          </StatusBadge>
+                        )}
                     <ToggleSwitch
                       value={requirementType.is_active}
                       onChange={(value) => void handleToggle(requirementType, value)}
@@ -326,9 +333,13 @@ export function RequirementTypesList(props: Props) {
                       >
                         <Tooltip
                           disabled={!isInUse}
-                          tooltipContent={t("workspace_templates.requirement_types.list.delete_blocked", {
-                            count: requirementType.library_count,
-                          })}
+                          tooltipContent={
+                            isCustomerScope
+                              ? `已被 ${requirementCount} 条客户需求使用，无法删除`
+                              : t("workspace_templates.requirement_types.list.delete_blocked", {
+                                  count: requirementType.library_count,
+                                })
+                          }
                           position="left"
                         >
                           <span className="flex items-center gap-2 text-danger-primary">
@@ -357,6 +368,7 @@ export function RequirementTypesList(props: Props) {
       <RequirementTypeCreateModal
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
+        scope={scope}
         onCreate={createRequirementType}
         onCreated={(created) => {
           setIsCreateOpen(false);
@@ -373,6 +385,7 @@ export function RequirementTypesList(props: Props) {
       <RequirementTypeCreateModal
         isOpen={Boolean(pendingCopy)}
         onClose={() => setPendingCopy(null)}
+        scope={scope}
         copySource={pendingCopy?.source}
         copyName={pendingCopy?.name}
         onCreate={(payload) => {

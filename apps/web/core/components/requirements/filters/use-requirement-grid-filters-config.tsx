@@ -42,6 +42,7 @@ import {
   resolveBuiltinColumns,
   type TResolvedBuiltinEntry,
 } from "@/components/requirements/requirement-builtin-layout";
+import { CUSTOMER_REQUIREMENT_STATUSES } from "@/components/requirements/requirement-status-cell";
 import { getRequirementSelectMode, getRequirementSelectOptions } from "@/components/requirements/requirement-select";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
@@ -195,7 +196,7 @@ export const useRequirementGridFiltersConfig = ({
   modules,
 }: {
   workspaceSlug: string;
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
   /** 已按类型布局解析并按 entityKind 过滤的内置属性列（不含 title）。缺省回退现状顺序 */
   builtinColumns?: TResolvedBuiltinEntry[];
   customFields: TRequirementField[];
@@ -235,12 +236,12 @@ export const useRequirementGridFiltersConfig = ({
 
   const statusOptions = useMemo<TSelectOption[]>(
     () =>
-      REQUIREMENT_STATUSES.map((status) => ({
+      (entityKind === "project_customer" ? CUSTOMER_REQUIREMENT_STATUSES : REQUIREMENT_STATUSES).map((status) => ({
         id: status,
         value: status,
         label: t(`requirement_fields.statuses.${status}`),
       })),
-    [t]
+    [entityKind, t]
   );
 
   const priorityOptions = useMemo<TSelectOption[]>(

@@ -21,6 +21,14 @@ import { REQUIREMENT_STATUSES } from "@plane/types";
 import { CustomSelect, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 
+/** 项目客户需求允许的交付状态（不含「已发布」） */
+export const CUSTOMER_REQUIREMENT_STATUSES: TRequirementItemStatus[] = [
+  "not_started",
+  "projected",
+  "in_progress",
+  "closed",
+];
+
 /**
  * 配色跟着「越靠后越接近完成」走；closed 用比 not_started 更退场的中性色 + 删除线，
  * 否则一屏灰胶囊里「没开始」和「已关闭」分不出来。
@@ -68,6 +76,10 @@ type TProps = {
   onChange?: (status: TRequirementItemStatus) => void;
   /** 提交中等临时禁用 */
   disabled?: boolean;
+  /** 允许选择的候选状态列表；不传则展示全部 5 个状态 */
+  allowedStatuses?: TRequirementItemStatus[];
+  /** 需要禁用选择的特定状态（例如客户需求评审中时禁止选 closed） */
+  disabledStatuses?: TRequirementItemStatus[];
   variant?: TRequirementStatusVariant;
   /** chip 变体默认带色点；工作项详情「关联需求」与用例 tag 对齐时关掉 */
   showDot?: boolean;
@@ -80,12 +92,16 @@ export const RequirementStatusCell = ({
   status,
   onChange,
   disabled = false,
+  allowedStatuses,
+  disabledStatuses,
   variant = "pill",
   showDot = true,
   pillDot = false,
   className,
 }: TProps) => {
   const { t } = useTranslation();
+  const options = allowedStatuses ?? REQUIREMENT_STATUSES;
+  const disabledSet = new Set(disabledStatuses ?? []);
   const style = getRequirementStatusStyle(status);
   const isKnown = (REQUIREMENT_STATUSES as string[]).includes(status);
   const label = isKnown ? t(`requirement_fields.statuses.${status}`) : status;
@@ -133,21 +149,35 @@ export const RequirementStatusCell = ({
       }
       value={status}
       onChange={(next: TRequirementItemStatus) => {
+        if (disabledSet.has(next)) return;
         if (next !== status) onChange(next);
       }}
       maxHeight="lg"
     >
-      {REQUIREMENT_STATUSES.map((option) => (
-        <CustomSelect.Option key={option} value={option}>
-          <div className="flex items-center gap-2">
-            <span
-              className={cn("inline-flex h-4 w-1 shrink-0 rounded-full", REQUIREMENT_STATUS_STYLE[option].pill)}
-              aria-hidden
-            />
-            {t(`requirement_fields.statuses.${option}`)}
-          </div>
-        </CustomSelect.Option>
-      ))}
+      {options.map((option) => {
+        const isOptionDisabled = disabledSet.has(option);
+        return (
+          <CustomSelect.Option
+            key={option}
+            value={option}
+            disabled={isOptionDisabled}
+            className={isOptionDisabled ? "cursor-not-allowed opacity-50" : undefined}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn("inline-flex h-4 w-1 shrink-0 rounded-full", REQUIREMENT_STATUS_STYLE[option].pill)}
+                  aria-hidden
+                />
+                {t(`requirement_fields.statuses.${option}`)}
+              </div>
+              {isOptionDisabled && option === "closed" && (
+                <span className="text-11 text-tertiary">评审中不可关闭</span>
+              )}
+            </div>
+          </CustomSelect.Option>
+        );
+      })}
     </CustomSelect>
   );
 };

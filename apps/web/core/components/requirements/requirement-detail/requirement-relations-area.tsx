@@ -11,7 +11,7 @@
  *
  * 客户需求块（哪些客户需求关联了这条研发需求）也按项目落：产品侧先选项目，项目侧直接开。
  */
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -47,13 +47,15 @@ export type TRequirementRelationsConfig = {
 
 type TProps = {
   workspaceSlug: string;
-  /** 资产的归属方：产品或标准库的 id */
+  /** 资产的归属方：产品、项目或标准库的 id */
   entityId: string;
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
   requirement: TRequirement;
   subRequirements: TRequirement[];
   /** 传了才有工作项 / 用例；库条目、范围抽屉、个人页不传 */
   relations?: TRequirementRelationsConfig;
+  /** 额外关联区插槽（如项目客户需求的关联工作项/研发需求/澄清/文档） */
+  extraRelations?: ReactNode;
   /** 正文的内容可编辑性：附件算内容，上传 / 删除跟它走 */
   readOnly: boolean;
   onAttachmentsChange: (updater: (current: TRequirementAssetRef[]) => TRequirementAssetRef[]) => void;
@@ -153,14 +155,15 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
     requirement,
     subRequirements,
     relations,
+    extraRelations,
     readOnly,
     onAttachmentsChange,
     onOpenRequirement,
   } = props;
   const { t } = useTranslation();
   const isLibrary = entityKind === "library";
-  // 工作项 / 用例的端点都落在产品作用域；库条目没有产品，也就没有这两块
-  const productId = isLibrary ? undefined : entityId;
+  // 工作项 / 用例的端点都落在产品作用域；库条目与项目客户需求走独立关联区
+  const productId = entityKind === "product" ? entityId : undefined;
   const canManage = Boolean(relations && productId && relations.canManage);
   const { allowProjectPermissionKeys } = useUserPermissions();
   // 关联客户需求改的是客户需求那边：项目侧要本项目的客户需求编辑权限；产品侧选完项目由后端按项目校验。
@@ -313,7 +316,9 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         />
       )}
 
-      {/* 需求级附件：产品需求与库条目都有。附件算内容（走 onPatch 进版本快照与评审） */}
+      {extraRelations}
+
+      {/* 需求级附件：产品需求、项目客户需求与库条目都有。附件算内容（走 onPatch 进版本快照与评审） */}
       <RequirementAttachmentsSection
         workspaceSlug={workspaceSlug}
         entityId={entityId}

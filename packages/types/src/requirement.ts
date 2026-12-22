@@ -155,6 +155,20 @@ export type TRequirementBuiltinFieldPayload = {
   position: number;
 };
 
+/** 需求统一引擎的归属作用域（区分产品研发需求、项目客户需求与标准库） */
+export type TRequirementOwnerScope =
+  | { kind: "product"; id: string }
+  | { kind: "project_customer"; id: string }
+  | { kind: "library"; id: string };
+
+export type TRequirementCloseReasonDetail = TDataDictionaryItemLite;
+
+export type TRequirementStatusUpdatePayload = {
+  status: TRequirementItemStatus;
+  close_reason_id?: string | null;
+  close_reason_note?: string;
+};
+
 /**
  * 一条需求。product_id / project_id / library_id 恒有且仅有一个非空。
  *
@@ -166,6 +180,11 @@ export type TRequirement = TRequirementBuiltinValues & {
   product_id: string | null;
   project_id: string | null;
   library_id: string | null;
+  /** 仅项目客户需求关闭时落值；重开时由服务端清空 */
+  close_reason_id?: string | null;
+  close_reason_detail?: TRequirementCloseReasonDetail | null;
+  close_reason_note?: string;
+  closed_at?: string | null;
   /** 定义本行字段的需求类型 */
   requirement_type_id: string;
   /**
@@ -305,12 +324,18 @@ export type TRequirementConfiguration = {
   can_manage_modules: boolean;
   can_submit_review: boolean;
   can_manage_baselines: boolean;
-  /** 一个产品下可以同时有多张待审单，所以给计数而不是单个 id；项目侧恒为 0 */
+  /** 一个产品/项目下可以同时有多张待审单，所以给计数而不是单个 id；只读关联视图恒为 0 */
   pending_change_request_count: number;
   /** 所有引用到的需求类型字段的扁平并集 */
   fields: TRequirementField[];
   /** 这个作用域下的需求引用到的需求类型，数据页据此分视图 */
   requirement_types: TRequirementTypeSchema[];
+  /** 仅项目客户需求作用域返回：工作区「客户需求关闭原因」字典项 */
+  close_reasons?: TRequirementCloseReasonDetail[];
+  /** 仅项目客户需求作用域返回：若受项目研发模式锁死一级模块，返回研发模式名称 */
+  locked_by_dev_mode_name?: string | null;
+  /** 作用域编号前缀（如 EUR24-UR），网格新建或详情展示可用 */
+  scope_identifier?: string;
 };
 
 export type TRequirementBatchCreate = {
@@ -450,6 +475,8 @@ export type TRequirementModuleTreeResponse = {
   modules: TRequirementModule[];
   /** 作用域内全部需求数（含未挂靠的行），「全部」节点的计数 */
   total: number;
+  /** 仅项目客户需求作用域：若一级模块受研发模式锁定，给出研发模式名称 */
+  locked_by_dev_mode_name?: string | null;
   /** 产品属于某个产品集时：引用进来的需求所在的产品集模块（只列有引用需求的），单独成一组 */
   referenced?: {
     product_set: { id: string; name: string; identifier: string };
@@ -490,8 +517,11 @@ export type TRequirementScopeResponse = {
 };
 
 
-/** 模块归属：库模块与产品模块相互独立，两组 URL 前缀 */
-export type TRequirementModuleScope = { libraryId: string } | { productId: string };
+/** 模块归属：库模块、产品模块与项目客户需求模块相互独立，三组 URL 前缀 */
+export type TRequirementModuleScope =
+  | { libraryId: string }
+  | { productId: string }
+  | { projectCustomerId: string };
 
 export type TCreateRequirementModulePayload = {
   name: string;
@@ -854,10 +884,10 @@ export type TRequirementImportResponse = {
 /* --- Excel 导入 / 导出 ---------------------------------------------------- */
 
 /**
- * 需求行的作用域。产品需求与标准库条目共用同一套 Excel 端点，只是路径前缀不同 ——
+ * 需求行的作用域。产品需求、项目客户需求与标准库条目共用同一套 Excel 端点，只是路径前缀不同 ——
  * 与 RequirementGrid 的 entityKind 取值保持一致，调用方不用再做一次映射。
  */
-export type TRequirementExcelScope = "product" | "library";
+export type TRequirementExcelScope = "product" | "project_customer" | "library";
 
 export type TRequirementExcelScalarChange = {
   kind: "scalar";
@@ -1268,17 +1298,13 @@ export type TRequirementBaselineCompareResponse = TPaginatedResponse<TRequiremen
 };
 
 /**
- * 收件箱里的一张单：比列表项多一个产品名和「我表过什么态」。
+ * 收件箱里的一张单：比列表项多一个归属产品/项目名和「我表过什么态」。
  *
- * 收件箱是跨产品的，只给 CR-3 这样的编号人分不出这是哪个产品的单。
+ * 收件箱覆盖跨产品研发需求变更单与跨项目客户需求变更单。
  */
-export type TRequirementApprovalInboxItem = Omit<TRequirementChangeRequest, "product_id"> & {
-  /**
-   * 收件箱恒为产品级：端点按 `product__workspace__slug` 过滤，这个 join 天然排除了
-   * 没有产品的单。就地审批要拿它拼审批端点的地址，所以这里不能是可空的。
-   */
-  product_id: string;
-  product_name: string;
+export type TRequirementApprovalInboxItem = TRequirementChangeRequest & {
+  product_name: string | null;
+  project_name?: string | null;
   /** 我在这张单上的表态；待办页恒为 null，已办页用它区分「我批了」和「我驳了」 */
   my_action: TRequirementApprovalAction | null;
 };
@@ -1310,6 +1336,8 @@ export type TRequirementSubformBulkOperation = {
 
 export type TRequirementBulkChanges = {
   status?: TRequirementItemStatus;
+  close_reason_id?: string | null;
+  close_reason_note?: string;
   priority?: TRequirementPriority;
   assignee_id?: string | null;
   start_date?: string | null;

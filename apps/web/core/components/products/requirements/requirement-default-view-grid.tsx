@@ -13,6 +13,7 @@ import type {
   TRequirementBulkUpdatePayload,
   TRequirementBulkUpdateResponse,
   TRequirementChangeType,
+  TRequirementCloseReasonDetail,
   TRequirementData,
   TRequirementField,
   TRequirementFilter,
@@ -69,7 +70,7 @@ import {
 import { RequirementBulkOperationsBar } from "@/components/requirements/requirement-bulk-operations-bar";
 import { RequirementBulkEditPanel, useRequirementBulkEdit } from "@/components/requirements/bulk-edit";
 import { copyRequirementData } from "@/components/requirements/requirement-row-data";
-import { RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
+import { CUSTOMER_REQUIREMENT_STATUSES, RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 
 /**
@@ -104,6 +105,9 @@ type TProps = {
   /** 父项列要把 UUID 换成标题，跨页的父项得回头查接口 */
   workspaceSlug: string;
   productId: string;
+  /** 默认 product；项目客户需求总览传 project_customer（隐藏已发布状态与来源编号列、开启关闭原因） */
+  entityKind?: "product" | "project_customer";
+  closeReasons?: TRequirementCloseReasonDetail[];
   requirementTypes: TRequirementTypeSchema[];
   requirements: TRequirement[];
   totalCount: number;
@@ -183,6 +187,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
   const {
     workspaceSlug,
     productId,
+    entityKind = "product",
+    closeReasons,
     requirementTypes,
     requirements,
     totalCount,
@@ -234,7 +240,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
    */
   const [menuPortalEl, setMenuPortalEl] = useState<HTMLDivElement | null>(null);
 
-  const storageKey = `requirement:columns:${workspaceSlug}:${productId}:default`;
+  const isCustomerScope = entityKind === "project_customer";
+  const storageKey = `requirement:columns:${workspaceSlug}:${entityKind}:${productId}:default`;
   const {
     hiddenIds: hiddenFieldIds,
     pinnedIds,
@@ -242,8 +249,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     setPinnedIds,
   } = useRequirementColumnPreferences({
     workspaceSlug,
-    scopeKey: "product:default",
-    legacyHiddenStorageKey: storageKey,
+    scopeKey: `${entityKind}:default`,
+    legacyHiddenStorageKey: isCustomerScope ? undefined : `requirement:columns:${workspaceSlug}:${productId}:default`,
   });
 
   const requirementTypeNames = useMemo(
@@ -286,19 +293,19 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
       { id: "start_date", name: t("requirement_fields.builtin.start_date") },
       { id: "target_date", name: t("requirement_fields.builtin.target_date") },
       { id: "parent_id", name: t("requirement_fields.builtin.parent") },
-      { id: "source_display_id", name: t("requirements.identifier.source_column") },
+      ...(!isCustomerScope ? [{ id: "source_display_id", name: t("requirements.identifier.source_column") }] : []),
       { id: "requirement_type", name: t("workspace_products.requirements.data.views.requirement_type_column") },
       ...extraColumns
         .filter((column) => column.position !== "after-title")
         .map((column) => ({ id: column.key, name: column.label })),
     ],
-    [extraColumns, t]
+    [extraColumns, isCustomerScope, t]
   );
 
   const isDisplayIdVisible = !hiddenFieldIds.includes("display_id");
   const isTitleVisible = !hiddenFieldIds.includes("title");
   const isModuleVisible = !hiddenFieldIds.includes("module");
-  const isSourceDisplayIdVisible = !hiddenFieldIds.includes("source_display_id");
+  const isSourceDisplayIdVisible = !isCustomerScope && !hiddenFieldIds.includes("source_display_id");
   const isDescriptionVisible = !hiddenFieldIds.includes("description_html");
   const isApprovalVisible = !hiddenFieldIds.includes("approval");
   const isStatusVisible = !hiddenFieldIds.includes("status");
@@ -323,7 +330,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
   }, [requirementTypes]);
   const { configs: filterConfigs, areAllConfigsInitialized } = useRequirementGridFiltersConfig({
     workspaceSlug,
-    entityKind: "product",
+    entityKind,
     customFields: customFilterFields,
     modules: filterModules,
   });
@@ -331,7 +338,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     areAllConfigsInitialized,
     configs: filterConfigs,
     initialFilters: filters,
-    instanceKey: `${workspaceSlug}:${productId}:default`,
+    instanceKey: `${workspaceSlug}:${entityKind}:${productId}:default`,
     onFiltersChange,
   });
   const toggleDisplayColumn = (id: string) =>
@@ -529,7 +536,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
   // 父项列存的是 UUID，页内命中不发请求，跨页父项攒成一次批量取
   const parentTitles = useRequirementTitles({
     workspaceSlug,
-    entityKind: "product",
+    entityKind,
     entityId: productId,
     knownRows: requirements,
     parentIds: useMemo(() => requirements.map((requirement) => requirement.parent_id), [requirements]),
@@ -1288,6 +1295,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         */}
                         <RequirementStatusCell
                           status={requirement.status}
+                          allowedStatuses={isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : undefined}
+                          disabledStatuses={isCustomerScope && requirement.is_locked ? ["closed"] : undefined}
                           pillDot
                           className="h-[22px] rounded-md px-2"
                           onChange={
@@ -1416,9 +1425,10 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
             editPanel={
               onBulkUpdateProperties ? (
                 <RequirementBulkEditPanel
-                  entityKind="product"
+                  entityKind={entityKind}
                   selectedCount={selectedIds.length}
                   knownRows={bulkEdit.knownRows}
+                  closeReasons={closeReasons}
                   submitting={bulkEdit.isSubmitting}
                   onCancel={() => bulkEdit.setIsPanelOpen(false)}
                   onApply={bulkEdit.requestApply}

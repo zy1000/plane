@@ -1,112 +1,138 @@
 from django.urls import path
 
 from plane.app.views.customer_requirement import (
-    CustomerRequirementActivityEndpoint,
-    CustomerRequirementBulkEndpoint,
-    CustomerRequirementConfigurationAPIView,
     CustomerRequirementDevRequirementViewSet,
-    CustomerRequirementFileAPI,
     CustomerRequirementIssueViewSet,
-    CustomerRequirementModuleAPIView,
-    CustomerRequirementModuleBulkAPIView,
-    CustomerRequirementModuleDetailAPIView,
-    CustomerRequirementModuleMoveAPIView,
-    CustomerRequirementOptionsEndpoint,
-    CustomerRequirementReviewViewSet,
-    CustomerRequirementViewSet,
     IssueCustomerRequirementViewSet,
     RequirementCustomerRequirementViewSet,
+)
+from plane.app.views.requirement import (
+    ProjectCustomerRequirementChangeItemViewSet,
+    ProjectCustomerRequirementChangeRequestViewSet,
+    ProjectCustomerRequirementChangeTrailViewSet,
+    ProjectCustomerRequirementConfigurationAPIView,
+    ProjectCustomerRequirementVersionViewSet,
+    ProjectCustomerRequirementViewSet,
+    RequirementModuleAPIView,
+    RequirementModuleBulkAPIView,
+    RequirementModuleDetailAPIView,
+    RequirementModuleMoveAPIView,
 )
 
 BASE = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirements"
 MODULES = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirement-modules"
+CHANGES = "workspaces/<str:slug>/projects/<uuid:project_id>/customer-requirement-change-requests"
 PROJECT = "workspaces/<str:slug>/projects/<uuid:project_id>"
 
 urlpatterns = [
+    # 项目级客户需求配置（只读：权限、待审数、客户需求模板与字段树、关闭原因字典）
     path(
-        "workspaces/<str:slug>/customer-requirement-configuration/",
-        CustomerRequirementConfigurationAPIView.as_view(),
-        name="customer-requirement-configuration",
+        f"{PROJECT}/customer-requirement-configuration/",
+        ProjectCustomerRequirementConfigurationAPIView.as_view(),
+        name="project-customer-requirement-configuration",
     ),
+    # 客户需求条目 CRUD / 批量 / 状态 / 回滚 / Excel / 版本 / 轨迹 / 附件打包
     path(
         f"{BASE}/",
-        CustomerRequirementViewSet.as_view({"get": "list", "post": "create"}),
+        ProjectCustomerRequirementViewSet.as_view({"get": "list", "post": "create"}),
         name="customer-requirements",
     ),
     path(
-        f"{BASE}/options/",
-        CustomerRequirementOptionsEndpoint.as_view(),
-        name="customer-requirement-options",
-    ),
-    # 批量操作（详情里的单条操作也走这里，ids 只给一个）
-    path(
-        f"{BASE}/bulk/module/",
-        CustomerRequirementBulkEndpoint.as_view({"post": "set_module"}),
-        name="customer-requirement-bulk-module",
-    ),
-    path(
-        f"{BASE}/bulk/status/",
-        CustomerRequirementBulkEndpoint.as_view({"post": "set_status"}),
-        name="customer-requirement-bulk-status",
-    ),
-    path(
-        f"{BASE}/bulk/submit-review/",
-        CustomerRequirementBulkEndpoint.as_view({"post": "submit_review"}),
-        name="customer-requirement-bulk-submit-review",
-    ),
-    path(
-        f"{BASE}/bulk/delete/",
-        CustomerRequirementBulkEndpoint.as_view({"post": "bulk_delete"}),
+        f"{BASE}/bulk-delete/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "bulk_destroy"}),
         name="customer-requirement-bulk-delete",
     ),
     path(
+        f"{BASE}/bulk-save/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "bulk_save"}),
+        name="customer-requirement-bulk-save",
+    ),
+    path(
+        f"{BASE}/bulk-update/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "bulk_update_properties"}),
+        name="customer-requirement-bulk-update",
+    ),
+    path(
+        f"{BASE}/set-module/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "set_module"}),
+        name="customer-requirement-set-module",
+    ),
+    path(
+        f"{BASE}/excel/",
+        ProjectCustomerRequirementViewSet.as_view({"get": "export_excel"}),
+        name="customer-requirement-excel-export",
+    ),
+    path(
+        f"{BASE}/excel/validate/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "validate_excel_import"}),
+        name="customer-requirement-excel-validate",
+    ),
+    path(
+        f"{BASE}/excel/import/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "import_excel"}),
+        name="customer-requirement-excel-import",
+    ),
+    path(
         f"{BASE}/<uuid:pk>/",
-        CustomerRequirementViewSet.as_view({"get": "retrieve", "patch": "partial_update", "delete": "destroy"}),
+        ProjectCustomerRequirementViewSet.as_view(
+            {"get": "retrieve", "patch": "partial_update", "delete": "destroy"}
+        ),
         name="customer-requirement-detail",
     ),
-    # 评审：全部轮次 / 撤回 / 给结论
     path(
-        f"{BASE}/<uuid:requirement_id>/reviews/",
-        CustomerRequirementReviewViewSet.as_view({"get": "list"}),
-        name="customer-requirement-reviews",
+        f"{BASE}/<uuid:pk>/status/",
+        ProjectCustomerRequirementViewSet.as_view({"patch": "set_status"}),
+        name="customer-requirement-status",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/reviews/withdraw/",
-        CustomerRequirementReviewViewSet.as_view({"post": "withdraw"}),
-        name="customer-requirement-review-withdraw",
+        f"{BASE}/<uuid:pk>/rollback/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "rollback"}),
+        name="customer-requirement-rollback",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/reviews/decide/",
-        CustomerRequirementReviewViewSet.as_view({"post": "decide"}),
-        name="customer-requirement-review-decide",
+        f"{BASE}/<uuid:pk>/attachments/batch-download/",
+        ProjectCustomerRequirementViewSet.as_view({"get": "batch_download_attachments"}),
+        name="customer-requirement-attachments-batch-download",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/activities/",
-        CustomerRequirementActivityEndpoint.as_view(),
-        name="customer-requirement-activities",
-    ),
-    # 附件：两步预签名上传
-    path(
-        f"{BASE}/<uuid:requirement_id>/files/",
-        CustomerRequirementFileAPI.as_view({"get": "list", "post": "upload"}),
-        name="customer-requirement-files",
+        f"{BASE}/<uuid:requirement_id>/trail/",
+        ProjectCustomerRequirementChangeTrailViewSet.as_view({"get": "list"}),
+        name="customer-requirement-trail",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/files/<uuid:asset_id>/",
-        CustomerRequirementFileAPI.as_view({"delete": "destroy"}),
-        name="customer-requirement-file-detail",
+        f"{BASE}/<uuid:requirement_id>/versions/",
+        ProjectCustomerRequirementVersionViewSet.as_view({"get": "list"}),
+        name="customer-requirement-versions",
+    ),
+    # 变更单审批
+    path(
+        f"{CHANGES}/",
+        ProjectCustomerRequirementChangeRequestViewSet.as_view(
+            {"get": "list", "post": "create"}
+        ),
+        name="customer-requirement-change-requests",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/files/<uuid:asset_id>/uploaded/",
-        CustomerRequirementFileAPI.as_view({"patch": "mark_uploaded"}),
-        name="customer-requirement-file-uploaded",
+        f"{CHANGES}/<uuid:pk>/",
+        ProjectCustomerRequirementChangeRequestViewSet.as_view({"get": "retrieve"}),
+        name="customer-requirement-change-request-detail",
     ),
     path(
-        f"{BASE}/<uuid:requirement_id>/files/<uuid:asset_id>/download/",
-        CustomerRequirementFileAPI.as_view({"get": "download"}),
-        name="customer-requirement-file-download",
+        f"{CHANGES}/<uuid:pk>/items/",
+        ProjectCustomerRequirementChangeItemViewSet.as_view({"get": "list"}),
+        name="customer-requirement-change-request-items",
     ),
-    # 关联：客户需求 ↔ 工作项 / 研发需求（三处入口，见 views/customer_requirement/link.py）
+    path(
+        f"{CHANGES}/<uuid:pk>/act/",
+        ProjectCustomerRequirementChangeRequestViewSet.as_view({"post": "act"}),
+        name="customer-requirement-change-request-act",
+    ),
+    path(
+        f"{CHANGES}/<uuid:pk>/cancel/",
+        ProjectCustomerRequirementChangeRequestViewSet.as_view({"post": "cancel"}),
+        name="customer-requirement-change-request-cancel",
+    ),
+    # 关联：客户需求 ↔ 工作项 / 研发需求（底层统一指向 Requirement.project）
     path(
         f"{BASE}/<uuid:requirement_id>/issues/",
         CustomerRequirementIssueViewSet.as_view({"get": "list", "post": "create"}),
@@ -147,13 +173,25 @@ urlpatterns = [
         RequirementCustomerRequirementViewSet.as_view({"delete": "destroy"}),
         name="requirement-customer-requirement-detail",
     ),
-    # 模块树
-    path(f"{MODULES}/", CustomerRequirementModuleAPIView.as_view(), name="customer-requirement-modules"),
-    path(f"{MODULES}/move/", CustomerRequirementModuleMoveAPIView.as_view(), name="customer-requirement-module-move"),
-    path(f"{MODULES}/bulk/", CustomerRequirementModuleBulkAPIView.as_view(), name="customer-requirement-module-bulk"),
+    # 模块树（复用 RequirementModuleAPIView，支持 project 作用域与研发模式多级锁）
+    path(
+        f"{MODULES}/",
+        RequirementModuleAPIView.as_view(),
+        name="customer-requirement-modules",
+    ),
+    path(
+        f"{MODULES}/move/",
+        RequirementModuleMoveAPIView.as_view(),
+        name="customer-requirement-module-move",
+    ),
+    path(
+        f"{MODULES}/bulk/",
+        RequirementModuleBulkAPIView.as_view(),
+        name="customer-requirement-module-bulk",
+    ),
     path(
         f"{MODULES}/<uuid:module_id>/",
-        CustomerRequirementModuleDetailAPIView.as_view(),
+        RequirementModuleDetailAPIView.as_view(),
         name="customer-requirement-module-detail",
     ),
 ]

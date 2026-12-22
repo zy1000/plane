@@ -221,9 +221,9 @@ class RequirementClarificationCustomerRequirement(BaseModel):
         verbose_name="需求澄清",
     )
     customer_requirement = models.ForeignKey(
-        "db.CustomerRequirement",
+        "db.Requirement",
         on_delete=models.CASCADE,
-        related_name="clarification_links",
+        related_name="customer_clarification_links",
         verbose_name="客户需求",
     )
 

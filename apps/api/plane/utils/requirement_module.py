@@ -73,15 +73,17 @@ def requirement_module_filter_q(values):
 def module_scope_filter(owner):
     """把行作用域的 owner 翻译成模块的归属过滤条件。
 
-    owner 是 RequirementLibrary（库条目）或携带 product 的审批配置（产品需求），
-    与 BaseRequirementRowViewSet.resolve_owner 的两种返回值对应。项目作用域
-    没有模块，返回 None —— 调用方据此拒绝挂靠。
+    owner 是 RequirementLibrary（库条目）或 RequirementScopeHandle（产品/项目需求），
+    与 BaseRequirementRowViewSet.resolve_owner 的返回值对应。
     """
     if isinstance(owner, RequirementLibrary):
         return {"library_id": owner.id}
     product_id = getattr(owner, "product_id", None)
     if product_id:
         return {"product_id": product_id}
+    project_id = getattr(owner, "project_id", None)
+    if project_id:
+        return {"project_id": project_id}
     return None
 
 
@@ -148,8 +150,8 @@ def build_module_tree_payload(*, scope_filter, total_queryset, requirement_q=Non
             "parent": str(module.parent_id) if module.parent_id else None,
             "sort_order": module.sort_order,
             "count": subtree_count(module),
-            # 来自产品模板的一级模块：产品里不能改名 / 移动 / 删除（utils.product_category）
-            "locked": bool(module.category_module_id),
+            # 来自产品模板或研发模式的受控模块：不能改名 / 移动 / 删除
+            "locked": bool(module.category_module_id or module.dev_mode_module_id),
             "children": [
                 node_payload(child) for child in children_map.get(module.id, []) if visible(child)
             ],

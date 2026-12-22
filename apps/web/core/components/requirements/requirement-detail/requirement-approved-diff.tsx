@@ -26,13 +26,15 @@ const requirementService = new RequirementService();
 export const RequirementApprovedDiff = ({
   workspaceSlug,
   productId,
+  ownerScope,
   requirement,
   requirementTypeName,
   fields,
   builtinLayout = null,
 }: {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   requirement: TRequirement;
   requirementTypeName: string;
   fields: TRequirementField[];
@@ -44,20 +46,16 @@ export const RequirementApprovedDiff = ({
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
 
-  /**
-   * 依赖只能放**稳定**的值。
-   *
-   * `useTranslation` 每次调用都返回 `store.t.bind(store)`，是一个全新的函数标识；把 t
-   * 放进依赖里，配上 effect 内部的 setState，就是一个每渲染一轮打一次请求的死循环。
-   * requirement 整个对象同理 —— 这里只认它的 id。
-   */
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId ?? "";
   const requirementId = requirement.id;
   useEffect(() => {
+    if (!entityId) return;
     let cancelled = false;
     setIsLoading(true);
     setHasError(false);
     void requirementService
-      .listRequirementVersions(workspaceSlug, productId, requirementId, { perPage: 1 })
+      .listRequirementVersions(workspaceSlug, { kind: scopeKind, id: entityId }, requirementId, { perPage: 1 })
       .then((response) => {
         if (cancelled) return;
         const latest = response?.results?.[0] ?? null;
@@ -73,7 +71,7 @@ export const RequirementApprovedDiff = ({
     return () => {
       cancelled = true;
     };
-  }, [productId, requirementId, workspaceSlug]);
+  }, [entityId, requirementId, scopeKind, workspaceSlug]);
 
   // 已通过的那一版是取回来的，当前行是父组件给的 —— 拼装放在渲染期做，不进 effect
   const item = useMemo<TRequirementDiffItem | null>(() => {

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import type { TCreateRequirementTypePayload, TRequirementType, TUpdateRequirementTypePayload } from "@plane/types";
+import type {
+  TCreateRequirementTypePayload,
+  TRequirementType,
+  TRequirementTypeScope,
+  TUpdateRequirementTypePayload,
+} from "@plane/types";
 import { RequirementTypeService } from "@/services/requirement-type.service";
 
 const requirementTypeService = new RequirementTypeService();
@@ -14,7 +19,10 @@ const getErrorMessage = (error: unknown) => {
   return "Unable to load requirement types.";
 };
 
-export const useRequirementTypes = (workspaceSlug: string | undefined) => {
+export const useRequirementTypes = (
+  workspaceSlug: string | undefined,
+  scope?: TRequirementTypeScope | "all"
+) => {
   const [requirementTypes, setRequirementTypes] = useState<TRequirementType[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug));
   const [isMutating, setIsMutating] = useState(false);
@@ -33,7 +41,7 @@ export const useRequirementTypes = (workspaceSlug: string | undefined) => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await requirementTypeService.listRequirementTypes(workspaceSlug);
+      const response = await requirementTypeService.listRequirementTypes(workspaceSlug, scope);
       setRequirementTypes(response);
       return response;
     } catch (requestError) {
@@ -42,7 +50,7 @@ export const useRequirementTypes = (workspaceSlug: string | undefined) => {
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceSlug]);
+  }, [scope, workspaceSlug]);
 
   useEffect(() => {
     void fetchRequirementTypes().catch(() => undefined);

@@ -7,7 +7,8 @@ import { useChangeRequestStatusCounts } from "./use-change-request-status-counts
 
 type TProps = {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   fields: TRequirementField[];
   /** 引用到的需求类型（含各自的内置字段布局），diff 网格按它排列序 */
   requirementTypes?: TRequirementTypeSchema[];
@@ -22,6 +23,7 @@ export function RequirementChangesTab(props: TProps) {
   const {
     workspaceSlug,
     productId,
+    ownerScope,
     fields,
     requirementTypes,
     members,
@@ -30,9 +32,11 @@ export function RequirementChangesTab(props: TProps) {
     onOpenChangeRequest,
     onSettled,
   } = props;
+  const resolvedScope = ownerScope ?? (productId ? { kind: "product" as const, id: productId } : undefined);
   const statusCounts = useChangeRequestStatusCounts({
     workspaceSlug,
     productId,
+    ownerScope: resolvedScope,
     refreshKey: store.changeRequestsPage,
   });
 
@@ -41,6 +45,7 @@ export function RequirementChangesTab(props: TProps) {
       <ChangeRequestDetail
         workspaceSlug={workspaceSlug}
         productId={productId}
+        ownerScope={resolvedScope}
         changeRequestId={openedChangeRequestId}
         fields={fields}
         requirementTypes={requirementTypes}

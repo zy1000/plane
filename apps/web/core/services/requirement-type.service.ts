@@ -4,6 +4,7 @@ import type {
   TRequirementType,
   TRequirementTypeConfiguration,
   TRequirementTypeConfigurationPayload,
+  TRequirementTypeScope,
   TUpdateRequirementTypePayload,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
@@ -16,8 +17,13 @@ export class RequirementTypeService extends APIService {
     super(API_BASE_URL);
   }
 
-  async listRequirementTypes(workspaceSlug: string): Promise<TRequirementType[]> {
-    return this.get(`/api/workspaces/${workspaceSlug}/requirement-types/`)
+  async listRequirementTypes(
+    workspaceSlug: string,
+    scope?: TRequirementTypeScope | "all"
+  ): Promise<TRequirementType[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/requirement-types/`, {
+      params: scope ? { scope } : undefined,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

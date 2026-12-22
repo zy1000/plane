@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   TRequirementApprovalAction,
   TRequirementApprovalInboxResponse,
@@ -10,7 +10,7 @@ import type {
   TRequirementChangeType,
   TRequirementSubmitReviewPayload,
 } from "@plane/types";
-import { RequirementService } from "@/services/requirement.service";
+import { RequirementService, type TRequirementOwnerTarget } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
 
@@ -38,16 +38,25 @@ const EMPTY_ITEMS: TRequirementChangeItemsResponse = {
   count: 0,
 };
 
-/** 变更记录 Tab：变更单列表 + 提交/撤回。一个产品下可以同时有多张待审单 */
+/** 变更记录 Tab：变更单列表 + 提交/撤回。支持产品研发需求与项目客户需求 */
 export const useRequirementChangeRequests = ({
   workspaceSlug,
   productId,
+  ownerScope,
 }: {
   workspaceSlug: string | undefined;
-  productId: string | undefined;
+  productId?: string | undefined;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
 }) => {
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId;
+  const ownerTarget = useMemo<TRequirementOwnerTarget | undefined>(
+    () => (entityId ? { kind: scopeKind, id: entityId } : undefined),
+    [entityId, scopeKind]
+  );
+
   const [changeRequestsPage, setChangeRequestsPage] = useState<TRequirementChangeRequestsResponse>(EMPTY_REQUESTS);
-  const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && productId));
+  const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && entityId));
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | undefined>();
@@ -56,11 +65,11 @@ export const useRequirementChangeRequests = ({
   const [statusFilter, setStatusFilter] = useState<TRequirementChangeStatus | undefined>();
 
   const fetchChangeRequests = useCallback(async () => {
-    if (!workspaceSlug || !productId) return EMPTY_REQUESTS;
+    if (!workspaceSlug || !ownerTarget) return EMPTY_REQUESTS;
     setIsLoading(true);
     setError(null);
     try {
-      const response = await requirementService.listChangeRequests(workspaceSlug, productId, {
+      const response = await requirementService.listChangeRequests(workspaceSlug, ownerTarget, {
         cursor,
         perPage,
         scope,
@@ -74,7 +83,7 @@ export const useRequirementChangeRequests = ({
     } finally {
       setIsLoading(false);
     }
-  }, [cursor, perPage, productId, scope, statusFilter, workspaceSlug]);
+  }, [cursor, ownerTarget, perPage, scope, statusFilter, workspaceSlug]);
 
   useEffect(() => {
     void fetchChangeRequests().catch(() => undefined);
@@ -88,33 +97,33 @@ export const useRequirementChangeRequests = ({
    */
   const submitReview = useCallback(
     async (payload: TRequirementSubmitReviewPayload) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.submitReview(workspaceSlug, productId, payload);
+        const response = await requirementService.submitReview(workspaceSlug, ownerTarget, payload);
         await fetchChangeRequests().catch(() => undefined);
         return response;
       } finally {
         setIsMutating(false);
       }
     },
-    [fetchChangeRequests, productId, workspaceSlug]
+    [fetchChangeRequests, ownerTarget, workspaceSlug]
   );
 
   /** 页面头部的「撤回审批」直接作用在待审变更单上，不必先进对比页 */
   const cancelChangeRequest = useCallback(
     async (changeRequestId: string) => {
-      if (!workspaceSlug || !productId) throw new Error("Product is required.");
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.cancelChangeRequest(workspaceSlug, productId, changeRequestId);
+        const response = await requirementService.cancelChangeRequest(workspaceSlug, ownerTarget, changeRequestId);
         await fetchChangeRequests().catch(() => undefined);
         return response;
       } finally {
         setIsMutating(false);
       }
     },
-    [fetchChangeRequests, productId, workspaceSlug]
+    [fetchChangeRequests, ownerTarget, workspaceSlug]
   );
 
   const upsertChangeRequest = useCallback((changeRequest: TRequirementChangeRequest) => {
@@ -154,15 +163,16 @@ const EMPTY_INBOX: TRequirementApprovalInboxResponse = { results: [], pending_co
 /**
  * 待我审批。
  *
- * 跨产品聚合：审批人面对的是分散在多个产品里的 N 张小单，不聚合就只能挨个产品去翻。
- * `productId` 只是收窄，不是作用域 —— 产品页头部的入口默认收窄到当前产品。
+ * 跨产品 / 跨项目聚合；`productId` / `projectId` 只是收窄，不是作用域。
  */
 export const useRequirementApprovalInbox = ({
   workspaceSlug,
   productId,
+  projectId,
 }: {
   workspaceSlug: string | undefined;
   productId?: string;
+  projectId?: string;
 }) => {
   const [inbox, setInbox] = useState<TRequirementApprovalInboxResponse>(EMPTY_INBOX);
   const [tab, setTab] = useState<"pending" | "processed">("pending");
@@ -178,7 +188,7 @@ export const useRequirementApprovalInbox = ({
         setError(null);
       }
       try {
-        const response = await requirementService.listMyApprovals(workspaceSlug, { tab, productId });
+        const response = await requirementService.listMyApprovals(workspaceSlug, { tab, productId, projectId });
         setInbox(response);
         return response;
       } catch (requestError) {
@@ -191,20 +201,28 @@ export const useRequirementApprovalInbox = ({
         if (!options?.silent) setIsLoading(false);
       }
     },
-    [productId, tab, workspaceSlug]
+    [productId, projectId, tab, workspaceSlug]
   );
 
   useEffect(() => {
     void fetchInbox().catch(() => undefined);
   }, [fetchInbox]);
 
-  /** 就地审批：单子上带着自己的 product_id，不必先跳进那个产品 */
+  /** 就地审批：单子上带着自己的 product_id 或 project_id，自动分派到对应端点 */
   const act = useCallback(
-    async (item: { id: string; product_id: string }, action: TRequirementApprovalAction, comment?: string) => {
+    async (
+      item: { id: string; product_id?: string | null; project_id?: string | null },
+      action: TRequirementApprovalAction,
+      comment?: string
+    ) => {
       if (!workspaceSlug) throw new Error("Workspace is required.");
+      const target: TRequirementOwnerTarget = item.project_id
+        ? { kind: "project_customer", id: item.project_id }
+        : { kind: "product", id: item.product_id ?? "" };
+      if (!target.id) throw new Error("Change request owner is required.");
       setIsMutating(true);
       try {
-        await requirementService.actOnChangeRequest(workspaceSlug, item.product_id, item.id, { action, comment });
+        await requirementService.actOnChangeRequest(workspaceSlug, target, item.id, { action, comment });
         await fetchInbox().catch(() => undefined);
       } finally {
         setIsMutating(false);
@@ -225,17 +243,25 @@ export const useRequirementApprovalInbox = ({
 export const useRequirementChangeRequestDetail = ({
   workspaceSlug,
   productId,
+  ownerScope,
   changeRequestId,
   changeType,
   requirementTypeId,
 }: {
   workspaceSlug: string | undefined;
-  productId: string | undefined;
+  productId?: string | undefined;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   changeRequestId: string | undefined;
   changeType?: TRequirementChangeType;
   requirementTypeId?: string;
 }) => {
-  const isScoped = Boolean(workspaceSlug && productId && changeRequestId);
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId;
+  const ownerTarget = useMemo<TRequirementOwnerTarget | undefined>(
+    () => (entityId ? { kind: scopeKind, id: entityId } : undefined),
+    [entityId, scopeKind]
+  );
+  const isScoped = Boolean(workspaceSlug && ownerTarget && changeRequestId);
   const [changeRequest, setChangeRequest] = useState<TRequirementChangeRequestDetail | null>(null);
   const [itemsPage, setItemsPage] = useState<TRequirementChangeItemsResponse>(EMPTY_ITEMS);
   const [isLoading, setIsLoading] = useState(isScoped);
@@ -247,11 +273,11 @@ export const useRequirementChangeRequestDetail = ({
   const [perPage, setPerPage] = useState(20);
 
   const fetchChangeRequest = useCallback(async () => {
-    if (!workspaceSlug || !productId || !changeRequestId) return null;
+    if (!workspaceSlug || !ownerTarget || !changeRequestId) return null;
     setIsLoading(true);
     setError(null);
     try {
-      const response = await requirementService.getChangeRequest(workspaceSlug, productId, changeRequestId);
+      const response = await requirementService.getChangeRequest(workspaceSlug, ownerTarget, changeRequestId);
       setChangeRequest(response);
       return response;
     } catch (requestError) {
@@ -260,14 +286,14 @@ export const useRequirementChangeRequestDetail = ({
     } finally {
       setIsLoading(false);
     }
-  }, [changeRequestId, productId, workspaceSlug]);
+  }, [changeRequestId, ownerTarget, workspaceSlug]);
 
   const fetchItems = useCallback(async () => {
-    if (!workspaceSlug || !productId || !changeRequestId) return EMPTY_ITEMS;
+    if (!workspaceSlug || !ownerTarget || !changeRequestId) return EMPTY_ITEMS;
     setIsItemsLoading(true);
     setItemsError(null);
     try {
-      const response = await requirementService.listChangeItems(workspaceSlug, productId, changeRequestId, {
+      const response = await requirementService.listChangeItems(workspaceSlug, ownerTarget, changeRequestId, {
         cursor,
         perPage,
         changeType,
@@ -281,7 +307,7 @@ export const useRequirementChangeRequestDetail = ({
     } finally {
       setIsItemsLoading(false);
     }
-  }, [changeRequestId, changeType, cursor, perPage, productId, requirementTypeId, workspaceSlug]);
+  }, [changeRequestId, changeType, cursor, ownerTarget, perPage, requirementTypeId, workspaceSlug]);
 
   useEffect(() => {
     setChangeRequest(null);
@@ -304,10 +330,10 @@ export const useRequirementChangeRequestDetail = ({
 
   const actOnChangeRequest = useCallback(
     async (action: TRequirementApprovalAction, comment?: string, revert = false) => {
-      if (!workspaceSlug || !productId || !changeRequestId) throw new Error("Change request is required.");
+      if (!workspaceSlug || !ownerTarget || !changeRequestId) throw new Error("Change request is required.");
       setIsMutating(true);
       try {
-        const response = await requirementService.actOnChangeRequest(workspaceSlug, productId, changeRequestId, {
+        const response = await requirementService.actOnChangeRequest(workspaceSlug, ownerTarget, changeRequestId, {
           action,
           comment,
           revert,
@@ -318,20 +344,20 @@ export const useRequirementChangeRequestDetail = ({
         setIsMutating(false);
       }
     },
-    [changeRequestId, fetchChangeRequest, productId, workspaceSlug]
+    [changeRequestId, fetchChangeRequest, ownerTarget, workspaceSlug]
   );
 
   const cancelChangeRequest = useCallback(async () => {
-    if (!workspaceSlug || !productId || !changeRequestId) throw new Error("Change request is required.");
+    if (!workspaceSlug || !ownerTarget || !changeRequestId) throw new Error("Change request is required.");
     setIsMutating(true);
     try {
-      const response = await requirementService.cancelChangeRequest(workspaceSlug, productId, changeRequestId);
+      const response = await requirementService.cancelChangeRequest(workspaceSlug, ownerTarget, changeRequestId);
       await fetchChangeRequest().catch(() => undefined);
       return response;
     } finally {
       setIsMutating(false);
     }
-  }, [changeRequestId, fetchChangeRequest, productId, workspaceSlug]);
+  }, [changeRequestId, fetchChangeRequest, ownerTarget, workspaceSlug]);
 
   const updatePerPage = useCallback((value: number) => {
     setCursor(undefined);

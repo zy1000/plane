@@ -33,11 +33,13 @@ from plane.app.permissions.keys import PermissionKey
 from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.excel import RequirementExcelMixin
 from plane.db.models import (
+    DataDictionaryItem,
     FileAsset,
     Requirement,
     RequirementItemStatus,
     RequirementModule,
 )
+from plane.utils.requirement_project import set_requirements_status_bulk
 from plane.bgtasks.notify_task import emit_bulk_notify_events
 from plane.utils.asset_zip import build_assets_zip_response
 from plane.utils.notify import emit
@@ -165,6 +167,18 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
     FORBIDDEN = "You do not have permission to maintain these requirements."
     READ_FORBIDDEN = "您没有查看需求的权限。"
 
+    # 权限动作映射：产品需求默认使用 PROJECT_REQUIREMENT_*，项目客户需求子类覆盖为 PROJECT_CUSTOMER_REQUIREMENT_*
+    PERMISSION_KEYS = {
+        "create": PermissionKey.PROJECT_REQUIREMENT_CREATE,
+        "edit": PermissionKey.PROJECT_REQUIREMENT_EDIT,
+        "delete": PermissionKey.PROJECT_REQUIREMENT_DELETE,
+        "export": PermissionKey.PROJECT_REQUIREMENT_EXPORT,
+        "module_manage": PermissionKey.PROJECT_REQUIREMENT_MODULE_MANAGE,
+    }
+
+    def permission_key_for(self, action):
+        return self.PERMISSION_KEYS[action]
+
     def _owner_or_error(
         self, *, for_update=False, require_write=True, permission_key=None
     ):
@@ -191,11 +205,11 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
         """批量保存 / Excel 导入是建、改、删混在一起的，按实际出现的操作分别查 key。"""
         required = []
         if creates:
-            required.append(PermissionKey.PROJECT_REQUIREMENT_CREATE)
+            required.append(self.permission_key_for("create"))
         if updates:
-            required.append(PermissionKey.PROJECT_REQUIREMENT_EDIT)
+            required.append(self.permission_key_for("edit"))
         if deletes:
-            required.append(PermissionKey.PROJECT_REQUIREMENT_DELETE)
+            required.append(self.permission_key_for("delete"))
         for key in required:
             if not self.can_write(owner, key):
                 return Response(
@@ -220,12 +234,33 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
         # 大网 / 小网：大网用户才需要按批查附件归属，其余用户一律可下载
         zone_restricted = requester_restricted(self.request)
         rows = self.prepare_rows(owner, rows)
+        close_reason_ids = {
+            row.close_reason_id
+            for row in rows
+            if getattr(row, "close_reason_id", None)
+        }
+        close_reason_map = (
+            {
+                str(item.id): {
+                    "id": str(item.id),
+                    "label": item.label,
+                    "color": item.color,
+                }
+                for item in DataDictionaryItem.objects.filter(
+                    id__in=close_reason_ids
+                ).only("id", "label", "color")
+            }
+            if close_reason_ids
+            else {}
+        )
         return {
             **self._serializer_context(layer, owner),
             "source_display_ids": source_display_id_map(rows),
             "origin_identifiers": origin_identifier_map(rows),
             # 模块名按批解析：写路径返回的行是内存实例，逐行取 obj.module 会 N+1
             "module_names": module_name_map(rows),
+            # 关闭原因按批解析：避免在 layer.queryset 加可空外键 select_related 导致 Postgres select_for_update 报错
+            "close_reason_map": close_reason_map,
             "zone_restricted": zone_restricted,
             "asset_zones": (
                 asset_zone_map(
@@ -550,7 +585,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             with transaction.atomic():
                 owner, error = self._owner_or_error(
                     for_update=True,
-                    permission_key=PermissionKey.PROJECT_REQUIREMENT_CREATE,
+                    permission_key=self.permission_key_for("create"),
                 )
                 if error is not None:
                     return error
@@ -788,7 +823,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
 
     def destroy(self, request, *args, pk=None, **kwargs):
         owner, error = self._owner_or_error(
-            permission_key=PermissionKey.PROJECT_REQUIREMENT_DELETE
+            permission_key=self.permission_key_for("delete")
         )
         if error is not None:
             return error
@@ -809,7 +844,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
 
     def bulk_destroy(self, request, *args, **kwargs):
         owner, error = self._owner_or_error(
-            permission_key=PermissionKey.PROJECT_REQUIREMENT_DELETE
+            permission_key=self.permission_key_for("delete")
         )
         if error is not None:
             return error
@@ -1012,7 +1047,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
           改动根自定义字段或子表单记录实质值则自动进入 modified（已改动）。
         """
         owner, error = self._owner_or_error(
-            permission_key=PermissionKey.PROJECT_REQUIREMENT_EDIT
+            permission_key=self.permission_key_for("edit")
         )
         if error is not None:
             return error
@@ -1210,6 +1245,14 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
 
                     if not can_write_row:
                         if has_status and row.status != target_status:
+                            if (
+                                target_status == RequirementItemStatus.CLOSED
+                                and getattr(owner, "project_id", None)
+                                and row.pending_change_item_id
+                            ):
+                                if not has_row_write:
+                                    skipped_in_review += 1
+                                continue
                             status_changed_pairs.append((row.id, row.status))
                             status_only_ids.append(row.id)
                             updated_ids.append(row.id)
@@ -1239,6 +1282,16 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                         if row.status != target_status:
                             status_changed_pairs.append((row.id, row.status))
                         row.status = target_status
+                        if target_status == RequirementItemStatus.CLOSED:
+                            row.close_reason_id = validated.get("close_reason_id")
+                            row.close_reason_note = (
+                                validated.get("close_reason_note") or ""
+                            )
+                            row.closed_at = now
+                        else:
+                            row.close_reason_id = None
+                            row.close_reason_note = ""
+                            row.closed_at = None
 
                     for key in planning_keys:
                         setattr(row, key, validated[key])
@@ -1292,10 +1345,12 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     updated_ids.append(row.id)
 
             if status_only_ids:
-                Requirement.objects.filter(id__in=status_only_ids).update(
+                set_requirements_status_bulk(
+                    status_only_ids,
                     status=target_status,
-                    updated_at=now,
-                    updated_by_id=actor_id,
+                    actor=request.user,
+                    close_reason_id=validated.get("close_reason_id"),
+                    close_reason_note=validated.get("close_reason_note") or "",
                 )
 
             if rows_to_bulk_update:
@@ -1316,7 +1371,16 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                                 )
                                 else []
                             ),
-                            *(["status"] if has_status else []),
+                            *(
+                                [
+                                    "status",
+                                    "close_reason_id",
+                                    "close_reason_note",
+                                    "closed_at",
+                                ]
+                                if has_status
+                                else []
+                            ),
                         ]
                     )
                 )
@@ -1324,7 +1388,9 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     rows_to_bulk_update, update_fields, batch_size=500
                 )
 
-            if status_changed_pairs and getattr(owner, "product_id", None):
+            if status_changed_pairs and (
+                getattr(owner, "product_id", None) or getattr(owner, "project_id", None)
+            ):
                 origin = request.META.get("HTTP_ORIGIN") or ""
                 notify_events = [
                     {

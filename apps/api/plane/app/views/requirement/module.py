@@ -28,15 +28,24 @@ from plane.app.views.requirement.library import can_read_requirement_libraries
 from plane.app.views.requirement.library_item import get_scoped_library
 from plane.app.permissions.keys import PermissionKey
 from plane.app.views.requirement.mixins import (
+    can_view_customer_requirements,
     can_view_requirements,
+    can_write_customer_requirements,
     can_write_requirements,
     get_scoped_product,
+    get_scoped_project,
 )
 from plane.db.models import (
     Product,
     ProductProject,
+    Project,
     Requirement,
     RequirementModule,
+)
+from plane.utils.dev_mode_customer_module import (
+    CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE,
+    check_project_customer_module_lock,
+    project_controlling_dev_mode,
 )
 from plane.utils.product_category import (
     ROOT_LOCKED_CODE,
@@ -54,8 +63,15 @@ DUPLICATE_NAME_MESSAGE = "同级模块名称已存在"
 
 
 def _root_locked_response(owner, **kwargs):
-    """设置了产品模板的产品：第一层受控，碰到就 400（规则在 utils.product_category）。
-    标准库不受控（2026-12-03 起）。"""
+    """产品走产品模板一级锁定；项目客户需求走研发模式多级锁定；标准库不受控。"""
+    if isinstance(owner, Project):
+        message = check_project_customer_module_lock(owner, **kwargs)
+        if message is None:
+            return None
+        return Response(
+            {"error": message, "code": CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     message = root_lock_violation(owner, **kwargs)
     if message is None:
         return None
@@ -68,20 +84,19 @@ def _root_locked_response(owner, **kwargs):
 class _RequirementModuleScopeMixin:
     """按 URL kwargs 解析模块归属。
 
-    库走工作区级的 workspace.requirement_library.*（口径同
-    RequirementLibraryItemViewSet.can_write）；产品走产品成员权限
-    （can_write_requirements，与产品需求的写权限一致）。
+    库走工作区级权限；产品走产品成员权限；项目客户需求走 project.customer_requirement* 权限。
     """
 
     NOT_FOUND_LIBRARY = "Requirement library not found."
     NOT_FOUND_PRODUCT = "Product not found."
+    NOT_FOUND_PROJECT = "Project not found."
     FORBIDDEN = "You do not have permission to maintain requirement modules."
 
     def resolve_scope(self, *, require_write):
         """返回 (owner, scope_filter, error_response)。
 
         scope_filter 同时是模块与需求行的归属过滤条件 —— 两张表的外键同名
-        （library / product），这不是巧合，是刻意保持的对齐。
+        （library / product / project）。
         """
         library_id = self.kwargs.get("library_id")
         if library_id:
@@ -108,6 +123,36 @@ class _RequirementModuleScopeMixin:
                     status=status.HTTP_403_FORBIDDEN,
                 )
             return library, {"library_id": library.id}, None
+
+        project_id = self.kwargs.get("project_id")
+        if project_id:
+            project = get_scoped_project(
+                self.request.user,
+                slug=self.workspace_slug,
+                project_id=project_id,
+            )
+            if project is None:
+                return None, None, Response(
+                    {"error": self.NOT_FOUND_PROJECT},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not require_write and not can_view_customer_requirements(
+                self.request.user, project
+            ):
+                return None, None, Response(
+                    {"error": "您没有查看客户需求的权限。"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if require_write and not can_write_customer_requirements(
+                self.request.user,
+                project,
+                PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE,
+            ):
+                return None, None, Response(
+                    {"error": self.FORBIDDEN},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            return project, {"project_id": project.id}, None
 
         product = get_scoped_product(
             self.request.user,
@@ -141,6 +186,16 @@ class RequirementModuleAPIView(_RequirementModuleScopeMixin, BaseAPIView):
         owner, scope_filter, error = self.resolve_scope(require_write=False)
         if error is not None:
             return error
+        if isinstance(owner, Project):
+            payload = build_module_tree_payload(
+                scope_filter=scope_filter,
+                total_queryset=Requirement.objects.filter(**scope_filter),
+            )
+            dev_mode = project_controlling_dev_mode(owner)
+            payload["locked_by_dev_mode_name"] = (
+                dev_mode.name if dev_mode is not None else None
+            )
+            return Response(payload, status=status.HTTP_200_OK)
         product_set_id = getattr(owner, "product_set_id", None)
         if not product_set_id:
             return Response(
@@ -306,6 +361,19 @@ class RequirementModuleMoveAPIView(_RequirementModuleScopeMixin, BaseAPIView):
         target_parent = serializer.validated_data["target_parent"]
         anchor = serializer.validated_data["anchor"]
         placement = serializer.validated_data["placement"]
+
+        # 项目客户需求：受研发模式管控的模块不能移动，也不能把子模块挪到第一层
+        if isinstance(owner, Project):
+            lock_msg = check_project_customer_module_lock(
+                owner,
+                module=module,
+                data={"parent": target_parent.id if target_parent else None, "sort_order": -1},
+            )
+            if lock_msg:
+                return Response(
+                    {"error": lock_msg, "code": CUSTOMER_REQUIREMENT_MODULE_LOCKED_CODE},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # 设置了产品模板的产品：受控的一级模块不能挪，普通模块也不能挪到第一层
         # （否则整组重编号会改写受控根的顺序）

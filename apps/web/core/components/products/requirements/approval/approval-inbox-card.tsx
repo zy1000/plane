@@ -42,15 +42,18 @@ export function ApprovalInboxCard({
   const { t } = useTranslation();
   const submitter = item.created_by_detail;
   const moreCount = item.requirement_count - item.requirement_previews.length;
+  const scopeLabel = item.project_name || item.product_name || "";
 
   return (
     <article className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
       <div className="flex min-w-0 items-center gap-2.5 px-4 pt-3.5 pb-2.5">
-        <span className="inline-flex h-5.5 max-w-40 shrink-0 items-center rounded-[5px] bg-layer-3 px-1.75 text-12 font-medium text-secondary">
-          <span className="truncate" title={item.product_name}>
-            {item.product_name}
+        {scopeLabel && (
+          <span className="inline-flex h-5.5 max-w-40 shrink-0 items-center rounded-[5px] bg-layer-3 px-1.75 text-12 font-medium text-secondary">
+            <span className="truncate" title={scopeLabel}>
+              {scopeLabel}
+            </span>
           </span>
-        </span>
+        )}
         <span className="shrink-0 font-mono text-13 font-medium text-accent-primary">CR-{item.sequence_id}</span>
         <span
           className={`min-w-0 flex-1 truncate text-14 font-semibold ${item.reason ? "text-primary" : "text-placeholder"}`}

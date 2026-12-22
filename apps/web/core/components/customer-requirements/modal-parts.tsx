@@ -17,13 +17,19 @@ export const DIALOG_TEXTAREA_CLASS =
   "block w-full resize-none rounded-lg border border-subtle-1 bg-layer-2 px-3 py-2 text-14 leading-[22px] text-primary outline-none placeholder:text-placeholder hover:border-strong focus:border-accent-strong";
 
 /** 这次操作的对象：一条时是「编号 + 标题」，多条时是可滚动的清单 */
-export const DialogRequirementList = ({ requirements }: { requirements: Pick<TCustomerRequirement, "id" | "code" | "title">[] }) => {
+export const DialogRequirementList = ({
+  requirements,
+}: {
+  requirements: { id: string; code?: string | null; display_id?: string | null; title: string }[];
+}) => {
   if (requirements.length === 0) return null;
   return (
     <ul className="scrollbar-sm vertical-scrollbar max-h-40 shrink-0 divide-y divide-subtle overflow-y-auto rounded-[10px] bg-layer-1">
       {requirements.map((requirement) => (
         <li key={requirement.id} className="flex h-10 min-w-0 items-center gap-2.5 px-3.5 text-13">
-          <span className="shrink-0 font-mono text-12 font-medium text-tertiary">{requirement.code}</span>
+          <span className="shrink-0 font-mono text-12 font-medium text-tertiary">
+            {requirement.display_id || requirement.code || "—"}
+          </span>
           <span className="min-w-0 flex-1 truncate font-medium text-primary" title={requirement.title}>
             {requirement.title}
           </span>

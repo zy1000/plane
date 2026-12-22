@@ -104,9 +104,12 @@ class ClarificationCustomerRequirementLinkViewSet(ClarificationScopeMixin, BaseV
         if not isinstance(cr_ids, list) or not cr_ids:
             return Response({"error": "请选择至少一条客户需求。"}, status=status.HTTP_400_BAD_REQUEST)
         crs = list(
-            CustomerRequirement.objects.filter(
-                id__in=cr_ids, workspace=scope["workspace"], project=scope["project"], deleted_at__isnull=True
-            )
+            Requirement.objects.filter(
+                id__in=cr_ids,
+                workspace=scope["workspace"],
+                project=scope["project"],
+                deleted_at__isnull=True,
+            ).select_related("project")
         )
         if len(crs) != len(set(str(i) for i in cr_ids)):
             return Response({"error": "包含不存在的客户需求。"}, status=status.HTTP_400_BAD_REQUEST)
@@ -270,9 +273,16 @@ class CustomerRequirementClarificationsViewSet(BaseViewSet):
         wanted = {EDIT.value, CR_EDIT.value} if need_edit else {VIEW.value, CR_VIEW.value}
         if not (keys & wanted):
             return None, Response({"error": PROJECT_DENIED}, status=status.HTTP_403_FORBIDDEN)
-        cr = CustomerRequirement.objects.filter(
-            id=customer_requirement_id, workspace=workspace, project=project, deleted_at__isnull=True
-        ).first()
+        cr = (
+            Requirement.objects.filter(
+                id=customer_requirement_id,
+                workspace=workspace,
+                project=project,
+                deleted_at__isnull=True,
+            )
+            .select_related("project")
+            .first()
+        )
         if cr is None:
             return None, _not_found("客户需求")
         return cr, None

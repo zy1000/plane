@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TRequirementVersion } from "@plane/types";
-import { RequirementService } from "@/services/requirement.service";
+import { RequirementService, type TRequirementOwnerTarget } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
 
@@ -16,28 +16,36 @@ const PAGE_SIZE = 50;
 export const useRequirementVersions = ({
   workspaceSlug,
   productId,
+  ownerScope,
   requirementId,
   enabled = true,
 }: {
   workspaceSlug: string;
-  productId: string;
+  productId?: string;
+  ownerScope?: { kind: "product" | "project_customer"; id: string };
   requirementId: string | null;
   /** 折叠着的时候不拉 —— 大多数人打开详情不会看版本 */
   enabled?: boolean;
 }) => {
+  const scopeKind = ownerScope?.kind ?? "product";
+  const entityId = ownerScope?.id ?? productId;
+  const ownerTarget = useMemo<TRequirementOwnerTarget | undefined>(
+    () => (entityId ? { kind: scopeKind, id: entityId } : undefined),
+    [entityId, scopeKind]
+  );
   const [versions, setVersions] = useState<TRequirementVersion[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRollingBack, setIsRollingBack] = useState(false);
 
   const fetchVersions = useCallback(async () => {
-    if (!workspaceSlug || !productId || !requirementId) return;
+    if (!workspaceSlug || !ownerTarget || !requirementId) return;
     setIsLoading(true);
     setError(null);
     try {
       const response = await requirementService.listRequirementVersions(
         workspaceSlug,
-        productId,
+        ownerTarget,
         requirementId,
         { perPage: PAGE_SIZE }
       );
@@ -47,7 +55,7 @@ export const useRequirementVersions = ({
     } finally {
       setIsLoading(false);
     }
-  }, [productId, requirementId, workspaceSlug]);
+  }, [ownerTarget, requirementId, workspaceSlug]);
 
   useEffect(() => {
     setVersions([]);
@@ -67,15 +75,15 @@ export const useRequirementVersions = ({
    */
   const rollback = useCallback(
     async (version: number) => {
-      if (!workspaceSlug || !productId || !requirementId) throw new Error("Requirement is required.");
+      if (!workspaceSlug || !ownerTarget || !requirementId) throw new Error("Requirement is required.");
       setIsRollingBack(true);
       try {
-        return await requirementService.rollbackRequirement(workspaceSlug, productId, requirementId, version);
+        return await requirementService.rollbackRequirement(workspaceSlug, ownerTarget, requirementId, version);
       } finally {
         setIsRollingBack(false);
       }
     },
-    [productId, requirementId, workspaceSlug]
+    [ownerTarget, requirementId, workspaceSlug]
   );
 
   return { versions, isLoading, isRollingBack, error, refresh: fetchVersions, rollback };

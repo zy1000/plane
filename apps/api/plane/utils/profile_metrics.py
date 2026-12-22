@@ -142,12 +142,12 @@ def accessible_product_ids(slug, viewer):
 
 
 def _assigned_requirement_queryset(slug, user_id, viewer):
-    """该成员负责的产品需求。只算产品作用域（project 作用域是模型预留、无 URL 入口），
-    标准库条目没有负责人也没有交付状态，天然不在其中。"""
+    """该成员负责的产品研发需求与项目客户需求（排除标准库条目）。"""
     return Requirement.objects.filter(
+        Q(product_id__in=accessible_product_ids(slug, viewer))
+        | Q(project_id__in=_accessible_project_ids(slug, viewer)),
         workspace__slug=slug,
         assignee_id=user_id,
-        product_id__in=accessible_product_ids(slug, viewer),
     )
 
 
@@ -419,20 +419,21 @@ def get_profile_metric_queryset(metric, slug, user_id, viewer):
             queryset = queryset.filter(target_date__isnull=True)
         return queryset.annotate(
             pending_change_type=F("pending_change_item__change_type")
-        ).select_related("product")
+        ).select_related("product", "project")
 
     if metric == "pending_requirement_approvals":
-        # 与 RequirementApprovalInboxAPIView 的 pending 口径一致：我是审批人且尚未表态的待审单
+        # 与 RequirementApprovalInboxAPIView 的 pending 口径一致：覆盖产品研发需求与项目客户需求变更单
         return (
             RequirementChangeRequest.objects.filter(
+                Q(product_id__in=accessible_product_ids(slug, viewer))
+                | Q(project_id__in=accessible_project_ids),
                 workspace__slug=slug,
-                product_id__in=accessible_product_ids(slug, viewer),
                 status=RequirementChangeStatus.PENDING,
                 approvals__approver_id=user_id,
                 approvals__action__isnull=True,
                 approvals__deleted_at__isnull=True,
             )
-            .select_related("product", "created_by")
+            .select_related("product", "project", "created_by")
             .distinct()
         )
 
@@ -510,6 +511,8 @@ def apply_profile_metric_filters(
     if metric in PRODUCT_SCOPED_METRICS:
         if product_id:
             queryset = queryset.filter(product_id=product_id)
+        if project_id:
+            queryset = queryset.filter(project_id=project_id)
         return queryset
 
     if metric == "pending_execution_cases":
@@ -532,6 +535,45 @@ def apply_profile_metric_filters(
 
 
 def build_profile_metric_tree(queryset, metric):
+    if metric in PRODUCT_SCOPED_METRICS:
+        # 需求与需求审批同时包含产品研发需求（product）和项目客户需求（project），按各自归属分别聚合
+        nodes = []
+        product_rows = (
+            queryset.filter(product_id__isnull=False)
+            .order_by()
+            .values("product_id", "product__name")
+            .annotate(count=Count("id", distinct=True))
+        )
+        for row in product_rows:
+            pid = str(row["product_id"])
+            nodes.append(
+                {
+                    "id": pid,
+                    "type": "product",
+                    "name": row["product__name"] or "",
+                    "count": row["count"],
+                    "project_id": pid,
+                }
+            )
+        project_rows = (
+            queryset.filter(project_id__isnull=False)
+            .order_by()
+            .values("project_id", "project__name")
+            .annotate(count=Count("id", distinct=True))
+        )
+        for row in project_rows:
+            pid = str(row["project_id"])
+            nodes.append(
+                {
+                    "id": pid,
+                    "type": "project",
+                    "name": row["project__name"] or "",
+                    "count": row["count"],
+                    "project_id": pid,
+                }
+            )
+        return sorted(nodes, key=lambda item: item["name"])
+
     if metric == "pending_execution_cases":
         project_fields = ("plan__project_id", "plan__project__name")
         child_fields = ("plan_id", "plan__name")
@@ -540,11 +582,6 @@ def build_profile_metric_tree(queryset, metric):
         project_fields = ("review__product_id", "review__product__name")
         child_fields = ("review_id", "review__name")
         child_type = "review"
-    elif metric in PRODUCT_SCOPED_METRICS:
-        # 需求归产品不归项目：一级节点是产品，前端按 type 决定用 product_id 收窄
-        project_fields = ("product_id", "product__name")
-        child_fields = None
-        child_type = None
     else:
         project_fields = ("project_id", "project__name")
         child_fields = None

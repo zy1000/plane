@@ -9,7 +9,7 @@ import { BookText, FileText, Link2, MessageCircleQuestion, Split } from "lucide-
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
-import type { ISearchIssueResponse, TRequirementIssue } from "@plane/types";
+import type { ISearchIssueResponse, TRequirement, TRequirementIssue } from "@plane/types";
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { EntityLinkedDocumentsList } from "@/components/documents/entity-linked-documents-list";
 import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
@@ -28,7 +28,6 @@ import { useEntityPages } from "@/hooks/store/use-entity-pages";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useCustomerRequirementClarifications } from "@/hooks/store/use-requirement-clarification-links";
-import type { TCustomerRequirementDetail } from "@/types/customer-requirement";
 
 const WIDGET_GROUP_LAYOUT =
   "inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
@@ -45,11 +44,11 @@ const GroupTooltip = ({ content, children }: { content: string; children: React.
 type Props = {
   workspaceSlug: string;
   projectId: string;
-  requirement: TCustomerRequirementDetail;
+  requirement: Pick<TRequirement, "id" | "title"> & { display_id?: string | null; code?: string | null };
   /** 有编辑权限且没关闭 */
   editable: boolean;
-  /** 关联变了（不管在这里改的，还是在别处比如工作项抽屉里改的）：活动里多了记录，让详情重拉 */
-  onChanged: () => unknown;
+  /** 关联变了（不管在这里改的，还是在别处比如工作项抽屉里改的）：通知外层刷新 */
+  onChanged?: () => unknown;
   /** 选择弹窗或工作项抽屉开着：详情抽屉的 Esc 要让给它们，不能连自己一起关掉 */
   onOverlayOpenChange?: (open: boolean) => void;
 };
@@ -113,7 +112,7 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
   const lastSignatureRef = useRef<string | null>(null);
   useEffect(() => {
     if (isIssuesLoading || isRequirementsLoading || isClarificationsLoading) return;
-    if (lastSignatureRef.current !== null && lastSignatureRef.current !== linkSignature) void onChanged();
+    if (lastSignatureRef.current !== null && lastSignatureRef.current !== linkSignature) void onChanged?.();
     lastSignatureRef.current = linkSignature;
   }, [isIssuesLoading, isRequirementsLoading, isClarificationsLoading, linkSignature, onChanged]);
 
@@ -125,7 +124,7 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
   // 卸载（换需求、关抽屉）时撤掉，免得详情一直以为还有东西开着
   useEffect(() => () => onOverlayOpenChange?.(false), [onOverlayOpenChange]);
 
-  const targetLabel = `${requirement.code} ${requirement.title}`;
+  const targetLabel = `${requirement.display_id || requirement.code || ""} ${requirement.title}`.trim();
   const projectIdentifier = getProjectIdentifierById(projectId) || undefined;
   const completedCount = issues.filter((issue) => issue.state_group === "completed").length;
 

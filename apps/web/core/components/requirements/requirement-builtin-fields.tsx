@@ -161,8 +161,8 @@ type TBuiltinEditorProps = {
   columnKey: TRequirementBuiltinKey;
   values: TRequirementBuiltinValues;
   onChange: (patch: Partial<TRequirementBuiltinValues>) => void;
-  /** 父项选择器的检索范围：产品需求传产品，标准库条目传库 */
-  parentScope: { workspaceSlug: string; productId?: string; libraryId?: string };
+  /** 父项选择器的检索范围：产品需求传 productId，项目客户需求传 projectCustomerId，标准库条目传 libraryId */
+  parentScope: { workspaceSlug: string; productId?: string; projectCustomerId?: string; libraryId?: string };
   /** 编辑中的行，父项选项里要排除它自己 */
   rowId?: string;
   /** 网格草稿把描述富文本里上传的资源登记为待提交，取消编辑时统一清理 */
@@ -245,7 +245,7 @@ export const BuiltinCellEditor = ({
     return (
       <RequirementRichTextCell
         workspaceSlug={parentScope.workspaceSlug}
-        entityId={parentScope.productId ?? parentScope.libraryId ?? ""}
+        entityId={parentScope.productId ?? parentScope.projectCustomerId ?? parentScope.libraryId ?? ""}
         editorId={`requirement-description-${rowId ?? "new"}`}
         label={t("requirement_fields.builtin.description")}
         value={values.description_html ?? ""}

@@ -44,6 +44,7 @@ import type {
   TRequirementBulkUpdatePayload,
   TRequirementBulkUpdateResponse,
   TRequirementChangeType,
+  TRequirementCloseReasonDetail,
   TRequirementField,
   TRequirementFilter,
   TRequirementFormRow,
@@ -107,7 +108,12 @@ import {
 import { EXPANDABLE_CELL_INPUT_CLASS } from "./expandable-cell";
 import { RequirementCodeInput } from "./requirement-code-input";
 import { RequirementIdentifier } from "./requirement-identifier";
-import { canEditRequirementContent, isRequirementClosed, RequirementStatusCell } from "./requirement-status-cell";
+import {
+  canEditRequirementContent,
+  CUSTOMER_REQUIREMENT_STATUSES,
+  isRequirementClosed,
+  RequirementStatusCell,
+} from "./requirement-status-cell";
 import { copyRequirementData, createEmptyRequirementData } from "./requirement-row-data";
 import {
   RequirementCreateModal,
@@ -144,10 +150,12 @@ const DISPLAY_ID_COLUMN_WIDTH = REQUIREMENT_GRID_COLUMN_WIDTH + 60;
 
 type TProps = {
   workspaceSlug: string;
-  /** 这批需求的归属：产品需求传 productId，标准库条目传 libraryId。附件也挂在它上面 */
+  /** 这批需求的归属：产品需求传 productId，项目客户需求传 projectId，标准库条目传 libraryId。附件也挂在它上面 */
   entityId: string;
   /** entityId 指的是哪种归属 —— 父项选择器要按它决定去哪个作用域检索候选行 */
-  entityKind: "product" | "library";
+  entityKind: "product" | "project_customer" | "library";
+  /** 仅项目客户需求传入：批量修改状态为已关闭时使用 */
+  closeReasons?: TRequirementCloseReasonDetail[];
   /**
    * 是否显示「变更 / 最后变更于」两列。只有受基线管辖的产品需求有这个概念，
    * 标准库条目创建即生效，没有「相对上一版」可言。
@@ -253,6 +261,7 @@ export const RequirementGrid = observer(
       workspaceSlug,
       entityId,
       entityKind,
+      closeReasons,
       showApprovalColumn: showApprovalColumnProp = false,
       onOpenChangeRequest,
       onSubmitReview,
@@ -320,10 +329,14 @@ export const RequirementGrid = observer(
       parentIds: useMemo(() => requirements.map((item) => item.parent_id), [requirements]),
     });
     const resolveParentTitle = useCallback((parentId: string) => parentTitles[parentId], [parentTitles]);
-    // 父项只能在同一归属内选：产品需求找同产品的行，标准库条目找同库的条目
+    // 父项只能在同一归属内选：产品需求找同产品，项目客户需求找同项目，标准库找同库
     const parentScope = useMemo(
       () =>
-        entityKind === "product" ? { workspaceSlug, productId: entityId } : { workspaceSlug, libraryId: entityId },
+        entityKind === "product"
+          ? { workspaceSlug, productId: entityId }
+          : entityKind === "project_customer"
+            ? { workspaceSlug, projectCustomerId: entityId }
+            : { workspaceSlug, libraryId: entityId },
       [entityKind, workspaceSlug, entityId]
     );
     const {
@@ -556,7 +569,9 @@ export const RequirementGrid = observer(
     const displayColumns = useMemo(
       () => [
         { id: "display_id", name: t("requirements.identifier.column") },
-        ...(entityKind === "product" ? [{ id: "module", name: t("requirement_modules.column") }] : []),
+        ...(entityKind === "product" || entityKind === "project_customer"
+          ? [{ id: "module", name: t("requirement_modules.column") }]
+          : []),
         { id: "title", name: t("requirement_fields.builtin.title") },
         ...extraColumns.map((column) => ({ id: column.key, name: column.label })),
         ...(entityKind === "product"
@@ -623,10 +638,11 @@ export const RequirementGrid = observer(
     const { getWidth, startResize } = useRequirementGridColumnResize();
 
     const showDisplayIdColumn = !hiddenFieldIds.includes("display_id");
-    /** 产品需求才有来源标准库编号；标准库条目本身只有自己的编号 */
+    /** 产品需求才有来源标准库编号；项目客户需求与标准库条目没有 */
     const showSourceColumn = entityKind === "product" && !hiddenFieldIds.includes("source_display_id");
-    /** 标准库左侧已有模块树，网格不再重复一列；产品类型视图仍展示 */
-    const showModuleColumn = entityKind === "product" && !hiddenFieldIds.includes("module");
+    /** 标准库左侧已有模块树，网格不再重复一列；产品与项目客户需求类型视图仍展示 */
+    const showModuleColumn =
+      (entityKind === "product" || entityKind === "project_customer") && !hiddenFieldIds.includes("module");
     const showTitleColumn = !hiddenFieldIds.includes("title");
     const showFallbackLeadingColumn = !showDisplayIdColumn && !showModuleColumn && !showTitleColumn;
     const visibleExtraColumns = useMemo(
@@ -1434,6 +1450,12 @@ export const RequirementGrid = observer(
                           <div className={REQUIREMENT_GRID_CELL_PAD_CLASS}>
                             <RequirementStatusCell
                               status={requirement.status}
+                              allowedStatuses={
+                                entityKind === "project_customer" ? CUSTOMER_REQUIREMENT_STATUSES : undefined
+                              }
+                              disabledStatuses={
+                                entityKind === "project_customer" && requirement.is_locked ? ["closed"] : undefined
+                              }
                               onChange={
                                 // 从产品集引用的行整条只读（状态也跟随产品集）
                                 !readOnly && onStatusChange && !requirement.is_reference
@@ -2247,6 +2269,7 @@ export const RequirementGrid = observer(
                       builtinLayout={builtinLayout}
                       typeName={createModalContext?.typeName}
                       customFields={activeFields}
+                      closeReasons={closeReasons}
                       submitting={bulkEdit.isSubmitting}
                       onCancel={() => bulkEdit.setIsPanelOpen(false)}
                       onApply={bulkEdit.requestApply}

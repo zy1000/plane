@@ -5,8 +5,8 @@ const requirementService = new RequirementService();
 
 type TArgs = {
   workspaceSlug: string;
-  /** 检索范围：产品需求传产品，标准库条目传库 —— 父项只会在同一归属内 */
-  entityKind: "product" | "library";
+  /** 检索范围：产品需求传 product，项目客户需求传 project_customer，标准库条目传 library —— 父项只会在同一归属内 */
+  entityKind: "product" | "project_customer" | "library";
   entityId: string;
   /** 当前屏上已有的行，父项多半就在其中 */
   knownRows: { id: string; title: string }[];
@@ -58,9 +58,9 @@ export const useRequirementTitles = ({
 
     const query = { ids: missing, perPage: missing.length };
     const request =
-      entityKind === "product"
-        ? requirementService.listRequirements(workspaceSlug, entityId, query)
-        : requirementService.listLibraryItems(workspaceSlug, entityId, query);
+      entityKind === "library"
+        ? requirementService.listLibraryItems(workspaceSlug, entityId, query)
+        : requirementService.listRequirements(workspaceSlug, { kind: entityKind, id: entityId }, query);
     void request
       .then((response) =>
         setFetched((current) => ({

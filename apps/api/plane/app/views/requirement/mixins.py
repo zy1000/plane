@@ -18,9 +18,12 @@ from django.core.exceptions import ValidationError
 
 from plane.db.models import (
     Product,
+    Project,
     Requirement,
     RequirementType,
+    RequirementTypeScope,
 )
+from plane.app.permissions import resolve_project_grant
 from plane.app.permissions.keys import PermissionKey
 from plane.utils.product import can_view_product, has_product_permission
 from plane.utils.requirement import (
@@ -43,11 +46,12 @@ class RequirementTypeResolver:
     plane.app.views.requirement.change.RequirementChangeTrailViewSet。
     """
 
-    def __init__(self, *, workspace_id, allowed_requirement_type_id=None):
+    def __init__(self, *, workspace_id, allowed_requirement_type_id=None, scope=None):
         self.workspace_id = workspace_id
         self.allowed_requirement_type_id = (
             str(allowed_requirement_type_id) if allowed_requirement_type_id else None
         )
+        self.scope = scope
         self._requirement_types = {}
         self._specs = {}
 
@@ -59,11 +63,14 @@ class RequirementTypeResolver:
         ):
             return None
         if key not in self._requirement_types:
-            self._requirement_types[key] = RequirementType.objects.filter(
+            qs = RequirementType.objects.filter(
                 id=requirement_type_id,
                 workspace_id=self.workspace_id,
                 is_active=True,
-            ).first()
+            )
+            if self.scope:
+                qs = qs.filter(scope=self.scope)
+            self._requirement_types[key] = qs.first()
         return self._requirement_types[key]
 
     def specs(self, requirement_type_id):
@@ -117,19 +124,24 @@ def resolve_row_layer(scope):
         serializer_context={
             "product_id": scope.product_id,
             "project_id": scope.project_id,
-            # 这一批行的展示编号前缀（ECOM-1 里的 ECOM）。作用域内是常量，
-            # 句柄上挂的就是已加载的 product/project 实例，取它零查询。
+            # 产品需求前缀 = product.identifier（ECOM-1）；
+            # 项目客户需求前缀 = "{project.identifier}-UR"（PMS-UR-1）。
             "scope_identifier": (
                 scope.product.identifier
                 if scope.product_id
-                else scope.project.identifier
+                else f"{scope.project.identifier}-UR"
             ),
         },
         requirement_type_ids=requirement_type_ids,
         fields=fields,
         fields_by_requirement_type=fields_by_requirement_type,
         requirement_type_resolver=RequirementTypeResolver(
-            workspace_id=scope.workspace_id
+            workspace_id=scope.workspace_id,
+            scope=(
+                RequirementTypeScope.DEV
+                if scope.product_id
+                else RequirementTypeScope.CUSTOMER
+            ),
         ),
         default_requirement_type_id=None,
         insert=lambda **kwargs: insert_baseline_requirement(scope=scope, **kwargs),
@@ -190,3 +202,57 @@ def can_write_requirements(user, product, permission_key=None):
     else:
         keys = (permission_key,)
     return has_product_permission(user, product, *keys)
+
+
+def get_scoped_project(user, *, slug, project_id, for_update=False):
+    """按工作区解析项目；for_update=True 时锁 Project 行作为项目客户需求/变更单取号互斥锁。"""
+    queryset = Project.objects.filter(
+        id=project_id, workspace__slug=slug
+    ).select_related("workspace")
+    if for_update:
+        queryset = queryset.select_for_update(of=("self",))
+    try:
+        project = queryset.first()
+    except (ValidationError, ValueError):
+        return None
+    return project
+
+
+def get_project_customer_requirement_scope(user, *, slug, project_id, for_update=False):
+    """解析项目并给出它的作用域句柄，返回 (project, scope)。"""
+    project = get_scoped_project(
+        user, slug=slug, project_id=project_id, for_update=for_update
+    )
+    if project is None:
+        return None, None
+    return project, RequirementScopeHandle.for_project(project)
+
+
+def _has_project_customer_permission(user, project, *keys):
+    grant = resolve_project_grant(user, project.workspace.slug, str(project.id))
+    if not grant.is_member:
+        return False
+    if grant.passthrough:
+        return True
+    return any(
+        (key.value if hasattr(key, "value") else str(key)) in grant.keys
+        for key in keys
+    )
+
+
+def can_view_customer_requirements(user, project):
+    """项目客户需求的查看权限：project.customer_requirement.view。"""
+    return _has_project_customer_permission(
+        user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_VIEW
+    )
+
+
+def can_write_customer_requirements(user, project, permission_key=None):
+    """项目客户需求的写权限。缺省为编辑；支持传入单个 key 或 key 元组（任一命中即放行）。"""
+    if permission_key is None:
+        keys = (PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT,)
+    elif isinstance(permission_key, (tuple, list, set, frozenset)):
+        keys = tuple(permission_key)
+    else:
+        keys = (permission_key,)
+    return _has_project_customer_permission(user, project, *keys)

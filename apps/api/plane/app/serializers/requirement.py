@@ -168,28 +168,31 @@ class RequirementFieldNodeWriteSerializer(RequirementFieldWriteSerializer):
         field_type = attrs["field_type"]
         children = attrs.get("children") or []
 
-        # 不纳入标准库的字段不能设为必填。表单与子字段各自独立判断。
-        #
-        # 标准库只按纳入库的字段校验（utils/requirement.py 的 get_library_field_specs），
-        # 库外字段压根不在库条目的契约里；而导入到产品需求时是按类型的**全集**校验的。
-        # 一旦某个库外字段被标成必填，库条目天生就缺它，导入只能跳过必填校验
-        # （build_library_import_creates），落进来的行随后每一次单元格保存又会被
-        # 同一条必填规则打回 —— 那一行从此存不进任何改动。
-        offenders = [
-            node["name"]
-            for node in [attrs, *children]
-            if not node.get("show_in_library", True) and node.get("is_required")
-        ]
-        if offenders:
-            raise serializers.ValidationError(
-                {
-                    "is_required": (
-                        "A field kept out of the standard library cannot be "
-                        "required, because library items never carry it: "
-                        f"{', '.join(offenders)}"
-                    )
-                }
-            )
+        requirement_type = self.context.get("requirement_type")
+        is_customer_scope = (
+            requirement_type is not None
+            and getattr(requirement_type, "scope", None) == "customer"
+        )
+        if is_customer_scope:
+            attrs["show_in_library"] = True
+            for child in children:
+                child["show_in_library"] = True
+        else:
+            offenders = [
+                node["name"]
+                for node in [attrs, *children]
+                if not node.get("show_in_library", True) and node.get("is_required")
+            ]
+            if offenders:
+                raise serializers.ValidationError(
+                    {
+                        "is_required": (
+                            "A field kept out of the standard library cannot be "
+                            "required, because library items never carry it: "
+                            f"{', '.join(offenders)}"
+                        )
+                    }
+                )
         if field_type != RequirementFieldType.FORM and children:
             raise serializers.ValidationError(
                 {"children": "Only form fields can contain child fields."}
@@ -697,11 +700,63 @@ class RequirementBuiltinWriteSerializer(serializers.Serializer):
         return attrs
 
 
+def _validate_close_reason_attrs(
+    attrs,
+    *,
+    workspace_id,
+    require_close_reason=False,
+    forbid_released=False,
+):
+    """校验状态合法性（客户需求禁止已发布）与关闭原因（关闭时按作用域要求必填，非关闭时清空）。"""
+    status_value = attrs.get("status")
+    if forbid_released and status_value == RequirementItemStatus.RELEASED:
+        raise serializers.ValidationError({"status": "客户需求不支持「已发布」状态。"})
+
+    if status_value != RequirementItemStatus.CLOSED:
+        attrs["close_reason_id"] = None
+        attrs["close_reason_note"] = ""
+        return attrs
+
+    close_reason_id = attrs.get("close_reason_id")
+    if close_reason_id is None:
+        if require_close_reason:
+            raise serializers.ValidationError({"close_reason_id": "关闭客户需求时必须选择关闭原因。"})
+        attrs["close_reason_note"] = (attrs.get("close_reason_note") or "").strip()
+        return attrs
+
+    from plane.db.models import DataDictionaryItem
+
+    valid = DataDictionaryItem.objects.filter(
+        id=close_reason_id,
+        workspace_id=workspace_id,
+        dictionary__key="customer_requirement_close_reason",
+    ).exists()
+    if not valid:
+        raise serializers.ValidationError({"close_reason_id": "所选关闭原因无效。"})
+    attrs["close_reason_note"] = (attrs.get("close_reason_note") or "").strip()
+    return attrs
+
+
 class RequirementStatusWriteSerializer(serializers.Serializer):
     """需求级交付状态的独立写入口。与内容 PATCH 分开：不带 version 乐观锁、不进
-    内容 diff、评审中的行也能改；closed 行改成任意非 closed 值即重开。"""
+    内容 diff、评审中的行也能改（项目客户需求评审中禁关由视图把关）；closed 行改成任意非 closed 值即重开。"""
 
     status = serializers.ChoiceField(choices=RequirementItemStatus.choices)
+    close_reason_id = serializers.UUIDField(required=False, allow_null=True)
+    close_reason_note = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=2000
+    )
+
+    def validate(self, attrs):
+        workspace_id = self.context.get("workspace_id")
+        require_close_reason = bool(self.context.get("require_close_reason"))
+        forbid_released = bool(self.context.get("forbid_released"))
+        return _validate_close_reason_attrs(
+            attrs,
+            workspace_id=workspace_id,
+            require_close_reason=require_close_reason,
+            forbid_released=forbid_released,
+        )
 
 
 class RequirementBulkScopeSerializer(serializers.Serializer):
@@ -843,6 +898,11 @@ ROW_FIELDS = [
     # 整条跟随产品集、只读，要改先转为自有
     "is_reference",
     *BUILTIN_COLUMNS,
+    # 关单原因三列（非内容只读输出，不进 BUILTIN_COLUMNS / 版本快照 / diff）
+    "close_reason_id",
+    "close_reason_detail",
+    "close_reason_note",
+    "closed_at",
     # 模块挂靠（只读输出）。模块不是内容：不在 BUILTIN_COLUMNS 里、不进版本
     # 快照与变更单 diff，写入口是 set-module 端点与创建时的 module_id。
     # module_name 随行拍平，网格模块列与详情抽屉直接用，不用前端再解析树。
@@ -895,6 +955,7 @@ class RequirementSerializer(BaseSerializer):
     is_reference = serializers.SerializerMethodField()
     project_ids = serializers.SerializerMethodField()
     module_name = serializers.SerializerMethodField()
+    close_reason_detail = serializers.SerializerMethodField()
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -954,6 +1015,17 @@ class RequirementSerializer(BaseSerializer):
         if names is not None:
             return names.get(str(obj.module_id))
         return obj.module.name if obj.module else None
+
+    def get_close_reason_detail(self, obj):
+        if not obj.close_reason_id:
+            return None
+        close_reasons = self.context.get("close_reason_map")
+        if close_reasons is not None:
+            return close_reasons.get(str(obj.close_reason_id))
+        item = obj.close_reason
+        if item is None:
+            return None
+        return {"id": str(item.id), "label": item.label, "color": item.color}
 
     def _origin_identifiers(self, obj):
         """「转为自有」来源产品集的编号映射。_row_context 按批给；别的入口没带时
@@ -1350,6 +1422,10 @@ class RequirementBulkUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=RequirementItemStatus.choices, required=False
     )
+    close_reason_id = serializers.UUIDField(required=False, allow_null=True)
+    close_reason_note = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=2000
+    )
     priority = serializers.ChoiceField(
         choices=RequirementPriority.choices, required=False
     )
@@ -1476,6 +1552,15 @@ class RequirementBulkUpdateSerializer(serializers.Serializer):
 
         if not builtin_keys and not raw_custom and not raw_subforms:
             raise serializers.ValidationError("请至少选择一项要修改的属性。")
+
+        if "status" in attrs and owner is not None:
+            is_project_customer = bool(getattr(owner, "project_id", None))
+            _validate_close_reason_attrs(
+                attrs,
+                workspace_id=owner.workspace_id,
+                require_close_reason=is_project_customer,
+                forbid_released=is_project_customer,
+            )
 
         if isinstance(owner, RequirementLibrary):
             hidden = set(library_hidden_builtin_columns(owner.requirement_type))

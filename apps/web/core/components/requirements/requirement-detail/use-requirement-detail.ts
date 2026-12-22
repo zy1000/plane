@@ -4,6 +4,7 @@ import type {
   TRequirementAssetRef,
   TRequirementBuiltinValues,
   TRequirementItemStatus,
+  TRequirementStatusUpdatePayload,
   TRequirementTrailEntry,
   TRequirementData,
 } from "@plane/types";
@@ -11,7 +12,7 @@ import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { pickBuiltinValues } from "@/components/requirements/requirement-builtin-fields";
 import { firstValidationMessage } from "@/components/requirements/requirement-error";
-import { RequirementService } from "@/services/requirement.service";
+import { RequirementService, type TRequirementOwnerTarget } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
 
@@ -37,9 +38,11 @@ const CHILDREN_PAGE_SIZE = 50;
 
 type TArgs = {
   workspaceSlug: string;
-  /** 产品需求详情；与 libraryId 二选一 */
+  /** 产品需求详情 */
   productId?: string;
-  /** 标准库条目详情；与 productId 二选一 */
+  /** 项目客户需求详情 */
+  projectCustomerId?: string;
+  /** 标准库条目详情 */
   libraryId?: string;
   requirementId: string | null;
   /**
@@ -52,11 +55,17 @@ type TArgs = {
 /**
  * 一条需求的详情数据。
  *
- * 后端没有 retrieve 端点，取单行走列表的 `?ids=` —— 这是它自带的用法，草稿层与
- * 作用域解析都由列表那条链路统一处理，比另开一个 retrieve 少一处分叉。
- * 标准库条目走同一套列表/PATCH，只是归属换成 library。
+ * 取单行走列表的 `?ids=` —— 草稿层与作用域解析由列表那条链路统一处理。
+ * 支持产品研发需求、项目客户需求与标准库条目三种归属。
  */
-export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requirementId, seed }: TArgs) => {
+export const useRequirementDetail = ({
+  workspaceSlug,
+  productId,
+  projectCustomerId,
+  libraryId,
+  requirementId,
+  seed,
+}: TArgs) => {
   const { t } = useTranslation();
   const [fetched, setFetched] = useState<TRequirement | null>(null);
   const [children, setChildren] = useState<TRequirement[]>([]);
@@ -66,8 +75,18 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
 
   // seed 只是初值，之后以本地状态为准 —— 抽屉里改一个字段不该被上层的旧行覆盖回去
   const requirement = fetched ?? seed ?? null;
-  const entityKind = libraryId && !productId ? "library" : "product";
-  const entityId = (entityKind === "library" ? libraryId : productId) ?? "";
+  const entityKind: "product" | "project_customer" | "library" =
+    libraryId && !productId && !projectCustomerId
+      ? "library"
+      : projectCustomerId && !productId
+        ? "project_customer"
+        : "product";
+  const entityId =
+    (entityKind === "library" ? libraryId : entityKind === "project_customer" ? projectCustomerId : productId) ?? "";
+  const ownerTarget = useMemo<TRequirementOwnerTarget | null>(
+    () => (entityKind === "library" || !entityId ? null : { kind: entityKind, id: entityId }),
+    [entityId, entityKind]
+  );
   const canQuery = Boolean(workspaceSlug && entityId && requirementId);
 
   /**
@@ -92,7 +111,7 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
     }) =>
       entityKind === "library"
         ? requirementService.listLibraryItems(workspaceSlug, entityId, params)
-        : requirementService.listRequirements(workspaceSlug, entityId, params),
+        : requirementService.listRequirements(workspaceSlug, { kind: entityKind, id: entityId }, params),
     [entityId, entityKind, workspaceSlug]
   );
 
@@ -137,9 +156,9 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
 
   const loadTrail = useCallback(async () => {
     // 标准库不走审批，没有变更轨迹端点
-    if (entityKind === "library" || !canQuery || !requirementId) return;
+    if (!ownerTarget || !canQuery || !requirementId) return;
     try {
-      const response = await requirementService.listRequirementTrail(workspaceSlug, entityId, requirementId, {
+      const response = await requirementService.listRequirementTrail(workspaceSlug, ownerTarget, requirementId, {
         perPage: TRAIL_PAGE_SIZE,
       });
       setTrail(response?.results ?? []);
@@ -147,7 +166,7 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
       // 变更轨迹是附加信息，取不到就空着，不该把整个详情打成错误态
       setTrail([]);
     }
-  }, [canQuery, entityId, entityKind, requirementId, workspaceSlug]);
+  }, [canQuery, ownerTarget, requirementId, workspaceSlug]);
 
   // 换一条需求时先清干净，否则新行渲染出来之前会闪一下上一条的子需求与轨迹
   useEffect(() => {
@@ -201,7 +220,7 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
       const persist = (id: string, payload: ReturnType<typeof payloadFor>) =>
         entityKind === "library"
           ? requirementService.updateLibraryItem(workspaceSlug, entityId, id, payload)
-          : requirementService.updateRequirement(workspaceSlug, entityId, id, payload);
+          : requirementService.updateRequirement(workspaceSlug, { kind: entityKind, id: entityId }, id, payload);
 
       try {
         const response = await persist(current.id, payloadFor(current));
@@ -269,27 +288,36 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
    * 时读到的就是最新一行。返回合并后的行，供抽屉回灌给网格 store。
    */
   const sendStatus = useCallback(
-    async (status: TRequirementItemStatus) => {
+    async (statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload) => {
       const current = requirementRef.current;
-      if (!workspaceSlug || entityKind !== "product" || !entityId || !current) return null;
-      const response = await requirementService.updateRequirementStatus(workspaceSlug, entityId, current.id, status);
+      if (!workspaceSlug || !ownerTarget || !current) return null;
+      const response = await requirementService.updateRequirementStatus(
+        workspaceSlug,
+        ownerTarget,
+        current.id,
+        statusOrPayload
+      );
       const latest = requirementRef.current ?? current;
       const merged: TRequirement = {
         ...latest,
         status: response.status,
         can_submit_review: response.can_submit_review,
+        close_reason_id: response.close_reason_id,
+        close_reason_detail: response.close_reason_detail,
+        close_reason_note: response.close_reason_note,
+        closed_at: response.closed_at,
       };
       applyRow(merged);
       return merged;
     },
-    [applyRow, entityId, entityKind, workspaceSlug]
+    [applyRow, ownerTarget, workspaceSlug]
   );
 
   const updateStatus = useCallback(
-    (status: TRequirementItemStatus) => {
+    (statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload) => {
       const next = queueRef.current.then(
-        () => sendStatus(status),
-        () => sendStatus(status)
+        () => sendStatus(statusOrPayload),
+        () => sendStatus(statusOrPayload)
       );
       queueRef.current = next.catch((error: unknown) => {
         const payload = error as { error?: string } | null;
@@ -304,21 +332,17 @@ export const useRequirementDetail = ({ workspaceSlug, productId, libraryId, requ
     [sendStatus, t]
   );
 
-  /**
-   * 改模块挂靠。走 set-module 旁路端点（与列表页的批量移动同一条链路）：
-   * 不带 version、不 bump version、不进内容 diff，评审中 / 已关闭都能改 ——
-   * 模块轴与评审轴、状态轴正交。产品需求与标准库条目都可用。
-   *
-   * moduleName 由下拉一并传来，本地直接合并 —— 端点只回 updated_ids，
-   * 不为一个名字重拉整行。
-   */
   const sendModule = useCallback(
     async (moduleId: string | null, moduleName: string | null) => {
       const current = requirementRef.current;
       if (!workspaceSlug || !entityId || !current) return null;
       await requirementService.setRequirementModule(
         workspaceSlug,
-        entityKind === "library" ? { libraryId: entityId } : { productId: entityId },
+        entityKind === "library"
+          ? { libraryId: entityId }
+          : entityKind === "project_customer"
+            ? { projectCustomerId: entityId }
+            : { productId: entityId },
         { requirement_ids: [current.id], module_id: moduleId }
       );
       const latest = requirementRef.current ?? current;

@@ -25,8 +25,9 @@ const flattenModules = (nodes: TRequirementModule[], depth = 0, prefix = ""): TF
 
 type TProps = {
   workspaceSlug: string;
-  /** 产品需求传 productId，标准库条目传 libraryId，二选一 —— 模块只能在同一归属内选 */
+  /** 产品需求传 productId，项目客户需求传 projectCustomerId，标准库条目传 libraryId —— 模块只能在同一归属内选 */
   productId?: string;
+  projectCustomerId?: string;
   libraryId?: string;
   value: string | null;
   /** 行上已拍平的模块名（module_name），按钮回显用，关着时不用为它拉树 */
@@ -50,6 +51,7 @@ type TProps = {
 export const RequirementModuleDropdown = ({
   workspaceSlug,
   productId,
+  projectCustomerId,
   libraryId,
   value,
   valueName,
@@ -75,11 +77,17 @@ export const RequirementModuleDropdown = ({
   // 项目抽屉可以在不同产品的需求之间切换，作用域一变缓存的树就作废
   useEffect(() => {
     setModules(null);
-  }, [workspaceSlug, productId, libraryId]);
+  }, [workspaceSlug, productId, projectCustomerId, libraryId]);
 
   useEffect(() => {
     if (!isOpen || modules !== null) return;
-    const scope = productId ? { productId } : libraryId ? { libraryId } : null;
+    const scope = productId
+      ? { productId }
+      : projectCustomerId
+        ? { projectCustomerId }
+        : libraryId
+          ? { libraryId }
+          : null;
     if (!scope) return;
     setIsLoading(true);
     void requirementService
@@ -87,7 +95,7 @@ export const RequirementModuleDropdown = ({
       .then((response) => setModules(flattenModules(response.modules)))
       .catch(() => setModules([]))
       .finally(() => setIsLoading(false));
-  }, [isOpen, libraryId, modules, productId, workspaceSlug]);
+  }, [isOpen, libraryId, modules, productId, projectCustomerId, workspaceSlug]);
 
   const options = useMemo(() => {
     if (!modules) return [];

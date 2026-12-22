@@ -19,10 +19,14 @@ from plane.app.permissions.keys import PermissionKey
 from plane.app.views.base import BaseAPIView
 from plane.app.views.requirement.library_item import get_scoped_library
 from plane.app.views.requirement.mixins import (
+    can_view_customer_requirements,
     can_view_requirements,
+    can_write_customer_requirements,
     can_write_requirements,
+    get_project_customer_requirement_scope,
     get_requirement_scope,
     get_scoped_product,
+    get_scoped_project,
     resolve_row_layer,
 )
 from plane.app.views.requirement.row_base import (
@@ -32,12 +36,16 @@ from plane.app.views.requirement.row_base import (
 from plane.app.views.requirement.copy import RequirementCopyMixin
 from plane.app.views.requirement.fill import RequirementFillMixin
 from plane.db.models import (
+    DataDictionaryItem,
     Product,
     Requirement,
     RequirementChangeRequest,
     RequirementChangeStatus,
     RequirementItemStatus,
+    RequirementTypeScope,
 )
+from plane.utils.data_dictionary import ensure_system_dictionaries
+from plane.utils.dev_mode_customer_module import project_controlling_dev_mode
 from plane.utils.requirement_change import (
     RequirementChangeError,
     rollback_requirement_to_version,
@@ -152,8 +160,137 @@ class RequirementConfigurationAPIView(BaseAPIView):
         )
 
 
+class ScopedRequirementRowMixin:
+    """产品需求与项目客户需求共用的单条读取、回滚与状态写入口（标准库不混入）。"""
+
+    require_close_reason = False
+    forbid_released = False
+    forbid_close_in_review = False
+
+    def retrieve(self, request, *args, pk=None, **kwargs):
+        owner, error = self._owner_or_error(require_write=False)
+        if error is not None:
+            return error
+        layer = self.resolve_layer(owner)
+        row = (
+            self.annotate_extra(
+                annotate_pending(self.list_base_queryset(owner, layer))
+            )
+            .filter(id=pk)
+            .first()
+        )
+        if row is None:
+            return Response(
+                {"error": "Requirement not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        rows = self.prepare_rows(owner, [row])
+        return Response(
+            RequirementSerializer(
+                rows[0], context=self._row_context(layer, owner, rows)
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def rollback(self, request, *args, pk=None, **kwargs):
+        """把某个已通过版本的内容拷回这一行。"""
+        serializer = RequirementRollbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        owner, error = self._owner_or_error(
+            permission_key=self.permission_key_for("edit")
+        )
+        if error is not None:
+            return error
+        layer = self.resolve_layer(owner)
+        with transaction.atomic():
+            row = layer.queryset.select_for_update().filter(id=pk).first()
+            if row is None:
+                return Response(
+                    {"error": "Requirement not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if row.status == RequirementItemStatus.CLOSED:
+                return self._closed_response([row.id])
+            try:
+                rollback_requirement_to_version(
+                    requirement=row,
+                    version_number=serializer.validated_data["version"],
+                    actor=request.user,
+                )
+            except RequirementChangeError as exc:
+                payload = {"error": str(exc), "code": exc.code}
+                payload.update(exc.detail or {})
+                return Response(payload, status=status.HTTP_409_CONFLICT)
+        return Response(
+            RequirementSerializer(
+                row, context=self._row_context(layer, owner, [row])
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def set_status(self, request, *args, pk=None, **kwargs):
+        """需求级交付状态的写入口：不带 version、不进内容 diff。"""
+        owner, error = self._owner_or_error(
+            permission_key=self.permission_key_for("edit")
+        )
+        if error is not None:
+            return error
+        serializer = RequirementStatusWriteSerializer(
+            data=request.data,
+            context={
+                "workspace_id": owner.workspace_id,
+                "require_close_reason": self.require_close_reason,
+                "forbid_released": self.forbid_released,
+            },
+        )
+        serializer.is_valid(raise_exception=True)
+        layer = self.resolve_layer(owner)
+        target_row = (
+            layer.queryset.filter(id=pk)
+            .only("id", "status", "pending_change_item_id")
+            .first()
+        )
+        if target_row is None:
+            return Response(
+                {"error": "Requirement not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        next_status = serializer.validated_data["status"]
+        if (
+            self.forbid_close_in_review
+            and next_status == RequirementItemStatus.CLOSED
+            and target_row.pending_change_item_id is not None
+        ):
+            return Response(
+                {
+                    "error": "评审中的客户需求不可关闭，请先等待审批结束或撤回变更单。",
+                    "code": "CUSTOMER_REQUIREMENT_IN_REVIEW_CLOSE_FORBIDDEN",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        set_requirement_status(
+            pk,
+            status=next_status,
+            actor=request.user,
+            close_reason_id=serializer.validated_data.get("close_reason_id"),
+            close_reason_note=serializer.validated_data.get("close_reason_note") or "",
+        )
+        row = (
+            self.annotate_extra(annotate_pending(layer.queryset)).filter(id=pk).first()
+        )
+        return Response(
+            RequirementSerializer(
+                row, context=self._row_context(layer, owner, [row])
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+
 class RequirementViewSet(
-    RequirementCopyMixin, RequirementFillMixin, BaseRequirementRowViewSet
+    ScopedRequirementRowMixin,
+    RequirementCopyMixin,
+    RequirementFillMixin,
+    BaseRequirementRowViewSet,
 ):
     """产品下的需求条目。"""
 
@@ -262,78 +399,6 @@ class RequirementViewSet(
             )
             .select_related("product")
             .order_by("sort_order", "created_at", "id")
-        )
-
-    def rollback(self, request, *args, pk=None, **kwargs):
-        """把某个已通过版本的内容拷回这一行。
-
-        回滚**不撤销审批**：写完这条需求是 modified，要不要真的退回那一版由随后的评审
-        决定。所以这里走的是普通的写权限，与 PATCH 一致。
-        """
-        serializer = RequirementRollbackSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        owner, error = self._owner_or_error()
-        if error is not None:
-            return error
-        layer = self.resolve_layer(owner)
-        with transaction.atomic():
-            row = layer.queryset.select_for_update().filter(id=pk).first()
-            if row is None:
-                return Response(
-                    {"error": "Requirement not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-            # 已关闭的需求内容只读，用户发起的回滚也算内容写入。拦在视图层而不是
-            # util 里：驳回时的系统性还原（_revert_rejected_items）复用同一个 util，
-            # 不该被 closed 挡住
-            if row.status == RequirementItemStatus.CLOSED:
-                return self._closed_response([row.id])
-            try:
-                rollback_requirement_to_version(
-                    requirement=row,
-                    version_number=serializer.validated_data["version"],
-                    actor=request.user,
-                )
-            except RequirementChangeError as exc:
-                payload = {"error": str(exc), "code": exc.code}
-                payload.update(exc.detail or {})
-                return Response(payload, status=status.HTTP_409_CONFLICT)
-        return Response(
-            RequirementSerializer(
-                row, context=self._row_context(layer, owner, [row])
-            ).data,
-            status=status.HTTP_200_OK,
-        )
-
-    def set_status(self, request, *args, pk=None, **kwargs):
-        """需求级交付状态的写入口（产品侧）。与内容 PATCH 分开：不带 version、不进
-        内容 diff、评审中的行也能改；closed 行改成任意非 closed 值即重开。
-        项目侧对应的入口是 ProjectRequirementViewSet.partial_update。
-        """
-        serializer = RequirementStatusWriteSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        owner, error = self._owner_or_error()
-        if error is not None:
-            return error
-        layer = self.resolve_layer(owner)
-        if not layer.queryset.filter(id=pk).exists():
-            return Response(
-                {"error": "Requirement not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        set_requirement_status(
-            pk, status=serializer.validated_data["status"], actor=request.user
-        )
-        # 重读要带上 annotate_pending：评审中的行也能改状态，响应缺了
-        # pending_change_request_id 前端的「撤回」入口会消失
-        row = (
-            self.annotate_extra(annotate_pending(layer.queryset)).filter(id=pk).first()
-        )
-        return Response(
-            RequirementSerializer(
-                row, context=self._row_context(layer, owner, [row])
-            ).data,
-            status=status.HTTP_200_OK,
         )
 
     # --- 产品集侧：使用范围 -------------------------------------------------
@@ -526,4 +591,169 @@ class RequirementViewSet(
                 for library_id, items in grouped.items()
             ],
             status=status.HTTP_200_OK,
+        )
+
+
+class ProjectCustomerRequirementConfigurationAPIView(BaseAPIView):
+    """项目级客户需求配置（只读）：权限、待审计数、引用中的客户需求模板与字段树、关闭原因字典与受控研发模式。"""
+
+    def get(self, request, slug, project_id):
+        project = get_scoped_project(request.user, slug=slug, project_id=project_id)
+        if project is None:
+            return Response(
+                {"error": "Project not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if not can_view_customer_requirements(request.user, project):
+            return Response(
+                {
+                    "can_view": False,
+                    "can_edit": False,
+                    "can_create": False,
+                    "can_delete": False,
+                    "can_export": False,
+                    "can_manage_modules": False,
+                    "can_submit_review": False,
+                    "can_manage_baselines": False,
+                    "pending_change_request_count": 0,
+                    "requirement_types": [],
+                    "fields": [],
+                    "close_reasons": [],
+                    "locked_by_dev_mode_name": None,
+                    "scope_identifier": f"{project.identifier}-UR",
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        ensure_system_dictionaries(project.workspace)
+        close_reasons = [
+            {"id": str(item.id), "label": item.label, "color": item.color}
+            for item in DataDictionaryItem.objects.filter(
+                workspace_id=project.workspace_id,
+                dictionary__key="customer_requirement_close_reason",
+            ).order_by("sort_order", "created_at", "id")
+        ]
+        dev_mode = project_controlling_dev_mode(project)
+
+        scope = RequirementScopeHandle.for_project(project)
+        requirement_type_ids = get_referenced_requirement_type_ids(
+            model=Requirement, scope=scope_row_filter(scope)
+        )
+        specs, by_requirement_type = field_specs_for_requirement_types(
+            requirement_type_ids
+        )
+        return Response(
+            {
+                "can_view": True,
+                "can_edit": can_write_customer_requirements(request.user, project),
+                "can_create": can_write_customer_requirements(
+                    request.user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE
+                ),
+                "can_delete": can_write_customer_requirements(
+                    request.user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_DELETE
+                ),
+                "can_export": can_write_customer_requirements(
+                    request.user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EXPORT
+                ),
+                "can_manage_modules": can_write_customer_requirements(
+                    request.user,
+                    project,
+                    PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE,
+                ),
+                "can_submit_review": can_write_customer_requirements(
+                    request.user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_SUBMIT
+                ),
+                "can_manage_baselines": False,
+                "pending_change_request_count": RequirementChangeRequest.objects.filter(
+                    project=project, status=RequirementChangeStatus.PENDING
+                ).count(),
+                "requirement_types": requirement_types_field_payload_from_specs(
+                    requirement_type_ids, by_requirement_type
+                ),
+                "fields": field_tree_from_specs(specs),
+                "close_reasons": close_reasons,
+                "locked_by_dev_mode_name": dev_mode.name if dev_mode is not None else None,
+                "scope_identifier": f"{project.identifier}-UR",
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProjectCustomerRequirementViewSet(
+    ScopedRequirementRowMixin, BaseRequirementRowViewSet
+):
+    """项目级客户需求条目（Requirement.project）。"""
+
+    NOT_FOUND = "Project not found."
+    FORBIDDEN = "您没有维护项目客户需求的权限。"
+    READ_FORBIDDEN = "您没有查看客户需求的权限。"
+
+    excel_type_scope = RequirementTypeScope.CUSTOMER
+    excel_include_close_reason = True
+    require_close_reason = True
+    forbid_released = True
+    forbid_close_in_review = True
+
+    PERMISSION_KEYS = {
+        "create": PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_CREATE,
+        "edit": PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EDIT,
+        "delete": PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_DELETE,
+        "export": PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_EXPORT,
+        "module_manage": PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_MODULE_MANAGE,
+    }
+
+    def resolve_owner(self, *, for_update=False):
+        _, scope = get_project_customer_requirement_scope(
+            self.request.user,
+            slug=self.workspace_slug,
+            project_id=self.kwargs.get("project_id"),
+            for_update=for_update,
+        )
+        return scope
+
+    def can_write(self, owner, permission_key=None):
+        return can_write_customer_requirements(
+            self.request.user, owner.project, permission_key
+        )
+
+    def can_read(self, owner):
+        return can_view_customer_requirements(self.request.user, owner.project)
+
+    def resolve_layer(self, owner):
+        return resolve_row_layer(owner)
+
+    def apply_scope_filters(self, request, queryset):
+        if request.query_params.get("exclude_closed") in ("1", "true", "True"):
+            queryset = queryset.exclude(status=RequirementItemStatus.CLOSED)
+        exclude_issue_id = request.query_params.get("exclude_issue_id")
+        if exclude_issue_id:
+            from plane.db.models import CustomerRequirementIssue
+
+            queryset = queryset.exclude(
+                id__in=CustomerRequirementIssue.objects.filter(
+                    issue_id=exclude_issue_id
+                ).values_list("customer_requirement_id", flat=True)
+            )
+        exclude_requirement_id = request.query_params.get("exclude_requirement_id")
+        if exclude_requirement_id:
+            from plane.db.models import CustomerRequirementDevRequirement
+
+            queryset = queryset.exclude(
+                id__in=CustomerRequirementDevRequirement.objects.filter(
+                    requirement_id=exclude_requirement_id
+                ).values_list("customer_requirement_id", flat=True)
+            )
+        return queryset
+
+    def excel_filename_stem(self, owner, layer):
+        return f"{owner.project.name}-客户需求" if owner.project.name else "客户需求"
+
+    def get_queryset(self):
+        return (
+            Requirement.objects.filter(
+                project_id=self.kwargs.get("project_id"),
+                project__workspace__slug=self.workspace_slug,
+            )
+            .select_related("project")
+            .order_by("sort_order", "created_at", "id")
         )

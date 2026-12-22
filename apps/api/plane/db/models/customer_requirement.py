@@ -363,9 +363,9 @@ class CustomerRequirementIssue(ProjectBaseModel):
     """
 
     customer_requirement = models.ForeignKey(
-        CustomerRequirement,
+        "db.Requirement",
         on_delete=models.CASCADE,
-        related_name="issue_links",
+        related_name="customer_issue_links",
         verbose_name="客户需求",
     )
     issue = models.ForeignKey(
@@ -401,7 +401,7 @@ class CustomerRequirementDevRequirement(ProjectBaseModel):
     """
 
     customer_requirement = models.ForeignKey(
-        CustomerRequirement,
+        "db.Requirement",
         on_delete=models.CASCADE,
         related_name="dev_requirement_links",
         verbose_name="客户需求",

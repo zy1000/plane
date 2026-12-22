@@ -107,6 +107,12 @@ MODULE_COLUMN_LABEL = "模块"
 MODULE_PATH_SEPARATOR = "/"
 MODULE_NAME_MAX_LENGTH = RequirementModule._meta.get_field("name").max_length
 
+#: 客户需求关单两列（非内容列，仅项目客户需求导入/导出包含）
+CLOSE_REASON_COLUMN_KEY = "__close_reason__"
+CLOSE_REASON_COLUMN_LABEL = "关闭原因"
+CLOSE_REASON_NOTE_COLUMN_KEY = "__close_reason_note__"
+CLOSE_REASON_NOTE_COLUMN_LABEL = "关闭原因说明"
+
 #: 内置列的中文名直接取筛选那份定义，避免两处各写一遍然后慢慢漂移。
 _BUILTIN_LABELS = {spec["id"]: spec["name"] for spec in builtin_filter_specs()}
 
@@ -348,6 +354,7 @@ def build_sheet_spec(
     is_library,
     sheet_name,
     builtin_layout=None,
+    include_close_reason=False,
 ):
     """把一个需求类型的字段定义摊成 Excel 的列清单。
 
@@ -388,6 +395,21 @@ def build_sheet_spec(
                 key=column, kind="builtin", label=_BUILTIN_LABELS.get(column, column)
             )
         )
+        if column == "status" and include_close_reason and not is_library:
+            columns.append(
+                ExcelColumn(
+                    key=CLOSE_REASON_COLUMN_KEY,
+                    kind="close_reason",
+                    label=CLOSE_REASON_COLUMN_LABEL,
+                )
+            )
+            columns.append(
+                ExcelColumn(
+                    key=CLOSE_REASON_NOTE_COLUMN_KEY,
+                    kind="close_reason_note",
+                    label=CLOSE_REASON_NOTE_COLUMN_LABEL,
+                )
+            )
 
     def append_field_columns(spec):
         if not _is_exportable(spec):
@@ -454,7 +476,12 @@ def build_sheet_spec(
 
 
 def build_sheet_specs(
-    *, requirement_types, fields_by_type, is_library, builtin_layout_by_type=None
+    *,
+    requirement_types,
+    fields_by_type,
+    is_library,
+    builtin_layout_by_type=None,
+    include_close_reason=False,
 ):
     """requirement_types 是 [(id, name)]，顺序即 Sheet 顺序。
 
@@ -483,6 +510,7 @@ def build_sheet_specs(
                 builtin_layout=(builtin_layout_by_type or {}).get(
                     str(requirement_type_id)
                 ),
+                include_close_reason=include_close_reason,
             )
         )
     return specs
@@ -514,6 +542,13 @@ class ExportContext:
     identifier_by_product: dict = dataclass_field(default_factory=dict)
     #: requirement_id(str) -> product_id(str)，父项列按父需求所属产品取前缀
     product_by_id: dict = dataclass_field(default_factory=dict)
+    #: close_reason_id(str) -> 关闭原因字典标签（客户需求关单列用）
+    close_reason_by_id: dict = dataclass_field(default_factory=dict)
+
+    def close_reason_text(self, close_reason_id):
+        if not close_reason_id:
+            return ""
+        return self.close_reason_by_id.get(str(close_reason_id), "")
 
     def module_text(self, module_id):
         if not module_id:
@@ -760,6 +795,10 @@ def _write_requirement(worksheet, sheet_spec, requirement, ctx, start_row):
             value = ctx.row_display_id(requirement)
         elif column.kind == "module":
             value = ctx.module_text(requirement.module_id)
+        elif column.kind == "close_reason":
+            value = ctx.close_reason_text(getattr(requirement, "close_reason_id", None))
+        elif column.kind == "close_reason_note":
+            value = getattr(requirement, "close_reason_note", "") or ""
         elif column.kind == "builtin":
             value = format_builtin_value(column.key, requirement, ctx)
         else:
@@ -833,8 +872,15 @@ _INLINE_LIST_MAX_LENGTH = 255
 _EXCEL_MAX_ROW = 1048576
 
 
-def _template_choices(column):
+def _template_choices(column, ctx=None):
     """这一列在模板里的下拉选项；不是可枚举的列返回 None。多选做不成下拉，同样返回 None。"""
+    if column.kind == "close_reason":
+        if ctx and ctx.close_reason_by_id:
+            labels = [label for label in ctx.close_reason_by_id.values() if label]
+            return labels or None
+        return None
+    if column.kind == "close_reason_note":
+        return None
     if column.kind == "builtin":
         if column.key == "status":
             return list(STATUS_LABELS.values())
@@ -883,6 +929,10 @@ def _template_hint(column, sheet_spec, *, has_dropdown):
         if sheet_spec.is_library:
             hint += "\n库绑定了产品分类时，第一层只能填该分类的一级模块。"
         return hint
+    if column.kind == "close_reason":
+        return "仅当状态改为「已关闭」时生效（客户需求设为已关闭时必填）。"
+    if column.kind == "close_reason_note":
+        return "仅当状态改为「已关闭」时生效，补充关闭原因说明。"
     if column.kind == "builtin":
         return {
             "title": f"必填，最长 {TITLE_MAX_LENGTH} 个字符。",
@@ -931,7 +981,7 @@ def _is_text_column(column):
     4.1、`0012` 存成 12 —— 导入端拿到的是改写后的值，而且它们仍是合法文本，校验拦不住。
     日期列反而要留常规格式（存成真日期最稳）；描述 / 富文本是成段的话，不会被改写。
     """
-    if column.kind in ("sequence", "module"):
+    if column.kind in ("sequence", "module", "close_reason", "close_reason_note"):
         return True
     if column.kind == "builtin":
         return column.key in ("title", "parent_id")
@@ -950,7 +1000,7 @@ def _set_hint(cell, text):
     cell.comment = Comment(text, "PMS", height=30 + 18 * lines, width=320)
 
 
-def _apply_template_aids(worksheet, sheet_spec):
+def _apply_template_aids(worksheet, sheet_spec, ctx=None):
     """给空白模板加上表头批注、下拉和文本格式。
 
     三样都是表头 / 整列的属性，不产生数据行 —— 导入端读回来仍是一张只有表头的空表。
@@ -967,7 +1017,7 @@ def _apply_template_aids(worksheet, sheet_spec):
 
     for index, column in enumerate(sheet_spec.columns, start=1):
         letter = get_column_letter(index)
-        formula = _inline_list_formula(_template_choices(column))
+        formula = _inline_list_formula(_template_choices(column, ctx))
         if formula:
             validation = DataValidation(
                 type="list",
@@ -1015,7 +1065,7 @@ def write_workbook(sheet_specs, rows_by_type, ctx, *, template=False):
         _apply_widths(worksheet, sheet_spec)
         _apply_text_column_formats(worksheet, sheet_spec)
         if template:
-            _apply_template_aids(worksheet, sheet_spec)
+            _apply_template_aids(worksheet, sheet_spec, ctx)
         worksheet.freeze_panes = worksheet.cell(
             row=sheet_spec.header_rows + 1, column=1
         )
@@ -1540,6 +1590,8 @@ class RowResult:
     parent_row_key: Optional[str] = None
     #: 需要写的交付状态；None 表示这一行不动状态
     status_value: Optional[str] = None
+    close_reason_id: Optional[str] = None
+    close_reason_note: str = ""
     current_status: Optional[str] = None
     #: 目标模块的名称路径：None = 这一行不动模块；() = 新增不挂 / 更新移回「全部」；
     #: 非空 = 挂到该路径（不存在的在导入时逐级创建）
@@ -1662,9 +1714,26 @@ class RequirementImportResolver:
         module_index=None,
         locked_root_names=None,
         locked_category_name="",
+        forbid_released=False,
+        forbid_close_in_review=False,
+        require_close_reason=False,
+        close_reason_items=None,
     ):
         self.scope_identifier = scope_identifier or ""
         self.is_library = is_library
+        self.forbid_released = forbid_released
+        self.forbid_close_in_review = forbid_close_in_review
+        self.require_close_reason = require_close_reason
+        self.close_reason_by_id = {}
+        self.close_reason_by_label = {}
+        self.close_reason_labels = []
+        for item_id, label in close_reason_items or []:
+            text = (label or "").strip()
+            if not text:
+                continue
+            self.close_reason_by_id[str(item_id)] = text
+            self.close_reason_by_label[text.lower()] = str(item_id)
+            self.close_reason_labels.append(text)
         # 设置了产品模板的产品：第一层只能是已有的一级模块，不能由导入新建
         # （None = 不受控，见 utils.product_category）
         self.locked_root_names = locked_root_names
@@ -2056,6 +2125,32 @@ class RequirementImportResolver:
                     "after": self._format_builtin_diff_value("status", result.status_value),
                 }
             )
+            if result.status_value == RequirementItemStatus.CLOSED and (
+                result.close_reason_id or result.close_reason_note
+            ):
+                changes.append(
+                    {
+                        "kind": "scalar",
+                        "field_key": CLOSE_REASON_COLUMN_KEY,
+                        "label": CLOSE_REASON_COLUMN_LABEL,
+                        "before": self.close_reason_by_id.get(
+                            str(getattr(existing, "close_reason_id", "") or ""), ""
+                        ),
+                        "after": self.close_reason_by_id.get(
+                            str(result.close_reason_id or ""), ""
+                        ),
+                    }
+                )
+                if result.close_reason_note:
+                    changes.append(
+                        {
+                            "kind": "scalar",
+                            "field_key": CLOSE_REASON_NOTE_COLUMN_KEY,
+                            "label": CLOSE_REASON_NOTE_COLUMN_LABEL,
+                            "before": getattr(existing, "close_reason_note", "") or "",
+                            "after": result.close_reason_note,
+                        }
+                    )
 
         if result.module_changed:
             changes.append(
@@ -2350,17 +2445,48 @@ class RequirementImportResolver:
             return
         value = STATUS_ALIASES.get(str(raw).strip().lower())
         if value is None:
+            allowed_labels = [
+                label
+                for key, label in STATUS_LABELS.items()
+                if not (self.forbid_released and key == RequirementItemStatus.RELEASED)
+            ]
             result.errors.append(
-                f"「状态」「{raw}」不是有效值。可选："
-                + "、".join(STATUS_LABELS.values())
+                f"「状态」「{raw}」不是有效值。可选：" + "、".join(allowed_labels)
             )
+            return
+        if self.forbid_released and value == RequirementItemStatus.RELEASED:
+            result.errors.append("「状态」客户需求不支持「已发布」。")
             return
         if existing is None:
             if value != RequirementItemStatus.NOT_STARTED:
                 result.warnings.append("新增的需求恒为「未开始」，状态列已忽略。")
             return
-        if value != existing.status:
-            result.status_value = value
+        if value == existing.status:
+            return
+        if value == RequirementItemStatus.CLOSED:
+            if self.forbid_close_in_review and existing.pending_change_item_id:
+                result.errors.append("评审中的客户需求不可关闭，请先等待审批结束或撤回变更单。")
+                return
+            raw_reason = group.builtin_raw.get(CLOSE_REASON_COLUMN_KEY)
+            raw_note = group.builtin_raw.get(CLOSE_REASON_NOTE_COLUMN_KEY)
+            reason_text = _cell_text(raw_reason)
+            note_text = _cell_text(raw_note)
+            if not reason_text:
+                if self.require_close_reason:
+                    result.errors.append("状态设为「已关闭」时必须填写「关闭原因」。")
+                    return
+                result.close_reason_id = None
+            else:
+                reason_id = self.close_reason_by_label.get(reason_text.lower())
+                if not reason_id:
+                    result.errors.append(
+                        f"「关闭原因」「{reason_text}」不是有效值。可选："
+                        + "、".join(self.close_reason_labels)
+                    )
+                    return
+                result.close_reason_id = reason_id
+            result.close_reason_note = note_text[:2000]
+        result.status_value = value
 
     def _resolve_module(self, group, result, existing):
         """模块是旁路轴，不算内容：新增随创建载荷挂靠，更新走 set_requirement_module。

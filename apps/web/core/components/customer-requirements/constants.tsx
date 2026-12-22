@@ -9,31 +9,39 @@ import type {
 
 /** 客户需求的固定词表与徽标。文案直接写中文，口径同页内视图页签那一套 */
 
-export const CUSTOMER_REQUIREMENT_STATUS_LABEL: Record<TCustomerRequirementStatus, string> = {
+export const CUSTOMER_REQUIREMENT_STATUS_LABEL: Record<string, string> = {
   not_started: "未开始",
+  projected: "已立项",
   initiated: "已立项",
   in_progress: "进行中",
+  released: "已发布",
   closed: "已关闭",
 };
 
 /** 状态前的圆点跟文字色走（bg-current），这里只定圆点的颜色 */
-const STATUS_DOT_CLASS: Record<TCustomerRequirementStatus, string> = {
+const STATUS_DOT_CLASS: Record<string, string> = {
   not_started: "text-placeholder",
+  projected: "text-accent-primary",
   initiated: "text-accent-primary",
   in_progress: "text-warning-primary",
+  released: "text-success-primary",
   closed: "text-placeholder",
 };
 
-export const CUSTOMER_REQUIREMENT_REVIEW_LABEL: Record<TCustomerRequirementReviewStatus, string> = {
+export const CUSTOMER_REQUIREMENT_REVIEW_LABEL: Record<string, string> = {
   draft: "草稿",
   in_review: "评审中",
+  pending_deletion: "删除待审",
+  modified: "已改动",
   rejected: "不通过",
   approved: "已通过",
 };
 
-const REVIEW_PILL_CLASS: Record<TCustomerRequirementReviewStatus | "withdrawn", string> = {
+const REVIEW_PILL_CLASS: Record<string, string> = {
   draft: "bg-layer-3 text-secondary",
   in_review: "bg-accent-subtle text-accent-primary",
+  pending_deletion: "bg-danger-subtle text-danger-primary",
+  modified: "bg-warning-subtle text-warning-primary",
   rejected: "bg-danger-subtle text-danger-primary",
   approved: "bg-success-subtle text-success-primary",
   withdrawn: "bg-layer-3 text-tertiary",
@@ -66,7 +74,7 @@ export const CustomerRequirementStatusBadge = ({
   status,
   className,
 }: {
-  status: TCustomerRequirementStatus;
+  status: TCustomerRequirementStatus | string;
   className?: string;
 }) => (
   <span
@@ -76,7 +84,10 @@ export const CustomerRequirementStatusBadge = ({
       className
     )}
   >
-    <span aria-hidden className={cn("size-[7px] shrink-0 rounded-full bg-current", STATUS_DOT_CLASS[status])} />
+    <span
+      aria-hidden
+      className={cn("size-[7px] shrink-0 rounded-full bg-current", STATUS_DOT_CLASS[status] ?? "text-placeholder")}
+    />
     {CUSTOMER_REQUIREMENT_STATUS_LABEL[status] ?? status}
   </span>
 );
@@ -86,10 +97,10 @@ export const CustomerRequirementReviewBadge = ({
   status,
   className,
 }: {
-  status: TCustomerRequirementReviewStatus;
+  status: TCustomerRequirementReviewStatus | string;
   className?: string;
 }) => (
-  <span className={cn(PILL_CLASS, REVIEW_PILL_CLASS[status], className)}>
+  <span className={cn(PILL_CLASS, REVIEW_PILL_CLASS[status] ?? "bg-layer-3 text-secondary", className)}>
     {CUSTOMER_REQUIREMENT_REVIEW_LABEL[status] ?? status}
   </span>
 );
