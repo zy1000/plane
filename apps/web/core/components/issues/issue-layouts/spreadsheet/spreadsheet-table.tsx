@@ -5,11 +5,13 @@
  */
 
 import type { MutableRefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 // plane imports
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties, TIssue } from "@plane/types";
 // components
+import { useColumnWidths } from "@/components/common/resizable-table-head";
 import { SpreadsheetIssueRowLoader } from "@/components/ui/loader/layouts/spreadsheet-layout-loader";
 // hooks
 import { useIntersectionObserver } from "@/hooks/use-intersection-observer";
@@ -40,9 +42,13 @@ type Props = {
 };
 
 const DEFAULT_WORK_ITEM_COLUMN_WIDTH = 420;
-const MIN_WORK_ITEM_COLUMN_WIDTH = 320;
-const MAX_WORK_ITEM_COLUMN_WIDTH = 900;
+const MIN_WORK_ITEM_COLUMN_WIDTH = 240;
+const MAX_WORK_ITEM_COLUMN_WIDTH = 1200;
 const PROPERTY_COLUMN_WIDTH = 144;
+const WORK_ITEM_COL_KEY = "__work_item__";
+const DEFAULT_SPREADSHEET_WIDTHS: Record<string, number> = {
+  [WORK_ITEM_COL_KEY]: DEFAULT_WORK_ITEM_COLUMN_WIDTH,
+};
 // border-collapse 下最右侧单元格的外边框会额外多撑出约 1px，自动填充时需预留出来
 const TABLE_COLLAPSED_BORDER_WIDTH = 1;
 
@@ -65,11 +71,16 @@ export const SpreadsheetTable = observer(function SpreadsheetTable(props: Props)
     isEpic = false,
   } = props;
 
+  const { workspaceSlug } = useParams();
   // states
   const isScrolled = useRef(false);
   const [intersectionElement, setIntersectionElement] = useState<HTMLTableSectionElement | null>(null);
-  const [workItemColumnWidth, setWorkItemColumnWidth] = useState(DEFAULT_WORK_ITEM_COLUMN_WIDTH);
   const [containerWidth, setContainerWidth] = useState(0);
+
+  const storageKey = workspaceSlug
+    ? `spreadsheet-column-widths:v1:${String(workspaceSlug)}${isEpic ? ":epic" : ""}`
+    : undefined;
+  const { widths, setWidth, hasWidth, widthOf } = useColumnWidths(DEFAULT_SPREADSHEET_WIDTHS, storageKey);
 
   const {
     issues: { getIssueLoader },
@@ -98,23 +109,64 @@ export const SpreadsheetTable = observer(function SpreadsheetTable(props: Props)
     }
   }, [containerRef]);
 
-  const handleWorkItemColumnResize = useCallback((nextWidth: number) => {
-    const clampedWidth = Math.max(MIN_WORK_ITEM_COLUMN_WIDTH, Math.min(MAX_WORK_ITEM_COLUMN_WIDTH, Math.round(nextWidth)));
-    setWorkItemColumnWidth(clampedWidth);
-  }, []);
-
-  const visibleSpreadsheetColumnsList = spreadsheetColumnsList.filter((property) => {
-    if (!displayProperties[property]) return false;
-    if (property === "estimate" && !isEstimateEnabled) return false;
-    return true;
-  });
-
-  const visiblePropertiesWidth = visibleSpreadsheetColumnsList.length * PROPERTY_COLUMN_WIDTH;
-  const resolvedWorkItemColumnWidth = Math.max(
-    workItemColumnWidth,
-    Math.floor(containerWidth - visiblePropertiesWidth - TABLE_COLLAPSED_BORDER_WIDTH)
+  const handleWorkItemColumnResize = useCallback(
+    (nextWidth: number) => {
+      const clampedWidth = Math.max(
+        MIN_WORK_ITEM_COLUMN_WIDTH,
+        Math.min(MAX_WORK_ITEM_COLUMN_WIDTH, Math.round(nextWidth))
+      );
+      setWidth(WORK_ITEM_COL_KEY, clampedWidth);
+    },
+    [setWidth]
   );
-  const tableWidth = resolvedWorkItemColumnWidth + visiblePropertiesWidth;
+
+  const getPropertyColumnWidth = useCallback(
+    (property: keyof IIssueDisplayProperties) => widthOf(String(property), PROPERTY_COLUMN_WIDTH),
+    [widthOf]
+  );
+
+  const handlePropertyColumnResize = useCallback(
+    (property: keyof IIssueDisplayProperties, nextWidth: number) => {
+      setWidth(String(property), nextWidth);
+    },
+    [setWidth]
+  );
+
+  const visibleSpreadsheetColumnsList = useMemo(
+    () =>
+      spreadsheetColumnsList.filter((property) => {
+        if (!displayProperties[property]) return false;
+        if (property === "estimate" && !isEstimateEnabled) return false;
+        return true;
+      }),
+    [spreadsheetColumnsList, displayProperties, isEstimateEnabled]
+  );
+
+  const visiblePropertiesWidth = useMemo(
+    () => visibleSpreadsheetColumnsList.reduce((sum, property) => sum + getPropertyColumnWidth(property), 0),
+    [visibleSpreadsheetColumnsList, getPropertyColumnWidth]
+  );
+
+  const hasManualWorkItemWidth = hasWidth(WORK_ITEM_COL_KEY);
+  const hasAnyCustomWidth = Object.keys(widths).length > 0;
+  const availableContainerWidth = Math.max(0, containerWidth - TABLE_COLLAPSED_BORDER_WIDTH);
+  const resolvedWorkItemColumnWidth = hasManualWorkItemWidth
+    ? widthOf(WORK_ITEM_COL_KEY, DEFAULT_WORK_ITEM_COLUMN_WIDTH)
+    : Math.max(DEFAULT_WORK_ITEM_COLUMN_WIDTH, Math.floor(availableContainerWidth - visiblePropertiesWidth));
+
+  const handlePropertyResizeStart = useCallback(() => {
+    if (!hasManualWorkItemWidth && resolvedWorkItemColumnWidth > 0) {
+      setWidth(WORK_ITEM_COL_KEY, resolvedWorkItemColumnWidth);
+    }
+  }, [hasManualWorkItemWidth, resolvedWorkItemColumnWidth, setWidth]);
+
+  const rawTableWidth = resolvedWorkItemColumnWidth + visiblePropertiesWidth;
+  const needsTrailingFiller =
+    hasAnyCustomWidth && visibleSpreadsheetColumnsList.length > 0 && rawTableWidth < availableContainerWidth;
+  const trailingFillerProperty = needsTrailingFiller
+    ? visibleSpreadsheetColumnsList[visibleSpreadsheetColumnsList.length - 1]
+    : undefined;
+  const tableWidth = Math.max(rawTableWidth, availableContainerWidth);
 
   useEffect(() => {
     const currentContainerRef = containerRef.current;
@@ -159,7 +211,10 @@ export const SpreadsheetTable = observer(function SpreadsheetTable(props: Props)
       <colgroup>
         <col style={{ width: resolvedWorkItemColumnWidth }} />
         {visibleSpreadsheetColumnsList.map((property) => (
-          <col key={property} style={{ width: PROPERTY_COLUMN_WIDTH }} />
+          <col
+            key={property}
+            style={trailingFillerProperty === property ? undefined : { width: getPropertyColumnWidth(property) }}
+          />
         ))}
       </colgroup>
       <SpreadsheetHeader
@@ -172,6 +227,10 @@ export const SpreadsheetTable = observer(function SpreadsheetTable(props: Props)
         selectionHelpers={selectionHelpers}
         workItemColumnWidth={resolvedWorkItemColumnWidth}
         onWorkItemColumnResize={handleWorkItemColumnResize}
+        getPropertyColumnWidth={getPropertyColumnWidth}
+        onPropertyColumnResize={handlePropertyColumnResize}
+        onPropertyColumnResizeStart={handlePropertyResizeStart}
+        trailingFillerProperty={trailingFillerProperty}
         isEpic={isEpic}
       />
       <tbody>
@@ -191,6 +250,8 @@ export const SpreadsheetTable = observer(function SpreadsheetTable(props: Props)
             spreadsheetColumnsList={visibleSpreadsheetColumnsList}
             selectionHelpers={selectionHelpers}
             workItemColumnWidth={resolvedWorkItemColumnWidth}
+            getPropertyColumnWidth={getPropertyColumnWidth}
+            trailingFillerProperty={trailingFillerProperty}
             isEpic={isEpic}
           />
         ))}

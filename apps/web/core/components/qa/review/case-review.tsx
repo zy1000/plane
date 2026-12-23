@@ -7,6 +7,7 @@ import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-pa
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { RESIZABLE_ANTD_TABLE_COMPONENTS, useColumnWidths } from "@/components/common/resizable-table-head";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
 import { Row, Col, Input, Tag, Spin, Button, Table, Tooltip, Radio, Select, Modal, Checkbox } from "antd";
 import { CheckCircleOutlined, CloseCircleOutlined, ExclamationCircleOutlined, DownOutlined } from "@ant-design/icons";
@@ -61,33 +62,63 @@ const reviewEnumsCache = new Map<string, Record<string, Record<string, { label: 
 type StepItem = { result: string; description: string };
 
 // 只读步骤表：表头/单元格样式与用例抽屉的 StepsEditor 共用同一套常量
+const REVIEW_STEPS_DEFAULT_WIDTHS: Record<string, number> = {
+  index: 48,
+  description: 320,
+  result: 320,
+};
+
 const StepsTable: React.FC<{ steps?: StepItem[] }> = ({ steps }) => {
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    REVIEW_STEPS_DEFAULT_WIDTHS,
+    "qa-review-steps-widths:v1"
+  );
   if (!Array.isArray(steps) || steps.length === 0) {
     return <span className="text-secondary">暂无内容</span>;
   }
+  const bothLocked = hasWidth("description") && hasWidth("result");
   const columns = [
     {
       title: "序号",
       key: "index",
-      width: 48,
+      width: widthOf("index"),
       render: (_: any, __: StepItem, idx: number) => <span>{idx + 1}</span>,
-      onHeaderCell: () => ({ style: STEPS_TABLE_TH_STYLE }),
+      onHeaderCell: () => ({
+        style: STEPS_TABLE_TH_STYLE,
+        colKey: "index",
+        minWidth: 44,
+        onResize: (w: number) => setWidth("index", w),
+      }),
       onCell: () => ({ style: STEPS_TABLE_TD_STYLE }),
     },
     {
       title: "步骤描述",
       dataIndex: "description",
       key: "description",
+      width: hasWidth("description") ? widthOf("description") : undefined,
       render: (text: any) => <span className="whitespace-pre-wrap break-words leading-5">{String(text || "")}</span>,
-      onHeaderCell: () => ({ style: STEPS_TABLE_TH_STYLE }),
+      onHeaderCell: () => ({
+        style: STEPS_TABLE_TH_STYLE,
+        colKey: "description",
+        minWidth: 120,
+        onResizeStart: lockPrecedingColumns,
+        onResize: (w: number) => setWidth("description", w),
+      }),
       onCell: () => ({ style: STEPS_TABLE_TD_STYLE }),
     },
     {
       title: "预期结果",
       dataIndex: "result",
       key: "result",
+      width: hasWidth("result") && !bothLocked ? widthOf("result") : undefined,
       render: (text: any) => <span className="whitespace-pre-wrap break-words leading-5">{String(text || "")}</span>,
-      onHeaderCell: () => ({ style: STEPS_TABLE_TH_STYLE }),
+      onHeaderCell: () => ({
+        style: STEPS_TABLE_TH_STYLE,
+        colKey: "result",
+        minWidth: 120,
+        onResizeStart: lockPrecedingColumns,
+        onResize: (w: number) => setWidth("result", w),
+      }),
       onCell: () => ({ style: STEPS_TABLE_TD_STYLE }),
     },
   ];
@@ -98,6 +129,7 @@ const StepsTable: React.FC<{ steps?: StepItem[] }> = ({ steps }) => {
         pagination={false}
         bordered={false}
         tableLayout="fixed"
+        components={RESIZABLE_ANTD_TABLE_COMPONENTS}
         className={STEPS_TABLE_ANTD_CLASSNAME}
         rowKey={(_: any, idx?: number) => String(idx ?? 0)}
         dataSource={steps}

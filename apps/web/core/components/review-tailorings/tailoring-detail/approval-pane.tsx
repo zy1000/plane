@@ -13,6 +13,7 @@ import type {
 import { EReviewTailoringStatus } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, renderFormattedDateTime } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import type { TReviewTailoringDetailStore } from "@/hooks/store/use-review-tailoring-detail";
 import { getTailoringError } from "@/hooks/store/use-review-tailorings";
 import { useUser } from "@/hooks/store/user";
@@ -98,6 +99,26 @@ export const ReviewTailoringApprovalPane = observer(function ReviewTailoringAppr
   const { detail, items, isLoading, isMutating } = store;
   const [comment, setComment] = useState("");
   const [filter, setFilter] = useState<TResultFilter>("all");
+  const {
+    hasWidth: hasItemWidth,
+    widthOf: itemWidthOf,
+    setWidth: setItemWidth,
+    lockPrecedingColumns: lockItemColumns,
+  } = useColumnWidths(
+    { stage: 128, review: 220, product: 128, result: 80, reason: 240, after: 176 },
+    `tailoring-approval-items-widths:v1:${workspaceSlug}`
+  );
+  const {
+    hasWidth: hasApproverWidth,
+    widthOf: approverWidthOf,
+    setWidth: setApproverWidth,
+    lockPrecedingColumns: lockApproverColumns,
+  } = useColumnWidths(
+    { approver: 220, decision: 112, comment: 260, acted_at: 176 },
+    `tailoring-approval-approvers-widths:v1:${workspaceSlug}`
+  );
+  const reviewLocked = hasItemWidth("review");
+  const commentLocked = hasApproverWidth("comment");
   const stats = useMemo(() => getTailoringStats(items), [items]);
   const sortedItems = useMemo(() => [...items].sort(byMatrixOrder), [items]);
 
@@ -293,22 +314,54 @@ export const ReviewTailoringApprovalPane = observer(function ReviewTailoringAppr
             />
           }
         />
+        <div className="overflow-x-auto">
         <table className={cn(PLAIN_TABLE, "table-fixed border-t border-subtle")}>
           <colgroup>
-            <col style={{ width: 128 }} />
-            <col />
-            <col style={{ width: 128 }} />
-            <col style={{ width: 80 }} />
-            <col style={{ width: 240 }} />
-            <col style={{ width: 176 }} />
+            <col style={{ width: itemWidthOf("stage") }} />
+            <col style={reviewLocked ? { width: itemWidthOf("review") } : undefined} />
+            <col style={{ width: itemWidthOf("product") }} />
+            <col style={{ width: itemWidthOf("result") }} />
+            <col style={{ width: itemWidthOf("reason") }} />
+            <col style={reviewLocked ? undefined : { width: itemWidthOf("after") }} />
           </colgroup>
           <thead>
             <tr>
-              <th className={cn(PLAIN_TH, "pl-6")}>{t("review_tailoring.matrix.stage_column")}</th>
-              <th className={PLAIN_TH}>{t("review_tailoring.matrix.review_column")}</th>
-              <th className={PLAIN_TH}>{t("review_tailoring.actions.add_axes_col_product")}</th>
-              <th className={PLAIN_TH}>{t("review_tailoring.matrix.result_column")}</th>
-              <th className={PLAIN_TH}>{t("review_tailoring.matrix.reason")}</th>
+              <th data-col-key="stage" className={cn(PLAIN_TH, "group/header relative pl-6")}>
+                {t("review_tailoring.matrix.stage_column")}
+                <ColumnResizeHandle minWidth={80} onResize={(w) => setItemWidth("stage", w)} />
+              </th>
+              <th data-col-key="review" className={cn(PLAIN_TH, "group/header relative")}>
+                {t("review_tailoring.matrix.review_column")}
+                <ColumnResizeHandle
+                  minWidth={140}
+                  onResizeStart={lockItemColumns}
+                  onResize={(w) => setItemWidth("review", w)}
+                />
+              </th>
+              <th data-col-key="product" className={cn(PLAIN_TH, "group/header relative")}>
+                {t("review_tailoring.actions.add_axes_col_product")}
+                <ColumnResizeHandle
+                  minWidth={84}
+                  onResizeStart={lockItemColumns}
+                  onResize={(w) => setItemWidth("product", w)}
+                />
+              </th>
+              <th data-col-key="result" className={cn(PLAIN_TH, "group/header relative")}>
+                {t("review_tailoring.matrix.result_column")}
+                <ColumnResizeHandle
+                  minWidth={64}
+                  onResizeStart={lockItemColumns}
+                  onResize={(w) => setItemWidth("result", w)}
+                />
+              </th>
+              <th data-col-key="reason" className={cn(PLAIN_TH, "group/header relative")}>
+                {t("review_tailoring.matrix.reason")}
+                <ColumnResizeHandle
+                  minWidth={120}
+                  onResizeStart={lockItemColumns}
+                  onResize={(w) => setItemWidth("reason", w)}
+                />
+              </th>
               <th className={PLAIN_TH}>{t("review_tailoring.detail.stat_after")}</th>
             </tr>
           </thead>
@@ -353,25 +406,45 @@ export const ReviewTailoringApprovalPane = observer(function ReviewTailoringAppr
             })}
           </tbody>
         </table>
+        </div>
 
         <SectionTitle title={t(`${I18N}.approvers`)} />
+        <div className="overflow-x-auto">
         <table className={cn(PLAIN_TABLE, "table-fixed border-t border-subtle")}>
           <colgroup>
-            <col style={{ width: 220 }} />
-            <col style={{ width: 112 }} />
-            <col />
-            <col style={{ width: 176 }} />
+            <col style={{ width: approverWidthOf("approver") }} />
+            <col style={{ width: approverWidthOf("decision") }} />
+            <col style={commentLocked ? { width: approverWidthOf("comment") } : undefined} />
+            <col style={commentLocked ? undefined : { width: approverWidthOf("acted_at") }} />
           </colgroup>
           <thead>
             <tr>
-              <th className={cn(PLAIN_TH, "pl-6")}>{t(`${I18N}.approvers`)}</th>
-              <th className={PLAIN_TH}>{t(`${I18N}.col_decision`)}</th>
-              <th className={PLAIN_TH}>{t(`${I18N}.col_comment`)}</th>
+              <th data-col-key="approver" className={cn(PLAIN_TH, "group/header relative pl-6")}>
+                {t(`${I18N}.approvers`)}
+                <ColumnResizeHandle minWidth={120} onResize={(w) => setApproverWidth("approver", w)} />
+              </th>
+              <th data-col-key="decision" className={cn(PLAIN_TH, "group/header relative")}>
+                {t(`${I18N}.col_decision`)}
+                <ColumnResizeHandle
+                  minWidth={80}
+                  onResizeStart={lockApproverColumns}
+                  onResize={(w) => setApproverWidth("decision", w)}
+                />
+              </th>
+              <th data-col-key="comment" className={cn(PLAIN_TH, "group/header relative")}>
+                {t(`${I18N}.col_comment`)}
+                <ColumnResizeHandle
+                  minWidth={140}
+                  onResizeStart={lockApproverColumns}
+                  onResize={(w) => setApproverWidth("comment", w)}
+                />
+              </th>
               <th className={PLAIN_TH}>{t(`${I18N}.col_acted_at`)}</th>
             </tr>
           </thead>
           <tbody>{detail.approvals.map(renderApprover)}</tbody>
         </table>
+        </div>
 
         {canAct ? (
           <div className="flex flex-col gap-1.5 px-6 pt-4 pb-5">

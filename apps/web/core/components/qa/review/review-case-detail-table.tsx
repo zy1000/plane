@@ -8,10 +8,12 @@
 
 import { useMemo } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { useParams } from "next/navigation";
 import { Tag } from "antd";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import type { ReviewCaseListItem } from "@/services/qa/review.service";
@@ -38,6 +40,10 @@ type TReviewCaseDetailTableProps = {
 type THeadProps = {
   children: ReactNode;
   className?: string;
+  colKey?: string;
+  minWidth?: number;
+  onResize?: (width: number) => void;
+  onResizeStart?: (headerCell: HTMLElement | null) => void;
   style?: CSSProperties;
 };
 
@@ -54,22 +60,27 @@ const COLUMN_WIDTHS: Record<string, number> = {
 };
 
 
-const ReviewCaseTableHead = ({ children, className, style }: THeadProps) => (
+const ReviewCaseTableHead = ({
+  children,
+  className,
+  colKey,
+  minWidth = 80,
+  onResize,
+  onResizeStart,
+  style,
+}: THeadProps) => (
   <TableHead
+    data-col-key={colKey}
     className={cn(
-      "h-12 border-r border-b border-subtle px-page-x py-0 align-middle text-13 font-medium text-secondary",
+      "group/header relative h-12 border-r border-b border-subtle px-page-x py-0 align-middle text-13 font-medium text-secondary",
       className
     )}
     style={style}
   >
     {children}
+    {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
-
-const getWidthStyle = (key: string): CSSProperties => ({
-  width: COLUMN_WIDTHS[key],
-  minWidth: COLUMN_WIDTHS[key],
-});
 
 const renderReviewTag = (value: string | undefined, reviewEnums: TReviewEnums) => {
   const rawColor = reviewEnums?.CaseReviewThrough_Result?.[value || ""]?.color || "default";
@@ -116,9 +127,29 @@ export const ReviewCaseDetailTable = ({
     onRowSelectChange(nextSelected);
   };
 
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    COLUMN_WIDTHS,
+    workspaceSlug ? `qa-review-case-detail-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const getWidthStyle = (key: string): CSSProperties => {
+    if (key === "name" && !hasWidth("name")) {
+      return { minWidth: COLUMN_WIDTHS.name };
+    }
+    const w = widthOf(key);
+    return { width: w, minWidth: w };
+  };
+  const headProps = (key: string, minWidth = 80) => ({
+    colKey: key,
+    minWidth,
+    style: getWidthStyle(key),
+    onResizeStart: lockPrecedingColumns,
+    onResize: (w: number) => setWidth(key, w),
+  });
+
   return (
     <Table
-      className="min-w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
+      className="w-max min-w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
       wrapperClassName="h-full overflow-auto testhub-review-detail-table-scroll hide-vertical-scrollbar"
     >
       <TableHeader className="sticky top-0 z-[2] bg-layer-1">
@@ -133,23 +164,23 @@ export const ReviewCaseDetailTable = ({
             </div>
           </TableHead>
 
-          {isColumnVisible("code") && <ReviewCaseTableHead style={getWidthStyle("code")}>用例编号</ReviewCaseTableHead>}
-          {isColumnVisible("name") && <ReviewCaseTableHead style={getWidthStyle("name")}>用例名称</ReviewCaseTableHead>}
+          {isColumnVisible("code") && <ReviewCaseTableHead {...headProps("code", 96)}>用例编号</ReviewCaseTableHead>}
+          {isColumnVisible("name") && <ReviewCaseTableHead {...headProps("name", 160)}>用例名称</ReviewCaseTableHead>}
           {isColumnVisible("repository") && (
-            <ReviewCaseTableHead style={getWidthStyle("repository")}>用例库</ReviewCaseTableHead>
+            <ReviewCaseTableHead {...headProps("repository", 100)}>用例库</ReviewCaseTableHead>
           )}
-          {isColumnVisible("module") && <ReviewCaseTableHead style={getWidthStyle("module")}>模块</ReviewCaseTableHead>}
+          {isColumnVisible("module") && <ReviewCaseTableHead {...headProps("module", 96)}>模块</ReviewCaseTableHead>}
           {isColumnVisible("priority") && (
-            <ReviewCaseTableHead style={getWidthStyle("priority")}>优先级</ReviewCaseTableHead>
+            <ReviewCaseTableHead {...headProps("priority", 72)}>优先级</ReviewCaseTableHead>
           )}
           {isColumnVisible("assignees") && (
-            <ReviewCaseTableHead style={getWidthStyle("assignees")}>评审人</ReviewCaseTableHead>
+            <ReviewCaseTableHead {...headProps("assignees", 110)}>评审人</ReviewCaseTableHead>
           )}
           {isColumnVisible("result") && (
-            <ReviewCaseTableHead style={getWidthStyle("result")}>评审结果</ReviewCaseTableHead>
+            <ReviewCaseTableHead {...headProps("result", 88)}>评审结果</ReviewCaseTableHead>
           )}
           {isColumnVisible("created_by") && (
-            <ReviewCaseTableHead style={getWidthStyle("created_by")}>创建人</ReviewCaseTableHead>
+            <ReviewCaseTableHead {...headProps("created_by", 100)}>创建人</ReviewCaseTableHead>
           )}
           <ReviewCaseTableHead className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
             操作

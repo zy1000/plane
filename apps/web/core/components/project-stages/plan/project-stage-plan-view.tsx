@@ -4,6 +4,7 @@ import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectStage } from "@plane/types";
 import { cn, generateWorkItemLink, isProjectFeatureEnabled } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { useProject } from "@/hooks/store/use-project";
 import type { TProjectStagePlanData } from "@/services/project-stage.service";
 import type { TPlanRange, TPlanScale } from "./plan-scale";
@@ -31,6 +32,12 @@ import { usePlanBarDrag } from "./use-plan-bar-drag";
 import { usePlanPan } from "./use-plan-pan";
 
 const I18N = "project_stage.plan";
+const DEFAULT_PLAN_LEFT_WIDTHS: Record<string, number> = {
+  name: PLAN_LEFT_WIDTH - PLAN_LEFT_COLUMNS.owner - PLAN_LEFT_COLUMNS.plan - PLAN_LEFT_COLUMNS.duration,
+  owner: PLAN_LEFT_COLUMNS.owner,
+  plan: PLAN_LEFT_COLUMNS.plan,
+  duration: PLAN_LEFT_COLUMNS.duration,
+};
 
 /** 行对应的可拖对象；分组行、「不在迭代中」、「查看全部」没有 */
 const rowTarget = (row: TPlanRow): TPlanDragTarget | null => {
@@ -92,6 +99,20 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
   const [scale, setScale] = useState<TPlanScale>("month");
   const [toggled, setToggled] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState<Set<string>>(new Set());
+  const { widthOf, setWidth } = useColumnWidths(
+    DEFAULT_PLAN_LEFT_WIDTHS,
+    `project-stage-plan-left-widths:v1:${workspaceSlug}`
+  );
+  const leftColumns = useMemo(
+    () => ({
+      name: widthOf("name"),
+      owner: widthOf("owner"),
+      plan: widthOf("plan"),
+      duration: widthOf("duration"),
+    }),
+    [widthOf]
+  );
+  const leftWidth = leftColumns.name + leftColumns.owner + leftColumns.plan + leftColumns.duration;
 
   const rows = useMemo(
     () =>
@@ -176,8 +197,8 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
   const getTimelineLeft = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return 0;
-    return element.getBoundingClientRect().left + PLAN_LEFT_WIDTH - element.scrollLeft;
-  }, []);
+    return element.getBoundingClientRect().left + leftWidth - element.scrollLeft;
+  }, [leftWidth]);
   const { drag, begin, displayRange, suppressClick } = usePlanBarDrag({
     stages,
     rangeStartDay: range.startDay,
@@ -197,8 +218,8 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
   const scrollToToday = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
-    element.scrollLeft = Math.max(0, todayX - (element.clientWidth - PLAN_LEFT_WIDTH) / 3);
-  }, [todayX]);
+    element.scrollLeft = Math.max(0, todayX - (element.clientWidth - leftWidth) / 3);
+  }, [todayX, leftWidth]);
   // 进视图、换刻度时把今天放到可视区左侧三分之一处
   useLayoutEffect(() => {
     scrollToToday();
@@ -264,22 +285,37 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
         showCycles={showCycles}
       />
       <div ref={scrollRef} onScroll={ensureBuffer} className="relative min-h-0 flex-1 overflow-auto">
-        <div className="relative min-h-full" style={{ width: PLAN_LEFT_WIDTH + timelineWidth }}>
+        <div className="relative min-h-full" style={{ width: leftWidth + timelineWidth }}>
           {/* 表头 */}
           <div className="sticky top-0 z-[6] flex h-14 border-b border-subtle bg-surface-1">
             <div
-              className="sticky left-0 z-[7] flex shrink-0 items-end border-r border-subtle bg-surface-1 pb-2.5 text-12 text-tertiary"
-              style={{ width: PLAN_LEFT_WIDTH }}
+              className="sticky left-0 z-[7] flex shrink-0 items-stretch border-r border-subtle bg-surface-1 text-12 text-tertiary"
+              style={{ width: leftWidth }}
             >
-              <span className="flex-1 pl-[41px]">{t(`${I18N}.columns.name`)}</span>
-              <span className="text-center" style={{ width: PLAN_LEFT_COLUMNS.owner }}>
-                {t(`${I18N}.columns.owner`)}
+              <span className="group/header relative flex flex-1 items-end pb-2.5 pl-[41px]">
+                <span className="truncate">{t(`${I18N}.columns.name`)}</span>
+                <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("name", w)} />
               </span>
-              <span className="pl-2" style={{ width: PLAN_LEFT_COLUMNS.plan }}>
-                {t(`${I18N}.columns.plan`)}
+              <span
+                className="group/header relative flex shrink-0 items-end justify-center pb-2.5 text-center"
+                style={{ width: leftColumns.owner }}
+              >
+                <span className="truncate">{t(`${I18N}.columns.owner`)}</span>
+                <ColumnResizeHandle minWidth={48} onResize={(w) => setWidth("owner", w)} />
               </span>
-              <span className="pr-5 text-right" style={{ width: PLAN_LEFT_COLUMNS.duration }}>
-                {t(`${I18N}.columns.duration`)}
+              <span
+                className="group/header relative flex shrink-0 items-end pb-2.5 pl-2"
+                style={{ width: leftColumns.plan }}
+              >
+                <span className="truncate">{t(`${I18N}.columns.plan`)}</span>
+                <ColumnResizeHandle minWidth={80} onResize={(w) => setWidth("plan", w)} />
+              </span>
+              <span
+                className="group/header relative flex shrink-0 items-end justify-end pr-5 pb-2.5 text-right"
+                style={{ width: leftColumns.duration }}
+              >
+                <span className="truncate">{t(`${I18N}.columns.duration`)}</span>
+                <ColumnResizeHandle minWidth={52} onResize={(w) => setWidth("duration", w)} />
               </span>
             </div>
             <div
@@ -319,7 +355,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-14 bottom-0 z-[1]"
-            style={{ left: PLAN_LEFT_WIDTH, width: timelineWidth }}
+            style={{ left: leftWidth, width: timelineWidth }}
           >
             {ticks.minorLines.map((tick) => (
               <span
@@ -371,6 +407,8 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
                     showCycles={showCycles}
                     onEditStage={onEditStage}
                     onChangeOwner={onChangeOwner}
+                    leftWidth={leftWidth}
+                    columnWidths={leftColumns}
                   />
                   <div
                     className="relative shrink-0"
@@ -394,7 +432,7 @@ export const ProjectStagePlanView = observer(function ProjectStagePlanView({
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 z-[3] w-0.5 bg-accent-primary opacity-80"
-            style={{ left: PLAN_LEFT_WIDTH + todayX - 1 }}
+            style={{ left: leftWidth + todayX - 1 }}
           />
         </div>
       </div>

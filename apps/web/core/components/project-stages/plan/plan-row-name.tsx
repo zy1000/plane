@@ -44,6 +44,8 @@ export const PlanRowName = observer(function PlanRowName({
   showCycles = true,
   onEditStage,
   onChangeOwner,
+  leftWidth = 500,
+  columnWidths = PLAN_LEFT_COLUMNS,
 }: {
   row: TPlanRow;
   stagesById: Map<string, TProjectStage>;
@@ -61,6 +63,8 @@ export const PlanRowName = observer(function PlanRowName({
   showCycles?: boolean;
   onEditStage: (stage: TProjectStage) => void;
   onChangeOwner: (change: TPlanOwnerChange) => void;
+  leftWidth?: number;
+  columnWidths?: { owner: number; plan: number; duration: number };
 }) {
   const { t } = useTranslation();
   const { data: currentUser } = useUser();
@@ -152,7 +156,7 @@ export const PlanRowName = observer(function PlanRowName({
         "sticky left-0 z-[4] flex shrink-0 items-center border-r border-subtle",
         stageLevel ? "bg-layer-1" : "bg-surface-1"
       )}
-      style={{ width: 500 }}
+      style={{ width: leftWidth }}
     >
       <div className="flex min-w-0 flex-1 items-center gap-[7px] pr-2" style={{ paddingLeft: indent }}>
         {row.hasToggle ? (
@@ -189,7 +193,7 @@ export const PlanRowName = observer(function PlanRowName({
           <ProjectStageDelayedTag days={delayedDays(row.stage.end_date, today)} />
         )}
       </div>
-      <div className="flex shrink-0 justify-center" style={{ width: PLAN_LEFT_COLUMNS.owner }}>
+      <div className="flex shrink-0 justify-center overflow-hidden" style={{ width: columnWidths.owner }}>
         {row.kind === "stage" && (
           <PlanOwnerCell
             projectId={projectId}
@@ -228,14 +232,14 @@ export const PlanRowName = observer(function PlanRowName({
         )}
       </div>
       <div
-        className={cn("shrink-0 pl-2 text-12 whitespace-nowrap tabular-nums", plan ? "text-secondary" : "text-tertiary")}
-        style={{ width: PLAN_LEFT_COLUMNS.plan }}
+        className={cn("shrink-0 truncate pl-2 text-12 whitespace-nowrap tabular-nums", plan ? "text-secondary" : "text-tertiary")}
+        style={{ width: columnWidths.plan }}
       >
         {plan ? formatRange(plan.start, plan.end) : unscheduled ? t(`${I18N}.unscheduled`) : ""}
       </div>
       <div
-        className="shrink-0 pr-5 text-right text-12 whitespace-nowrap text-secondary tabular-nums"
-        style={{ width: PLAN_LEFT_COLUMNS.duration }}
+        className="shrink-0 truncate pr-5 text-right text-12 whitespace-nowrap text-secondary tabular-nums"
+        style={{ width: columnWidths.duration }}
       >
         {duration ? t(`${I18N}.days`, { count: duration }) : row.kind === "stage" || row.kind === "cycle" || row.kind === "issue" ? "—" : ""}
       </div>

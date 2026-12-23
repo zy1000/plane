@@ -7,6 +7,7 @@ import { Download, Trash2 } from "lucide-react";
 import { Button as PropelButton } from "@plane/propel/button";
 import { useTranslation } from "@plane/i18n";
 import { ReadonlyDate } from "@/components/readonly/date";
+import { RESIZABLE_ANTD_TABLE_COMPONENTS, useColumnWidths } from "@/components/common/resizable-table-head";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import { PlanService as PlanApiService, type TPlanCaseReviewRecord } from "@/services/qa/plan.service";
@@ -386,63 +387,75 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
     steps,
     resultColorMap: colorMap,
   }) => {
+    const { widthOf, setWidth } = useColumnWidths(
+      { index: 80, description: 320, result: 320, actual_result: 320, exec_result: 160 },
+      "qa-exec-record-steps-widths:v1"
+    );
     if (!Array.isArray(steps) || steps.length === 0) {
       return <span className="text-secondary">暂无内容</span>;
     }
     const headerStyle = { backgroundColor: "var(--bg-layer-1)", padding: 12, border: "1px solid var(--border-subtle)" } as const;
     const cellStyle = { padding: 12, border: "1px solid var(--border-subtle)" } as const;
+    const mkHead = (colKey: string, minWidth = 64) => () => ({
+      style: headerStyle,
+      colKey,
+      minWidth,
+      onResize: (w: number) => setWidth(colKey, w),
+    });
     const columns = [
       {
         title: "序号",
         key: "index",
-        width: 80,
+        width: widthOf("index"),
         render: (_: any, __: StepItem, idx: number) => idx + 1,
-        onHeaderCell: () => ({ style: headerStyle }),
+        onHeaderCell: mkHead("index", 52),
         onCell: () => ({ style: cellStyle }),
       },
       {
         title: "步骤描述",
         dataIndex: "description",
         key: "description",
-        width: 320,
+        width: widthOf("description"),
         render: (text: any) => <span className="whitespace-pre-wrap break-words">{String(text || "")}</span>,
-        onHeaderCell: () => ({ style: headerStyle }),
+        onHeaderCell: mkHead("description", 120),
         onCell: () => ({ style: cellStyle }),
       },
       {
         title: "预期结果",
         dataIndex: "result",
         key: "result",
-        width: 320,
+        width: widthOf("result"),
         render: (text: any) => (
           <span className="whitespace-pre-wrap break-words text-secondary">{String(text || "")}</span>
         ),
-        onHeaderCell: () => ({ style: headerStyle }),
+        onHeaderCell: mkHead("result", 120),
         onCell: () => ({ style: cellStyle }),
       },
       {
         title: "实际结果",
         dataIndex: "actual_result",
         key: "actual_result",
-        width: 320,
+        width: widthOf("actual_result"),
         render: (text: any) => <span className="whitespace-pre-wrap break-words">{String(text || "-")}</span>,
-        onHeaderCell: () => ({ style: headerStyle }),
+        onHeaderCell: mkHead("actual_result", 120),
         onCell: () => ({ style: cellStyle }),
       },
       {
         title: "步骤执行结果",
         dataIndex: "exec_result",
         key: "exec_result",
-        width: 160,
+        width: widthOf("exec_result"),
         render: (text: any) => {
           const val = String(text || "");
           const color = colorMap[val] || undefined;
           return <Tag color={color}>{val || "-"}</Tag>;
         },
-        onHeaderCell: () => ({ style: headerStyle }),
+        onHeaderCell: mkHead("exec_result", 96),
         onCell: () => ({ style: cellStyle }),
       },
     ];
+    const scrollX =
+      widthOf("index") + widthOf("description") + widthOf("result") + widthOf("actual_result") + widthOf("exec_result");
     return (
       <div className="rounded border border-subtle">
         <div className="overflow-x-auto">
@@ -451,10 +464,11 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
             pagination={false}
             bordered={false}
             tableLayout="fixed"
+            components={RESIZABLE_ANTD_TABLE_COMPONENTS}
             rowKey={(_: any, idx?: number) => String(idx ?? 0)}
             dataSource={steps}
             columns={columns as any}
-            scroll={{ x: 1200 }}
+            scroll={{ x: scrollX }}
           />
         </div>
       </div>

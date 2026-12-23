@@ -7,10 +7,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { useParams } from "next/navigation";
 import { Tag, Tooltip } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { formatCNDateTime } from "@/components/qa/cases/util";
 import type { TReviewDisplayProperties } from "./reviews-display-filters";
@@ -47,6 +49,10 @@ type TReviewsTableProps = {
 type THeadProps = {
   children: ReactNode;
   className?: string;
+  colKey?: string;
+  minWidth?: number;
+  onResize?: (width: number) => void;
+  onResizeStart?: (headerCell: HTMLElement | null) => void;
   style?: CSSProperties;
 };
 
@@ -78,22 +84,27 @@ const PASS_RATE_TOOLTIP_STYLE: CSSProperties = {
   boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
 };
 
-const ReviewTableHead = ({ children, className, style }: THeadProps) => (
+const ReviewTableHead = ({
+  children,
+  className,
+  colKey,
+  minWidth = 80,
+  onResize,
+  onResizeStart,
+  style,
+}: THeadProps) => (
   <TableHead
+    data-col-key={colKey}
     className={cn(
-      "h-12 border-r border-b border-subtle px-page-x py-0 align-middle text-13 font-medium text-secondary",
+      "group/header relative h-12 border-r border-b border-subtle px-page-x py-0 align-middle text-13 font-medium text-secondary",
       className
     )}
     style={style}
   >
     {children}
+    {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
-
-const getWidthStyle = (key: string): CSSProperties => ({
-  width: COLUMN_WIDTHS[key],
-  minWidth: COLUMN_WIDTHS[key],
-});
 
 const dateOnly = (value?: string | number | Date | null) => {
   if (!value) return "-";
@@ -195,37 +206,50 @@ export const ReviewsTable = ({
   reviewEnums,
   reviews,
 }: TReviewsTableProps) => {
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    COLUMN_WIDTHS,
+    workspaceSlug ? `qa-reviews-table-widths:v1:${String(workspaceSlug)}` : undefined
+  );
   const isColumnVisible = (key: keyof TReviewDisplayProperties) => displayProperties?.[key] ?? true;
   const visibleColumnCount =
     Object.keys(displayProperties).filter((key) => displayProperties[key as keyof TReviewDisplayProperties]).length + 1;
 
+  const getWidthStyle = (key: string): CSSProperties => {
+    // 评审名称列在未手动调宽前吃掉大屏富余宽度，不把各定宽列按比例撑变形
+    if (key === "name" && !hasWidth("name")) {
+      return { minWidth: COLUMN_WIDTHS.name };
+    }
+    const w = widthOf(key);
+    return { width: w, minWidth: w };
+  };
+  const headProps = (key: string, minWidth = 80) => ({
+    colKey: key,
+    minWidth,
+    style: getWidthStyle(key),
+    onResizeStart: lockPrecedingColumns,
+    onResize: (w: number) => setWidth(key, w),
+  });
+
   return (
     <Table
-      className="min-w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
+      className="w-max min-w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
       wrapperClassName="h-full overflow-auto testhub-reviews-table-scroll scrollbar-always-visible"
     >
       <TableHeader className="sticky top-0 z-[2] bg-layer-1">
         <TableRow>
-          {isColumnVisible("name") && (
-            <ReviewTableHead style={getWidthStyle("name")}>评审名称</ReviewTableHead>
-          )}
-          {isColumnVisible("case_count") && (
-            <ReviewTableHead style={getWidthStyle("case_count")}>用例数</ReviewTableHead>
-          )}
-          {isColumnVisible("state") && <ReviewTableHead style={getWidthStyle("state")}>状态</ReviewTableHead>}
-          {isColumnVisible("pass_rate") && (
-            <ReviewTableHead style={getWidthStyle("pass_rate")}>通过率</ReviewTableHead>
-          )}
-          {isColumnVisible("mode") && <ReviewTableHead style={getWidthStyle("mode")}>评审模式</ReviewTableHead>}
-          {isColumnVisible("assignees") && (
-            <ReviewTableHead style={getWidthStyle("assignees")}>评审人</ReviewTableHead>
-          )}
+          {isColumnVisible("name") && <ReviewTableHead {...headProps("name", 160)}>评审名称</ReviewTableHead>}
+          {isColumnVisible("case_count") && <ReviewTableHead {...headProps("case_count", 72)}>用例数</ReviewTableHead>}
+          {isColumnVisible("state") && <ReviewTableHead {...headProps("state", 80)}>状态</ReviewTableHead>}
+          {isColumnVisible("pass_rate") && <ReviewTableHead {...headProps("pass_rate", 130)}>通过率</ReviewTableHead>}
+          {isColumnVisible("mode") && <ReviewTableHead {...headProps("mode", 96)}>评审模式</ReviewTableHead>}
+          {isColumnVisible("assignees") && <ReviewTableHead {...headProps("assignees", 110)}>评审人</ReviewTableHead>}
           {isColumnVisible("module_name") && (
-            <ReviewTableHead style={getWidthStyle("module_name")}>所属模块</ReviewTableHead>
+            <ReviewTableHead {...headProps("module_name", 100)}>所属模块</ReviewTableHead>
           )}
-          {isColumnVisible("period") && <ReviewTableHead style={getWidthStyle("period")}>评审周期</ReviewTableHead>}
+          {isColumnVisible("period") && <ReviewTableHead {...headProps("period", 120)}>评审周期</ReviewTableHead>}
           {isColumnVisible("created_at") && (
-            <ReviewTableHead style={getWidthStyle("created_at")}>创建时间</ReviewTableHead>
+            <ReviewTableHead {...headProps("created_at", 130)}>创建时间</ReviewTableHead>
           )}
           <ReviewTableHead className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
             操作

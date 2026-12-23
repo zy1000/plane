@@ -19,6 +19,7 @@ import { Tooltip } from "@plane/propel/tooltip";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { buildAncestorChain, collectDescendantIds, useDocumentContentSearch } from "@/hooks/documents";
 import { DocumentAddressBar } from "./document-address-bar";
 import type { TAddressTabKey } from "./document-address-bar";
@@ -77,6 +78,14 @@ const SORT_LABELS: Record<TListSort, string> = {
   created: "按创建时间",
   name: "按名称",
   manual: "按目录顺序",
+};
+
+const DEFAULT_DOC_LIST_WIDTHS: Record<string, number> = {
+  name: 340,
+  access: 128,
+  creator: 176,
+  updated: 160,
+  actions: 112,
 };
 
 function getNodeTitle(node: TPage, t: TTranslateFn): string {
@@ -138,6 +147,13 @@ export function DocumentListHome(props: Props) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ targetId: string; pos: TDocumentDropPosition } | null>(null);
   const [addressDropKey, setAddressDropKey] = useState<string | null>(null);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_DOC_LIST_WIDTHS,
+    `document-list-widths:v1:${workspaceSlug}`
+  );
+  const docNameLocked = hasWidth("name");
+  const docTableMinWidth =
+    widthOf("name") + widthOf("access") + widthOf("creator") + widthOf("updated") + widthOf("actions");
 
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const rowMenuRef = useRef<HTMLDivElement>(null);
@@ -704,14 +720,49 @@ export function DocumentListHome(props: Props) {
             </p>
           </div>
         ) : layout === "table" ? (
-          <table className="w-full table-fixed border-collapse">
+          <div className="overflow-x-auto">
+          <table
+            className="w-full table-fixed border-collapse"
+            style={docNameLocked ? { minWidth: docTableMinWidth } : undefined}
+          >
+            <colgroup>
+              <col style={docNameLocked ? { width: widthOf("name") } : undefined} />
+              <col style={{ width: widthOf("access") }} />
+              <col style={{ width: widthOf("creator") }} />
+              <col style={{ width: widthOf("updated") }} />
+              <col style={docNameLocked ? undefined : { width: widthOf("actions") }} />
+            </colgroup>
             <thead>
               <tr className="border-b border-subtle text-left text-[12px] font-medium text-tertiary">
-                <th className="h-9.5 px-3">名称</th>
-                <th className="h-9.5 w-32 px-3 whitespace-nowrap">可见范围</th>
-                <th className="h-9.5 w-44 px-3 whitespace-nowrap">创建人</th>
-                <th className="h-9.5 w-40 px-3 whitespace-nowrap">最近更新</th>
-                <th className="h-9.5 w-28 px-3 whitespace-nowrap">操作</th>
+                <th data-col-key="name" className="group/header relative h-9.5 px-3">
+                  名称
+                  <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("name", w)} />
+                </th>
+                <th data-col-key="access" className="group/header relative h-9.5 px-3 whitespace-nowrap">
+                  可见范围
+                  <ColumnResizeHandle
+                    minWidth={80}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("access", w)}
+                  />
+                </th>
+                <th data-col-key="creator" className="group/header relative h-9.5 px-3 whitespace-nowrap">
+                  创建人
+                  <ColumnResizeHandle
+                    minWidth={96}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("creator", w)}
+                  />
+                </th>
+                <th data-col-key="updated" className="group/header relative h-9.5 px-3 whitespace-nowrap">
+                  最近更新
+                  <ColumnResizeHandle
+                    minWidth={100}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("updated", w)}
+                  />
+                </th>
+                <th className="h-9.5 px-3 whitespace-nowrap">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-subtle/70">
@@ -919,6 +970,7 @@ export function DocumentListHome(props: Props) {
               })}
             </tbody>
           </table>
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredItems.map((item) => {

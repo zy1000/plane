@@ -2,6 +2,7 @@ import { Checkbox, Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import { Check, ChevronRight, Link2, MoreHorizontal, Pencil, SquarePen, Trash2 } from "lucide-react";
 import { useMemo } from "react";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import type { TAssetExplorerFile, TAssetFolder } from "@/services/asset-explorer.service";
 import type { TAssetExplorerPermissions, TExplorerRow } from "../types";
 import { formatBytes, formatMinIODate } from "../utils/format";
@@ -24,7 +25,11 @@ type TFolderTableProps = {
   onDeleteFolder: (folderId: number) => void | Promise<void>;
 };
 
-const COLS = "32px minmax(0,1fr) 260px 120px 36px";
+const DEFAULT_FOLDER_COLUMN_WIDTHS: Record<string, number> = {
+  name: 320,
+  updated: 260,
+  size: 120,
+};
 
 export const FolderTable = ({
   rows,
@@ -45,6 +50,22 @@ export const FolderTable = ({
   const partialChecked = useMemo(
     () => !allChecked && rows.some(isRowSelected),
     [allChecked, rows, isRowSelected]
+  );
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_FOLDER_COLUMN_WIDTHS,
+    "asset-explorer-folder-widths:v1"
+  );
+  const nameLocked = hasWidth("name");
+  const gridCols = useMemo(
+    () =>
+      [
+        "32px",
+        nameLocked ? `${widthOf("name")}px` : "minmax(180px, 1fr)",
+        `${widthOf("updated")}px`,
+        `${widthOf("size")}px`,
+        nameLocked ? "minmax(36px, 1fr)" : "36px",
+      ].join(" "),
+    [nameLocked, widthOf]
   );
 
   const buildFolderMenu = (folder: TAssetFolder): MenuProps["items"] => {
@@ -100,11 +121,11 @@ export const FolderTable = ({
   };
 
   return (
-    <div className="flex h-full flex-col text-[13px]">
+    <div className="flex h-full flex-col overflow-x-auto text-[13px]">
       {/* Header */}
       <div
-        className="grid items-center gap-3 border-b border-subtle bg-layer-2/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-tertiary"
-        style={{ gridTemplateColumns: COLS }}
+        className="grid min-w-fit items-center gap-3 border-b border-subtle bg-layer-2/40 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-tertiary"
+        style={{ gridTemplateColumns: gridCols }}
       >
         <div className="flex items-center justify-center">
           <Checkbox
@@ -114,21 +135,38 @@ export const FolderTable = ({
             onChange={() => onToggleAll(rows)}
           />
         </div>
-        <div>Name</div>
-        <div>Last Modified</div>
-        <div className="text-right">Size</div>
+        <div data-col-key="name" className="group/header relative flex h-full items-center pr-2">
+          <span className="truncate">Name</span>
+          <ColumnResizeHandle minWidth={160} onResize={(w) => setWidth("name", w)} />
+        </div>
+        <div data-col-key="updated" className="group/header relative flex h-full items-center pr-2">
+          <span className="truncate">Last Modified</span>
+          <ColumnResizeHandle
+            minWidth={120}
+            onResizeStart={lockPrecedingColumns}
+            onResize={(w) => setWidth("updated", w)}
+          />
+        </div>
+        <div data-col-key="size" className="group/header relative flex h-full items-center justify-end pr-2 text-right">
+          <span className="truncate">Size</span>
+          <ColumnResizeHandle
+            minWidth={72}
+            onResizeStart={lockPrecedingColumns}
+            onResize={(w) => setWidth("size", w)}
+          />
+        </div>
         <div />
       </div>
 
       {/* Body */}
-      <div className="relative flex-1 overflow-y-auto">
+      <div className="relative min-w-fit flex-1 overflow-y-auto">
         {loading && (
           <div className="px-5 py-3">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
                 className="mb-1 grid items-center gap-3 rounded-md px-2 py-3"
-                style={{ gridTemplateColumns: COLS }}
+                style={{ gridTemplateColumns: gridCols }}
               >
                 <div className="h-3 w-3" />
                 <div className="flex items-center gap-3">
@@ -169,7 +207,7 @@ export const FolderTable = ({
                     ? "bg-accent-primary/[0.05] hover:bg-accent-primary/[0.08]"
                     : "hover:bg-layer-1-hover"
                 }`}
-                style={{ gridTemplateColumns: COLS }}
+                style={{ gridTemplateColumns: gridCols }}
               >
                 {active && (
                   <span

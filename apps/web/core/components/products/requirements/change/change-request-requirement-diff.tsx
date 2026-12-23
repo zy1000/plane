@@ -23,6 +23,7 @@ import type {
 } from "@plane/types";
 import { cn } from "@plane/utils";
 import { htmlToPlainText } from "@/components/common/inline-text-diff";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { BuiltinCellValue } from "@/components/requirements/requirement-builtin-fields";
 import {
   mergeBuiltinAndFields,
@@ -189,6 +190,8 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
   const isDelete = item.change_type === "delete";
 
   const activeFields = useMemo(() => fields.filter((field) => field.is_active), [fields]);
+  const { hasWidth: hasSubColWidth, widthOf: subColWidthOf, setWidth: setSubColWidth, lockPrecedingColumns } =
+    useColumnWidths({});
   const scalarFields = useMemo(
     () => activeFields.filter((field) => field.field_type !== "form"),
     [activeFields]
@@ -427,18 +430,54 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
               </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-full border-collapse text-left text-13">
+              <table className="w-max min-w-full table-fixed border-collapse text-left text-13">
+                <colgroup>
+                  <col style={{ width: subColWidthOf(`${form.id}::state`, 64) }} />
+                  {children.map((child, idx) => {
+                    const colKey = `${form.id}::${child.id}`;
+                    const isLast = idx === children.length - 1;
+                    return (
+                      <col
+                        key={child.id}
+                        style={
+                          isLast && children.slice(0, -1).every((c) => hasSubColWidth(`${form.id}::${c.id}`))
+                            ? { minWidth: subColWidthOf(colKey, 160) }
+                            : hasSubColWidth(colKey)
+                              ? { width: subColWidthOf(colKey, 160) }
+                              : { minWidth: 128 }
+                        }
+                      />
+                    );
+                  })}
+                </colgroup>
                 <thead>
                   <tr className="border-b border-subtle">
-                    <th className="w-16 px-2 py-1.5 text-13 font-medium text-secondary" />
-                    {children.map((child) => (
-                      <th
-                        key={child.id}
-                        className="min-w-32 border-l border-subtle px-2.5 py-1.5 text-13 font-medium text-secondary"
-                      >
-                        {child.name}
-                      </th>
-                    ))}
+                    <th
+                      data-col-key={`${form.id}::state`}
+                      className="group/header relative px-2 py-1.5 text-13 font-medium text-secondary"
+                    >
+                      <ColumnResizeHandle
+                        minWidth={52}
+                        onResize={(w) => setSubColWidth(`${form.id}::state`, w)}
+                      />
+                    </th>
+                    {children.map((child) => {
+                      const colKey = `${form.id}::${child.id}`;
+                      return (
+                        <th
+                          key={child.id}
+                          data-col-key={colKey}
+                          className="group/header relative border-l border-subtle px-2.5 py-1.5 text-13 font-medium text-secondary"
+                        >
+                          <span className="block truncate">{child.name}</span>
+                          <ColumnResizeHandle
+                            minWidth={96}
+                            onResizeStart={lockPrecedingColumns}
+                            onResize={(w) => setSubColWidth(colKey, w)}
+                          />
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>

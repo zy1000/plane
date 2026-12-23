@@ -8,6 +8,7 @@ import type { IUserLite, TCreateRiskPayload, TRisk, TRiskDetail, TUpdateRiskPayl
 import { ERiskStatus } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn, renderFormattedPayloadDate } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageSearchInput } from "@/components/pages/list/search-input";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
@@ -33,19 +34,32 @@ const service = new RiskService();
 
 type TFormState = { mode: "create" } | { mode: "edit"; risk: TRiskDetail } | null;
 
-/** 名称列不给宽度，吃掉剩余宽度；其余定宽。行尾 ⋯ 列没有表头文字 */
-const COLUMNS: { key: string; width?: number; className?: string; labelKey?: string }[] = [
-  { key: "code", width: 128, className: "pl-6", labelKey: "code" },
-  { key: "name", labelKey: "name" },
-  { key: "status", width: 124, labelKey: "status" },
-  { key: "category", width: 104, labelKey: "category" },
-  { key: "level", width: 88, labelKey: "level" },
-  { key: "owner", width: 136, labelKey: "owner" },
-  { key: "proposer", width: 136, labelKey: "proposer" },
-  { key: "proposed_date", width: 112, labelKey: "proposed_date" },
-  { key: "planned_handle_date", width: 128, labelKey: "planned_handle_date" },
-  { key: "actions", width: 56 },
+/** 名称列默认吃掉剩余宽度；手动拖宽后切换为像素宽并记在本地 */
+const COLUMNS: { key: string; width?: number; minWidth?: number; className?: string; labelKey?: string }[] = [
+  { key: "code", width: 128, minWidth: 80, className: "pl-6", labelKey: "code" },
+  { key: "name", minWidth: 180, labelKey: "name" },
+  { key: "status", width: 124, minWidth: 80, labelKey: "status" },
+  { key: "category", width: 104, minWidth: 72, labelKey: "category" },
+  { key: "level", width: 88, minWidth: 64, labelKey: "level" },
+  { key: "owner", width: 136, minWidth: 88, labelKey: "owner" },
+  { key: "proposer", width: 136, minWidth: 88, labelKey: "proposer" },
+  { key: "proposed_date", width: 112, minWidth: 88, labelKey: "proposed_date" },
+  { key: "planned_handle_date", width: 128, minWidth: 96, labelKey: "planned_handle_date" },
+  { key: "actions", width: 56, minWidth: 48 },
 ];
+
+const DEFAULT_RISK_WIDTHS: Record<string, number> = {
+  code: 128,
+  name: 280,
+  status: 124,
+  category: 104,
+  level: 88,
+  owner: 136,
+  proposer: 136,
+  proposed_date: 112,
+  planned_handle_date: 128,
+  actions: 56,
+};
 
 /**
  * 风险列表：一张普通表格，一行一条风险。搜索 / 筛选 / 新建 portal 进页头右侧的挂点，
@@ -76,6 +90,12 @@ export const RiskList = observer(function RiskList({
   const [isDeleting, setIsDeleting] = useState(false);
   const [openRiskId, setOpenRiskId] = useState<string | null>(null);
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_RISK_WIDTHS,
+    `risks-column-widths:v1:${workspaceSlug}`
+  );
+  const nameLocked = hasWidth("name");
+  const tableMinWidth = COLUMNS.reduce((sum, col) => sum + widthOf(col.key), 0);
 
   // 挂点在同一次提交里由页头渲染出来，layout effect 时 DOM 已就绪
   useLayoutEffect(() => {
@@ -198,19 +218,35 @@ export const RiskList = observer(function RiskList({
       return <RiskNoMatch onClear={handleClearAll} />;
     }
     return (
-      <table className={cn(PLAIN_TABLE, "min-w-[1180px] table-fixed")}>
+      <table className={cn(PLAIN_TABLE, "table-fixed")} style={{ minWidth: Math.max(1180, tableMinWidth) }}>
         <colgroup>
-          {COLUMNS.map((column) => (
-            <col key={column.key} style={column.width ? { width: column.width } : undefined} />
-          ))}
+          {COLUMNS.map((column) => {
+            if (column.key === "name" && !nameLocked) return <col key={column.key} />;
+            if (column.key === "actions" && nameLocked) return <col key={column.key} />;
+            return <col key={column.key} style={{ width: widthOf(column.key) }} />;
+          })}
         </colgroup>
         <thead>
           <tr>
-            {COLUMNS.map((column) => (
-              <th key={column.key} className={cn(PLAIN_TH, "sticky top-0 z-[2]", column.className)}>
-                {column.labelKey ? t(`${RISK_I18N}.table.${column.labelKey}`) : null}
-              </th>
-            ))}
+            {COLUMNS.map((column) => {
+              const resizable = column.key !== "actions";
+              return (
+                <th
+                  key={column.key}
+                  data-col-key={column.key}
+                  className={cn(PLAIN_TH, "sticky top-0 z-[2]", resizable && "group/header", column.className)}
+                >
+                  {column.labelKey ? t(`${RISK_I18N}.table.${column.labelKey}`) : null}
+                  {resizable && (
+                    <ColumnResizeHandle
+                      minWidth={column.minWidth ?? 68}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth(column.key, w)}
+                    />
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>

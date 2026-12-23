@@ -553,6 +553,19 @@ export const RichTextEditor = ({
 };
 
 // 步骤表共享样式：详情页 StepsEditor 与执行页/评审页只读步骤表共用同一套视觉
+import {
+  ColumnResizeHandle,
+  RESIZABLE_ANTD_TABLE_COMPONENTS,
+  useColumnWidths,
+} from "@/components/common/resizable-table-head";
+
+export const STEPS_EDITOR_DEFAULT_WIDTHS: Record<string, number> = {
+  index: 48,
+  description: 320,
+  result: 320,
+  actions: 40,
+};
+
 export const STEPS_TABLE_LINE = "#e8eaed";
 export const STEPS_TABLE_TH_STYLE: React.CSSProperties = {
   padding: "8px 10px",
@@ -751,6 +764,9 @@ export const StepsEditor: React.FC<{
     });
   };
 
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(STEPS_EDITOR_DEFAULT_WIDTHS);
+  const bothTextLocked = hasWidth("description") && hasWidth("result");
+
   return (
     <div
       ref={wrapperRef}
@@ -794,26 +810,46 @@ export const StepsEditor: React.FC<{
         />
       </Modal>
 
-      <div className="overflow-hidden rounded-lg" style={{ background: "#fff" }}>
+      <div className="overflow-x-auto rounded-lg" style={{ background: "#fff" }}>
       <table
         style={{
           width: "100%",
+          minWidth: bothTextLocked
+            ? widthOf("index") + widthOf("description") + widthOf("result") + (editable ? widthOf("actions") : 0)
+            : undefined,
           borderCollapse: "collapse",
           tableLayout: "fixed",
           background: "#fff",
         }}
       >
         <colgroup>
-          <col style={{ width: 48 }} />
-          <col />
-          <col />
-          {editable && <col style={{ width: 40 }} />}
+          <col style={{ width: widthOf("index") }} />
+          <col style={hasWidth("description") ? { width: widthOf("description") } : undefined} />
+          <col style={hasWidth("result") && !bothTextLocked ? { width: widthOf("result") } : undefined} />
+          {editable && <col style={{ width: widthOf("actions") }} />}
         </colgroup>
         <thead>
           <tr>
-            <th style={thStyle}>编号</th>
-            <th style={thStyle}>步骤描述</th>
-            <th style={thStyle}>预期结果</th>
+            <th data-col-key="index" className="group/header relative" style={thStyle}>
+              编号
+              <ColumnResizeHandle minWidth={40} onResize={(w) => setWidth("index", w)} />
+            </th>
+            <th data-col-key="description" className="group/header relative" style={thStyle}>
+              步骤描述
+              <ColumnResizeHandle
+                minWidth={120}
+                onResizeStart={lockPrecedingColumns}
+                onResize={(w) => setWidth("description", w)}
+              />
+            </th>
+            <th data-col-key="result" className="group/header relative" style={thStyle}>
+              预期结果
+              <ColumnResizeHandle
+                minWidth={120}
+                onResizeStart={lockPrecedingColumns}
+                onResize={(w) => setWidth("result", w)}
+              />
+            </th>
             {editable && <th style={thStyle} />}
           </tr>
         </thead>

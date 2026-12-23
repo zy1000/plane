@@ -7,6 +7,7 @@ import { useTranslation } from "@plane/i18n";
 import type { TProjectStage, TUpdateProjectStagePayload } from "@plane/types";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { useCycleFilter } from "@/hooks/store/use-cycle-filter";
 import { useAppRouter } from "@/hooks/use-app-router";
 import type { TProjectStageFlashedCells } from "./bulk/use-project-stage-bulk-edit";
@@ -60,20 +61,21 @@ export const PROJECT_STAGE_COLUMNS: TProjectStageColumn[] = [
   "issue_count",
 ];
 
-/** 宽度含格子左右各 12px 内边距（格子之间画竖线，不再用 gap 隔开） */
-const COLUMN_WIDTH: Record<TProjectStageColumn, string> = {
-  code: "92px",
-  owner: "148px",
-  ratio: "88px",
-  start_date: "116px",
-  end_date: "116px",
-  duration_days: "88px",
-  actual_start: "96px",
-  actual_end: "96px",
-  status: "124px",
-  progress: "136px",
-  cycle_count: "88px",
-  issue_count: "88px",
+const DEFAULT_STAGE_COLUMN_WIDTHS: Record<string, number> = {
+  name: 300,
+  code: 92,
+  owner: 148,
+  ratio: 88,
+  start_date: 116,
+  end_date: 116,
+  duration_days: 88,
+  actual_start: 96,
+  actual_end: 96,
+  status: 124,
+  progress: 136,
+  cycle_count: 88,
+  issue_count: 88,
+  actions: 184,
 };
 
 /** 「迭代 / 工作项」计数格：0 显示 —，大于 0 显示成链接，点了跳到对应列表 */
@@ -132,7 +134,7 @@ const RowCheckbox = ({
       containerClassName={cn(
         "pointer-events-none opacity-0 transition-opacity",
         hoverGroup === "header"
-          ? "group-hover/header:pointer-events-auto group-hover/header:opacity-100"
+          ? "group-hover/stage-header:pointer-events-auto group-hover/stage-header:opacity-100"
           : "group-hover/row:pointer-events-auto group-hover/row:opacity-100",
         (visible || checked) && "pointer-events-auto opacity-100"
       )}
@@ -246,11 +248,24 @@ export const ProjectStageTable = ({
   const openIssues = (stage: TProjectStage) => {
     router.push(stageHref(stage));
   };
-  const gridTemplateColumns = [
-    "minmax(260px, 1fr)",
-    ...columns.map((column) => COLUMN_WIDTH[column]),
-    actions ? "184px" : "0px",
-  ].join(" ");
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_STAGE_COLUMN_WIDTHS,
+    workspaceSlug ? `project-stages-column-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const nameLocked = hasWidth("name");
+  const gridTemplateColumns = useMemo(() => {
+    const nameTrack = nameLocked ? `${widthOf("name")}px` : "minmax(260px, 1fr)";
+    const middleTracks = columns.map((column, idx) => {
+      const isLastVisible = !actions && idx === columns.length - 1;
+      return nameLocked && isLastVisible ? `minmax(${widthOf(column)}px, 1fr)` : `${widthOf(column)}px`;
+    });
+    const actionsTrack = actions
+      ? nameLocked
+        ? `minmax(${widthOf("actions")}px, 1fr)`
+        : `${widthOf("actions")}px`
+      : "0px";
+    return [nameTrack, ...middleTracks, actionsTrack].join(" ");
+  }, [actions, columns, nameLocked, widthOf]);
   const unassigned = t(`${I18N}.table.unassigned`);
   const hasSelection = Boolean(selection && selection.selectedSet.size > 0);
   const onUpdate = canManage ? actions?.onUpdate : undefined;
@@ -366,7 +381,7 @@ export const ProjectStageTable = ({
   return (
     <div className="min-w-fit">
       <div
-        className="group/header sticky top-0 z-[2] grid h-9 items-center border-b border-subtle bg-layer-1 text-12 text-tertiary"
+        className="group/stage-header sticky top-0 z-[2] grid h-9 items-center border-b border-subtle bg-layer-1 text-12 text-tertiary"
         style={{ gridTemplateColumns }}
       >
         {selection && (
@@ -379,15 +394,28 @@ export const ProjectStageTable = ({
             onToggle={selection.onToggleAll}
           />
         )}
-        <span className="flex h-full min-w-0 items-center pr-3 pl-6">{t(`${I18N}.table.name`)}</span>
+        <span data-col-key="name" className="group/header relative flex h-full min-w-0 items-center pr-3 pl-6">
+          <span className="truncate">{t(`${I18N}.table.name`)}</span>
+          <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("name", w)} />
+        </span>
         {columns.map((column) => (
-          <span key={column} className={CELL_CLASS}>
+          <span key={column} data-col-key={column} className={cn(CELL_CLASS, "group/header relative")}>
             <span className="truncate">{t(`${I18N}.table.${column}`)}</span>
+            <ColumnResizeHandle
+              minWidth={64}
+              onResizeStart={lockPrecedingColumns}
+              onResize={(w) => setWidth(column, w)}
+            />
           </span>
         ))}
         {actions ? (
-          <span className={CELL_CLASS}>
+          <span data-col-key="actions" className={cn(CELL_CLASS, "group/header relative")}>
             <span className="truncate">{t(`${I18N}.table.actions`)}</span>
+            <ColumnResizeHandle
+              minWidth={120}
+              onResizeStart={lockPrecedingColumns}
+              onResize={(w) => setWidth("actions", w)}
+            />
           </span>
         ) : (
           <span />

@@ -56,6 +56,8 @@ interface Props {
   spacingLeft?: number;
   selectionHelpers: TSelectionHelper;
   workItemColumnWidth: number;
+  getPropertyColumnWidth: (property: keyof IIssueDisplayProperties) => number;
+  trailingFillerProperty?: keyof IIssueDisplayProperties;
   shouldRenderByDefault?: boolean;
   isEpic?: boolean;
 }
@@ -76,6 +78,8 @@ export const SpreadsheetIssueRow = observer(function SpreadsheetIssueRow(props: 
     spacingLeft = 6,
     selectionHelpers,
     workItemColumnWidth,
+    getPropertyColumnWidth,
+    trailingFillerProperty,
     shouldRenderByDefault,
     isEpic = false,
   } = props;
@@ -127,6 +131,8 @@ export const SpreadsheetIssueRow = observer(function SpreadsheetIssueRow(props: 
           spreadsheetColumnsList={spreadsheetColumnsList}
           selectionHelpers={selectionHelpers}
           workItemColumnWidth={workItemColumnWidth}
+          getPropertyColumnWidth={getPropertyColumnWidth}
+          trailingFillerProperty={trailingFillerProperty}
           isEpic={isEpic}
         />
       </RenderIfVisible>
@@ -150,6 +156,8 @@ export const SpreadsheetIssueRow = observer(function SpreadsheetIssueRow(props: 
             spreadsheetColumnsList={spreadsheetColumnsList}
             selectionHelpers={selectionHelpers}
             workItemColumnWidth={workItemColumnWidth}
+            getPropertyColumnWidth={getPropertyColumnWidth}
+            trailingFillerProperty={trailingFillerProperty}
             shouldRenderByDefault={isExpanded}
           />
         ))}
@@ -173,6 +181,8 @@ interface IssueRowDetailsProps {
   spacingLeft?: number;
   selectionHelpers: TSelectionHelper;
   workItemColumnWidth: number;
+  getPropertyColumnWidth: (property: keyof IIssueDisplayProperties) => number;
+  trailingFillerProperty?: keyof IIssueDisplayProperties;
   isEpic?: boolean;
 }
 
@@ -193,6 +203,8 @@ const IssueRowDetails = observer(function IssueRowDetails(props: IssueRowDetails
     spacingLeft = 6,
     selectionHelpers,
     workItemColumnWidth,
+    getPropertyColumnWidth,
+    trailingFillerProperty,
     isEpic = false,
   } = props;
   // states
@@ -392,7 +404,8 @@ const IssueRowDetails = observer(function IssueRowDetails(props: IssueRowDetails
                       <IssueIdentifier
                         issueId={issueDetail.id}
                         projectId={issueDetail.project_id}
-                        textContainerClassName="text-sm md:text-xs text-secondary"
+                        size="xs"
+                        variant="secondary"
                         displayProperties={displayProperties}
                       />
                     )}
@@ -446,6 +459,8 @@ const IssueRowDetails = observer(function IssueRowDetails(props: IssueRowDetails
           property={property}
           updateIssue={updateIssue}
           isEstimateEnabled={isEstimateEnabled}
+          columnWidth={getPropertyColumnWidth(property)}
+          isFiller={trailingFillerProperty === property}
         />
       ))}
     </>

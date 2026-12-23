@@ -6,6 +6,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { RESIZABLE_ANTD_TABLE_COMPONENTS, useColumnWidths } from "@/components/common/resizable-table-head";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
 import { Row, Col, Card, Input, Tag, Spin, message, Button, Table, Select, Modal, Dropdown } from "antd";
 import { DownOutlined } from "@ant-design/icons";
@@ -935,11 +936,12 @@ export default function TestExecutionPage() {
     onChangeActual: (idx: number, val: string) => void;
     onChangeExec: (idx: number, val: string) => void;
   }> = ({ steps, actualMap, execMap, onChangeActual, onChangeExec }) => {
-    if (!Array.isArray(steps) || steps.length === 0) {
-      return <span className="text-secondary">暂无内容</span>;
-    }
     const headerStyle = STEPS_TABLE_TH_STYLE;
     const cellStyle = STEPS_TABLE_TD_STYLE;
+    const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+      { index: 48, description: 280, result: 280, actual_result: 240, exec_result: 110 },
+      "qa-exec-steps-widths:v1"
+    );
     const resultOptions = React.useMemo(() => {
       const map = enumsData?.plan_case_result || {};
       const options = Object.keys(map).map((key) => ({
@@ -992,56 +994,67 @@ export default function TestExecutionPage() {
       () => (steps || []).map((s, idx) => ({ ...s, actualValue: actualMap[idx] || "", execValue: execMap[idx] || "" })),
       [steps, actualMap, execMap]
     );
+    const stepHeaderCell = React.useCallback(
+      (colKey: string, minWidth = 64) =>
+        () => ({
+          style: headerStyle,
+          colKey,
+          minWidth,
+          onResizeStart: lockPrecedingColumns,
+          onResize: (w: number) => setWidth(colKey, w),
+        }),
+      [headerStyle, lockPrecedingColumns, setWidth]
+    );
     const columns = React.useMemo(
       () => [
         {
           title: "序号",
           key: "index",
-          width: 48,
+          width: widthOf("index"),
           render: (_: any, __: any, idx: number) => <span>{idx + 1}</span>,
-          onHeaderCell: () => ({ style: headerStyle }),
+          onHeaderCell: stepHeaderCell("index", 44),
           onCell: () => ({ style: cellStyle }),
         },
         {
           title: "步骤描述",
           dataIndex: "description",
           key: "description",
-          width: "30%",
+          width: hasWidth("description") ? widthOf("description") : "30%",
           render: (text: any) => (
             <span className="whitespace-pre-wrap break-words leading-5">{String(text || "")}</span>
           ),
-          onHeaderCell: () => ({ style: headerStyle }),
+          onHeaderCell: stepHeaderCell("description", 120),
           onCell: () => ({ style: cellStyle }),
         },
         {
           title: "预期结果",
           dataIndex: "result",
           key: "result",
-          width: "30%",
+          width: hasWidth("result") ? widthOf("result") : "30%",
           render: (text: any) => (
             <span className="whitespace-pre-wrap break-words leading-5">
               {String(text || "")}
             </span>
           ),
-          onHeaderCell: () => ({ style: headerStyle }),
+          onHeaderCell: stepHeaderCell("result", 120),
           onCell: () => ({ style: cellStyle }),
         },
         {
           title: "实际结果",
           key: "actual_result",
-          width: "25%",
+          width: hasWidth("actual_result") ? widthOf("actual_result") : "25%",
           shouldCellUpdate: (record: any, prevRecord: any) => record.actualValue !== prevRecord.actualValue,
           render: (_: any, record: any, idx: number) => (
             <div className="w-full h-full">
               <EditableTextArea value={record.actualValue} onCommit={(val) => onChangeActual(idx, val)} />
             </div>
           ),
-          onHeaderCell: () => ({ style: headerStyle }),
+          onHeaderCell: stepHeaderCell("actual_result", 120),
           onCell: () => ({ style: { ...cellStyle, padding: 0 } }),
         },
         {
           title: "执行结果",
-          width: "10%",
+          width: hasWidth("exec_result") ? widthOf("exec_result") : "10%",
           key: "exec_result",
           shouldCellUpdate: (record: any, prevRecord: any) => record.execValue !== prevRecord.execValue,
           render: (_: any, record: any, idx: number) => (
@@ -1056,12 +1069,15 @@ export default function TestExecutionPage() {
               suffixIcon={null}
             />
           ),
-          onHeaderCell: () => ({ style: headerStyle }),
+          onHeaderCell: stepHeaderCell("exec_result", 88),
           onCell: () => ({ style: cellStyle }),
         },
       ],
-      [resultOptions, onChangeActual, onChangeExec]
+      [resultOptions, onChangeActual, onChangeExec, hasWidth, widthOf, stepHeaderCell, cellStyle]
     );
+    if (!Array.isArray(steps) || steps.length === 0) {
+      return <span className="text-secondary">暂无内容</span>;
+    }
     return (
       <StepsTableFrame>
         <Table
@@ -1069,6 +1085,7 @@ export default function TestExecutionPage() {
           pagination={false}
           bordered={false}
           tableLayout="fixed"
+          components={RESIZABLE_ANTD_TABLE_COMPONENTS}
           className={STEPS_TABLE_ANTD_CLASSNAME}
           rowKey={(r: any) => String(r?.__key)}
           dataSource={dataSource}

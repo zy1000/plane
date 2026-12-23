@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, SquarePen, Trash2 } from "lucide-react";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Loader, Table } from "@plane/ui";
+import { Loader } from "@plane/ui";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsHeading } from "@/components/settings/heading";
 import { useWorkspace } from "@/hooks/store/use-workspace";
@@ -37,6 +38,13 @@ export const ReleasenoteAdminPage = ({ workspaceSlug }: Props) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<IReleasenoteItem | null>(null);
   const pageSize = 10;
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    { select: 44, version: 120, title: 360, type: 100, release_date: 180, actions: 96 },
+    `releasenote-admin-widths:v1:${workspaceSlug}`
+  );
+  const titleLocked = hasWidth("title");
+  const tableMinWidth =
+    44 + widthOf("version") + widthOf("title") + widthOf("type") + widthOf("release_date") + widthOf("actions");
 
   const fetchInstanceAdminStatus = async () => {
     try {
@@ -130,74 +138,6 @@ export const ReleasenoteAdminPage = ({ workspaceSlug }: Props) => {
     await fetchList();
   };
 
-  const columns = useMemo(
-    () => [
-      {
-        key: "select",
-        content: "",
-        tdRender: (row: IReleasenoteItem) => (
-          <input
-            type="checkbox"
-            checked={selectedIds.includes(row.id)}
-            onChange={(e) =>
-              setSelectedIds((prev) => (e.target.checked ? [...prev, row.id] : prev.filter((id) => id !== row.id)))
-            }
-          />
-        ),
-      },
-      {
-        key: "version",
-        content: "版本",
-        tdRender: (row: IReleasenoteItem) => <span className="text-xs">{row.version}</span>,
-      },
-      {
-        key: "title",
-        content: "标题",
-        tdRender: (row: IReleasenoteItem) => <span className="text-sm">{row.title}</span>,
-      },
-      {
-        key: "type",
-        content: "类型",
-        tdRender: (row: IReleasenoteItem) => <span className="text-xs">{TYPE_LABEL[row.update_type]}</span>,
-      },
-      {
-        key: "release_date",
-        content: "发布时间",
-        tdRender: (row: IReleasenoteItem) => (
-          <span className="text-xs">{row.release_date ? new Date(row.release_date).toLocaleString() : "-"}</span>
-        ),
-      },
-      {
-        key: "actions",
-        content: "操作",
-        tdRender: (row: IReleasenoteItem) => (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="text-primary hover:text-primary"
-              onClick={() => {
-                setEditingItem(row);
-                setIsModalOpen(true);
-              }}
-            >
-              <SquarePen className="size-4" />
-            </button>
-            <button
-              type="button"
-              className="text-red-500 hover:text-red-600"
-              onClick={() => {
-                handleDelete(row.id);
-              }}
-            >
-              <Trash2 className="size-4" />
-            </button>
-          </div>
-        ),
-      },
-    ],
-    [selectedIds]
-  );
-
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
 
   if (isAdminLoading) {
@@ -278,16 +218,104 @@ export const ReleasenoteAdminPage = ({ workspaceSlug }: Props) => {
             <Loader.Item height="200px" />
           </Loader>
         ) : (
-          <div className="rounded border border-subtle">
-            <Table
-              columns={columns}
-              data={items}
-              keyExtractor={(rowData) => rowData.id}
-              tHeadClassName="border-b border-subtle-1"
-              thClassName="text-left font-medium text-placeholder"
-              tBodyClassName="divide-y-0"
-              tBodyTrClassName="h-[42px] text-primary"
-            />
+          <div className="overflow-x-auto rounded border border-subtle">
+            <table
+              className="w-full table-fixed divide-y divide-subtle whitespace-nowrap"
+              style={titleLocked ? { minWidth: tableMinWidth } : { minWidth: 760 }}
+            >
+              <colgroup>
+                <col style={{ width: 44 }} />
+                <col style={{ width: widthOf("version") }} />
+                <col style={titleLocked ? { width: widthOf("title") } : undefined} />
+                <col style={{ width: widthOf("type") }} />
+                <col style={{ width: widthOf("release_date") }} />
+                <col style={titleLocked ? undefined : { width: widthOf("actions") }} />
+              </colgroup>
+              <thead className="border-b border-subtle-1">
+                <tr className="divide-x divide-subtle text-13 text-placeholder">
+                  <th className="px-2.5 py-2 text-left font-medium" />
+                  <th data-col-key="version" className="group/header relative px-2.5 py-2 text-left font-medium">
+                    <span className="block truncate">版本</span>
+                    <ColumnResizeHandle minWidth={76} onResize={(w) => setWidth("version", w)} />
+                  </th>
+                  <th data-col-key="title" className="group/header relative px-2.5 py-2 text-left font-medium">
+                    <span className="block truncate">标题</span>
+                    <ColumnResizeHandle
+                      minWidth={160}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("title", w)}
+                    />
+                  </th>
+                  <th data-col-key="type" className="group/header relative px-2.5 py-2 text-left font-medium">
+                    <span className="block truncate">类型</span>
+                    <ColumnResizeHandle
+                      minWidth={68}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("type", w)}
+                    />
+                  </th>
+                  <th data-col-key="release_date" className="group/header relative px-2.5 py-2 text-left font-medium">
+                    <span className="block truncate">发布时间</span>
+                    <ColumnResizeHandle
+                      minWidth={120}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("release_date", w)}
+                    />
+                  </th>
+                  <th className="px-2.5 py-2 text-left font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-subtle">
+                {items.map((row) => (
+                  <tr key={row.id} className="h-[42px] divide-x divide-subtle text-13 text-primary">
+                    <td className="px-2.5 py-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(row.id)}
+                        onChange={(e) =>
+                          setSelectedIds((prev) =>
+                            e.target.checked ? [...prev, row.id] : prev.filter((id) => id !== row.id)
+                          )
+                        }
+                      />
+                    </td>
+                    <td className="truncate px-2.5 py-2 text-xs" title={row.version}>
+                      {row.version}
+                    </td>
+                    <td className="truncate px-2.5 py-2 text-sm" title={row.title}>
+                      {row.title}
+                    </td>
+                    <td className="truncate px-2.5 py-2 text-xs">{TYPE_LABEL[row.update_type]}</td>
+                    <td className="truncate px-2.5 py-2 text-xs">
+                      {row.release_date ? new Date(row.release_date).toLocaleString() : "-"}
+                    </td>
+                    <td className="px-2.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="text-primary hover:text-primary"
+                          onClick={() => {
+                            setEditingItem(row);
+                            setIsModalOpen(true);
+                          }}
+                        >
+                          <SquarePen className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          className="text-red-500 hover:text-red-600"
+                          onClick={() => {
+                            handleDelete(row.id);
+                          }}
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         <div className="mt-3 flex items-center justify-end gap-2">

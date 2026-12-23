@@ -9,8 +9,9 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TProductProject } from "@plane/types";
 import { AlertModalCore, Breadcrumbs, CustomMenu, Header, Loader } from "@plane/ui";
-import { renderFormattedDate } from "@plane/utils";
+import { cn, renderFormattedDate } from "@plane/utils";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -49,6 +50,27 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
   }, [requestedAction, canManage, searchParams, setSearchParams]);
   /** 行级解除关联的二次确认对象。确认框里展示项目名，避免解错行 */
   const [pendingUnlink, setPendingUnlink] = useState<TProductProject | null>(null);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    {
+      title: 300,
+      rd_project_no: 192,
+      requirement_count: 96,
+      status_distribution: 224,
+      completion: 96,
+      linked_at: 160,
+      actions: 48,
+    },
+    slug ? `product-projects-widths:v1:${slug}` : undefined
+  );
+  const titleLocked = hasWidth("title");
+  const tableMinWidth =
+    widthOf("title") +
+    widthOf("rd_project_no") +
+    widthOf("requirement_count") +
+    widthOf("status_distribution") +
+    widthOf("completion") +
+    widthOf("linked_at") +
+    (canManage ? widthOf("actions") : 0);
 
   const handleUnlinkConfirm = () => {
     if (!pendingUnlink) return;
@@ -189,17 +211,72 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
               </div>
             </div>
           ) : (
-            <table className="w-full border-collapse text-left">
+            <table
+              className="w-full table-fixed border-collapse text-left"
+              style={titleLocked ? { minWidth: tableMinWidth } : { minWidth: 920 }}
+            >
+              <colgroup>
+                <col style={titleLocked ? { width: widthOf("title") } : undefined} />
+                <col style={{ width: widthOf("rd_project_no") }} />
+                <col style={{ width: widthOf("requirement_count") }} />
+                <col style={{ width: widthOf("status_distribution") }} />
+                <col style={{ width: widthOf("completion") }} />
+                <col style={!canManage && titleLocked ? undefined : { width: widthOf("linked_at") }} />
+                {canManage && <col style={titleLocked ? undefined : { width: widthOf("actions") }} />}
+              </colgroup>
               <thead className="sticky top-0 z-[1] bg-layer-1">
                 <tr className="border-b border-subtle text-11 font-medium text-secondary">
-                  <th className="px-5 py-2.5">{t("workspace_products.projects.title")}</th>
-                  <th className="w-48 px-4 py-2.5">{t("workspace_projects.fields.rd_project_no")}</th>
-                  <th className="w-24 px-4 py-2.5">{t("workspace_products.projects.requirement_count")}</th>
-                  <th className="w-56 px-4 py-2.5">{t("workspace_products.projects.status_distribution")}</th>
-                  <th className="w-24 px-4 py-2.5">{t("workspace_products.projects.completion")}</th>
-                  <th className="w-40 px-4 py-2.5">{t("workspace_products.projects.linked_at")}</th>
+                  <th data-col-key="title" className="group/header relative px-5 py-2.5">
+                    {t("workspace_products.projects.title")}
+                    <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("title", w)} />
+                  </th>
+                  <th data-col-key="rd_project_no" className="group/header relative px-4 py-2.5">
+                    {t("workspace_projects.fields.rd_project_no")}
+                    <ColumnResizeHandle
+                      minWidth={110}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("rd_project_no", w)}
+                    />
+                  </th>
+                  <th data-col-key="requirement_count" className="group/header relative px-4 py-2.5">
+                    {t("workspace_products.projects.requirement_count")}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("requirement_count", w)}
+                    />
+                  </th>
+                  <th data-col-key="status_distribution" className="group/header relative px-4 py-2.5">
+                    {t("workspace_products.projects.status_distribution")}
+                    <ColumnResizeHandle
+                      minWidth={140}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("status_distribution", w)}
+                    />
+                  </th>
+                  <th data-col-key="completion" className="group/header relative px-4 py-2.5">
+                    {t("workspace_products.projects.completion")}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("completion", w)}
+                    />
+                  </th>
+                  <th
+                    data-col-key="linked_at"
+                    className={cn("px-4 py-2.5", canManage && "group/header relative")}
+                  >
+                    {t("workspace_products.projects.linked_at")}
+                    {canManage && (
+                      <ColumnResizeHandle
+                        minWidth={100}
+                        onResizeStart={lockPrecedingColumns}
+                        onResize={(w) => setWidth("linked_at", w)}
+                      />
+                    )}
+                  </th>
                   {canManage && (
-                    <th className="w-12 px-4 py-2.5">
+                    <th className="px-4 py-2.5">
                       <span className="sr-only">{t("workspace_products.projects.unlink")}</span>
                     </th>
                   )}

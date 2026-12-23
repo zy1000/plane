@@ -2,37 +2,56 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import { Pagination } from "antd";
 import { Search } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { useMember } from "@/hooks/store/use-member";
 import type { TReportCaseRow, TReportPassRate } from "@/services/qa/report.service";
 import { EXECUTION_RESULT_META, type TExecutionResultKey } from "./execution-result";
 
-/** 定宽列；名称、所属计划两列不给宽度，平分剩余空间（计划名是长编码，定宽 250 会截掉一半） */
+/** 定宽列；名称、所属计划两列默认平分剩余空间，拖动后切换为像素宽并记在本地（保持无竖向网格线，仅悬停表头显示拖宽线） */
 const COLUMN_WIDTHS: Record<string, number> = {
   code: 150,
+  name: 240,
   priority: 84,
   result: 112,
   module: 128,
   assignee: 132,
   defect: 84,
+  plan_name: 240,
 };
 const COLUMN_COUNT = 8;
 
-const getWidthStyle = (key: string): CSSProperties | undefined =>
-  COLUMN_WIDTHS[key] ? { width: COLUMN_WIDTHS[key], minWidth: COLUMN_WIDTHS[key] } : undefined;
-
-const HEAD_CLASS = "h-10 border-b border-subtle px-4 py-0 align-middle text-12 font-medium text-secondary";
+const HEAD_CLASS =
+  "group/header relative h-10 border-b border-subtle px-4 py-0 align-middle text-12 font-medium text-secondary";
 const CELL_CLASS = "h-11 border-b border-subtle px-4 py-0";
 
-const Head = ({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) => (
-  <TableHead className={cn(HEAD_CLASS, className)} style={style}>
+const Head = ({
+  children,
+  className,
+  colKey,
+  minWidth = 72,
+  onResize,
+  onResizeStart,
+  style,
+}: {
+  children: ReactNode;
+  className?: string;
+  colKey?: string;
+  minWidth?: number;
+  onResize?: (width: number) => void;
+  onResizeStart?: (headerCell: HTMLElement | null) => void;
+  style?: CSSProperties;
+}) => (
+  <TableHead data-col-key={colKey} className={cn(HEAD_CLASS, className)} style={style}>
     {children}
+    {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
 
@@ -80,6 +99,27 @@ const ResultPill = ({ result }: { result: string }) => {
 
 /** 执行明细：全站同款 propel 表格 + 按执行结果筛选的分段按钮 */
 export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange }: Props) => {
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    COLUMN_WIDTHS,
+    workspaceSlug ? `qa-report-case-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const getWidthStyle = (key: string): CSSProperties | undefined => {
+    if ((key === "name" || key === "plan_name") && !hasWidth(key)) {
+      return { minWidth: 160 };
+    }
+    const w = widthOf(key);
+    return { width: w, minWidth: w };
+  };
+  const headProps = (key: string, minWidth = 72) => ({
+    colKey: key,
+    minWidth,
+    style: getWidthStyle(key),
+    onResizeStart: lockPrecedingColumns,
+    onResize: (w: number) => setWidth(key, w),
+  });
+  const bothFlexLocked = hasWidth("name") && hasWidth("plan_name");
+
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState("");
@@ -168,23 +208,26 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
       </div>
 
       <Table
-        className="min-w-[max(100%,1040px)] table-fixed border-separate border-spacing-0"
+        className={cn(
+          "table-fixed border-separate border-spacing-0",
+          bothFlexLocked ? "w-max min-w-full" : "min-w-[max(100%,1040px)]"
+        )}
         wrapperClassName="overflow-auto"
       >
         <TableHeader className="bg-layer-1">
           <TableRow>
-            <Head className="pl-5" style={getWidthStyle("code")}>
+            <Head className="pl-5" {...headProps("code", 96)}>
               编号
             </Head>
-            <Head>名称</Head>
-            <Head style={getWidthStyle("priority")}>优先级</Head>
-            <Head style={getWidthStyle("result")}>执行结果</Head>
-            <Head style={getWidthStyle("module")}>所属模块</Head>
-            <Head style={getWidthStyle("assignee")}>执行人</Head>
-            <Head className="text-right" style={getWidthStyle("defect")}>
+            <Head {...headProps("name", 140)}>名称</Head>
+            <Head {...headProps("priority", 68)}>优先级</Head>
+            <Head {...headProps("result", 88)}>执行结果</Head>
+            <Head {...headProps("module", 88)}>所属模块</Head>
+            <Head {...headProps("assignee", 92)}>执行人</Head>
+            <Head className="text-right" {...headProps("defect", 64)}>
               缺陷
             </Head>
-            <Head>所属计划</Head>
+            <Head {...headProps("plan_name", 140)}>所属计划</Head>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -212,7 +255,7 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
                       {r.code || "-"}
                     </span>
                   </TableCell>
-                  <TableCell className={CELL_CLASS}>
+                  <TableCell className={CELL_CLASS} style={getWidthStyle("name")}>
                     <span className="block truncate text-primary" title={r.name || ""}>
                       {r.name || "-"}
                     </span>
@@ -241,7 +284,7 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
                   >
                     {r.defect_count || 0}
                   </TableCell>
-                  <TableCell className={cn(CELL_CLASS, "text-secondary")}>
+                  <TableCell className={cn(CELL_CLASS, "text-secondary")} style={getWidthStyle("plan_name")}>
                     <span className="block truncate" title={r.plan_name || ""}>
                       {r.plan_name || "-"}
                     </span>

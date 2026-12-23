@@ -6,6 +6,7 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { Breadcrumbs, CustomSelect, Header, Loader } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -39,6 +40,27 @@ export const ProductReleasesPage = observer(function ProductReleasesPage() {
     filteredReleases,
   } = useProductReleaseFilters(data.releases);
   const hasReleaseList = !isLoading && !error && data.releases.length > 0;
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    {
+      title: 280,
+      project: 230,
+      status: 100,
+      lead: 120,
+      target_date: 124,
+      test_handoff_date: 124,
+      requirement_count: 100,
+    },
+    slug ? `product-releases-widths:v1:${slug}` : undefined
+  );
+  const titleLocked = hasWidth("title");
+  const tableMinWidth =
+    widthOf("title") +
+    widthOf("project") +
+    widthOf("status") +
+    widthOf("lead") +
+    widthOf("target_date") +
+    widthOf("test_handoff_date") +
+    widthOf("requirement_count");
 
   const selectedProjectName = projectFilter
     ? (projectOptions.find((option) => option.id === projectFilter)?.name ?? projectFilter)
@@ -169,22 +191,72 @@ export const ProductReleasesPage = observer(function ProductReleasesPage() {
               selectedGroupId={statusFilter}
               onSelectGroup={(groupId) => setStatusFilter(groupId as typeof statusFilter)}
             />
-            <div className="vertical-scrollbar scrollbar-lg h-full min-w-0 flex-1 overflow-y-auto bg-surface-1">
+            <div className="vertical-scrollbar scrollbar-lg h-full min-w-0 flex-1 overflow-auto bg-surface-1">
               {!filteredReleases.length ? (
                 <div className="grid h-full min-h-80 place-items-center px-6 py-16 text-center">
                   <p className="text-12 text-secondary">{t("workspace_products.releases.empty.no_match")}</p>
                 </div>
               ) : (
-                <table className="w-full table-fixed border-collapse text-left">
+                <table
+                  className="w-full table-fixed border-collapse text-left"
+                  style={titleLocked ? { minWidth: tableMinWidth } : { minWidth: 940 }}
+                >
+                  <colgroup>
+                    <col style={titleLocked ? { width: widthOf("title") } : undefined} />
+                    <col style={hasWidth("project") ? { width: widthOf("project") } : { width: "24%" }} />
+                    <col style={{ width: widthOf("status") }} />
+                    <col style={{ width: widthOf("lead") }} />
+                    <col style={{ width: widthOf("target_date") }} />
+                    <col style={{ width: widthOf("test_handoff_date") }} />
+                    <col style={titleLocked ? undefined : { width: widthOf("requirement_count") }} />
+                  </colgroup>
                   <thead className="sticky top-0 z-[1] bg-layer-1">
                     <tr className="border-b border-subtle text-11 font-medium text-secondary">
-                      <th className="w-[26%] px-5 py-2.5">{t("workspace_products.releases.title")}</th>
-                      <th className="w-[24%] px-4 py-2.5">{t("workspace_products.releases.project")}</th>
-                      <th className="w-[9%] px-4 py-2.5">{t("workspace_products.releases.status")}</th>
-                      <th className="w-[10%] px-4 py-2.5">{t("workspace_products.releases.lead")}</th>
-                      <th className="w-[11%] px-4 py-2.5">{t("workspace_products.releases.target_date")}</th>
-                      <th className="w-[11%] px-4 py-2.5">{t("workspace_products.releases.test_handoff_date")}</th>
-                      <th className="w-[9%] px-4 py-2.5">{t("workspace_products.releases.requirement_count")}</th>
+                      <th data-col-key="title" className="group/header relative px-5 py-2.5">
+                        {t("workspace_products.releases.title")}
+                        <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("title", w)} />
+                      </th>
+                      <th data-col-key="project" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.releases.project")}
+                        <ColumnResizeHandle
+                          minWidth={120}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("project", w)}
+                        />
+                      </th>
+                      <th data-col-key="status" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.releases.status")}
+                        <ColumnResizeHandle
+                          minWidth={76}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("status", w)}
+                        />
+                      </th>
+                      <th data-col-key="lead" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.releases.lead")}
+                        <ColumnResizeHandle
+                          minWidth={84}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("lead", w)}
+                        />
+                      </th>
+                      <th data-col-key="target_date" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.releases.target_date")}
+                        <ColumnResizeHandle
+                          minWidth={96}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("target_date", w)}
+                        />
+                      </th>
+                      <th data-col-key="test_handoff_date" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.releases.test_handoff_date")}
+                        <ColumnResizeHandle
+                          minWidth={96}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("test_handoff_date", w)}
+                        />
+                      </th>
+                      <th className="px-4 py-2.5">{t("workspace_products.releases.requirement_count")}</th>
                     </tr>
                   </thead>
                   <tbody>

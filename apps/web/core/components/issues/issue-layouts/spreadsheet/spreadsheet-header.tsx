@@ -31,6 +31,10 @@ interface Props {
   selectionHelpers: TSelectionHelper;
   workItemColumnWidth: number;
   onWorkItemColumnResize: (width: number) => void;
+  getPropertyColumnWidth: (property: keyof IIssueDisplayProperties) => number;
+  onPropertyColumnResize: (property: keyof IIssueDisplayProperties, width: number) => void;
+  onPropertyColumnResizeStart?: () => void;
+  trailingFillerProperty?: keyof IIssueDisplayProperties;
   isEpic?: boolean;
 }
 
@@ -45,6 +49,10 @@ export const SpreadsheetHeader = observer(function SpreadsheetHeader(props: Prop
     selectionHelpers,
     workItemColumnWidth,
     onWorkItemColumnResize,
+    getPropertyColumnWidth,
+    onPropertyColumnResize,
+    onPropertyColumnResizeStart,
+    trailingFillerProperty,
     isEpic = false,
   } = props;
   // router
@@ -144,6 +152,10 @@ export const SpreadsheetHeader = observer(function SpreadsheetHeader(props: Prop
             displayFilters={displayFilters}
             handleDisplayFilterUpdate={handleDisplayFilterUpdate}
             isEstimateEnabled={isEstimateEnabled}
+            columnWidth={getPropertyColumnWidth(property)}
+            isFiller={trailingFillerProperty === property}
+            onResize={(width) => onPropertyColumnResize(property, width)}
+            onResizeStart={onPropertyColumnResizeStart}
             isEpic={isEpic}
           />
         ))}

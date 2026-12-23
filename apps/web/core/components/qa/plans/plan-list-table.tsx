@@ -10,6 +10,7 @@ import { useParams } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 import { Avatar, CustomMenu } from "@plane/ui";
 import { cn, getFileURL, renderFormattedPayloadDate } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { ProductCompactName, ProductIdentifierBadge, ProductInfoTooltip } from "@/components/products/product-display";
@@ -19,14 +20,27 @@ import { getPlanReviewRuleLabel, type TPlanListRow } from "@/services/qa/plan.se
 import { PlanPassRate } from "./plan-pass-rate";
 import { PlanStateTag } from "./plan-case-tags";
 
-/** 各列按比例分宽度，名称列不独占剩余空间；顺序即视觉顺序 */
-const GRID_TEMPLATE_COLUMNS =
-  "minmax(320px, 2.4fr) minmax(76px, 0.6fr) minmax(84px, 0.7fr) minmax(96px, 0.8fr) minmax(92px, 0.8fr) minmax(112px, 1fr) minmax(116px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr) minmax(112px, 1fr)";
+/** 各列默认按比例分宽度；手动拖宽后切换为像素宽并持久化在本地 */
+const PLAN_COLUMNS = [
+  { key: "name", label: "计划名称", track: "minmax(320px, 2.4fr)", defaultWidth: 320, minWidth: 180 },
+  { key: "case_count", label: "用例数", track: "minmax(76px, 0.6fr)", defaultWidth: 84, minWidth: 64 },
+  { key: "pass_rate", label: "通过率", track: "minmax(84px, 0.7fr)", defaultWidth: 96, minWidth: 72 },
+  { key: "state", label: "状态", track: "minmax(96px, 0.8fr)", defaultWidth: 104, minWidth: 76 },
+  { key: "result", label: "执行结果", track: "minmax(92px, 0.8fr)", defaultWidth: 100, minWidth: 76 },
+  { key: "assignees", label: "执行人", track: "minmax(112px, 1fr)", defaultWidth: 124, minWidth: 84 },
+  { key: "reviewers", label: "复核人", track: "minmax(116px, 1fr)", defaultWidth: 128, minWidth: 84 },
+  { key: "product", label: "产品", track: "minmax(120px, 1fr)", defaultWidth: 140, minWidth: 88 },
+  { key: "cycle", label: "迭代", track: "minmax(120px, 1fr)", defaultWidth: 132, minWidth: 84 },
+  { key: "release", label: "发布", track: "minmax(120px, 1fr)", defaultWidth: 132, minWidth: 84 },
+  { key: "period", label: "计划周期", track: "minmax(112px, 1fr)", defaultWidth: 128, minWidth: 96 },
+] as const;
+
+const DEFAULT_PLAN_COLUMN_WIDTHS: Record<string, number> = Object.fromEntries(
+  PLAN_COLUMNS.map((col) => [col.key, col.defaultWidth])
+);
 
 /** 每格自己带右竖线和内边距，最后一格不画线 */
 const CELL = "flex h-full min-w-0 items-center border-r border-subtle px-3 last:border-r-0";
-
-const HEADERS = ["计划名称", "用例数", "通过率", "状态", "执行结果", "执行人", "复核人", "产品", "迭代", "发布", "计划周期"];
 
 const TAG = "inline-flex h-[22px] items-center rounded px-2 text-12 font-medium";
 
@@ -98,15 +112,36 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
   const today = renderFormattedPayloadDate(new Date()) ?? "";
   const showMenu = canEdit || canDelete;
 
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_PLAN_COLUMN_WIDTHS,
+    workspaceSlug ? `qa-plan-list-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+
+  const gridTemplateColumns = useMemo(() => {
+    const allLeadingLocked = PLAN_COLUMNS.slice(0, -1).every((col) => hasWidth(col.key));
+    return PLAN_COLUMNS.map((col, idx) => {
+      const isLast = idx === PLAN_COLUMNS.length - 1;
+      if (isLast && allLeadingLocked) {
+        return `minmax(${widthOf(col.key)}px, 1fr)`;
+      }
+      return hasWidth(col.key) ? `${widthOf(col.key)}px` : col.track;
+    }).join(" ");
+  }, [hasWidth, widthOf]);
+
   return (
     <div className="min-w-fit border-b border-subtle">
       <div
         className="sticky top-0 z-[2] grid h-9 border-b border-subtle bg-layer-1 text-12 text-tertiary"
-        style={{ gridTemplateColumns: GRID_TEMPLATE_COLUMNS }}
+        style={{ gridTemplateColumns }}
       >
-        {HEADERS.map((header, index) => (
-          <span key={index} className={CELL}>
-            <span className="truncate">{header}</span>
+        {PLAN_COLUMNS.map((col) => (
+          <span key={col.key} data-col-key={col.key} className={cn(CELL, "group/header relative")}>
+            <span className="truncate">{col.label}</span>
+            <ColumnResizeHandle
+              minWidth={col.minWidth}
+              onResizeStart={lockPrecedingColumns}
+              onResize={(w) => setWidth(col.key, w)}
+            />
           </span>
         ))}
       </div>
@@ -121,7 +156,7 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
           <div
             key={plan.id}
             className="group/row grid h-[50px] border-b border-subtle transition-colors hover:bg-layer-1"
-            style={{ gridTemplateColumns: GRID_TEMPLATE_COLUMNS }}
+            style={{ gridTemplateColumns }}
           >
             <span className={cn(CELL, "gap-2")}>
               <button

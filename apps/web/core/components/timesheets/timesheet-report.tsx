@@ -38,6 +38,7 @@ import { Button as PropelButton, getButtonStyling } from "@plane/propel/button";
 import { FilterIcon, FilterAppliedIcon, CloseIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
 import { EHeaderVariant, Header } from "@plane/ui";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
@@ -154,6 +155,10 @@ const COLUMN_DEFS: TReportColumn[] = [
   { key: "hours", title: "工时", width: 88, render: (r) => r.hours || "-" },
   { key: "description", title: "描述", width: 260, render: (r) => r.description || "-" },
 ];
+
+const DEFAULT_REPORT_COLUMN_WIDTHS: Record<string, number> = Object.fromEntries(
+  COLUMN_DEFS.map((col) => [col.key, col.width])
+);
 
 const DEFAULT_VISIBLE_COLUMNS: Record<TReportColumnKey, boolean> = COLUMN_DEFS.reduce(
   (acc, col) => ({ ...acc, [col.key]: true }),
@@ -388,7 +393,11 @@ export const TimesheetReport = observer(function TimesheetReport({
     (p) => (canViewAllTimesheets || p.key !== "member") && !activeKeys.includes(p.key)
   );
 
-  const totalWidth = 48 + visibleColumnDefs.reduce((s, c) => s + c.width, 0);
+  const { widthOf, setWidth } = useColumnWidths(
+    DEFAULT_REPORT_COLUMN_WIDTHS,
+    `timesheet-report-widths:v1:${workspaceSlug}`
+  );
+  const totalWidth = 48 + visibleColumnDefs.reduce((s, c) => s + widthOf(c.key), 0);
 
   const currentPageHours = useMemo(() => {
     const sum = rows.reduce((acc, r) => {
@@ -733,13 +742,16 @@ export const TimesheetReport = observer(function TimesheetReport({
         )}
 
         <table
-          className="w-full min-w-full table-fixed bg-surface-1 text-13 text-secondary"
+          className="w-max min-w-full table-fixed bg-surface-1 text-13 text-secondary"
           style={{ minWidth: totalWidth }}
         >
           <colgroup>
             <col style={{ width: 48 }} />
-            {visibleColumnDefs.map((c) => (
-              <col key={c.key} style={{ width: c.width }} />
+            {visibleColumnDefs.map((c, idx) => (
+              <col
+                key={c.key}
+                style={idx === visibleColumnDefs.length - 1 ? { minWidth: widthOf(c.key) } : { width: widthOf(c.key) }}
+              />
             ))}
           </colgroup>
           <thead className="sticky top-0 z-[1] border-b border-subtle">
@@ -754,11 +766,12 @@ export const TimesheetReport = observer(function TimesheetReport({
                 <th
                   key={col.key}
                   className={cn(
-                    "h-11 border-b border-subtle bg-layer-1 px-3 text-left align-middle font-medium text-secondary",
+                    "group/header relative h-11 border-b border-subtle bg-layer-1 px-3 text-left align-middle font-medium text-secondary",
                     idx < visibleColumnDefs.length - 1 && "border-r"
                   )}
                 >
-                  {col.title}
+                  <span className="block truncate">{col.title}</span>
+                  <ColumnResizeHandle minWidth={72} onResize={(w) => setWidth(col.key, w)} />
                 </th>
               ))}
             </tr>

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { getCategoryIconName, TIMESHEET_CATEGORY_KEY } from "@/constants/timesheet-category";
 import { useProject } from "@/hooks/store/use-project";
 import { TimesheetCellPopover } from "./timesheet-cell-popover";
@@ -29,7 +30,17 @@ import type { useTimesheetPage } from "@/hooks/store/use-timesheet-page";
 import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
 
 const WEEK_DAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-const TASK_COLUMN_WIDTH_CLASS = "w-[320px] min-w-[320px] max-w-[320px]";
+const DEFAULT_TIMESHEET_TABLE_WIDTHS: Record<string, number> = {
+  task: 320,
+  day_0: 100,
+  day_1: 100,
+  day_2: 100,
+  day_3: 100,
+  day_4: 100,
+  day_5: 100,
+  day_6: 100,
+  total: 80,
+};
 
 function formatHours(hours: number): string {
   if (hours === 0) return "—";
@@ -117,6 +128,17 @@ export const TimesheetTableView = observer(function TimesheetTableView({
 
   const { getProjectById } = useProject();
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_TIMESHEET_TABLE_WIDTHS,
+    `timesheet-week-table-widths:v1:${workspaceSlug}`
+  );
+  const taskWidth = widthOf("task");
+  const taskWidthStyle = { width: taskWidth, minWidth: taskWidth, maxWidth: taskWidth };
+  const allDaysLocked = weekDays.every((_, idx) => hasWidth(`day_${idx}`));
+  const tableMinWidth =
+    taskWidth +
+    weekDays.reduce((sum, _, idx) => sum + (hasWidth(`day_${idx}`) ? widthOf(`day_${idx}`) : 88), 0) +
+    widthOf("total");
 
   const today = formatDateKey(new Date());
 
@@ -138,17 +160,32 @@ export const TimesheetTableView = observer(function TimesheetTableView({
   return (
     <div className="flex flex-col h-full w-full">
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse min-w-[720px]">
+        <table
+          className="w-full table-fixed border-collapse"
+          style={{ minWidth: Math.max(720, tableMinWidth) }}
+        >
+          <colgroup>
+            <col style={{ width: taskWidth }} />
+            {weekDays.map((_, idx) => {
+              const colKey = `day_${idx}`;
+              return <col key={colKey} style={hasWidth(colKey) ? { width: widthOf(colKey) } : undefined} />;
+            })}
+            <col style={allDaysLocked ? undefined : { width: widthOf("total") }} />
+          </colgroup>
           {/* 表头 */}
           <thead>
             <tr className="border-b border-subtle bg-layer-2">
               <th
-                className={`sticky left-0 z-10 bg-layer-2 px-4 py-2.5 text-left text-sm font-semibold text-tertiary border-r border-subtle ${TASK_COLUMN_WIDTH_CLASS}`}
+                data-col-key="task"
+                className="group/header sticky left-0 z-10 border-r border-subtle bg-layer-2 px-4 py-2.5 text-left text-sm font-semibold text-tertiary"
+                style={taskWidthStyle}
               >
                 任务
+                <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("task", w)} />
               </th>
-              {weekDays.map((date) => {
+              {weekDays.map((date, idx) => {
                 const key = formatDateKey(date);
+                const colKey = `day_${idx}`;
                 const { dayLabel, dateLabel } = formatDayHeader(date);
                 const isToday = key === today;
                 const isWeekend = date.getDay() === 0 || date.getDay() === 6;
@@ -156,8 +193,9 @@ export const TimesheetTableView = observer(function TimesheetTableView({
                 return (
                   <th
                     key={key}
+                    data-col-key={colKey}
                     className={cn(
-                      "px-2 py-2.5 text-center text-sm font-semibold border-r border-subtle min-w-[88px]",
+                      "group/header relative border-r border-subtle px-2 py-2.5 text-center text-sm font-semibold",
                       !editable ? "bg-layer-1/60 text-placeholder" : isToday ? "bg-accent-primary/5 text-accent-primary" : isWeekend ? "bg-layer-1 text-tertiary" : "text-tertiary"
                     )}
                   >
@@ -165,11 +203,17 @@ export const TimesheetTableView = observer(function TimesheetTableView({
                       <span className={cn("font-semibold text-sm", !editable ? "text-placeholder" : isToday && "text-accent-primary")}>{dayLabel}</span>
                       <span className={cn("text-sm", !editable ? "text-placeholder" : isToday ? "text-accent-primary" : "text-tertiary")}>{dateLabel}</span>
                     </div>
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth(colKey, w)}
+                    />
                   </th>
                 );
               })}
-              <th className="px-3 py-2.5 text-center text-sm font-semibold text-tertiary min-w-[72px]">
+              <th className="group/header relative min-w-[72px] px-3 py-2.5 text-center text-sm font-semibold text-tertiary">
                 合计
+                <ColumnResizeHandle minWidth={64} onResize={(w) => setWidth("total", w)} />
               </th>
             </tr>
           </thead>
@@ -198,10 +242,8 @@ export const TimesheetTableView = observer(function TimesheetTableView({
                 <tr key={row.id} className="group border-b border-subtle hover:bg-layer-1/40 transition-colors">
                   {/* 任务名称列 */}
                   <td
-                    className={cn(
-                      "sticky left-0 z-10 bg-surface-1 group-hover:bg-layer-1/40 px-4 py-2 border-r border-subtle",
-                      TASK_COLUMN_WIDTH_CLASS
-                    )}
+                    className="sticky left-0 z-10 border-r border-subtle bg-surface-1 px-4 py-2 group-hover:bg-layer-1/40"
+                    style={taskWidthStyle}
                   >
                     <div className="flex items-center justify-between gap-2 min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
@@ -312,7 +354,11 @@ export const TimesheetTableView = observer(function TimesheetTableView({
           {/* 底部：添加按钮行 + 合计行 */}
           <tfoot>
             <tr className="border-b border-subtle">
-              <td className={cn("sticky left-0 z-10 bg-surface-1 px-4 py-2 border-r border-subtle", TASK_COLUMN_WIDTH_CLASS)} colSpan={1}>
+              <td
+                className="sticky left-0 z-10 border-r border-subtle bg-surface-1 px-4 py-2"
+                style={taskWidthStyle}
+                colSpan={1}
+              >
                 {!isWeekFullyReadOnly && (
                   <button
                     onClick={() => setAddModalOpen(true)}
@@ -329,7 +375,10 @@ export const TimesheetTableView = observer(function TimesheetTableView({
               <td />
             </tr>
             <tr className="bg-layer-2">
-              <td className={cn("sticky left-0 z-10 bg-layer-2 px-4 py-2.5 border-r border-subtle", TASK_COLUMN_WIDTH_CLASS)}>
+              <td
+                className="sticky left-0 z-10 border-r border-subtle bg-layer-2 px-4 py-2.5"
+                style={taskWidthStyle}
+              >
                 <span className="text-sm font-semibold text-tertiary">合计</span>
               </td>
               {weekDays.map((date) => {

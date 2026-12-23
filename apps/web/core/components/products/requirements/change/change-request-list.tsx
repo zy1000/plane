@@ -5,12 +5,14 @@
  * 明细可能上千行，列表页不能 COUNT 变更项。
  */
 import type { ReactNode } from "react";
+import { useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
 import type { TRequirementChangeRequest, TRequirementChangeStatus } from "@plane/types";
 import { Avatar, Loader } from "@plane/ui";
 import { getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { BaselinePagination } from "../baseline/baseline-pagination";
 import { ChangeStatusSegment } from "./change-status-segment";
@@ -28,6 +30,15 @@ const PROGRESS_FILL: Record<TRequirementChangeStatus, string> = {
 /** 涉及需求列最多直接摆出的标题数，其余折成 +N */
 const VISIBLE_REQUIREMENTS = 2;
 
+const DEFAULT_CHANGE_REQUEST_WIDTHS: Record<string, number> = {
+  change_request: 320,
+  requirements: 300,
+  submitter: 144,
+  progress: 176,
+  status: 112,
+  submitted_at: 128,
+};
+
 /** 已结束的单整条填满；审批中按「通过人数 / 需要通过的人数」 */
 const progressPercent = (changeRequest: TRequirementChangeRequest) => {
   const { status, approval_type: approvalType, required_count: requiredCount } = changeRequest;
@@ -40,6 +51,19 @@ const progressPercent = (changeRequest: TRequirementChangeRequest) => {
 
 function ApprovalProgress({ changeRequest }: { changeRequest: TRequirementChangeRequest }) {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_CHANGE_REQUEST_WIDTHS,
+    workspaceSlug ? `change-request-list-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const titleLocked = hasWidth("change_request");
+  const tableMinWidth =
+    widthOf("change_request") +
+    widthOf("requirements") +
+    widthOf("submitter") +
+    widthOf("progress") +
+    widthOf("status") +
+    widthOf("submitted_at");
   const {
     approval_type: approvalType,
     approved_count: approvedCount,
@@ -72,6 +96,19 @@ function ApprovalProgress({ changeRequest }: { changeRequest: TRequirementChange
 
 function RequirementChips({ changeRequest }: { changeRequest: TRequirementChangeRequest }) {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_CHANGE_REQUEST_WIDTHS,
+    workspaceSlug ? `change-request-list-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const titleLocked = hasWidth("change_request");
+  const tableMinWidth =
+    widthOf("change_request") +
+    widthOf("requirements") +
+    widthOf("submitter") +
+    widthOf("progress") +
+    widthOf("status") +
+    widthOf("submitted_at");
   const previews = changeRequest.requirement_previews ?? [];
   // 老数据或预览取不到标题时退回到计数
   if (!previews.length) {
@@ -138,6 +175,19 @@ export function ChangeRequestList(props: TProps) {
     onOpen,
   } = props;
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_CHANGE_REQUEST_WIDTHS,
+    workspaceSlug ? `change-request-list-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const titleLocked = hasWidth("change_request");
+  const tableMinWidth =
+    widthOf("change_request") +
+    widthOf("requirements") +
+    widthOf("submitter") +
+    widthOf("progress") +
+    widthOf("status") +
+    widthOf("submitted_at");
 
   // 工具栏常驻：筛到空结果时也要能切回去
   const toolbar = (
@@ -185,19 +235,57 @@ export function ChangeRequestList(props: TProps) {
     body = (
       <>
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full min-w-[1120px] border-collapse text-left">
+          <table
+            className="w-full table-fixed border-collapse text-left"
+            style={{ minWidth: Math.max(1120, tableMinWidth) }}
+          >
+            <colgroup>
+              <col style={titleLocked ? { width: widthOf("change_request") } : undefined} />
+              <col style={{ width: widthOf("requirements") }} />
+              <col style={{ width: widthOf("submitter") }} />
+              <col style={{ width: widthOf("progress") }} />
+              <col style={{ width: widthOf("status") }} />
+              <col style={titleLocked ? undefined : { width: widthOf("submitted_at") }} />
+            </colgroup>
             <thead className="sticky top-0 z-[1] bg-surface-2 text-13 font-medium text-tertiary">
               <tr className="h-10 border-b border-subtle">
-                <th className="min-w-72 pr-4 pl-6 font-medium">
+                <th data-col-key="change_request" className="group/header relative pr-4 pl-6 font-medium">
                   {t("workspace_products.requirements.change.columns.change_request")}
+                  <ColumnResizeHandle minWidth={200} onResize={(w) => setWidth("change_request", w)} />
                 </th>
-                <th className="w-[300px] px-4 font-medium">
+                <th data-col-key="requirements" className="group/header relative px-4 font-medium">
                   {t("workspace_products.requirements.change.columns.requirements")}
+                  <ColumnResizeHandle
+                    minWidth={140}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("requirements", w)}
+                  />
                 </th>
-                <th className="w-36 px-4 font-medium">{t("workspace_products.requirements.change.columns.submitter")}</th>
-                <th className="w-44 px-4 font-medium">{t("workspace_products.requirements.change.columns.progress")}</th>
-                <th className="w-28 px-4 font-medium">{t("workspace_products.requirements.change.columns.status")}</th>
-                <th className="w-32 pr-6 pl-4 font-medium">
+                <th data-col-key="submitter" className="group/header relative px-4 font-medium">
+                  {t("workspace_products.requirements.change.columns.submitter")}
+                  <ColumnResizeHandle
+                    minWidth={96}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("submitter", w)}
+                  />
+                </th>
+                <th data-col-key="progress" className="group/header relative px-4 font-medium">
+                  {t("workspace_products.requirements.change.columns.progress")}
+                  <ColumnResizeHandle
+                    minWidth={110}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("progress", w)}
+                  />
+                </th>
+                <th data-col-key="status" className="group/header relative px-4 font-medium">
+                  {t("workspace_products.requirements.change.columns.status")}
+                  <ColumnResizeHandle
+                    minWidth={84}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("status", w)}
+                  />
+                </th>
+                <th className="pr-6 pl-4 font-medium">
                   {t("workspace_products.requirements.change.columns.submitted_at")}
                 </th>
               </tr>

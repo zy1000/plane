@@ -33,6 +33,7 @@ import { IconButton } from "@plane/propel/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Header } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 // plane web components
 
 interface DataTableProps<TData, TValue> {
@@ -119,6 +120,13 @@ export function DataTable<TData, TValue>({
   );
 
   const firstColumnId = table.getHeaderGroups()?.[0]?.headers?.[0]?.id;
+  const leafHeaders = table.getHeaderGroups()?.[0]?.headers ?? [];
+  const columnsSignature = leafHeaders.map((h) => h.id).join("_");
+  const { widths, hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    {},
+    columnsSignature ? `analytics-data-table-widths:v1:${columnsSignature}` : undefined
+  );
+  const hasCustomWidths = Object.keys(widths).length > 0;
 
   const handleSearchOpen = React.useCallback(() => {
     setIsSearchOpen(true);
@@ -242,32 +250,73 @@ export function DataTable<TData, TValue>({
       {fillHeight && filtersRow ? <div className="flex-shrink-0">{filtersRow}</div> : filtersRow}
 
       <div className={cn(!fillHeight && "rounded-md", fillHeight && "flex min-h-0 flex-1 flex-col overflow-hidden")}>
-        <div className={cn(fillHeight && "min-h-0 flex-1 overflow-hidden")}>
-          <Table wrapperClassName={fillHeight ? "h-full" : undefined}>
+        <div className={cn(fillHeight ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto")}>
+          <Table
+            className={cn(hasCustomWidths && "w-max min-w-full table-fixed")}
+            wrapperClassName={fillHeight ? "h-full" : undefined}
+          >
             <TableHeader className={fillHeight ? "sticky top-0 z-[2] border-t-0 bg-layer-1" : undefined}>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <TableHead key={header.id} colSpan={header.colSpan} className="whitespace-nowrap">
-                      {header.isPlaceholder
-                        ? null
-                        : (flexRender(header.column.columnDef.header, header.getContext()) as any)}
-                    </TableHead>
-                  ))}
+                  {headerGroup.headers.map((header, idx) => {
+                    const isLast = idx === headerGroup.headers.length - 1;
+                    const w = hasWidth(header.id) ? widthOf(header.id) : undefined;
+                    const sizeStyle: React.CSSProperties | undefined = w
+                      ? isLast
+                        ? { minWidth: w }
+                        : { width: w, minWidth: w }
+                      : undefined;
+                    return (
+                      <TableHead
+                        key={header.id}
+                        data-col-key={header.id}
+                        colSpan={header.colSpan}
+                        style={sizeStyle}
+                        className={cn("whitespace-nowrap", !isLast && "group/header relative")}
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : (flexRender(header.column.columnDef.header, header.getContext()) as any)}
+                        {!isLast && header.colSpan === 1 && (
+                          <ColumnResizeHandle
+                            minWidth={72}
+                            onResizeStart={lockPrecedingColumns}
+                            onResize={(nextW) => setWidth(header.id, nextW)}
+                          />
+                        )}
+                      </TableHead>
+                    );
+                  })}
                 </TableRow>
               ))}
             </TableHeader>
             <TableBody>
               {table.getRowModel().rows?.length > 0 ? (
-                table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext()) as any}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))
+                table.getRowModel().rows.map((row) => {
+                  const visibleCells = row.getVisibleCells();
+                  return (
+                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                      {visibleCells.map((cell, idx) => {
+                        const isLast = idx === visibleCells.length - 1;
+                        const w = hasWidth(cell.column.id) ? widthOf(cell.column.id) : undefined;
+                        const sizeStyle: React.CSSProperties | undefined = w
+                          ? isLast
+                            ? { minWidth: w }
+                            : { width: w, minWidth: w, maxWidth: w }
+                          : undefined;
+                        return (
+                          <TableCell
+                            key={cell.id}
+                            style={sizeStyle}
+                            className={cn(w && !isLast && "overflow-hidden")}
+                          >
+                            {flexRender(cell.column.columnDef.cell, cell.getContext()) as any}
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  );
+                })
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="p-0">

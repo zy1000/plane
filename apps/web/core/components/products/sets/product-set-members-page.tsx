@@ -8,8 +8,9 @@ import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProductSetMember } from "@plane/types";
 import { AlertModalCore, Breadcrumbs, Header, Loader } from "@plane/ui";
-import { renderFormattedDate } from "@plane/utils";
+import { cn, renderFormattedDate } from "@plane/utils";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -37,6 +38,33 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
   );
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<TProductSetMember | null>(null);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    {
+      product: 260,
+      short_name: 160,
+      identifier: 160,
+      code: 224,
+      status: 144,
+      ref_req: 96,
+      conv_req: 96,
+      ref_case: 96,
+      joined_at: 160,
+      actions: 96,
+    },
+    slug ? `product-set-members-widths:v1:${slug}` : undefined
+  );
+  const productLocked = hasWidth("product");
+  const tableMinWidth =
+    widthOf("product") +
+    widthOf("short_name") +
+    widthOf("identifier") +
+    widthOf("code") +
+    widthOf("status") +
+    widthOf("ref_req") +
+    widthOf("conv_req") +
+    widthOf("ref_case") +
+    widthOf("joined_at") +
+    (canManage ? widthOf("actions") : 0);
   const featureTitle = t("workspace_product_sets.navigation.products");
   const candidates = useMemo(() => products.filter((product) => !product.is_set), [products]);
 
@@ -143,19 +171,98 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
               </div>
             </div>
           ) : (
-            <table className="w-full border-collapse text-left">
+            <table
+              className="w-full table-fixed border-collapse text-left"
+              style={{ minWidth: Math.max(1180, tableMinWidth) }}
+            >
+              <colgroup>
+                <col style={productLocked ? { width: widthOf("product") } : undefined} />
+                <col style={{ width: widthOf("short_name") }} />
+                <col style={{ width: widthOf("identifier") }} />
+                <col style={{ width: widthOf("code") }} />
+                <col style={{ width: widthOf("status") }} />
+                <col style={{ width: widthOf("ref_req") }} />
+                <col style={{ width: widthOf("conv_req") }} />
+                <col style={{ width: widthOf("ref_case") }} />
+                <col style={!canManage && productLocked ? undefined : { width: widthOf("joined_at") }} />
+                {canManage && <col style={productLocked ? undefined : { width: widthOf("actions") }} />}
+              </colgroup>
               <thead className="sticky top-0 z-[1] bg-layer-1">
                 <tr className="border-b border-subtle text-12 font-medium text-secondary">
-                  <th className="px-5 py-2.5">{t(`${I18N}.product`)}</th>
-                  <th className={`${TH} w-40`}>{t("workspace_products.fields.short_name")}</th>
-                  <th className={`${TH} w-40`}>{t(`${I18N}.identifier`)}</th>
-                  <th className={`${TH} w-56`}>{t(`${I18N}.code`)}</th>
-                  <th className={`${TH} w-36`}>{t(`${I18N}.status`)}</th>
-                  <th className={`${TH} w-24 text-right`}>{t(`${I18N}.referenced_requirements`)}</th>
-                  <th className={`${TH} w-24 text-right`}>{t(`${I18N}.converted_requirements`)}</th>
-                  <th className={`${TH} w-24 text-right`}>{t(`${I18N}.referenced_cases`)}</th>
-                  <th className={`${TH} w-40`}>{t(`${I18N}.joined_at`)}</th>
-                  {canManage && <th className={`${TH} w-24`}>{t("workspace_product_sets.fields.actions")}</th>}
+                  <th data-col-key="product" className="group/header relative px-5 py-2.5">
+                    {t(`${I18N}.product`)}
+                    <ColumnResizeHandle minWidth={160} onResize={(w) => setWidth("product", w)} />
+                  </th>
+                  <th data-col-key="short_name" className={`group/header relative ${TH}`}>
+                    {t("workspace_products.fields.short_name")}
+                    <ColumnResizeHandle
+                      minWidth={96}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("short_name", w)}
+                    />
+                  </th>
+                  <th data-col-key="identifier" className={`group/header relative ${TH}`}>
+                    {t(`${I18N}.identifier`)}
+                    <ColumnResizeHandle
+                      minWidth={96}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("identifier", w)}
+                    />
+                  </th>
+                  <th data-col-key="code" className={`group/header relative ${TH}`}>
+                    {t(`${I18N}.code`)}
+                    <ColumnResizeHandle
+                      minWidth={110}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("code", w)}
+                    />
+                  </th>
+                  <th data-col-key="status" className={`group/header relative ${TH}`}>
+                    {t(`${I18N}.status`)}
+                    <ColumnResizeHandle
+                      minWidth={84}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("status", w)}
+                    />
+                  </th>
+                  <th data-col-key="ref_req" className={`group/header relative ${TH} text-right`}>
+                    {t(`${I18N}.referenced_requirements`)}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("ref_req", w)}
+                    />
+                  </th>
+                  <th data-col-key="conv_req" className={`group/header relative ${TH} text-right`}>
+                    {t(`${I18N}.converted_requirements`)}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("conv_req", w)}
+                    />
+                  </th>
+                  <th data-col-key="ref_case" className={`group/header relative ${TH} text-right`}>
+                    {t(`${I18N}.referenced_cases`)}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("ref_case", w)}
+                    />
+                  </th>
+                  <th
+                    data-col-key="joined_at"
+                    className={cn(TH, canManage && "group/header relative")}
+                  >
+                    {t(`${I18N}.joined_at`)}
+                    {canManage && (
+                      <ColumnResizeHandle
+                        minWidth={100}
+                        onResizeStart={lockPrecedingColumns}
+                        onResize={(w) => setWidth("joined_at", w)}
+                      />
+                    )}
+                  </th>
+                  {canManage && <th className={TH}>{t("workspace_product_sets.fields.actions")}</th>}
                 </tr>
               </thead>
               <tbody>

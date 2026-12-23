@@ -9,6 +9,7 @@ import { EReviewTailoringStatus } from "@plane/types";
 import { AlertModalCore, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { CountChip } from "@/components/common/count-chip";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageSearchInput } from "@/components/pages/list/search-input";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
@@ -31,19 +32,32 @@ import { PLAIN_TABLE, PLAIN_TH } from "./plain-table";
 
 const I18N = "review_tailoring";
 
-/** 标题列不给宽度，吃掉剩余宽度；其余定宽 */
-const COLUMNS: { key: string; width?: number; className?: string }[] = [
-  { key: "tailoring", className: "pl-6" },
-  { key: "kind", width: 150 },
-  { key: "stage", width: 110 },
-  { key: "status", width: 130 },
-  { key: "reviews", width: 72, className: "text-right" },
-  { key: "products", width: 72, className: "text-right" },
-  { key: "selected", width: 112, className: "text-right" },
-  { key: "created_by", width: 120 },
-  { key: "updated_at", width: 152 },
-  { key: "actions", width: 152 },
+/** 标题列默认吃掉剩余宽度；手动拖宽后切换为像素宽并记在本地 */
+const COLUMNS: { key: string; width?: number; minWidth?: number; className?: string }[] = [
+  { key: "tailoring", minWidth: 180, className: "pl-6" },
+  { key: "kind", width: 150, minWidth: 96 },
+  { key: "stage", width: 110, minWidth: 76 },
+  { key: "status", width: 130, minWidth: 88 },
+  { key: "reviews", width: 72, minWidth: 60, className: "text-right" },
+  { key: "products", width: 72, minWidth: 60, className: "text-right" },
+  { key: "selected", width: 112, minWidth: 80, className: "text-right" },
+  { key: "created_by", width: 120, minWidth: 84 },
+  { key: "updated_at", width: 152, minWidth: 110 },
+  { key: "actions", width: 152, minWidth: 110 },
 ];
+
+const DEFAULT_TAILORING_WIDTHS: Record<string, number> = {
+  tailoring: 280,
+  kind: 150,
+  stage: 110,
+  status: 130,
+  reviews: 72,
+  products: 72,
+  selected: 112,
+  created_by: 120,
+  updated_at: 152,
+  actions: 152,
+};
 
 /**
  * 裁剪表列表：一张普通表格，一行一张表。搜索 / 过滤 / 新建 portal 进页头右侧的挂点，
@@ -81,6 +95,12 @@ export const ReviewTailoringList = observer(function ReviewTailoringList({
   const [inbox, setInbox] = useState<{ isOpen: boolean; initialId?: string }>({ isOpen: false });
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
   const [countHost, setCountHost] = useState<HTMLElement | null>(null);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_TAILORING_WIDTHS,
+    `review-tailorings-widths:v1:${workspaceSlug}`
+  );
+  const titleLocked = hasWidth("tailoring");
+  const tableMinWidth = COLUMNS.reduce((sum, col) => sum + widthOf(col.key), 0);
 
   // 挂点在同一次提交里由页头渲染出来，layout effect 时 DOM 已就绪
   useLayoutEffect(() => {
@@ -211,19 +231,35 @@ export const ReviewTailoringList = observer(function ReviewTailoringList({
       return <p className="py-16 text-center text-13 text-tertiary">{t(`${I18N}.empty.filtered`)}</p>;
     }
     return (
-      <table className={cn(PLAIN_TABLE, "min-w-[1180px] table-fixed")}>
+      <table className={cn(PLAIN_TABLE, "table-fixed")} style={{ minWidth: Math.max(1180, tableMinWidth) }}>
         <colgroup>
-          {COLUMNS.map((column) => (
-            <col key={column.key} style={column.width ? { width: column.width } : undefined} />
-          ))}
+          {COLUMNS.map((column) => {
+            if (column.key === "tailoring" && !titleLocked) return <col key={column.key} />;
+            if (column.key === "actions" && titleLocked) return <col key={column.key} />;
+            return <col key={column.key} style={{ width: widthOf(column.key) }} />;
+          })}
         </colgroup>
         <thead>
           <tr>
-            {COLUMNS.map((column) => (
-              <th key={column.key} className={cn(PLAIN_TH, "sticky top-0 z-[2]", column.className)}>
-                {t(`${I18N}.list.${column.key}`)}
-              </th>
-            ))}
+            {COLUMNS.map((column) => {
+              const resizable = column.key !== "actions";
+              return (
+                <th
+                  key={column.key}
+                  data-col-key={column.key}
+                  className={cn(PLAIN_TH, "sticky top-0 z-[2]", resizable && "group/header", column.className)}
+                >
+                  {t(`${I18N}.list.${column.key}`)}
+                  {resizable && (
+                    <ColumnResizeHandle
+                      minWidth={column.minWidth ?? 64}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth(column.key, w)}
+                    />
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>

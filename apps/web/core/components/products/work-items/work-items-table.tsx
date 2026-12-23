@@ -5,24 +5,30 @@
  */
 
 import type { KeyboardEvent } from "react";
+import { useParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { PriorityIcon, StateGroupIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { Assignees } from "@/components/core/modals/add-work-items-modal/work-item-picker-table";
 import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
 import type { TProductWorkItem } from "@/types/product-work-items";
 
 const COLUMNS = [
-  { key: "identifier", width: "w-[150px]" },
-  { key: "name", width: "" },
-  { key: "type", width: "w-[120px]" },
-  { key: "state", width: "w-[130px]" },
-  { key: "priority", width: "w-[84px]" },
-  { key: "assignees", width: "w-[130px]" },
-  { key: "project", width: "w-[170px]" },
-  { key: "module", width: "w-[110px]" },
-  { key: "target_date", width: "w-[108px]" },
+  { key: "identifier", defaultWidth: 150, minWidth: 96 },
+  { key: "name", defaultWidth: 280, minWidth: 180 },
+  { key: "type", defaultWidth: 120, minWidth: 80 },
+  { key: "state", defaultWidth: 130, minWidth: 88 },
+  { key: "priority", defaultWidth: 84, minWidth: 68 },
+  { key: "assignees", defaultWidth: 130, minWidth: 88 },
+  { key: "project", defaultWidth: 170, minWidth: 100 },
+  { key: "module", defaultWidth: 110, minWidth: 80 },
+  { key: "target_date", defaultWidth: 108, minWidth: 88 },
 ] as const;
+
+const DEFAULT_PRODUCT_WORK_ITEM_WIDTHS: Record<string, number> = Object.fromEntries(
+  COLUMNS.map((c) => [c.key, c.defaultWidth])
+);
 
 const CLOSED_STATE_GROUPS = new Set(["completed", "cancelled"]);
 
@@ -42,6 +48,13 @@ type TProps = {
 /** 跨项目只读表：点一行打开工作项详情抽屉 */
 export const ProductWorkItemsTable = ({ rows, onOpen }: TProps) => {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_PRODUCT_WORK_ITEM_WIDTHS,
+    workspaceSlug ? `product-work-items-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const nameLocked = hasWidth("name");
+  const tableMinWidth = COLUMNS.reduce((sum, c) => sum + widthOf(c.key), 0);
   const today = todayString();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, row: TProductWorkItem) => {
@@ -52,14 +65,38 @@ export const ProductWorkItemsTable = ({ rows, onOpen }: TProps) => {
   };
 
   return (
-    <table className="w-full min-w-[1100px] table-fixed border-collapse text-left">
+    <table
+      className="w-full table-fixed border-collapse text-left"
+      style={{ minWidth: Math.max(1100, tableMinWidth) }}
+    >
+      <colgroup>
+        {COLUMNS.map((column, idx) => {
+          if (column.key === "name" && !nameLocked) return <col key={column.key} />;
+          if (idx === COLUMNS.length - 1 && nameLocked) return <col key={column.key} />;
+          return <col key={column.key} style={{ width: widthOf(column.key) }} />;
+        })}
+      </colgroup>
       <thead className="sticky top-0 z-[1] bg-layer-1">
         <tr className="border-b border-subtle text-12 font-medium text-tertiary">
-          {COLUMNS.map((column, index) => (
-            <th key={column.key} className={cn("h-10 px-3 font-medium", index === 0 && "pl-5", column.width)}>
-              {t(`workspace_products.work_items.columns.${column.key}`)}
-            </th>
-          ))}
+          {COLUMNS.map((column, index) => {
+            const isLast = index === COLUMNS.length - 1;
+            return (
+              <th
+                key={column.key}
+                data-col-key={column.key}
+                className={cn("h-10 px-3 font-medium", index === 0 && "pl-5", !isLast && "group/header relative")}
+              >
+                <span className="block truncate">{t(`workspace_products.work_items.columns.${column.key}`)}</span>
+                {!isLast && (
+                  <ColumnResizeHandle
+                    minWidth={column.minWidth}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth(column.key, w)}
+                  />
+                )}
+              </th>
+            );
+          })}
         </tr>
       </thead>
       <tbody>

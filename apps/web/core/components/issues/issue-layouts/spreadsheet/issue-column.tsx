@@ -20,10 +20,13 @@ type Props = {
   property: keyof IIssueDisplayProperties;
   updateIssue: ((projectId: string | null, issueId: string, data: Partial<TIssue>) => Promise<void>) | undefined;
   isEstimateEnabled: boolean;
+  columnWidth: number;
+  isFiller?: boolean;
 };
 
 export const IssueColumn = observer(function IssueColumn(props: Props) {
-  const { displayProperties, issueDetail, disableUserActions, property, updateIssue } = props;
+  const { displayProperties, issueDetail, disableUserActions, property, updateIssue, columnWidth, isFiller = false } =
+    props;
   // router
   const tableCellRef = useRef<HTMLTableCellElement | null>(null);
 
@@ -45,7 +48,12 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
     >
       <td
         tabIndex={0}
-        className="h-11 w-36 min-w-36 max-w-36 border-r-[1px] border-subtle text-13 after:absolute after:bottom-[-1px] after:w-full after:border after:border-subtle"
+        className="h-11 border-r-[1px] border-subtle text-13 after:absolute after:bottom-[-1px] after:w-full after:border after:border-subtle"
+        style={
+          isFiller
+            ? { minWidth: columnWidth }
+            : { width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }
+        }
         ref={tableCellRef}
       >
         <Column

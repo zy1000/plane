@@ -6,6 +6,7 @@
  * 「创建基线」入口在本列表工具栏；空列表时由空状态的 CTA 承接。
  */
 import { useState } from "react";
+import { useParams } from "react-router";
 import { Layers, Trash2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -13,6 +14,7 @@ import { EmptyStateDetailed } from "@plane/propel/empty-state";
 import type { TRequirementBaseline } from "@plane/types";
 import { Avatar, CustomMenu, Loader } from "@plane/ui";
 import { cn, getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { BaselinePagination } from "./baseline-pagination";
 
@@ -57,7 +59,20 @@ export function BaselineList(props: TProps) {
     onCreate,
   } = props;
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
   const [selected, setSelected] = useState<string[]>([]);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    { name: 320, entries: 192, creator: 160, created_at: 144, actions: 56 },
+    workspaceSlug ? `product-baselines-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+  const nameLocked = hasWidth("name");
+  const tableMinWidth =
+    44 +
+    widthOf("name") +
+    widthOf("entries") +
+    widthOf("creator") +
+    widthOf("created_at") +
+    (canManage ? widthOf("actions") : 0);
 
   const toggle = (baselineId: string) =>
     setSelected((current) => {
@@ -159,17 +174,55 @@ export function BaselineList(props: TProps) {
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full min-w-[960px] border-collapse text-left">
+        <table
+          className="w-full table-fixed border-collapse text-left"
+          style={{ minWidth: Math.max(960, tableMinWidth) }}
+        >
+          <colgroup>
+            <col style={{ width: 44 }} />
+            <col style={nameLocked ? { width: widthOf("name") } : undefined} />
+            <col style={{ width: widthOf("entries") }} />
+            <col style={{ width: widthOf("creator") }} />
+            <col style={!canManage && nameLocked ? undefined : { width: widthOf("created_at") }} />
+            {canManage && <col style={nameLocked ? undefined : { width: widthOf("actions") }} />}
+          </colgroup>
           <thead className="sticky top-0 z-[1] bg-surface-2 text-13 font-medium text-tertiary">
             <tr className="h-10 border-b border-subtle">
-              <th className="w-11 pr-2 pl-5" aria-label={t("workspace_products.requirements.baseline.compare.action")} />
-              <th className="min-w-72 px-4 font-medium">{t("workspace_products.requirements.baseline.columns.name")}</th>
-              <th className="w-48 px-4 font-medium">{t("workspace_products.requirements.baseline.columns.entries")}</th>
-              <th className="w-40 px-4 font-medium">{t("workspace_products.requirements.baseline.columns.creator")}</th>
-              <th className="w-36 px-4 font-medium">
-                {t("workspace_products.requirements.baseline.columns.created_at")}
+              <th className="pr-2 pl-5" aria-label={t("workspace_products.requirements.baseline.compare.action")} />
+              <th data-col-key="name" className="group/header relative px-4 font-medium">
+                {t("workspace_products.requirements.baseline.columns.name")}
+                <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("name", w)} />
               </th>
-              {canManage && <th className="w-14 pr-4 pl-2" />}
+              <th data-col-key="entries" className="group/header relative px-4 font-medium">
+                {t("workspace_products.requirements.baseline.columns.entries")}
+                <ColumnResizeHandle
+                  minWidth={96}
+                  onResizeStart={lockPrecedingColumns}
+                  onResize={(w) => setWidth("entries", w)}
+                />
+              </th>
+              <th data-col-key="creator" className="group/header relative px-4 font-medium">
+                {t("workspace_products.requirements.baseline.columns.creator")}
+                <ColumnResizeHandle
+                  minWidth={96}
+                  onResizeStart={lockPrecedingColumns}
+                  onResize={(w) => setWidth("creator", w)}
+                />
+              </th>
+              <th
+                data-col-key="created_at"
+                className={cn("px-4 font-medium", canManage && "group/header relative")}
+              >
+                {t("workspace_products.requirements.baseline.columns.created_at")}
+                {canManage && (
+                  <ColumnResizeHandle
+                    minWidth={110}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("created_at", w)}
+                  />
+                )}
+              </th>
+              {canManage && <th className="pr-4 pl-2" />}
             </tr>
           </thead>
           <tbody>

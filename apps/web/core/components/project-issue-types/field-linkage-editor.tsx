@@ -3,6 +3,7 @@ import { Info, X } from "lucide-react";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TFieldLinkage, TLinkageCondition, TLinkageOptionsRule, TLinkageRule } from "@plane/types";
 import { ToggleSwitch } from "@plane/ui";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { TypeIcon } from "@/components/common/type-icon-picker";
 import { dependencyClosure, isTypeCondition, linkageChoices } from "@/utils/field-linkage";
 import type { TLinkageCategory, TLinkageField, TLinkageIssueType } from "@/utils/field-linkage";
@@ -59,9 +60,24 @@ function RuleTable({
 }) {
   // 列的顺序。刚加、还没有哪一行选值的列只存在这里；规则里出现了这里没有的来源就补在后面
   const [order, setOrder] = useState(() => usedSources(rules));
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths({});
   const columns = [...order, ...usedSources(rules).filter((source) => !order.includes(source))];
   const emptyRule = (): TEditableRule => ({ conditions: [], ...(targetChoices ? { options: [] } : {}) });
-  const gridTemplateColumns = `36px repeat(${columns.length}, minmax(0, 1fr)) ${targetChoices ? "minmax(0, 1.7fr) " : ""}40px`;
+  const sourceTracks = columns.map((col, idx) => {
+    const isLastFlex = !targetChoices && idx === columns.length - 1;
+    if (isLastFlex && columns.slice(0, -1).every((c) => hasWidth(c))) {
+      return `minmax(${widthOf(col, 160)}px, 1fr)`;
+    }
+    return hasWidth(col) ? `${widthOf(col, 160)}px` : "minmax(140px, 1fr)";
+  });
+  const targetTrack = targetChoices
+    ? columns.every((c) => hasWidth(c))
+      ? `minmax(${widthOf("__target__", 220)}px, 1.7fr)`
+      : hasWidth("__target__")
+        ? `${widthOf("__target__", 220)}px`
+        : "minmax(180px, 1.7fr)"
+    : "";
+  const gridTemplateColumns = `36px ${sourceTracks.join(" ")}${targetTrack ? ` ${targetTrack}` : ""} 40px`;
 
   const columnName = (source: string) =>
     source === TYPE_SOURCE ? "工作项类型" : fields.find((field) => field.id === source)?.name;
@@ -128,16 +144,17 @@ function RuleTable({
 
   return (
     <>
-      <div role="table" aria-label={label} className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-        <div role="row" className="grid bg-layer-1" style={{ gridTemplateColumns }}>
+      <div role="table" aria-label={label} className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
+        <div role="row" className="grid min-w-fit bg-layer-1" style={{ gridTemplateColumns }}>
           <span role="columnheader" />
           {columns.map((source) => {
             const name = columnName(source);
             return (
               <div
                 key={source}
+                data-col-key={source}
                 role="columnheader"
-                className="flex h-11 min-w-0 items-center justify-between gap-1 border-l border-subtle pr-1.5 pl-3 text-14 font-medium"
+                className="group/header relative flex h-11 min-w-0 items-center justify-between gap-1 border-l border-subtle pr-2.5 pl-3 text-14 font-medium"
               >
                 <span className={`truncate ${name && !isStale(source) ? "text-primary" : "text-danger-primary"}`}>
                   {name && !isStale(source) ? name : "已失效的字段"}
@@ -151,22 +168,33 @@ function RuleTable({
                 >
                   <X className="size-3.5" />
                 </button>
+                <ColumnResizeHandle
+                  minWidth={110}
+                  onResizeStart={lockPrecedingColumns}
+                  onResize={(w) => setWidth(source, w)}
+                />
               </div>
             );
           })}
           {targetChoices && (
             <div
+              data-col-key="__target__"
               role="columnheader"
-              className="flex h-11 items-center border-l border-subtle bg-accent-subtle px-3 text-14 font-medium text-accent-primary"
+              className="group/header relative flex h-11 items-center border-l border-subtle bg-accent-subtle px-3 text-14 font-medium text-accent-primary"
             >
-              可选项
+              <span className="truncate">可选项</span>
+              <ColumnResizeHandle
+                minWidth={140}
+                onResizeStart={lockPrecedingColumns}
+                onResize={(w) => setWidth("__target__", w)}
+              />
             </div>
           )}
           <span role="columnheader" className="border-l border-subtle" />
         </div>
         {rules.map((rule, rowIndex) => (
           // 规则没有稳定 id，增删只发生在行尾或整行替换，用序号即可
-          <div key={rowIndex} role="row" className="grid border-t border-subtle" style={{ gridTemplateColumns }}>
+          <div key={rowIndex} role="row" className="grid min-w-fit border-t border-subtle" style={{ gridTemplateColumns }}>
             <span role="cell" className="grid place-items-center text-13 text-secondary">
               {rowIndex + 1}
             </span>

@@ -5,6 +5,7 @@ import { Button } from "@plane/propel/button";
 import type { TReviewTailoring } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn, renderFormattedDateTime } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { useReviewTailoringDetail } from "@/hooks/store/use-review-tailoring-detail";
 import { PLAIN_ACTION, PLAIN_TABLE, PLAIN_TD, PLAIN_TH, formatMinute } from "./plain-table";
 import { ReviewTailoringStatusText } from "./status-text";
@@ -12,6 +13,17 @@ import { ReviewTailoringApprovalPane } from "./tailoring-detail/approval-pane";
 import { TailoringModalFooter, TailoringModalHeader } from "./tailoring-detail/modal-frame";
 
 const I18N = "review_tailoring.approval";
+
+const DEFAULT_INBOX_WIDTHS: Record<string, number> = {
+  title: 240,
+  kind: 144,
+  submitter: 112,
+  submitted_at: 152,
+  round: 84,
+  progress: 96,
+  my_decision: 176,
+  actions: 96,
+};
 
 type TInboxTab = "pending" | "done";
 
@@ -67,6 +79,20 @@ export const ReviewTailoringApprovalInbox = observer(function ReviewTailoringApp
 
   const list = tab === "pending" ? pending : done;
   const columnCount = tab === "done" ? 8 : 7;
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_INBOX_WIDTHS,
+    `tailoring-inbox-widths:v1:${workspaceSlug}`
+  );
+  const titleLocked = hasWidth("title");
+  const inboxMinWidth =
+    widthOf("title") +
+    widthOf("kind") +
+    widthOf("submitter") +
+    widthOf("submitted_at") +
+    widthOf("round") +
+    widthOf("progress") +
+    (tab === "done" ? widthOf("my_decision") : 0) +
+    widthOf("actions");
 
   return (
     <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.CENTER} width={EModalWidth.VXL}>
@@ -107,27 +133,72 @@ export const ReviewTailoringApprovalInbox = observer(function ReviewTailoringApp
           </div>
 
           <div className="min-h-0 flex-1 overflow-auto">
-            <table className={cn(PLAIN_TABLE, "table-fixed")}>
+            <table className={cn(PLAIN_TABLE, "table-fixed")} style={{ minWidth: inboxMinWidth }}>
               <colgroup>
-                <col />
-                <col style={{ width: 144 }} />
-                <col style={{ width: 112 }} />
-                <col style={{ width: 152 }} />
-                <col style={{ width: 84 }} />
-                <col style={{ width: 96 }} />
-                {tab === "done" && <col style={{ width: 176 }} />}
-                <col style={{ width: 96 }} />
+                <col style={titleLocked ? { width: widthOf("title") } : undefined} />
+                <col style={{ width: widthOf("kind") }} />
+                <col style={{ width: widthOf("submitter") }} />
+                <col style={{ width: widthOf("submitted_at") }} />
+                <col style={{ width: widthOf("round") }} />
+                <col style={{ width: widthOf("progress") }} />
+                {tab === "done" && <col style={{ width: widthOf("my_decision") }} />}
+                <col style={titleLocked ? undefined : { width: widthOf("actions") }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2] pl-6")}>{t("review_tailoring.title")}</th>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.prop_kind`)}</th>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.prop_submitter`)}</th>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.prop_submitted_at`)}</th>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_round`)}</th>
-                  <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_progress`)}</th>
+                  <th data-col-key="title" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header pl-6")}>
+                    {t("review_tailoring.title")}
+                    <ColumnResizeHandle minWidth={140} onResize={(w) => setWidth("title", w)} />
+                  </th>
+                  <th data-col-key="kind" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                    {t(`${I18N}.prop_kind`)}
+                    <ColumnResizeHandle
+                      minWidth={88}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("kind", w)}
+                    />
+                  </th>
+                  <th data-col-key="submitter" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                    {t(`${I18N}.prop_submitter`)}
+                    <ColumnResizeHandle
+                      minWidth={80}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("submitter", w)}
+                    />
+                  </th>
+                  <th data-col-key="submitted_at" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                    {t(`${I18N}.prop_submitted_at`)}
+                    <ColumnResizeHandle
+                      minWidth={110}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("submitted_at", w)}
+                    />
+                  </th>
+                  <th data-col-key="round" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                    {t(`${I18N}.col_round`)}
+                    <ColumnResizeHandle
+                      minWidth={64}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("round", w)}
+                    />
+                  </th>
+                  <th data-col-key="progress" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                    {t(`${I18N}.col_progress`)}
+                    <ColumnResizeHandle
+                      minWidth={72}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("progress", w)}
+                    />
+                  </th>
                   {tab === "done" && (
-                    <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_my_decision`)}</th>
+                    <th data-col-key="my_decision" className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+                      {t(`${I18N}.col_my_decision`)}
+                      <ColumnResizeHandle
+                        minWidth={110}
+                        onResizeStart={lockPrecedingColumns}
+                        onResize={(w) => setWidth("my_decision", w)}
+                      />
+                    </th>
                   )}
                   <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t("review_tailoring.list.actions")}</th>
                 </tr>

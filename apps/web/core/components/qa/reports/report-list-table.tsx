@@ -1,10 +1,12 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { useParams } from "next/navigation";
 import { Tag, Tooltip } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { formatCNDateTime } from "@/components/qa/cases/util";
 import type { TReportListItem, TReportPassRate } from "@/services/qa/report.service";
@@ -24,10 +26,12 @@ const REPORT_TYPE_COLOR: Record<string, string> = {
   对外报告: "gold",
 };
 
-/** 定宽列；报告名称、计划名称两列不给宽度，平分剩余空间，所以空态和窄屏都不会撑出横向滚动 */
+/** 定宽列；报告名称、计划名称两列默认平分剩余空间，手动拖宽后切换为像素宽并记在本地 */
 const COLUMN_WIDTHS: Record<string, number> = {
+  name: 220,
   report_type: 100,
   module_name: 130,
+  plan_names: 220,
   pass_rate: 170,
   created_by: 130,
   created_at: 160,
@@ -35,15 +39,30 @@ const COLUMN_WIDTHS: Record<string, number> = {
 };
 const COLUMN_COUNT = 8;
 
-const getWidthStyle = (key: string): CSSProperties | undefined =>
-  COLUMN_WIDTHS[key] ? { width: COLUMN_WIDTHS[key], minWidth: COLUMN_WIDTHS[key] } : undefined;
-
-const HEAD_CLASS = "h-12 border-r border-b border-subtle px-4 py-0 align-middle text-13 font-medium text-secondary";
+const HEAD_CLASS =
+  "group/header relative h-12 border-r border-b border-subtle px-4 py-0 align-middle text-13 font-medium whitespace-nowrap text-secondary";
 const CELL_CLASS = "h-12 border-r border-b border-subtle px-4 py-0";
 
-const Head = ({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) => (
-  <TableHead className={cn(HEAD_CLASS, className)} style={style}>
-    {children}
+const Head = ({
+  children,
+  className,
+  colKey,
+  minWidth = 80,
+  onResize,
+  onResizeStart,
+  style,
+}: {
+  children: ReactNode;
+  className?: string;
+  colKey?: string;
+  minWidth?: number;
+  onResize?: (width: number) => void;
+  onResizeStart?: (headerCell: HTMLElement | null) => void;
+  style?: CSSProperties;
+}) => (
+  <TableHead data-col-key={colKey} className={cn(HEAD_CLASS, className)} style={style}>
+    <span className="block truncate">{children}</span>
+    {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
 
@@ -111,26 +130,61 @@ export const ReportListTable = ({
   onOpen,
   onEdit,
   onDelete,
-}: Props) => (
-  <Table
-    // 定宽列合计 770，再给名称 / 计划名称两列各留至少 135；容器比这窄时才在表格内横向滚动
-    className="min-w-[max(100%,1040px)] table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
-    wrapperClassName="h-full overflow-auto"
-  >
-    <TableHeader className="sticky top-0 z-[2] bg-layer-1">
-      <TableRow>
-        <Head>报告名称</Head>
-        <Head style={getWidthStyle("report_type")}>报告类型</Head>
-        <Head style={getWidthStyle("module_name")}>所属模块</Head>
-        <Head>计划名称</Head>
-        <Head style={getWidthStyle("pass_rate")}>通过率</Head>
-        <Head style={getWidthStyle("created_by")}>创建人</Head>
-        <Head style={getWidthStyle("created_at")}>创建时间</Head>
-        <Head className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
-          操作
-        </Head>
-      </TableRow>
-    </TableHeader>
+}: Props) => {
+  const { workspaceSlug } = useParams();
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    COLUMN_WIDTHS,
+    workspaceSlug ? `qa-report-list-widths:v1:${String(workspaceSlug)}` : undefined
+  );
+
+  const getWidthStyle = (key: string): CSSProperties | undefined => {
+    if ((key === "name" || key === "plan_names") && !hasWidth(key)) {
+      return { minWidth: 135 };
+    }
+    const w = widthOf(key);
+    return { width: w, minWidth: w };
+  };
+  const headProps = (key: string, minWidth = 80) => ({
+    colKey: key,
+    minWidth,
+    style: getWidthStyle(key),
+    onResizeStart: lockPrecedingColumns,
+    onResize: (w: number) => setWidth(key, w),
+  });
+  const bothFlexLocked = hasWidth("name") && hasWidth("plan_names");
+  const tableMinWidth =
+    (hasWidth("name") ? widthOf("name") : 160) +
+    widthOf("report_type") +
+    widthOf("module_name") +
+    (hasWidth("plan_names") ? widthOf("plan_names") : 160) +
+    widthOf("pass_rate") +
+    widthOf("created_by") +
+    widthOf("created_at") +
+    widthOf("actions");
+
+  return (
+    <Table
+      className={cn(
+        "table-fixed border-separate border-spacing-0 border-t border-l border-subtle",
+        bothFlexLocked ? "w-max min-w-full" : "w-full"
+      )}
+      style={{ minWidth: Math.max(1090, tableMinWidth) }}
+      wrapperClassName="h-full overflow-auto"
+    >
+      <TableHeader className="sticky top-0 z-[2] bg-layer-1">
+        <TableRow>
+          <Head {...headProps("name", 135)}>报告名称</Head>
+          <Head {...headProps("report_type", 80)}>报告类型</Head>
+          <Head {...headProps("module_name", 96)}>所属模块</Head>
+          <Head {...headProps("plan_names", 135)}>计划名称</Head>
+          <Head {...headProps("pass_rate", 130)}>通过率</Head>
+          <Head {...headProps("created_by", 96)}>创建人</Head>
+          <Head {...headProps("created_at", 130)}>创建时间</Head>
+          <Head className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
+            操作
+          </Head>
+        </TableRow>
+      </TableHeader>
 
     <TableBody>
       {loading ? (
@@ -151,7 +205,7 @@ export const ReportListTable = ({
           const creator = record.created_by_detail;
           return (
             <TableRow key={record.id} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
-              <TableCell className={CELL_CLASS}>
+              <TableCell className={CELL_CLASS} style={getWidthStyle("name")}>
                 <button
                   type="button"
                   className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
@@ -169,7 +223,7 @@ export const ReportListTable = ({
                   {record.module_name || ""}
                 </span>
               </TableCell>
-              <TableCell className={CELL_CLASS}>
+              <TableCell className={CELL_CLASS} style={getWidthStyle("plan_names")}>
                 {planNames ? (
                   <span className="block truncate text-secondary" title={planNames}>
                     {planNames}
@@ -234,4 +288,5 @@ export const ReportListTable = ({
       )}
     </TableBody>
   </Table>
-);
+  );
+};

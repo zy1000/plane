@@ -8,6 +8,7 @@ import { Button } from "@plane/propel/button";
 import { CycleIcon } from "@plane/propel/icons";
 import { Breadcrumbs, CustomSelect, Header, Loader } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -41,6 +42,18 @@ export const ProductCyclesPage = observer(function ProductCyclesPage() {
     filteredCycles,
   } = useProductCycleFilters(data.cycles);
   const hasCycleList = !isLoading && !error && data.cycles.length > 0;
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    { title: 280, project: 220, status: 100, owner: 130, date_range: 200, test_handoff_date: 120 },
+    slug ? `product-cycles-widths:v1:${slug}` : undefined
+  );
+  const titleLocked = hasWidth("title");
+  const tableMinWidth =
+    widthOf("title") +
+    widthOf("project") +
+    widthOf("status") +
+    widthOf("owner") +
+    widthOf("date_range") +
+    widthOf("test_handoff_date");
 
   const selectedProjectName = projectFilter
     ? (projectOptions.find((option) => option.id === projectFilter)?.name ?? projectFilter)
@@ -159,21 +172,63 @@ export const ProductCyclesPage = observer(function ProductCyclesPage() {
               selectedGroupId={statusFilter}
               onSelectGroup={(groupId) => setStatusFilter(groupId as typeof statusFilter)}
             />
-            <div className="vertical-scrollbar scrollbar-lg h-full min-w-0 flex-1 overflow-y-auto bg-surface-1">
+            <div className="vertical-scrollbar scrollbar-lg h-full min-w-0 flex-1 overflow-auto bg-surface-1">
               {!filteredCycles.length ? (
                 <div className="grid h-full min-h-80 place-items-center px-6 py-16 text-center">
                   <p className="text-12 text-secondary">{t("workspace_products.cycles.empty.no_match")}</p>
                 </div>
               ) : (
-                <table className="w-full table-fixed border-collapse text-left">
+                <table
+                  className="w-full table-fixed border-collapse text-left"
+                  style={titleLocked ? { minWidth: tableMinWidth } : { minWidth: 860 }}
+                >
+                  <colgroup>
+                    <col style={titleLocked ? { width: widthOf("title") } : undefined} />
+                    <col style={hasWidth("project") ? { width: widthOf("project") } : { width: "22%" }} />
+                    <col style={{ width: widthOf("status") }} />
+                    <col style={{ width: widthOf("owner") }} />
+                    <col style={{ width: widthOf("date_range") }} />
+                    <col style={titleLocked ? undefined : { width: widthOf("test_handoff_date") }} />
+                  </colgroup>
                   <thead className="sticky top-0 z-[1] bg-layer-1">
                     <tr className="border-b border-subtle text-11 font-medium text-secondary">
-                      <th className="w-[26%] px-5 py-2.5">{t("workspace_products.cycles.title")}</th>
-                      <th className="w-[22%] px-4 py-2.5">{t("workspace_products.cycles.project")}</th>
-                      <th className="w-[9%] px-4 py-2.5">{t("workspace_products.cycles.status")}</th>
-                      <th className="w-[12%] px-4 py-2.5">{t("workspace_products.cycles.owner")}</th>
-                      <th className="w-[20%] px-4 py-2.5">{t("workspace_products.cycles.date_range")}</th>
-                      <th className="w-[11%] px-4 py-2.5">{t("workspace_products.cycles.test_handoff_date")}</th>
+                      <th data-col-key="title" className="group/header relative px-5 py-2.5">
+                        {t("workspace_products.cycles.title")}
+                        <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("title", w)} />
+                      </th>
+                      <th data-col-key="project" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.cycles.project")}
+                        <ColumnResizeHandle
+                          minWidth={120}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("project", w)}
+                        />
+                      </th>
+                      <th data-col-key="status" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.cycles.status")}
+                        <ColumnResizeHandle
+                          minWidth={76}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("status", w)}
+                        />
+                      </th>
+                      <th data-col-key="owner" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.cycles.owner")}
+                        <ColumnResizeHandle
+                          minWidth={88}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("owner", w)}
+                        />
+                      </th>
+                      <th data-col-key="date_range" className="group/header relative px-4 py-2.5">
+                        {t("workspace_products.cycles.date_range")}
+                        <ColumnResizeHandle
+                          minWidth={120}
+                          onResizeStart={lockPrecedingColumns}
+                          onResize={(w) => setWidth("date_range", w)}
+                        />
+                      </th>
+                      <th className="px-4 py-2.5">{t("workspace_products.cycles.test_handoff_date")}</th>
                     </tr>
                   </thead>
                   <tbody>

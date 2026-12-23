@@ -5,11 +5,20 @@ import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { AlertModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { ProjectPageService } from "@/services/page";
 import { formatDocDateShort } from "./document-ui.helper";
 
 const pageService = new ProjectPageService();
 const PER_PAGE = 20;
+const DEFAULT_ARCHIVED_DOC_WIDTHS: Record<string, number> = {
+  name: 260,
+  parent: 200,
+  access: 112,
+  creator: 128,
+  archived_at: 144,
+  actions: 160,
+};
 
 type Props = {
   workspaceSlug: string;
@@ -47,6 +56,18 @@ export function DocumentArchivedTable(props: Props) {
 
   const [deleteTarget, setDeleteTarget] = useState<TPage | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    DEFAULT_ARCHIVED_DOC_WIDTHS,
+    `document-archived-widths:v1:${workspaceSlug}`
+  );
+  const bothFlexLocked = hasWidth("name") && hasWidth("parent");
+  const archivedMinWidth =
+    widthOf("name") +
+    widthOf("parent") +
+    widthOf("access") +
+    widthOf("creator") +
+    widthOf("archived_at") +
+    widthOf("actions");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -146,16 +167,58 @@ export function DocumentArchivedTable(props: Props) {
       </header>
 
       <div className="vertical-scrollbar scrollbar-sm flex-1 overflow-auto px-6 py-5">
-        <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-          <table className="w-full border-collapse text-left text-[13.5px]">
+        <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
+          <table
+            className="w-full table-fixed border-collapse text-left text-[13.5px]"
+            style={bothFlexLocked ? { minWidth: archivedMinWidth } : undefined}
+          >
+            <colgroup>
+              <col style={hasWidth("name") ? { width: widthOf("name") } : undefined} />
+              <col style={hasWidth("parent") ? { width: widthOf("parent") } : undefined} />
+              <col style={{ width: widthOf("access") }} />
+              <col style={{ width: widthOf("creator") }} />
+              <col style={{ width: widthOf("archived_at") }} />
+              <col style={bothFlexLocked ? undefined : { width: widthOf("actions") }} />
+            </colgroup>
             <thead>
               <tr className="border-b border-subtle bg-surface-2/80 text-[12px] font-medium text-tertiary">
-                <th className="h-10 px-4">{t("project_page.labels.name")}</th>
-                <th className="h-10 px-4">原上级位置</th>
-                <th className="h-10 w-28 px-4">可见范围</th>
-                <th className="h-10 w-32 px-4">创建人</th>
-                <th className="h-10 w-36 px-4">删除日期</th>
-                <th className="h-10 w-40 px-4">操作</th>
+                <th data-col-key="name" className="group/header relative h-10 px-4">
+                  {t("project_page.labels.name")}
+                  <ColumnResizeHandle minWidth={140} onResize={(w) => setWidth("name", w)} />
+                </th>
+                <th data-col-key="parent" className="group/header relative h-10 px-4">
+                  原上级位置
+                  <ColumnResizeHandle
+                    minWidth={110}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("parent", w)}
+                  />
+                </th>
+                <th data-col-key="access" className="group/header relative h-10 px-4">
+                  可见范围
+                  <ColumnResizeHandle
+                    minWidth={76}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("access", w)}
+                  />
+                </th>
+                <th data-col-key="creator" className="group/header relative h-10 px-4">
+                  创建人
+                  <ColumnResizeHandle
+                    minWidth={88}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("creator", w)}
+                  />
+                </th>
+                <th data-col-key="archived_at" className="group/header relative h-10 px-4">
+                  删除日期
+                  <ColumnResizeHandle
+                    minWidth={100}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth("archived_at", w)}
+                  />
+                </th>
+                <th className="h-10 px-4">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-subtle/70">

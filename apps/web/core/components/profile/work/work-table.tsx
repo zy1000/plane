@@ -4,14 +4,16 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { useParams } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { PriorityIcon } from "@plane/propel/icons";
 import type { TIssuePriorities } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import type { TUserWorkRow, TUserWorkStatus } from "@/types/user-work";
 import type { TWorkGroup } from "./work-groups";
 import {
@@ -304,9 +306,39 @@ type Props = {
   footer?: ReactNode;
 };
 
+const parseTrackDefaultWidth = (track: string) => {
+  const pxMatch = /^(\d+)px$/.exec(track.trim());
+  return pxMatch ? Number(pxMatch[1]) : 280;
+};
+
 export function WorkTable({ columns, groups, onOpen, isLoading, emptyText, footer }: Props) {
+  const { workspaceSlug } = useParams();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const template = columns.map((column) => column.track).join(" ");
+  const columnsSignature = useMemo(() => columns.map((c) => c.key).join("_"), [columns]);
+  const defaultWidths = useMemo(
+    () => Object.fromEntries(columns.map((c) => [c.key, parseTrackDefaultWidth(c.track)])),
+    [columns]
+  );
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    defaultWidths,
+    workspaceSlug
+      ? `profile-work-table-widths:v1:${String(workspaceSlug)}:${columnsSignature}`
+      : `profile-work-table-widths:v1:${columnsSignature}`
+  );
+  const template = useMemo(() => {
+    const allLeadingHaveWidth = columns
+      .slice(0, -1)
+      .every((col) => !col.track.includes("fr") || hasWidth(col.key));
+    return columns
+      .map((col, idx) => {
+        const isLast = idx === columns.length - 1;
+        if (isLast && allLeadingHaveWidth && !col.track.includes("fr")) {
+          return `minmax(${widthOf(col.key)}px, 1fr)`;
+        }
+        return hasWidth(col.key) ? `${widthOf(col.key)}px` : col.track;
+      })
+      .join(" ");
+  }, [columns, hasWidth, widthOf]);
   const total = groups.reduce((sum, group) => sum + group.count, 0);
   const showGroupHeaders = !(groups.length === 1 && groups[0].label === "");
 
@@ -321,16 +353,34 @@ export function WorkTable({ columns, groups, onOpen, isLoading, emptyText, foote
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-auto">
+        <div className="min-w-fit">
         <div
           role="row"
           className="sticky top-0 z-[2] grid h-9 items-center border-b border-subtle bg-surface-2 px-4 text-12 font-medium text-tertiary"
           style={{ gridTemplateColumns: template }}
         >
-          {columns.map((column) => (
-            <span key={column.key} className="truncate pr-3">
-              {column.label}
-            </span>
-          ))}
+          {columns.map((column, idx) => {
+            const isLast = idx === columns.length - 1;
+            return (
+              <span
+                key={column.key}
+                data-col-key={column.key}
+                className={cn(
+                  "flex h-full min-w-0 items-center px-3 first:pl-0 last:pr-0",
+                  !isLast && "group/header relative"
+                )}
+              >
+                <span className="truncate">{column.label}</span>
+                {!isLast && (
+                  <ColumnResizeHandle
+                    minWidth={column.track.includes("fr") ? 160 : 68}
+                    onResizeStart={lockPrecedingColumns}
+                    onResize={(w) => setWidth(column.key, w)}
+                  />
+                )}
+              </span>
+            );
+          })}
         </div>
 
         {isLoading && total === 0 && (
@@ -390,7 +440,7 @@ export function WorkTable({ columns, groups, onOpen, isLoading, emptyText, foote
                     style={{ gridTemplateColumns: template }}
                   >
                     {columns.map((column) => (
-                      <div key={column.key} className="min-w-0 pr-3">
+                      <div key={column.key} className="min-w-0 px-3 first:pl-0 last:pr-0">
                         {column.render(row)}
                       </div>
                     ))}
@@ -399,6 +449,7 @@ export function WorkTable({ columns, groups, onOpen, isLoading, emptyText, foote
             </div>
           );
         })}
+        </div>
       </div>
       {footer}
     </div>

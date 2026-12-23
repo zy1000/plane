@@ -4,6 +4,7 @@ import { useTranslation } from "@plane/i18n";
 import type { TReviewTailoringActivity, TReviewTailoringProduct } from "@plane/types";
 import { EReviewTailoringStatus } from "@plane/types";
 import { cn, renderFormattedDateTime } from "@plane/utils";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { PLAIN_ACTION, PLAIN_TABLE, PLAIN_TD, PLAIN_TH, formatMinute } from "../plain-table";
 import type { TTimelineEntry, TTimelineFilter } from "./tailoring-timeline-model";
 import { buildTailoringTimeline, filterTimeline } from "./tailoring-timeline-model";
@@ -207,6 +208,13 @@ const renderEntry = (entry: TTimelineEntry, products: TReviewTailoringProduct[],
  * 同一个人一次保存下来的格子改动合成一行（`buildTailoringTimeline` 已经分好组），
  * 「类型」列区分状态推进与修改，Tab 条右侧的筛选按它收窄。
  */
+const DEFAULT_ACTIVITY_WIDTHS: Record<string, number> = {
+  time: 176,
+  actor: 128,
+  type: 96,
+  action: 232,
+};
+
 export const TailoringActivityTable = ({
   activities,
   products,
@@ -217,23 +225,36 @@ export const TailoringActivityTable = ({
   filter: TTimelineFilter;
 }) => {
   const { t } = useTranslation();
+  const { widthOf, setWidth } = useColumnWidths(DEFAULT_ACTIVITY_WIDTHS, "tailoring-activity-widths:v1");
   const entries = filterTimeline(buildTailoringTimeline(activities), filter).reverse();
 
   return (
     <table className={cn(PLAIN_TABLE, "table-fixed")}>
       <colgroup>
-        <col style={{ width: 176 }} />
-        <col style={{ width: 128 }} />
-        <col style={{ width: 96 }} />
-        <col style={{ width: 232 }} />
+        <col style={{ width: widthOf("time") }} />
+        <col style={{ width: widthOf("actor") }} />
+        <col style={{ width: widthOf("type") }} />
+        <col style={{ width: widthOf("action") }} />
         <col />
       </colgroup>
       <thead>
         <tr>
-          <th className={cn(PLAIN_TH, "sticky top-0 z-[2] pl-6")}>{t(`${I18N}.col_time`)}</th>
-          <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_actor`)}</th>
-          <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_type`)}</th>
-          <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_action`)}</th>
+          <th className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header pl-6")}>
+            {t(`${I18N}.col_time`)}
+            <ColumnResizeHandle minWidth={120} onResize={(w) => setWidth("time", w)} />
+          </th>
+          <th className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+            {t(`${I18N}.col_actor`)}
+            <ColumnResizeHandle minWidth={80} onResize={(w) => setWidth("actor", w)} />
+          </th>
+          <th className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+            {t(`${I18N}.col_type`)}
+            <ColumnResizeHandle minWidth={72} onResize={(w) => setWidth("type", w)} />
+          </th>
+          <th className={cn(PLAIN_TH, "sticky top-0 z-[2] group/header")}>
+            {t(`${I18N}.col_action`)}
+            <ColumnResizeHandle minWidth={120} onResize={(w) => setWidth("action", w)} />
+          </th>
           <th className={cn(PLAIN_TH, "sticky top-0 z-[2]")}>{t(`${I18N}.col_detail`)}</th>
         </tr>
       </thead>

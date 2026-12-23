@@ -31,6 +31,7 @@ import type { TProductProject } from "@plane/types";
 import { CustomMenu, Header, Loader } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
+import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
@@ -127,6 +128,29 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
       PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY
     );
   const [collapsedSetIds, setCollapsedSetIds] = useState<Set<string>>(() => new Set());
+  const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
+    {
+      product: 300,
+      short_name: 160,
+      code: 176,
+      requirement_count: 112,
+      status_distribution: 240,
+      completion: 112,
+      linked_at: 144,
+      actions: 56,
+    },
+    slug ? `project-products-widths:v1:${slug}` : undefined
+  );
+  const productLocked = hasWidth("product");
+  const tableMinWidth =
+    widthOf("product") +
+    widthOf("short_name") +
+    widthOf("code") +
+    widthOf("requirement_count") +
+    widthOf("status_distribution") +
+    widthOf("completion") +
+    widthOf("linked_at") +
+    (canManage ? widthOf("actions") : 0);
   const toggleSet = (setId: string) =>
     setCollapsedSetIds((current) => {
       const next = new Set(current);
@@ -370,33 +394,92 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
               </div>
             </div>
           ) : (
-            <table className="w-full border-collapse text-left">
+            <table
+              className="w-full table-fixed border-collapse text-left"
+              style={productLocked ? { minWidth: tableMinWidth } : undefined}
+            >
+              <colgroup>
+                <col style={productLocked ? { width: widthOf("product") } : undefined} />
+                <col style={{ width: widthOf("short_name") }} />
+                <col style={{ width: widthOf("code") }} />
+                <col style={{ width: widthOf("requirement_count") }} />
+                <col style={{ width: widthOf("status_distribution") }} />
+                <col style={{ width: widthOf("completion") }} />
+                <col style={!canManage && productLocked ? undefined : { width: widthOf("linked_at") }} />
+                {canManage && <col style={productLocked ? undefined : { width: widthOf("actions") }} />}
+              </colgroup>
               {/* 与需求列表同一套只读表格样式：表头 40px / 13px 灰字，行 48px / 14px，只画横线 */}
               <thead className="sticky top-0 z-[1]">
                 <tr>
-                  <th className={REQUIREMENT_LIST_HEADER_CELL_CLASS}>
+                  <th data-col-key="product" className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
                     <RequirementListHeaderLabel label={t("project_products.columns.product")} />
+                    <ColumnResizeHandle minWidth={180} onResize={(w) => setWidth("product", w)} />
                   </th>
-                  <th className={cn("w-40", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th
+                    data-col-key="short_name"
+                    className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}
+                  >
                     <RequirementListHeaderLabel label={t("workspace_products.fields.short_name")} />
+                    <ColumnResizeHandle
+                      minWidth={96}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("short_name", w)}
+                    />
                   </th>
-                  <th className={cn("w-44", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th data-col-key="code" className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
                     <RequirementListHeaderLabel label={t("project_products.columns.code")} />
+                    <ColumnResizeHandle
+                      minWidth={96}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("code", w)}
+                    />
                   </th>
-                  <th className={cn("w-28", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th
+                    data-col-key="requirement_count"
+                    className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}
+                  >
                     <RequirementListHeaderLabel label={t("project_products.columns.requirement_count")} />
+                    <ColumnResizeHandle
+                      minWidth={76}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("requirement_count", w)}
+                    />
                   </th>
-                  <th className={cn("w-60", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th
+                    data-col-key="status_distribution"
+                    className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}
+                  >
                     <RequirementListHeaderLabel label={t("project_products.columns.status_distribution")} />
+                    <ColumnResizeHandle
+                      minWidth={140}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("status_distribution", w)}
+                    />
                   </th>
-                  <th className={cn("w-28", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th
+                    data-col-key="completion"
+                    className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}
+                  >
                     <RequirementListHeaderLabel label={t("project_products.columns.completion")} />
+                    <ColumnResizeHandle
+                      minWidth={76}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("completion", w)}
+                    />
                   </th>
-                  <th className={cn("w-36", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                  <th
+                    data-col-key="linked_at"
+                    className={cn("group/header relative", REQUIREMENT_LIST_HEADER_CELL_CLASS)}
+                  >
                     <RequirementListHeaderLabel label={t("project_products.columns.linked_at")} />
+                    <ColumnResizeHandle
+                      minWidth={100}
+                      onResizeStart={lockPrecedingColumns}
+                      onResize={(w) => setWidth("linked_at", w)}
+                    />
                   </th>
                   {canManage && (
-                    <th className={cn("w-14", REQUIREMENT_LIST_HEADER_CELL_CLASS)}>
+                    <th className={REQUIREMENT_LIST_HEADER_CELL_CLASS}>
                       <span className="sr-only">{t("project_products.unlink")}</span>
                     </th>
                   )}

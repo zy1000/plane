@@ -9,6 +9,7 @@
  * 上下堆叠 + 右上角角标，子表单行级按 row id 并集对齐后用 gutter 列打 + / − / ~ 标记。
  */
 import { useCallback, useMemo } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { isEqual } from "lodash-es";
 import { useParams } from "react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -34,12 +35,17 @@ import { RequirementIdentifier } from "@/components/requirements/requirement-ide
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 import {
   ChangedFieldCorner,
+  FORM_GUTTER_COLUMN_WIDTH,
   getFormRows,
+  getRequirementColumnWidth,
   LeafValue,
   REQUIREMENT_GRID_CELL_BORDER_CLASS,
+  REQUIREMENT_GRID_COLUMN_WIDTH,
   REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
   RequirementGridHeader,
   RequirementGridHeaderLabel,
+  type TRequirementGridColumnWidths,
+  useRequirementGridColumnResize,
 } from "@/components/requirements/requirement-grid-shared";
 import { ChangeRequirementTypeTabs, type TChangeRequirementTypeTab } from "./change-requirement-type-tabs";
 import { CHANGE_TYPE_BADGE, CHANGE_TYPE_PILL, CHANGE_TYPE_ROW, DIFF_NEW_VALUE, DIFF_OLD_VALUE } from "./styles";
@@ -354,6 +360,26 @@ export function RequirementDiffGrid(props: TProps) {
 
   const currentPage = Number(prevCursor?.split(":")[1] ?? -1) + 2;
   const pageStart = (Math.max(currentPage, 1) - 1) * perPage + 1;
+  const { getWidth, startResize } = useRequirementGridColumnResize();
+  const columnSnapshot = useMemo<TRequirementGridColumnWidths>(() => {
+    const snap: TRequirementGridColumnWidths = { change_type: 80 };
+    for (const orderedColumn of orderedColumns) {
+      if (orderedColumn.kind === "builtin") {
+        const key = orderedColumn.column.key;
+        snap[key] = key === "title" ? 260 : getRequirementColumnWidth(key);
+      } else {
+        const field = orderedColumn.field;
+        if (field.field_type !== "form" || !field.children.length) {
+          snap[field.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
+        } else {
+          for (const child of field.children) {
+            snap[child.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
+          }
+        }
+      }
+    }
+    return snap;
+  }, [orderedColumns]);
 
   const renderChangeItem = (item: TRequirementChangeItem) => {
     const before = item.before_snapshot as TRequirementChangeSnapshot | null;
@@ -627,13 +653,38 @@ export function RequirementDiffGrid(props: TProps) {
       ) : (
         <div className="overflow-auto">
           <table
-            className={cn("w-max min-w-full border-collapse text-left", isComfortable && "text-14 [&_thead_th]:py-3")}
+            className={cn(
+              "w-max min-w-full table-fixed border-collapse text-left",
+              isComfortable && "text-14 [&_thead_th]:py-3"
+            )}
           >
+            <colgroup>
+              <col style={{ width: getWidth("change_type", 80) }} />
+              {orderedColumns.flatMap((orderedColumn) => {
+                if (orderedColumn.kind === "builtin") {
+                  const key = orderedColumn.column.key;
+                  const defWidth = key === "title" ? 260 : getRequirementColumnWidth(key);
+                  return [<col key={key} style={{ width: getWidth(key, defWidth) }} />];
+                }
+                const field = orderedColumn.field;
+                return field.field_type !== "form" || !field.children.length
+                  ? [<col key={field.id} style={{ width: getWidth(field.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />]
+                  : [
+                      ...field.children.map((child) => (
+                        <col key={child.id} style={{ width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />
+                      )),
+                      <col key={`${field.id}-gutter`} style={{ width: FORM_GUTTER_COLUMN_WIDTH }} />,
+                    ];
+              })}
+            </colgroup>
             <RequirementGridHeader
               rootFields={rootFields}
               showActionGutter
               leadingHeader={{
-                className: cn(REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS, "w-20 px-2 text-center"),
+                className: cn(REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS, "px-2 text-center"),
+                style: { width: getWidth("change_type", 80) },
+                onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                  startResize("change_type", columnSnapshot, event),
                 content: (
                   <span className="text-13 font-medium text-secondary">
                     {t("workspace_products.requirements.change.grid.change")}
@@ -646,17 +697,19 @@ export function RequirementDiffGrid(props: TProps) {
                       kind: "builtin" as const,
                       header: {
                         key: orderedColumn.column.key,
-                        className: orderedColumn.column.width,
                         content: (
                           <RequirementGridHeaderLabel
                             icon={orderedColumn.column.icon}
                             label={t(orderedColumn.column.labelKey)}
                           />
                         ),
+                        onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                          startResize(orderedColumn.column.key, columnSnapshot, event),
                       },
                     }
                   : orderedColumn
               )}
+              onFieldResize={(fieldId, event) => startResize(fieldId, columnSnapshot, event)}
             />
             {items.map(renderChangeItem)}
           </table>

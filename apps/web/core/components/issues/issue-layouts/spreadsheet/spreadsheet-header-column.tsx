@@ -9,9 +9,12 @@ import { useRef } from "react";
 import { observer } from "mobx-react";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 //components
+import { ColumnResizeHandle } from "@/components/common/resizable-table-head";
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
 import { HeaderColumn } from "./columns/header-column";
+
+const MIN_PROPERTY_COLUMN_WIDTH = 80;
 
 interface Props {
   displayProperties: IIssueDisplayProperties;
@@ -19,10 +22,24 @@ interface Props {
   isEstimateEnabled: boolean;
   displayFilters: IIssueDisplayFilterOptions;
   handleDisplayFilterUpdate: (data: Partial<IIssueDisplayFilterOptions>) => void;
+  columnWidth: number;
+  isFiller?: boolean;
+  onResize: (width: number) => void;
+  onResizeStart?: () => void;
   isEpic?: boolean;
 }
 export const SpreadsheetHeaderColumn = observer(function SpreadsheetHeaderColumn(props: Props) {
-  const { displayProperties, displayFilters, property, handleDisplayFilterUpdate, isEpic = false } = props;
+  const {
+    displayProperties,
+    displayFilters,
+    property,
+    handleDisplayFilterUpdate,
+    columnWidth,
+    isFiller = false,
+    onResize,
+    onResizeStart,
+    isEpic = false,
+  } = props;
 
   //hooks
   const tableHeaderCellRef = useRef<HTMLTableCellElement | null>(null);
@@ -36,7 +53,12 @@ export const SpreadsheetHeaderColumn = observer(function SpreadsheetHeaderColumn
       shouldRenderProperty={() => shouldRenderProperty}
     >
       <th
-        className="h-11 w-36 min-w-36 max-w-36 items-center border border-t-0 border-b-0 border-subtle bg-layer-1 py-1 text-13 font-medium"
+        className="group/header relative h-11 items-center overflow-hidden border border-t-0 border-b-0 border-subtle bg-layer-1 py-1 text-13 font-medium"
+        style={
+          isFiller
+            ? { minWidth: columnWidth }
+            : { width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth }
+        }
         ref={tableHeaderCellRef}
         tabIndex={0}
       >
@@ -48,6 +70,11 @@ export const SpreadsheetHeaderColumn = observer(function SpreadsheetHeaderColumn
             tableHeaderCellRef?.current?.focus();
           }}
           isEpic={isEpic}
+        />
+        <ColumnResizeHandle
+          minWidth={MIN_PROPERTY_COLUMN_WIDTH}
+          onResizeStart={onResizeStart ? () => onResizeStart() : undefined}
+          onResize={onResize}
         />
       </th>
     </WithDisplayPropertiesHOC>
