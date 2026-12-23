@@ -172,6 +172,11 @@ urlpatterns = [
         name="requirement-library-item-excel-validate",
     ),
     path(
+        "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/items/excel/error-report/",
+        RequirementLibraryItemViewSet.as_view({"post": "export_excel_error_report"}),
+        name="requirement-library-item-excel-error-report",
+    ),
+    path(
         "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/items/excel/import/",
         RequirementLibraryItemViewSet.as_view({"post": "import_excel"}),
         name="requirement-library-item-excel-import",
@@ -279,6 +284,11 @@ urlpatterns = [
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/excel/validate/",
         RequirementViewSet.as_view({"post": "validate_excel_import"}),
         name="product-requirement-excel-validate",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirements/excel/error-report/",
+        RequirementViewSet.as_view({"post": "export_excel_error_report"}),
+        name="product-requirement-excel-error-report",
     ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/excel/import/",

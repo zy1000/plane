@@ -359,6 +359,26 @@ export class RequirementService extends APIService {
       });
   }
 
+  /** 导出导入校验错误报告（原模板结构回写 Sheet + 汇总错误清单 Sheet） */
+  async exportRequirementExcelErrorReport(
+    workspaceSlug: string,
+    scope: TRequirementExcelScope,
+    entityId: string,
+    formData: FormData
+  ): Promise<{ blob: Blob; filename: string }> {
+    return this.post(`${this.excelRoot(workspaceSlug, scope, entityId)}/error-report/`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+      responseType: "blob",
+    })
+      .then((response) => ({
+        blob: response?.data as Blob,
+        filename: parseAttachmentFilename(response?.headers?.["content-disposition"]) ?? "导入错误报告.xlsx",
+      }))
+      .catch(async (error) => {
+        throw await unwrapBlobError(error);
+      });
+  }
+
   /** 正式导入。row_keys 省略表示导入全部通过校验的行 */
   async importRequirementsExcel(
     workspaceSlug: string,

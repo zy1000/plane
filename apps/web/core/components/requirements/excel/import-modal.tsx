@@ -15,7 +15,11 @@ import { Button } from "@plane/propel/button";
 import type { TRequirementExcelImportResponse, TRequirementExcelScope } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
-import { useRequirementExcelExport, useRequirementExcelImport } from "@/hooks/store/use-requirement-excel";
+import {
+  getRequirementExcelErrorMessage,
+  useRequirementExcelExport,
+  useRequirementExcelImport,
+} from "@/hooks/store/use-requirement-excel";
 import { RequirementExcelStepUpload } from "./step-upload";
 import { RequirementExcelStepValidate } from "./step-validate";
 
@@ -59,13 +63,42 @@ export function RequirementExcelImportModal({
     selectedRowKeys,
     isValidating,
     isImporting,
+    isExportingErrorReport,
     error,
     setStep,
     pickFile,
     setSelectedRowKeys,
     validate,
     confirmImport,
+    exportErrorReport,
   } = useRequirementExcelImport({ isOpen, workspaceSlug, scope, entityId, onImported });
+
+  const handleExportErrorReport = async () => {
+    try {
+      await exportErrorReport();
+    } catch (requestError) {
+      message.error(
+        getRequirementExcelErrorMessage(requestError, t("requirement_excel.validate.export_error_report_failed"))
+      );
+    }
+  };
+
+  const footerStats = React.useMemo(() => {
+    const rows = validation?.results ?? [];
+    let create = 0;
+    let update = 0;
+    let skip = 0;
+    let errorRows = 0;
+    let unchanged = 0;
+    for (const row of rows) {
+      if (row.errors.length > 0) errorRows += 1;
+      else if (row.action === "create") create += 1;
+      else if (row.action === "update") update += 1;
+      else if (row.action === "skip") skip += 1;
+      else unchanged += 1;
+    }
+    return { create, update, skip, error: errorRows, unchanged };
+  }, [validation]);
 
   const handleDownloadTemplate = async () => {
     try {
@@ -157,43 +190,82 @@ export function RequirementExcelImportModal({
               selectedRowKeys={selectedRowKeys}
               onSelectionChange={setSelectedRowKeys}
               error={error}
+              onExportErrorReport={() => void handleExportErrorReport()}
+              isExportingErrorReport={isExportingErrorReport}
             />
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-subtle px-6 py-3.5">
-          {step === "validate" && (
-            <Button variant="secondary" size="xl" className="mr-auto" onClick={() => setStep("upload")} disabled={isImporting}>
-              {t("requirement_excel.modal.back")}
+        <div className="flex shrink-0 items-center justify-between gap-4 border-t border-subtle px-6 py-3.5">
+          <div className="flex min-w-0 items-center gap-4">
+            {step === "validate" && (
+              <>
+                <Button variant="secondary" size="xl" onClick={() => setStep("upload")} disabled={isImporting}>
+                  {t("requirement_excel.modal.back")}
+                </Button>
+                {validation && (
+                  <div className="hidden items-center gap-1.5 whitespace-nowrap text-12 text-tertiary tabular-nums sm:flex">
+                    <span>
+                      {t("requirement_excel.validate.action_create")} {footerStats.create}
+                    </span>
+                    <span className="text-placeholder" aria-hidden>
+                      ·
+                    </span>
+                    <span>
+                      {t("requirement_excel.validate.action_update")} {footerStats.update}
+                    </span>
+                    <span className="text-placeholder" aria-hidden>
+                      ·
+                    </span>
+                    <span>
+                      {t("requirement_excel.validate.action_skip")} {footerStats.skip}
+                    </span>
+                    <span className="text-placeholder" aria-hidden>
+                      ·
+                    </span>
+                    <span className={footerStats.error > 0 ? "font-semibold text-danger-secondary" : undefined}>
+                      {t("requirement_excel.validate.action_error")} {footerStats.error}
+                    </span>
+                    <span className="text-placeholder" aria-hidden>
+                      ·
+                    </span>
+                    <span>
+                      {t("requirement_excel.validate.action_unchanged")} {footerStats.unchanged}
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="secondary" size="xl" onClick={onClose}>
+              {t("cancel")}
             </Button>
-          )}
-          <Button variant="secondary" size="xl" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          {step === "upload" ? (
-            <Button
-              variant="primary"
-              size="xl"
-              disabled={!file}
-              loading={isValidating}
-              onClick={() => void validate()}
-              appendIcon={<ArrowRight />}
-            >
-              {t("requirement_excel.modal.next_validate")}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="xl"
-              disabled={selectedRowKeys.length === 0}
-              loading={isImporting}
-              onClick={() => void handleImport()}
-            >
-              {selectedRowKeys.length > 0
-                ? t("requirement_excel.modal.confirm_with_count", { count: selectedRowKeys.length })
-                : t("requirement_excel.modal.confirm")}
-            </Button>
-          )}
+            {step === "upload" ? (
+              <Button
+                variant="primary"
+                size="xl"
+                disabled={!file}
+                loading={isValidating}
+                onClick={() => void validate()}
+                appendIcon={<ArrowRight />}
+              >
+                {t("requirement_excel.modal.next_validate")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="xl"
+                disabled={selectedRowKeys.length === 0}
+                loading={isImporting}
+                onClick={() => void handleImport()}
+              >
+                {selectedRowKeys.length > 0
+                  ? t("requirement_excel.modal.confirm_with_count", { count: selectedRowKeys.length })
+                  : t("requirement_excel.modal.confirm")}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </ModalCore>

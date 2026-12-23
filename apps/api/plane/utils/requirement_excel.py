@@ -113,6 +113,14 @@ CLOSE_REASON_COLUMN_LABEL = "关闭原因"
 CLOSE_REASON_NOTE_COLUMN_KEY = "__close_reason_note__"
 CLOSE_REASON_NOTE_COLUMN_LABEL = "关闭原因说明"
 
+#: 错误报告导出的辅助列与汇总工作表名；用户修正错误报告后直接重新上传时自动静默忽略
+ERROR_REPORT_ORIGIN_ROW_LABEL = "原行号"
+ERROR_REPORT_REASON_LABEL = "错误原因"
+ERROR_REPORT_SUMMARY_SHEET = "错误清单"
+_ERROR_REPORT_IGNORED_HEADERS = frozenset(
+    {ERROR_REPORT_ORIGIN_ROW_LABEL, ERROR_REPORT_REASON_LABEL}
+)
+
 #: 内置列的中文名直接取筛选那份定义，避免两处各写一遍然后慢慢漂移。
 _BUILTIN_LABELS = {spec["id"]: spec["name"] for spec in builtin_filter_specs()}
 
@@ -1111,9 +1119,16 @@ class ParsedGroup:
 
     layout: SheetLayout
     row_number: int
+    end_row_number: int = 0
     builtin_raw: dict = dataclass_field(default_factory=dict)
     field_raw: dict = dataclass_field(default_factory=dict)
     form_raw: dict = dataclass_field(default_factory=dict)
+    #: field_id -> [excel_row_number, ...]，与 form_raw[field_id] 按下标一一对应
+    form_row_numbers: dict = dataclass_field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.end_row_number:
+            self.end_row_number = self.row_number
 
     @property
     def row_key(self):
@@ -1192,8 +1207,9 @@ def _build_sheet_layout(worksheet, sheet_spec):
             matched = leaf_by_label.get(top)
         label = top or child
         if matched is None:
-            # 认不出来的列一律忽略而不是报错 —— 用户在导出的表上加一列备注是很常见的
-            if label:
+            # 错误报告自带的辅助列（原行号 / 错误原因）静默跳过，让用户改完直接重传不弹警告；
+            # 其它认不出来的列照常记入 ignored_headers
+            if label and label not in _ERROR_REPORT_IGNORED_HEADERS:
                 ignored_headers.append(label)
             continue
         if matched.key in claimed:
@@ -1250,14 +1266,19 @@ def match_sheet_specs(workbook, sheet_specs):
     for spec in sheet_specs:
         by_base.setdefault(_sheet_name_base(spec.sheet_name), []).append(spec)
 
-    # 只有一个需求类型、文件里也只有一个工作表 —— 没有第二种可能，不必逼用户把
+    # 错误报告的「错误清单」汇总表在重新上传时静默跳过，不触发“工作表已忽略”提示
+    data_sheetnames = [
+        title for title in workbook.sheetnames if title != ERROR_REPORT_SUMMARY_SHEET
+    ]
+
+    # 只有一个需求类型、文件里也只有一张数据工作表 —— 没有第二种可能，不必逼用户把
     # 「Sheet1」改名。标准库正是这种情形：自己新建工作簿往里粘也该能导。
-    if len(sheet_specs) == 1 and len(workbook.sheetnames) == 1:
-        return [(workbook.sheetnames[0], sheet_specs[0])], []
+    if len(sheet_specs) == 1 and len(data_sheetnames) == 1:
+        return [(data_sheetnames[0], sheet_specs[0])], []
 
     matched = []
     unmatched = []
-    for title in workbook.sheetnames:
+    for title in data_sheetnames:
         spec = exact.get(title)
         if spec is None:
             candidates = by_base.get(_sheet_name_base(title)) or []
@@ -1361,8 +1382,10 @@ def _parse_sheet_rows(worksheet, layout):
                     current.field_raw[column.key] = value
                 else:
                     current.builtin_raw[column.key] = value
+        else:
+            current.end_row_number = max(current.end_row_number, row_index)
 
-        # 表单子记录：每个表单各自收集，整行子列全空就跳过这一条
+        # 表单子记录：每个表单各自收集，整行子列全空就跳过这一条，同时保留物理行号
         for group in layout.sheet_spec.form_groups:
             if group.field_id not in layout.present_field_ids:
                 continue
@@ -1375,6 +1398,8 @@ def _parse_sheet_rows(worksheet, layout):
             if all(_is_blank(value) for value in row_values.values()):
                 continue
             current.form_raw.setdefault(group.field_id, []).append(row_values)
+            current.form_row_numbers.setdefault(group.field_id, []).append(row_index)
+            current.end_row_number = max(current.end_row_number, row_index)
 
     return groups
 
@@ -1570,6 +1595,7 @@ class RowResult:
     client_id: str
     requirement_type_id: str
     requirement_type_name: str
+    end_row_number: int = 0
     title: str = ""
     display_id: str = ""
     #: create | update | unchanged | skip
@@ -1579,6 +1605,10 @@ class RowResult:
     action: str = "create"
     skip_reason: str = ""
     errors: list = dataclass_field(default_factory=list)
+    #: 结构化报错明细（含真实 Excel 行号、子行标识、字段与正文），用于预览精准定位与错误报告导出
+    error_details: list = dataclass_field(default_factory=list)
+    #: 存在子表单异常时的明细表，供预览展开核对出错子行
+    error_forms: list = dataclass_field(default_factory=list)
     warnings: list = dataclass_field(default_factory=list)
     requirement_id: Optional[str] = None
     version: Optional[int] = None
@@ -1604,8 +1634,55 @@ class RowResult:
     existing: Optional[Any] = dataclass_field(default=None, repr=False)
     #: 当前行所属的工作表布局，只在解析期构建变更明细时用，不进响应
     layout: Optional[Any] = dataclass_field(default=None, repr=False)
+    #: 原始解析行组，只在构建异常子表与导出错误报告时用，不进响应
+    group: Optional[Any] = dataclass_field(default=None, repr=False)
     #: 字段级与子表单行级变更明细，供预览弹窗展开核对
     changes: list = dataclass_field(default_factory=list)
+
+    def __post_init__(self):
+        if not self.end_row_number:
+            self.end_row_number = self.row_number
+
+    def add_error(
+        self,
+        message,
+        *,
+        excel_row=None,
+        field="",
+        ident_label="",
+        ident_value="",
+        form_id=None,
+        col_key=None,
+    ):
+        """同时写入可读文本 `errors`（兼容旧消费者）与结构化 `error_details`。"""
+        row_num = int(excel_row) if excel_row is not None else self.row_number
+        clean_msg = str(message or "").strip()
+        if not clean_msg:
+            return
+        field_text = str(field or "").strip()
+        id_label = str(ident_label or "").strip()
+        id_value = str(ident_value or "").strip()
+
+        prefix_parts = []
+        if form_id is not None:
+            loc = f"第 {row_num} 行"
+            if id_value:
+                loc = f"{loc}（{id_label}：{id_value}）" if id_label else f"{loc}（{id_value}）"
+            prefix_parts.append(loc)
+        if field_text:
+            prefix_parts.append(f"「{field_text}」")
+        self.errors.append(f"{''.join(prefix_parts)}{clean_msg}")
+        self.error_details.append(
+            {
+                "excel_row": row_num,
+                "field": field_text,
+                "message": clean_msg,
+                "ident_label": id_label,
+                "ident_value": id_value,
+                "form_id": form_id,
+                "col_key": col_key,
+            }
+        )
 
     @property
     def passed(self):
@@ -1620,6 +1697,7 @@ class RowResult:
         return {
             "sheet": self.sheet,
             "row_number": self.row_number,
+            "end_row_number": self.end_row_number,
             "row_key": self.row_key,
             "title": self.title,
             "display_id": self.display_id,
@@ -1628,6 +1706,17 @@ class RowResult:
             "skip_reason": self.skip_reason,
             "passed": self.passed,
             "errors": list(self.errors),
+            "error_details": [
+                {
+                    "excel_row": item["excel_row"],
+                    "field": item["field"],
+                    "message": item["message"],
+                    "ident_label": item["ident_label"],
+                    "ident_value": item["ident_value"],
+                }
+                for item in self.error_details
+            ],
+            "error_forms": list(self.error_forms),
             "warnings": list(self.warnings),
             "changes": list(self.changes),
         }
@@ -1906,11 +1995,13 @@ class RequirementImportResolver:
         result = RowResult(
             sheet=layout.sheet_name,
             row_number=group.row_number,
+            end_row_number=group.end_row_number,
             row_key=group.row_key,
             client_id=str(uuid4()),
             requirement_type_id=sheet_spec.requirement_type_id,
             requirement_type_name=sheet_spec.requirement_type_name,
             layout=layout,
+            group=group,
         )
         existing = self._resolve_target(group, result)
         result.existing = existing
@@ -1927,15 +2018,15 @@ class RequirementImportResolver:
     def finalize(self, result):
         """第二遍：内容有没有变、能不能写。必须在同批父项回填之后调 —— 父项也是内容。"""
         existing = result.existing
+        if result.errors:
+            result.error_forms = self._build_error_forms(result)
+            return
         if existing is None:
-            if not result.errors:
-                result.changes = self._build_create_changes(result)
+            result.changes = self._build_create_changes(result)
             return
         result.content_changed = bool(result.parent_row_key) or self._content_differs(
             result, existing
         )
-        if result.errors:
-            return
 
         if (
             not result.content_changed
@@ -2009,17 +2100,23 @@ class RequirementImportResolver:
             return self.export_ctx.display_id_of(value)
         return _truncate_preview_text(value or "")
 
-    def _build_form_change(self, form_group, before_data, after_data, *, is_create=False):
+    def _build_form_change(
+        self, form_group, before_data, after_data, *, is_create=False, row_numbers=None
+    ):
         before_rows = [
             row
             for row in get_form_rows(before_data, form_group.field_id)
             if _norm_data(row.get("values") or {})
         ]
-        after_rows = [
-            row
-            for row in get_form_rows(after_data, form_group.field_id)
-            if _norm_data(row.get("values") or {})
-        ]
+        raw_after = get_form_rows(after_data, form_group.field_id)
+        after_rows = []
+        after_row_numbers = []
+        for idx, row in enumerate(raw_after):
+            if _norm_data(row.get("values") or {}):
+                after_rows.append(row)
+                after_row_numbers.append(
+                    row_numbers[idx] if row_numbers and idx < len(row_numbers) else None
+                )
         if is_create:
             if not after_rows:
                 return None
@@ -2087,13 +2184,19 @@ class RequirementImportResolver:
                         "changed": cell_changed,
                     }
                 )
-            row_changes.append(
-                {
-                    "index": idx + 1,
-                    "state": state,
-                    "cells": cells,
-                }
+            excel_row = (
+                after_row_numbers[idx]
+                if after_row is not None and idx < len(after_row_numbers)
+                else None
             )
+            entry = {
+                "index": idx + 1,
+                "state": state,
+                "cells": cells,
+            }
+            if excel_row is not None:
+                entry["excel_row"] = excel_row
+            row_changes.append(entry)
 
         if not row_changes:
             return None
@@ -2107,6 +2210,78 @@ class RequirementImportResolver:
             "columns": columns,
             "rows": row_changes,
         }
+
+    def _build_error_forms(self, result):
+        """为存在子表单校验异常的需求生成子表异常明细，供预览展开核对出错子行。"""
+        layout = result.layout
+        group = result.group
+        if layout is None or group is None or not result.error_details:
+            return []
+        sheet_spec = layout.sheet_spec
+        present_col_keys = {col.key for col in layout.column_by_index.values()}
+        error_forms = []
+
+        for form_group in sheet_spec.form_groups:
+            form_errs = [
+                item
+                for item in result.error_details
+                if item.get("form_id") == form_group.field_id
+            ]
+            if not form_errs:
+                continue
+            raw_rows = group.form_raw.get(form_group.field_id, [])
+            row_numbers = group.form_row_numbers.get(form_group.field_id, [])
+            if not raw_rows:
+                continue
+
+            present_children = [
+                child for child in form_group.columns if child.key in present_col_keys
+            ]
+            if not present_children:
+                continue
+
+            # 按真实 Excel 行号归并该行各子列的报错文本
+            errs_by_row = {}
+            for item in form_errs:
+                row_num = item["excel_row"]
+                col_key = item.get("col_key") or ""
+                errs_by_row.setdefault(row_num, {}).setdefault(col_key, []).append(
+                    item["message"]
+                )
+
+            out_rows = []
+            error_row_count = 0
+            for idx, raw_row in enumerate(raw_rows):
+                excel_row = (
+                    row_numbers[idx]
+                    if idx < len(row_numbers)
+                    else result.row_number + idx
+                )
+                col_errs = errs_by_row.get(excel_row)
+                if not col_errs:
+                    continue
+                error_row_count += 1
+                if len(out_rows) >= _PREVIEW_MAX_FORM_ROWS:
+                    continue
+                cells = []
+                for child in present_children:
+                    val_text = _truncate_preview_text(_cell_text(raw_row.get(child.key)))
+                    err_text = "；".join(col_errs.get(child.key, []))
+                    cells.append({"value": val_text, "error": err_text})
+                out_rows.append({"excel_row": excel_row, "cells": cells})
+
+            if out_rows:
+                error_forms.append(
+                    {
+                        "field_key": form_group.field_id,
+                        "label": form_group.label,
+                        "total_rows": len(raw_rows),
+                        "error_row_count": error_row_count,
+                        "columns": [child.label for child in present_children],
+                        "rows": out_rows,
+                    }
+                )
+        return error_forms
 
     def _build_update_changes(self, result, existing):
         layout = result.layout
@@ -2220,8 +2395,17 @@ class RequirementImportResolver:
             )
 
         for form_group in sheet_spec.form_groups:
+            form_row_nums = (
+                result.group.form_row_numbers.get(form_group.field_id, [])
+                if result.group is not None
+                else None
+            )
             form_change = self._build_form_change(
-                form_group, existing_data, new_data, is_create=False
+                form_group,
+                existing_data,
+                new_data,
+                is_create=False,
+                row_numbers=form_row_nums,
             )
             if form_change is not None:
                 changes.append(form_change)
@@ -2300,8 +2484,17 @@ class RequirementImportResolver:
                 )
 
         for form_group in sheet_spec.form_groups:
+            form_row_nums = (
+                result.group.form_row_numbers.get(form_group.field_id, [])
+                if result.group is not None
+                else None
+            )
             form_change = self._build_form_change(
-                form_group, {}, new_data, is_create=True
+                form_group,
+                {},
+                new_data,
+                is_create=True,
+                row_numbers=form_row_nums,
             )
             if form_change is not None:
                 changes.append(form_change)
@@ -2316,7 +2509,7 @@ class RequirementImportResolver:
             group.builtin_raw.get(SEQUENCE_COLUMN_KEY), self.scope_identifier
         )
         if error:
-            result.errors.append(error)
+            result.add_error(error, field=SEQUENCE_COLUMN_LABEL, col_key=SEQUENCE_COLUMN_KEY)
             return None
         if sequence_id is None:
             return None
@@ -2325,8 +2518,10 @@ class RequirementImportResolver:
         existing = self.rows_by_sequence.get(sequence_id)
         if existing is None:
             # 不静默改成新增：手滑填错一个编号就凭空多出一批需求，且没人会发现
-            result.errors.append(
-                f"编号 {result.display_id} 在当前范围内不存在。要新增请把编号留空。"
+            result.add_error(
+                f"编号 {result.display_id} 在当前范围内不存在。要新增请把编号留空。",
+                field=SEQUENCE_COLUMN_LABEL,
+                col_key=SEQUENCE_COLUMN_KEY,
             )
             return None
 
@@ -2335,9 +2530,11 @@ class RequirementImportResolver:
         result.version = existing.version
         result.current_status = existing.status
         if str(existing.requirement_type_id) != result.requirement_type_id:
-            result.errors.append(
+            result.add_error(
                 "该需求属于其它需求类型，而需求类型创建后不可更换。"
-                "请把这一行放回它自己的工作表。"
+                "请把这一行放回它自己的工作表。",
+                field=SEQUENCE_COLUMN_LABEL,
+                col_key=SEQUENCE_COLUMN_KEY,
             )
         return existing
 
@@ -2350,7 +2547,11 @@ class RequirementImportResolver:
         """
         text = _cell_text(group.builtin_raw.get(SEQUENCE_COLUMN_KEY))
         if not text:
-            result.errors.append("编号不能为空。")
+            result.add_error(
+                "不能为空。",
+                field=SEQUENCE_COLUMN_LABEL,
+                col_key=SEQUENCE_COLUMN_KEY,
+            )
             return None
         result.display_id = text
         result.code = text
@@ -2366,11 +2567,12 @@ class RequirementImportResolver:
 
     def _resolve_title(self, group, result, existing):
         layout = group.layout
+        title_label = _BUILTIN_LABELS.get("title", "标题")
         if "title" not in layout.present_builtin:
             if existing is not None:
                 result.title = existing.title or ""
             else:
-                result.errors.append("缺少「标题」列，无法新增需求。")
+                result.add_error("缺少「标题」列，无法新增需求。")
             return
         raw = group.builtin_raw.get("title")
         title = "" if _is_blank(raw) else _cell_text(raw)
@@ -2378,9 +2580,11 @@ class RequirementImportResolver:
         if not title:
             # 表里出现了标题列却留空，几乎一定是误操作 —— 清空一条需求的标题不是批量导入
             # 该干的事
-            result.errors.append("标题不能为空。")
+            result.add_error("不能为空。", field=title_label, col_key="title")
         elif len(title) > TITLE_MAX_LENGTH:
-            result.errors.append(f"标题最长 {TITLE_MAX_LENGTH} 个字符。")
+            result.add_error(
+                f"最长 {TITLE_MAX_LENGTH} 个字符。", field=title_label, col_key="title"
+            )
         else:
             result.builtin["title"] = title
 
@@ -2407,9 +2611,11 @@ class RequirementImportResolver:
                     continue
                 value = PRIORITY_ALIASES.get(str(raw).strip().lower())
                 if value is None:
-                    result.errors.append(
-                        f"「{label}」「{raw}」不是有效值。可选："
-                        + "、".join(PRIORITY_LABELS.values())
+                    result.add_error(
+                        f"「{raw}」不是有效值。可选："
+                        + "、".join(PRIORITY_LABELS.values()),
+                        field=label,
+                        col_key=key,
                     )
                 else:
                     result.builtin[key] = value
@@ -2425,13 +2631,13 @@ class RequirementImportResolver:
                     continue
                 value, error = self.resolve_member(raw)
                 if error:
-                    result.errors.append(f"「{label}」{error}")
+                    result.add_error(error, field=label, col_key=key)
                 else:
                     result.builtin[key] = value
             else:
                 value, error = parse_date_value(raw)
                 if error:
-                    result.errors.append(f"「{label}」{error}")
+                    result.add_error(error, field=label, col_key=key)
                 else:
                     result.builtin[key] = value
 
@@ -2450,12 +2656,16 @@ class RequirementImportResolver:
                 for key, label in STATUS_LABELS.items()
                 if not (self.forbid_released and key == RequirementItemStatus.RELEASED)
             ]
-            result.errors.append(
-                f"「状态」「{raw}」不是有效值。可选：" + "、".join(allowed_labels)
+            result.add_error(
+                f"「{raw}」不是有效值。可选：" + "、".join(allowed_labels),
+                field="状态",
+                col_key="status",
             )
             return
         if self.forbid_released and value == RequirementItemStatus.RELEASED:
-            result.errors.append("「状态」客户需求不支持「已发布」。")
+            result.add_error(
+                "客户需求不支持「已发布」。", field="状态", col_key="status"
+            )
             return
         if existing is None:
             if value != RequirementItemStatus.NOT_STARTED:
@@ -2465,7 +2675,11 @@ class RequirementImportResolver:
             return
         if value == RequirementItemStatus.CLOSED:
             if self.forbid_close_in_review and existing.pending_change_item_id:
-                result.errors.append("评审中的客户需求不可关闭，请先等待审批结束或撤回变更单。")
+                result.add_error(
+                    "评审中的客户需求不可关闭，请先等待审批结束或撤回变更单。",
+                    field="状态",
+                    col_key="status",
+                )
                 return
             raw_reason = group.builtin_raw.get(CLOSE_REASON_COLUMN_KEY)
             raw_note = group.builtin_raw.get(CLOSE_REASON_NOTE_COLUMN_KEY)
@@ -2473,15 +2687,21 @@ class RequirementImportResolver:
             note_text = _cell_text(raw_note)
             if not reason_text:
                 if self.require_close_reason:
-                    result.errors.append("状态设为「已关闭」时必须填写「关闭原因」。")
+                    result.add_error(
+                        "状态设为「已关闭」时必须填写「关闭原因」。",
+                        field=CLOSE_REASON_COLUMN_LABEL,
+                        col_key=CLOSE_REASON_COLUMN_KEY,
+                    )
                     return
                 result.close_reason_id = None
             else:
                 reason_id = self.close_reason_by_label.get(reason_text.lower())
                 if not reason_id:
-                    result.errors.append(
-                        f"「关闭原因」「{reason_text}」不是有效值。可选："
-                        + "、".join(self.close_reason_labels)
+                    result.add_error(
+                        f"「{reason_text}」不是有效值。可选："
+                        + "、".join(self.close_reason_labels),
+                        field=CLOSE_REASON_COLUMN_LABEL,
+                        col_key=CLOSE_REASON_COLUMN_KEY,
                     )
                     return
                 result.close_reason_id = reason_id
@@ -2521,16 +2741,20 @@ class RequirementImportResolver:
         else:
             path, error = parse_module_path(raw)
             if error:
-                result.errors.append(f"「{MODULE_COLUMN_LABEL}」{error}")
+                result.add_error(
+                    error, field=MODULE_COLUMN_LABEL, col_key=MODULE_COLUMN_KEY
+                )
                 return
             if (
                 self.locked_root_names is not None
                 and path
                 and path[0] not in self.locked_root_names
             ):
-                result.errors.append(
-                    f"「{MODULE_COLUMN_LABEL}」第一层「{path[0]}」不是本产品已有的一级模块"
-                    f"（一级模块由产品大类「{self.locked_category_name}」统一维护）。"
+                result.add_error(
+                    f"第一层「{path[0]}」不是本产品已有的一级模块"
+                    f"（一级模块由产品大类「{self.locked_category_name}」统一维护）。",
+                    field=MODULE_COLUMN_LABEL,
+                    col_key=MODULE_COLUMN_KEY,
                 )
                 return
             if path not in self.module_id_by_path:
@@ -2573,15 +2797,28 @@ class RequirementImportResolver:
         else:
             sequence_id, error = parse_sequence(text, self.scope_identifier)
             if error:
-                result.errors.append(f"「父项」{error}")
+                result.add_error(error, field="父项", col_key="parent_id")
                 return
             parent = self.rows_by_sequence.get(sequence_id)
         if parent is None:
-            result.errors.append(f"「父项」编号 {text} 在当前范围内不存在。")
+            result.add_error(
+                f"编号 {text} 在当前范围内不存在。", field="父项", col_key="parent_id"
+            )
         elif existing is not None and str(parent.id) == str(existing.id):
-            result.errors.append("「父项」不能是它自己。")
+            result.add_error("不能是它自己。", field="父项", col_key="parent_id")
         else:
             result.builtin["parent_id"] = str(parent.id)
+
+    @staticmethod
+    def _pick_form_ident_column(form_group, raw_row):
+        """挑出子表单最能代表一行的标识列：优先含「编号」的子列，否则回落首个已出现的子列。"""
+        present_cols = [col for col in form_group.columns if col.key in raw_row]
+        if not present_cols:
+            return None
+        for col in present_cols:
+            if "编号" in (col.label or ""):
+                return col
+        return present_cols[0]
 
     def _resolve_data(self, group, result, existing):
         """自定义字段。更新时**合并而非替换** —— 见模块头注释第 3 条。"""
@@ -2609,12 +2846,11 @@ class RequirementImportResolver:
                 existing_siblings=existing_data,
             )
             if error:
-                result.errors.append(f"「{column.label}」{error}")
+                result.add_error(error, field=column.label, col_key=column.key)
                 continue
             values[column.key] = value
-            required_error = self.check_required(column.spec, value, column.label)
-            if required_error:
-                result.errors.append(required_error)
+            if self.check_required(column.spec, value, column.label):
+                result.add_error("不能为空。", field=column.label, col_key=column.key)
 
         for form_group in sheet_spec.form_groups:
             if form_group.field_id not in layout.present_field_ids:
@@ -2624,8 +2860,22 @@ class RequirementImportResolver:
                 for row in get_form_rows(existing_data, form_group.field_id)
                 if _norm_data(row.get("values") or {})
             ]
+            raw_form_rows = group.form_raw.get(form_group.field_id, [])
+            form_row_nums = group.form_row_numbers.get(form_group.field_id, [])
             rows = []
-            for index, raw_row in enumerate(group.form_raw.get(form_group.field_id, [])):
+            for index, raw_row in enumerate(raw_form_rows):
+                sub_excel_row = (
+                    form_row_nums[index]
+                    if index < len(form_row_nums)
+                    else group.row_number + index
+                )
+                ident_col = self._pick_form_ident_column(form_group, raw_row)
+                ident_label = ident_col.label if ident_col is not None else ""
+                ident_value = (
+                    _cell_text(raw_row.get(ident_col.key))
+                    if ident_col is not None
+                    else ""
+                )
                 # 按位置对上现有子记录：id 沿用、表里没有的子字段（附件等）沿用
                 base = existing_rows[index] if index < len(existing_rows) else None
                 base_values = dict((base or {}).get("values") or {})
@@ -2643,12 +2893,27 @@ class RequirementImportResolver:
                         existing_siblings=base_values,
                     )
                     if error:
-                        result.errors.append(f"「{label}」{error}")
+                        result.add_error(
+                            error,
+                            excel_row=sub_excel_row,
+                            field=label,
+                            ident_label=ident_label,
+                            ident_value=ident_value,
+                            form_id=form_group.field_id,
+                            col_key=child.key,
+                        )
                         continue
                     row_values[child.key] = value
-                    required_error = self.check_required(child.spec, value, label)
-                    if required_error:
-                        result.errors.append(required_error)
+                    if self.check_required(child.spec, value, label):
+                        result.add_error(
+                            "不能为空。",
+                            excel_row=sub_excel_row,
+                            field=label,
+                            ident_label=ident_label,
+                            ident_value=ident_value,
+                            form_id=form_group.field_id,
+                            col_key=child.key,
+                        )
                 rows.append(
                     {
                         "id": (base or {}).get("id") or str(uuid4()),
@@ -2657,11 +2922,12 @@ class RequirementImportResolver:
                 )
             values[form_group.field_id] = rows
             if not rows:
-                required_error = self.check_required(
-                    form_group.spec, [], form_group.label
-                )
-                if required_error:
-                    result.errors.append(required_error)
+                if self.check_required(form_group.spec, [], form_group.label):
+                    result.add_error(
+                        "不能为空。",
+                        field=form_group.label,
+                        col_key=form_group.field_id,
+                    )
 
         result.data = {**existing_data, **values}
 
@@ -2688,11 +2954,11 @@ class RequirementImportResolver:
             if field_attr(form_group.spec, "is_required", False):
                 missing.append(form_group.label)
         if missing:
-            result.errors.append(
+            result.add_error(
                 "表里缺少必填列：" + "、".join(f"「{name}」" for name in missing)
             )
         if sheet_spec.required_unsupported_labels:
-            result.errors.append(
+            result.add_error(
                 "字段 "
                 + "、".join(f"「{name}」" for name in sheet_spec.required_unsupported_labels)
                 + " 为必填的附件/图片，无法通过 Excel 新增，请先在页面上录入。"
@@ -2714,9 +2980,11 @@ def _flag_duplicate_targets(results):
         if first is None:
             first_by_id[result.requirement_id] = result
         else:
-            result.errors.append(
+            result.add_error(
                 f"编号 {result.display_id} 在文件里出现了多次"
-                f"（第 {first.row_number} 行已经用过）。"
+                f"（第 {first.row_number} 行已经用过）。",
+                field=SEQUENCE_COLUMN_LABEL,
+                col_key=SEQUENCE_COLUMN_KEY,
             )
 
 
@@ -2735,9 +3003,11 @@ def _flag_duplicate_codes(results):
         if first is None:
             first_by_code[result.code] = result
         else:
-            result.errors.append(
+            result.add_error(
                 f"编号 {result.code} 在文件里出现了多次"
-                f"（第 {first.row_number} 行已经用过）。"
+                f"（第 {first.row_number} 行已经用过）。",
+                field=SEQUENCE_COLUMN_LABEL,
+                col_key=SEQUENCE_COLUMN_KEY,
             )
 
 
@@ -2748,16 +3018,20 @@ def _resolve_in_batch_parents(results, by_key):
         target = by_key.get(result.parent_row_key)
         row_number = result.parent_row_key.rsplit("!", 1)[-1]
         if target is None:
-            result.errors.append(f"「父项」引用的第 {row_number} 行不存在。")
+            result.add_error(
+                f"引用的第 {row_number} 行不存在。", field="父项", col_key="parent_id"
+            )
         elif target is result:
-            result.errors.append("「父项」不能是它自己。")
+            result.add_error("不能是它自己。", field="父项", col_key="parent_id")
         elif target.requirement_id:
             # 目标是已存在的需求，直接落 id，不需要等落库
             result.builtin["parent_id"] = target.requirement_id
             result.parent_row_key = None
         elif target.errors:
-            result.errors.append(
-                f"「父项」引用的第 {target.row_number} 行没有通过校验。"
+            result.add_error(
+                f"引用的第 {target.row_number} 行没有通过校验。",
+                field="父项",
+                col_key="parent_id",
             )
 
 
@@ -2767,7 +3041,9 @@ def _detect_parent_cycles(results, by_key):
         cursor = result
         while cursor is not None and cursor.parent_row_key:
             if cursor.row_key in seen:
-                result.errors.append("「父项」在本次导入的行之间构成了循环。")
+                result.add_error(
+                    "在本次导入的行之间构成了循环。", field="父项", col_key="parent_id"
+                )
                 break
             seen.add(cursor.row_key)
             cursor = by_key.get(cursor.parent_row_key)
@@ -2972,3 +3248,436 @@ def flatten_serializer_errors(errors, sheet_spec=None, prefix=""):
         if text:
             messages.append(f"{prefix}{text}" if prefix else text)
     return messages
+
+
+# ---------------------------------------------------------------------------
+# 错误报告导出（原表回写 + 汇总错误清单）
+# ---------------------------------------------------------------------------
+
+_ERROR_HEADER_FILL = PatternFill("solid", fgColor="FEF2F2")
+_ERROR_HEADER_FONT = Font(bold=True, color="991B1B")
+_ERROR_CELL_FILL = PatternFill("solid", fgColor="FEE2E2")
+_ERROR_CELL_FONT = Font(bold=True, color="991B1B")
+_ERROR_TEXT_FONT = Font(color="991B1B")
+_WARN_TEXT_FONT = Font(color="92400E")
+_ORIGIN_ROW_ALIGNMENT = Alignment(horizontal="center", vertical="top")
+
+
+def _write_error_report_header(worksheet, sheet_spec):
+    """写原表回写 Sheet 的双层表头：前两列固定为「原行号」「错误原因」，随后完整保留模板列。"""
+    header_rows = sheet_spec.header_rows
+    offset = 2
+
+    for col_idx, label in (
+        (1, ERROR_REPORT_ORIGIN_ROW_LABEL),
+        (2, ERROR_REPORT_REASON_LABEL),
+    ):
+        cell = _put(worksheet, 1, col_idx, label)
+        cell.fill = _ERROR_HEADER_FILL
+        cell.font = _ERROR_HEADER_FONT
+        cell.alignment = _HEADER_ALIGNMENT
+        if header_rows == 2:
+            worksheet.merge_cells(
+                start_row=1, start_column=col_idx, end_row=2, end_column=col_idx
+            )
+
+    written_forms = set()
+    for index, column in enumerate(sheet_spec.columns, start=1):
+        target_col = index + offset
+        if column.form_id is None:
+            cell = _put(worksheet, 1, target_col, column.label)
+            cell.fill = _HEADER_FILL
+            cell.font = _HEADER_FONT
+            cell.alignment = _HEADER_ALIGNMENT
+            _comment_rule_header(cell, column)
+            if header_rows == 2:
+                worksheet.merge_cells(
+                    start_row=1,
+                    start_column=target_col,
+                    end_row=2,
+                    end_column=target_col,
+                )
+            continue
+
+        if column.form_id not in written_forms:
+            written_forms.add(column.form_id)
+            group = next(
+                item
+                for item in sheet_spec.form_groups
+                if item.field_id == column.form_id
+            )
+            group_cell = _put(worksheet, 1, target_col, group.label)
+            group_cell.fill = _GROUP_FILL
+            group_cell.font = _HEADER_FONT
+            group_cell.alignment = _HEADER_ALIGNMENT
+            if len(group.columns) > 1:
+                worksheet.merge_cells(
+                    start_row=1,
+                    start_column=target_col,
+                    end_row=1,
+                    end_column=target_col + len(group.columns) - 1,
+                )
+        child_cell = _put(worksheet, 2, target_col, column.label)
+        child_cell.fill = _HEADER_FILL
+        child_cell.font = _HEADER_FONT
+        child_cell.alignment = _HEADER_ALIGNMENT
+        _comment_rule_header(child_cell, column)
+
+
+def _format_report_reason(detail):
+    field = detail.get("field") or ""
+    msg = detail.get("message") or ""
+    if detail.get("form_id") and " / " in field:
+        short_field = field.split(" / ", 1)[1]
+        return f"{short_field}：{msg}"
+    if field:
+        return f"{field}：{msg}"
+    return msg
+
+
+def _write_error_report_row(worksheet, sheet_spec, result, start_row):
+    """把一条异常或跳过需求按原始输入值写回，标红出错单元格并逐行填好原行号与错误原因。"""
+    group = result.group
+    offset_col = 2
+    form_groups = sheet_spec.form_groups
+
+    if group is not None:
+        span = max(
+            1,
+            max(
+                (len(group.form_raw.get(fg.field_id, [])) for fg in form_groups),
+                default=0,
+            ),
+        )
+    else:
+        span = 1
+
+    # 汇总主行与子行出错信息
+    main_cell_err_keys = set()
+    sub_cell_err_keys = set()  # (form_id, excel_row, col_key)
+    reasons_by_excel_row = {}
+    fallback_reasons = []
+
+    details = list(result.error_details)
+    if not details and result.errors:
+        details = [
+            {
+                "excel_row": result.row_number,
+                "field": "",
+                "message": text,
+                "form_id": None,
+                "col_key": None,
+            }
+            for text in result.errors
+        ]
+
+    for item in details:
+        row_num = item.get("excel_row") or result.row_number
+        reason = _format_report_reason(item)
+        reasons_by_excel_row.setdefault(row_num, []).append(reason)
+        col_key = item.get("col_key")
+        if item.get("form_id"):
+            if col_key:
+                sub_cell_err_keys.add((item["form_id"], row_num, col_key))
+        elif col_key:
+            main_cell_err_keys.add(col_key)
+
+    # 预先确定每一物理输出行对应的原始 Excel 行号
+    orig_rows = []
+    for row_offset in range(span):
+        candidates = []
+        if group is not None:
+            for fg in form_groups:
+                nums = group.form_row_numbers.get(fg.field_id, [])
+                if row_offset < len(nums):
+                    candidates.append(nums[row_offset])
+        if candidates:
+            orig_rows.append(min(candidates))
+        elif row_offset == 0:
+            orig_rows.append(result.row_number)
+        else:
+            orig_rows.append(result.row_number + row_offset)
+
+    known_orig_set = set(orig_rows)
+    for row_num, msgs in reasons_by_excel_row.items():
+        if row_num not in known_orig_set:
+            fallback_reasons.extend(msgs)
+
+    # 写前两列：原行号 + 错误原因
+    for row_offset, orig_row in enumerate(orig_rows):
+        excel_out_row = start_row + row_offset
+        rn_cell = _put(worksheet, excel_out_row, 1, orig_row)
+        rn_cell.alignment = _ORIGIN_ROW_ALIGNMENT
+        rn_cell.font = _ERROR_TEXT_FONT if result.errors else _WARN_TEXT_FONT
+
+        row_reasons = list(reasons_by_excel_row.get(orig_row, []))
+        if row_offset == 0:
+            if fallback_reasons:
+                row_reasons.extend(fallback_reasons)
+            if not result.errors and result.action == "skip" and result.skip_reason:
+                row_reasons.append(f"跳过：{result.skip_reason}")
+        reason_text = "\n".join(row_reasons)
+        reason_cell = _put(worksheet, excel_out_row, 2, reason_text)
+        reason_cell.alignment = _BODY_ALIGNMENT
+        if reason_text:
+            reason_cell.font = _ERROR_TEXT_FONT if result.errors else _WARN_TEXT_FONT
+
+    # 写非表单列（纵向合并 span 行，保留原始单元格值）
+    for index, column in enumerate(sheet_spec.columns, start=1):
+        if column.form_id is not None:
+            continue
+        target_col = index + offset_col
+        if group is not None:
+            if column.kind == "field":
+                raw_val = group.field_raw.get(column.key)
+            else:
+                raw_val = group.builtin_raw.get(column.key)
+        else:
+            raw_val = result.display_id if column.kind == "sequence" else (
+                result.title if column.key == "title" else None
+            )
+
+        cell = _put(worksheet, start_row, target_col, raw_val)
+        cell.alignment = _BODY_ALIGNMENT
+        if isinstance(raw_val, (datetime.date, datetime.datetime)):
+            cell.number_format = "yyyy-mm-dd"
+        elif _is_text_column(column):
+            cell.number_format = "@"
+        if column.key in main_cell_err_keys:
+            cell.fill = _ERROR_CELL_FILL
+            cell.font = _ERROR_CELL_FONT
+        if span > 1:
+            worksheet.merge_cells(
+                start_row=start_row,
+                start_column=target_col,
+                end_row=start_row + span - 1,
+                end_column=target_col,
+            )
+
+    # 写表单子列（保留原始单元格值，出错单元格标红）
+    for fg in form_groups:
+        raw_rows = group.form_raw.get(fg.field_id, []) if group is not None else []
+        row_nums = (
+            group.form_row_numbers.get(fg.field_id, []) if group is not None else []
+        )
+        for row_offset in range(span):
+            raw_row = raw_rows[row_offset] if row_offset < len(raw_rows) else None
+            sub_orig_row = (
+                row_nums[row_offset]
+                if row_offset < len(row_nums)
+                else orig_rows[row_offset]
+            )
+            for column in fg.columns:
+                target_col = sheet_spec.index_by_key[column.key] + offset_col
+                raw_val = raw_row.get(column.key) if raw_row is not None else None
+                cell = _put(worksheet, start_row + row_offset, target_col, raw_val)
+                cell.alignment = _BODY_ALIGNMENT
+                if isinstance(raw_val, (datetime.date, datetime.datetime)):
+                    cell.number_format = "yyyy-mm-dd"
+                elif _is_text_column(column):
+                    cell.number_format = "@"
+                if (fg.field_id, sub_orig_row, column.key) in sub_cell_err_keys:
+                    cell.fill = _ERROR_CELL_FILL
+                    cell.font = _ERROR_CELL_FONT
+
+    return span
+
+
+def _apply_error_report_sheet_aids(worksheet, sheet_spec, ctx=None):
+    """给原表回写 Sheet 套用列宽、文本格式与下拉选项（全部向右偏移 2 列）。"""
+    offset = 2
+    worksheet.column_dimensions["A"].width = 10
+    worksheet.column_dimensions["B"].width = 38
+
+    first_row = sheet_spec.header_rows + 1
+    for index, column in enumerate(sheet_spec.columns, start=1):
+        letter = get_column_letter(index + offset)
+        width = min(max(len(column.label) * 2 + 4, 12), 48)
+        if column.key == "description_html":
+            width = 48
+        worksheet.column_dimensions[letter].width = width
+        if _is_text_column(column):
+            worksheet.column_dimensions[letter].number_format = "@"
+
+        formula = _inline_list_formula(_template_choices(column, ctx))
+        if formula:
+            validation = DataValidation(
+                type="list",
+                formula1=formula,
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle="取值不在可选范围内",
+                error="请从下拉列表中选择。",
+            )
+            validation.add(f"{letter}{first_row}:{letter}{_EXCEL_MAX_ROW}")
+            worksheet.add_data_validation(validation)
+
+
+def _write_error_summary_sheet(workbook, problem_results):
+    """末尾追加平铺的「错误清单」汇总 Sheet，便于筛选、统计与转发排查。"""
+    worksheet = workbook.create_sheet(title=ERROR_REPORT_SUMMARY_SHEET)
+    headers = (
+        ("工作表", 24),
+        ("Excel 行号", 12),
+        ("需求编号", 16),
+        ("需求标题", 26),
+        ("参数编号", 18),
+        ("处理状态", 10),
+        ("报错字段", 26),
+        ("错误与说明", 48),
+    )
+    for col_idx, (label, width) in enumerate(headers, start=1):
+        cell = _put(worksheet, 1, col_idx, label)
+        cell.fill = _HEADER_FILL
+        cell.font = _HEADER_FONT
+        cell.alignment = _HEADER_ALIGNMENT
+        worksheet.column_dimensions[get_column_letter(col_idx)].width = width
+
+    cursor = 2
+    for result in problem_results:
+        if result.errors:
+            details = list(result.error_details)
+            if not details:
+                details = [
+                    {
+                        "excel_row": result.row_number,
+                        "ident_value": "",
+                        "field": "",
+                        "message": text,
+                    }
+                    for text in result.errors
+                ]
+            for item in details:
+                values = (
+                    result.sheet,
+                    item.get("excel_row") or result.row_number,
+                    result.display_id or "",
+                    result.title or "",
+                    item.get("ident_value") or "",
+                    "异常",
+                    item.get("field") or "",
+                    item.get("message") or "",
+                )
+                for col_idx, val in enumerate(values, start=1):
+                    cell = _put(worksheet, cursor, col_idx, val)
+                    cell.alignment = (
+                        _ORIGIN_ROW_ALIGNMENT if col_idx in (2, 6) else _BODY_ALIGNMENT
+                    )
+                    if col_idx in (2, 6, 8):
+                        cell.font = _ERROR_TEXT_FONT
+                cursor += 1
+        elif result.action == "skip":
+            values = (
+                result.sheet,
+                result.row_number,
+                result.display_id or "",
+                result.title or "",
+                "",
+                "跳过",
+                "",
+                result.skip_reason or "",
+            )
+            for col_idx, val in enumerate(values, start=1):
+                cell = _put(worksheet, cursor, col_idx, val)
+                cell.alignment = (
+                    _ORIGIN_ROW_ALIGNMENT if col_idx in (2, 6) else _BODY_ALIGNMENT
+                )
+                if col_idx in (2, 6, 8):
+                    cell.font = _WARN_TEXT_FONT
+            cursor += 1
+
+    worksheet.freeze_panes = worksheet.cell(row=2, column=1)
+
+
+def _narrow_sheet_spec_for_report(sheet_spec, type_results):
+    """按原文件实际出现的列裁剪错误报告表头，防止更新行因凭空多出空白列而在重传时清空已有数据。
+
+    若该类型下全部为新增行，额外补出缺失的必填列，便于用户在错误报告中直接补齐后重传。
+    """
+    present_keys = set()
+    for result in type_results:
+        layout = result.layout
+        if layout is not None:
+            present_keys.update(col.key for col in layout.column_by_index.values())
+    if not present_keys:
+        return sheet_spec
+
+    keep_keys = set(present_keys)
+    if all(result.action == "create" for result in type_results):
+        if "title" not in keep_keys:
+            keep_keys.add("title")
+        for column in sheet_spec.columns:
+            if column.kind == "field" and column.form_id is None:
+                if field_attr(column.spec, "is_required", False):
+                    keep_keys.add(column.key)
+        for fg in sheet_spec.form_groups:
+            if field_attr(fg.spec, "is_required", False):
+                if not any(child.key in keep_keys for child in fg.columns):
+                    for child in fg.columns:
+                        keep_keys.add(child.key)
+
+    narrowed_columns = [col for col in sheet_spec.columns if col.key in keep_keys]
+    narrowed_groups = []
+    for fg in sheet_spec.form_groups:
+        kept_children = tuple(child for child in fg.columns if child.key in keep_keys)
+        if kept_children:
+            narrowed_groups.append(
+                FormGroup(
+                    field_id=fg.field_id,
+                    label=fg.label,
+                    columns=kept_children,
+                    spec=fg.spec,
+                )
+            )
+    if not narrowed_columns:
+        return sheet_spec
+
+    return SheetSpec(
+        requirement_type_id=sheet_spec.requirement_type_id,
+        requirement_type_name=sheet_spec.requirement_type_name,
+        sheet_name=sheet_spec.sheet_name,
+        columns=narrowed_columns,
+        form_groups=narrowed_groups,
+        is_library=sheet_spec.is_library,
+        required_unsupported_labels=list(sheet_spec.required_unsupported_labels),
+    )
+
+
+def write_error_report_workbook(results, sheet_specs, ctx=None):
+    """生成导入错误报告 .xlsx（原模板结构回写 Sheet + 汇总「错误清单」Sheet）。
+
+    没有异常或跳过行时返回 None。
+    """
+    problem_results = [r for r in results if r.errors or r.action == "skip"]
+    if not problem_results:
+        return None
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+
+    specs_by_type = {spec.requirement_type_id: spec for spec in sheet_specs}
+    grouped_by_type = {}
+    for result in problem_results:
+        grouped_by_type.setdefault(result.requirement_type_id, []).append(result)
+
+    for type_id, type_results in grouped_by_type.items():
+        sheet_spec = specs_by_type.get(type_id)
+        if sheet_spec is None:
+            continue
+        report_spec = _narrow_sheet_spec_for_report(sheet_spec, type_results)
+        worksheet = workbook.create_sheet(title=report_spec.sheet_name)
+        _write_error_report_header(worksheet, report_spec)
+        cursor = report_spec.header_rows + 1
+        for result in type_results:
+            cursor += _write_error_report_row(worksheet, report_spec, result, cursor)
+        _apply_error_report_sheet_aids(worksheet, report_spec, ctx)
+        worksheet.freeze_panes = worksheet.cell(
+            row=report_spec.header_rows + 1, column=1
+        )
+
+    _write_error_summary_sheet(workbook, problem_results)
+
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    return buffer

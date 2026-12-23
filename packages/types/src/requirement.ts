@@ -905,6 +905,7 @@ export type TRequirementExcelSubformCell = {
 
 export type TRequirementExcelSubformRowChange = {
   index: number;
+  excel_row?: number;
   state: "modified" | "added" | "deleted";
   cells: TRequirementExcelSubformCell[];
 };
@@ -922,10 +923,38 @@ export type TRequirementExcelFormChange = {
 
 export type TRequirementExcelRowChange = TRequirementExcelScalarChange | TRequirementExcelFormChange;
 
+export type TRequirementExcelErrorDetail = {
+  excel_row: number;
+  field: string;
+  message: string;
+  ident_label: string;
+  ident_value: string;
+};
+
+export type TRequirementExcelErrorFormCell = {
+  value: string;
+  error: string;
+};
+
+export type TRequirementExcelErrorFormRow = {
+  excel_row: number;
+  cells: TRequirementExcelErrorFormCell[];
+};
+
+export type TRequirementExcelErrorForm = {
+  field_key: string;
+  label: string;
+  total_rows: number;
+  error_row_count: number;
+  columns: string[];
+  rows: TRequirementExcelErrorFormRow[];
+};
+
 /** 一行的校验结果。行号是这条需求在工作表里的**主行**行号，子表续行归到它名下。 */
 export type TRequirementExcelRow = {
   sheet: string;
   row_number: number;
+  end_row_number?: number;
   /** `工作表名!行号`。多工作表下光有行号会撞，勾选与回填都用它 */
   row_key: string;
   title: string;
@@ -939,6 +968,8 @@ export type TRequirementExcelRow = {
   skip_reason: string;
   passed: boolean;
   errors: string[];
+  error_details?: TRequirementExcelErrorDetail[];
+  error_forms?: TRequirementExcelErrorForm[];
   warnings: string[];
   changes?: TRequirementExcelRowChange[];
 };

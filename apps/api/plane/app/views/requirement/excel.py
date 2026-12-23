@@ -369,7 +369,7 @@ class RequirementExcelMixin:
         if deep_validate:
             self._deep_validate(results, owner, layer, existing_rows, sheet_specs)
 
-        return (results, ignored_sheets, ignored_headers), None
+        return (results, ignored_sheets, ignored_headers, sheet_specs), None
 
     def _batch_context(self, owner, layer, rows_by_id):
         return {
@@ -420,14 +420,13 @@ class RequirementExcelMixin:
                     context=context,
                 )
             if not serializer.is_valid():
-                result.errors.extend(
-                    _humanize_required(
-                        xl.flatten_serializer_errors(
-                            serializer.errors,
-                            specs_by_type.get(result.requirement_type_id),
-                        )
+                for msg in _humanize_required(
+                    xl.flatten_serializer_errors(
+                        serializer.errors,
+                        specs_by_type.get(result.requirement_type_id),
                     )
-                )
+                ):
+                    result.add_error(msg)
 
     def validate_excel_import(self, request, *args, **kwargs):
         owner, error = self._owner_or_error(
@@ -444,7 +443,7 @@ class RequirementExcelMixin:
         )
         if error is not None:
             return error
-        results, ignored_sheets, ignored_headers = prepared
+        results, ignored_sheets, ignored_headers, _ = prepared
         return Response(
             xl.summarize(
                 results,
@@ -453,6 +452,38 @@ class RequirementExcelMixin:
             ),
             status=status.HTTP_200_OK,
         )
+
+    def export_excel_error_report(self, request, *args, **kwargs):
+        """导出导入校验错误报告（原模板结构回写 Sheet + 汇总「错误清单」Sheet）。"""
+        owner, error = self._owner_or_error(
+            permission_key=(
+                self.permission_key_for("create"),
+                self.permission_key_for("edit"),
+            )
+        )
+        if error is not None:
+            return error
+        layer = self.resolve_layer(owner)
+        prepared, error = self._prepare_excel_import(
+            request, owner, layer, deep_validate=True
+        )
+        if error is not None:
+            return error
+        results, _, _, sheet_specs = prepared
+        buffer = xl.write_error_report_workbook(
+            results, sheet_specs, self._excel_export_context(owner, layer)
+        )
+        if buffer is None:
+            return Response(
+                {"error": "当前没有异常或跳过的数据，无需导出错误报告。"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        stem = self.excel_filename_stem(owner, layer)
+        filename = (
+            f"{stem}-导入错误报告-{timezone.localtime().strftime('%Y%m%d%H%M%S')}.xlsx"
+        )
+        response = FileResponse(buffer, content_type=XLSX_CONTENT_TYPE)
+        return xl.attach_download_filename(response, filename)
 
     def import_excel(self, request, *args, **kwargs):
         row_keys, error = _extract_row_keys(request)
@@ -476,7 +507,7 @@ class RequirementExcelMixin:
             )
             if error is not None:
                 return error
-            results, ignored_sheets, ignored_headers = prepared
+            results, ignored_sheets, ignored_headers, _ = prepared
 
             chosen, creates, updates, parent_by_client_id = xl.build_batch_payload(
                 results, selected_keys=row_keys
@@ -652,9 +683,8 @@ class RequirementExcelMixin:
             for index, item_errors in enumerate(entries):
                 if not item_errors or index >= len(bucket):
                     continue
-                bucket[index].errors.extend(
-                    xl.flatten_serializer_errors(item_errors)
-                )
+                for msg in xl.flatten_serializer_errors(item_errors):
+                    bucket[index].add_error(msg)
         general = {
             key: value
             for key, value in errors.items()

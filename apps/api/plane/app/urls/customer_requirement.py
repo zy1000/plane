@@ -68,6 +68,11 @@ urlpatterns = [
         name="customer-requirement-excel-validate",
     ),
     path(
+        f"{BASE}/excel/error-report/",
+        ProjectCustomerRequirementViewSet.as_view({"post": "export_excel_error_report"}),
+        name="customer-requirement-excel-error-report",
+    ),
+    path(
         f"{BASE}/excel/import/",
         ProjectCustomerRequirementViewSet.as_view({"post": "import_excel"}),
         name="customer-requirement-excel-import",

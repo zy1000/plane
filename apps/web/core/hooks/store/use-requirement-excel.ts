@@ -111,6 +111,7 @@ export const useRequirementExcelImport = (args: TImportArgs) => {
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [isValidating, setIsValidating] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [isExportingErrorReport, setIsExportingErrorReport] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // 关闭即重置：留着上一次的校验结果，下次打开会先闪一屏过期数据
@@ -122,6 +123,7 @@ export const useRequirementExcelImport = (args: TImportArgs) => {
     setSelectedRowKeys([]);
     setIsValidating(false);
     setIsImporting(false);
+    setIsExportingErrorReport(false);
     setError(null);
   }, [isOpen]);
 
@@ -178,6 +180,24 @@ export const useRequirementExcelImport = (args: TImportArgs) => {
     }
   }, [file, selectedRowKeys, workspaceSlug, scope, entityId, onImported]);
 
+  const exportErrorReport = useCallback(async () => {
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+    setIsExportingErrorReport(true);
+    try {
+      const { blob, filename } = await requirementService.exportRequirementExcelErrorReport(
+        workspaceSlug,
+        scope,
+        entityId,
+        formData
+      );
+      downloadBlob(blob, filename);
+    } finally {
+      setIsExportingErrorReport(false);
+    }
+  }, [file, workspaceSlug, scope, entityId]);
+
   return {
     step,
     file,
@@ -185,11 +205,13 @@ export const useRequirementExcelImport = (args: TImportArgs) => {
     selectedRowKeys,
     isValidating,
     isImporting,
+    isExportingErrorReport,
     error,
     setStep,
     pickFile,
     setSelectedRowKeys,
     validate,
     confirmImport,
+    exportErrorReport,
   };
 };
