@@ -50,6 +50,7 @@ from plane.app.serializers.data_dictionary import DataDictionaryItemLiteSerializ
 from plane.app.views.base import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.bgtasks.webhook_task import model_activity, webhook_activity
+from plane.integrations import project_sync
 from plane.db.models import (
     DataDictionaryItem,
     UserFavorite,
@@ -635,6 +636,7 @@ class ProjectViewSet(BaseViewSet):
             )
 
         old_lead_id = project.project_lead_id
+        outbound_before = project_sync.snapshot_outbound(project)
         serializer = ProjectSerializer(
             project,
             data={**request.data, "intake_view": intake_view},
@@ -657,6 +659,7 @@ class ProjectViewSet(BaseViewSet):
                             project=updated_project,
                             is_default=True,
                         )
+                project_sync.enqueue_outbound_update(outbound_before, updated_project)
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
@@ -780,10 +783,12 @@ class ProjectCloseReopenEndpoint(BaseAPIView):
 
     def _apply(self, request, slug, project, status_item, actual_end_date, close_note):
         current_instance = json.dumps(ProjectSerializer(project).data, cls=DjangoJSONEncoder)
+        outbound_before = project_sync.snapshot_outbound(project)
         project.status = status_item
         project.actual_end_date = actual_end_date
         project.close_note = close_note
         project.save()
+        project_sync.enqueue_outbound_update(outbound_before, project)
         # 与 partial_update 同一路：webhook 用的 model_activity，不落活动表
         model_activity.delay(
             model_name="project",

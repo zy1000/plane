@@ -19,7 +19,7 @@ from plane.app.permissions import allow_fine_permission, allow_workspace_member,
 from plane.app.views import BaseAPIView
 from plane.bgtasks.external_integration_sync_task import run_external_integration
 from plane.db.models import Workspace
-from plane.integrations import risk_sync
+from plane.integrations import project_sync, risk_sync
 from plane.integrations.base import (
     ERROR_HTTP_STATUS,
     IntegrationError,
@@ -131,8 +131,8 @@ class ExternalIntegrationSyncAPIView(BaseAPIView):
         )
 
 
-class JiandaoyunRiskPushAPIView(APIView):
-    """简道云「风险」表单的数据推送接收端（免登录，靠签名）。
+class _JiandaoyunPushAPIView(APIView):
+    """简道云表单「数据推送」接收端基类（免登录，靠签名）。
 
     简道云：POST ?nonce=&timestamp=，头 X-JDY-Signature = sha1("{nonce}:{payload}:{secret}:{timestamp}")，
     payload 是原始请求体；X-JDY-DeliverId 每次推送唯一（失败重发时相同）。要在 2 秒内回 2xx，
@@ -143,8 +143,11 @@ class JiandaoyunRiskPushAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    def handle_event(self, op, data):
+        raise NotImplementedError
+
     def post(self, request):
-        secret = settings.JIANDAOYUN_RISK_PUSH_SECRET
+        secret = settings.JIANDAOYUN_PUSH_SECRET
         if not secret:
             return Response({"error": "INTEGRATION_NOT_CONFIGURED"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         payload = request.body.decode("utf-8")
@@ -155,7 +158,8 @@ class JiandaoyunRiskPushAPIView(APIView):
         if not hmac.compare_digest(expected, received):
             # 不记 secret；记到足够对照简道云那边的推送记录
             logger.warning(
-                "jiandaoyun push rejected: bad signature nonce=%s timestamp=%s received=%s body_len=%s",
+                "jiandaoyun push rejected: bad signature view=%s nonce=%s timestamp=%s received=%s body_len=%s",
+                self.__class__.__name__,
                 nonce,
                 timestamp,
                 received[:16],
@@ -174,12 +178,32 @@ class JiandaoyunRiskPushAPIView(APIView):
             return Response({"error": "INVALID_JSON"}, status=status.HTTP_400_BAD_REQUEST)
         op = body.get("op")
         try:
-            result = risk_sync.apply_push(op, body.get("data"))
+            result = self.handle_event(op, body.get("data"))
         except Exception as exc:  # noqa: BLE001
             log_exception(exc)
             # 让简道云的重发能再处理一次（重发若沿用同一个 DeliverId，不清掉就会被当成重复丢掉）
             if deliver_id:
                 cache.delete(dedupe_key)
             return Response({"error": "INTEGRATION_INTERNAL_ERROR"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        logger.info("jiandaoyun push: op=%s deliver_id=%s result=%s", op, deliver_id, result)
+        logger.info(
+            "jiandaoyun push: view=%s op=%s deliver_id=%s result=%s",
+            self.__class__.__name__,
+            op,
+            deliver_id,
+            result,
+        )
         return Response({"status": "ok", "result": result}, status=status.HTTP_200_OK)
+
+
+class JiandaoyunRiskPushAPIView(_JiandaoyunPushAPIView):
+    """简道云「风险」表单的数据推送接收端。"""
+
+    def handle_event(self, op, data):
+        return risk_sync.apply_push(op, data)
+
+
+class JiandaoyunRdProjectPushAPIView(_JiandaoyunPushAPIView):
+    """简道云「研发项目」表单的数据推送接收端。"""
+
+    def handle_event(self, op, data):
+        return project_sync.apply_push(op, data)

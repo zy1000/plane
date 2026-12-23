@@ -316,6 +316,7 @@ CELERY_IMPORTS = (
     "plane.bgtasks.release_overdue_task",
     "plane.bgtasks.cycle_overdue_task",
     "plane.bgtasks.external_integration_sync_task",
+    "plane.bgtasks.project_sync_task",
     "plane.bgtasks.risk_sync_task",
     "plane.license.bgtasks.tracer",
     # management tasks
@@ -349,8 +350,8 @@ JIANDAOYUN_RISK_ENTRY_ID = os.environ.get("JIANDAOYUN_RISK_ENTRY_ID", "")
 JIANDAOYUN_API_CREATE_BASE_URL = os.environ.get("JIANDAOYUN_API_CREATE_BASE_URL", "")
 JIANDAOYUN_API_UPDATE_BASE_URL = os.environ.get("JIANDAOYUN_API_UPDATE_BASE_URL", "")
 JIANDAOYUN_API_DELETE_BASE_URL = os.environ.get("JIANDAOYUN_API_DELETE_BASE_URL", "")
-# 简道云「数据推送」的签名密钥（推送设置页生成）；为空时接收接口拒收
-JIANDAOYUN_RISK_PUSH_SECRET = os.environ.get("JIANDAOYUN_RISK_PUSH_SECRET", "")
+# 简道云「数据推送」的通用签名密钥；为空时接收接口拒收
+JIANDAOYUN_PUSH_SECRET = os.environ.get("JIANDAOYUN_PUSH_SECRET", "")
 JIANDAOYUN_TIMEOUT_SECONDS = int(os.environ.get("JIANDAOYUN_TIMEOUT_SECONDS", "30"))
 # 主数据平台（MDM）人员名单，见 plane/integrations/person_info.py；认证只有请求头 appkey
 PERSON_INFO_API_URL = os.environ.get("PERSON_INFO_API_URL", "")

@@ -14,12 +14,14 @@
 """
 
 import html
+import logging
 import random
+import re
 from datetime import datetime, timedelta, timezone
 
 from crum import impersonate
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 
 from plane.db.models import (
     DataDictionary,
@@ -28,6 +30,7 @@ from plane.db.models import (
     Project,
     ProjectIdentifier,
     ProjectMember,
+    Workspace,
     WorkspaceMember,
 )
 from plane.db.models.user import UserExtraInfo
@@ -44,6 +47,8 @@ from plane.utils.project.defaults import setup_new_project
 
 from .base import DIRECTION_PULL, IntegrationError, IntegrationSpec
 from .jiandaoyun import fetch_entry_rows
+
+logger = logging.getLogger("plane")
 
 EXTERNAL_SOURCE = "jiandaoyun_rd_project"
 
@@ -85,6 +90,28 @@ REQUIRED_SETTINGS = (
     "JIANDAOYUN_RD_PROJECT_APP_ID",
     "JIANDAOYUN_RD_PROJECT_ENTRY_ID",
 )
+OUTBOUND_REQUIRED_SETTINGS = (
+    "JIANDAOYUN_API_TOKEN",
+    "JIANDAOYUN_APP_KEY",
+    "JIANDAOYUN_RD_PROJECT_APP_ID",
+    "JIANDAOYUN_RD_PROJECT_ENTRY_ID",
+    "JIANDAOYUN_API_UPDATE_BASE_URL",
+)
+# PMS 修改后允许反向回写简道云的字段（排除 rd_project_no / identifier / code 三个立项编号字段）
+OUTBOUND_FIELDS = (
+    "name",
+    "business_unit",
+    "status",
+    "project_type",
+    "business_category",
+    "project_lead",
+    "product_manager",
+    "start_date",
+    "end_date",
+    "description",
+)
+_BLOCK_END_RE = re.compile(r"</(?:p|div|li|h[1-6]|blockquote|tr)>|<br\s*/?>", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 NAME_MAX_LENGTH = Project._meta.get_field("name").max_length
 RD_NO_MAX_LENGTH = Project._meta.get_field("rd_project_no").max_length
@@ -163,6 +190,162 @@ def _description_html(text):
     if not text:
         return "<p></p>"
     return "<p>" + html.escape(text).replace("\n", "<br>") + "</p>"
+
+
+def _html_to_plain_text(raw_html):
+    if not isinstance(raw_html, str) or not raw_html.strip():
+        return ""
+    text = _BLOCK_END_RE.sub("\n", raw_html)
+    text = _HTML_TAG_RE.sub("", text)
+    text = html.unescape(text).replace("\xa0", " ").replace("\x00", "")
+    return "\n".join(line.rstrip() for line in text.splitlines()).strip()
+
+
+def _remote_date(value):
+    """本地日期 → 简道云日期时间：北京 0 点换成 UTC 的 ISO 串。"""
+    if value is None:
+        return ""
+    moment = datetime(value.year, value.month, value.day, tzinfo=BEIJING).astimezone(timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def is_push_enabled():
+    return all(getattr(settings, name, "") for name in OUTBOUND_REQUIRED_SETTINGS)
+
+
+def is_bound(project):
+    return (
+        project is not None
+        and project.external_source == EXTERNAL_SOURCE
+        and bool(project.external_id)
+        and project.deleted_at is None
+    )
+
+
+def _user_employee_id(user_id):
+    if not user_id:
+        return ""
+    raw = UserExtraInfo.objects.filter(user_id=user_id).values_list("employee_id", flat=True).first()
+    return _text(raw)
+
+
+def to_remote_values(project, fields=None):
+    """本地项目 → 简道云 update 的 data（{widget: {"value": ...}}）。
+
+    排除研发项目编号、项目ID、项目代号三个立项编号字段；人员按工号发，本地用户无工号则跳过该项保留远端原值。
+    """
+    wanted = set(fields) if fields is not None else set(OUTBOUND_FIELDS)
+
+    def want(name):
+        return name in wanted
+
+    values = {}
+    if want("name"):
+        values[FIELD_RD_NAME] = project.name or ""
+    if want("business_unit"):
+        values[FIELD_BU] = project.business_unit.label if project.business_unit_id else ""
+    if want("status"):
+        values[FIELD_STATUS] = project.status.label if project.status_id else ""
+    if want("project_type"):
+        values[FIELD_TYPE] = project.project_type.label if project.project_type_id else ""
+    if want("business_category"):
+        values[FIELD_BUSINESS_CATEGORY] = project.business_category.label if project.business_category_id else ""
+    if want("start_date"):
+        values[FIELD_START] = _remote_date(project.start_date)
+    if want("end_date"):
+        values[FIELD_END] = _remote_date(project.end_date)
+    if want("description"):
+        plain = (
+            _html_to_plain_text(project.description_html)
+            if isinstance(project.description_html, str) and project.description_html.strip()
+            else _text(project.description)
+        )
+        values[FIELD_DESCRIPTION] = plain
+    for field, widget in (("project_lead", FIELD_LEAD), ("product_manager", FIELD_PRODUCT_MANAGER)):
+        if not want(field):
+            continue
+        user_id = getattr(project, f"{field}_id")
+        if user_id is None:
+            values[widget] = ""
+            continue
+        employee_id = _user_employee_id(user_id)
+        if employee_id:
+            values[widget] = employee_id
+        else:
+            logger.warning(
+                "rd_project push: %s of project %s has no employee_id; remote value kept",
+                field,
+                project.pk,
+            )
+    return {widget: {"value": value} for widget, value in values.items()}
+
+
+def snapshot_outbound(project):
+    """拍下允许反向回写简道云的字段快照，供保存后比对实际变更项。"""
+    return {
+        "name": project.name,
+        "business_unit": project.business_unit_id,
+        "status": project.status_id,
+        "project_type": project.project_type_id,
+        "business_category": project.business_category_id,
+        "project_lead": project.project_lead_id,
+        "product_manager": project.product_manager_id,
+        "start_date": project.start_date,
+        "end_date": project.end_date,
+        "description": project.description,
+        "description_html": project.description_html,
+    }
+
+
+def changed_outbound_fields(before, project):
+    """对比保存前后快照，返回实际发生变更的可回写字段列表；同步对齐 description 与 description_html。"""
+    changed = []
+    for field in (
+        "name",
+        "business_unit",
+        "status",
+        "project_type",
+        "business_category",
+        "project_lead",
+        "product_manager",
+        "start_date",
+        "end_date",
+    ):
+        after_val = getattr(project, f"{field}_id") if field in FK_FIELDS else getattr(project, field)
+        if before.get(field) != after_val:
+            changed.append(field)
+
+    html_changed = before.get("description_html") != project.description_html
+    text_changed = before.get("description") != project.description
+    if html_changed:
+        plain = _html_to_plain_text(project.description_html)
+        if project.description != plain:
+            Project.all_objects.filter(pk=project.pk).update(description=plain)
+            project.description = plain
+        if _html_to_plain_text(before.get("description_html")) != plain or before.get("description") != plain:
+            changed.append("description")
+    elif text_changed:
+        rendered = _description_html(project.description)
+        if project.description_html != rendered:
+            Project.all_objects.filter(pk=project.pk).update(description_html=rendered)
+            project.description_html = rendered
+        changed.append("description")
+
+    return changed
+
+
+def enqueue_outbound_update(before, project):
+    """仅对已绑定简道云的项目，在允许回写的字段发生变更时，于事务提交后投递回写任务。"""
+    if not is_bound(project):
+        return []
+    changed = changed_outbound_fields(before, project)
+    if not changed or not is_push_enabled():
+        return []
+    from plane.bgtasks.project_sync_task import push_rd_project_update
+
+    project_id = str(project.pk)
+    transaction.on_commit(lambda: push_rd_project_update.delay(project_id, list(changed)))
+    return changed
 
 
 def normalize_rows(rows):
@@ -477,6 +660,98 @@ def sync_rd_projects(workspace, actor=None):
 
 def _synced_projects(workspace):
     return Project.all_objects.filter(workspace=workspace, external_source=EXTERNAL_SOURCE, deleted_at__isnull=True)
+
+
+def _push_target_workspaces(external_id):
+    bound_ws_ids = set(
+        Project.all_objects.filter(
+            external_source=EXTERNAL_SOURCE, external_id=external_id, deleted_at__isnull=True
+        ).values_list("workspace_id", flat=True)
+    )
+    synced_ws_ids = set(
+        Project.all_objects.filter(external_source=EXTERNAL_SOURCE, deleted_at__isnull=True)
+        .values_list("workspace_id", flat=True)
+        .distinct()
+    )
+    target_ids = bound_ws_ids | synced_ws_ids
+    if not target_ids:
+        return []
+    return list(Workspace.objects.filter(id__in=target_ids, deleted_at__isnull=True).select_related("owner"))
+
+
+def apply_push(op, data):
+    """简道云「研发项目」数据推送的一条事件。返回短结果串（日志 / 响应用）；不认识的事件忽略、不报错。"""
+    if not isinstance(data, dict):
+        return "ignored:no_data"
+    entry_id = _text(data.get("entryId"))
+    if entry_id and entry_id != settings.JIANDAOYUN_RD_PROJECT_ENTRY_ID:
+        return "ignored:other_entry"
+    external_id = _text(data.get("_id"))
+    if not external_id:
+        return "ignored:no_id"
+
+    if op == "data_remove":
+        # 既有规则：简道云删除的项目本地保留不删除
+        return "ignored:remove_kept_locally"
+    if op not in ("data_create", "data_update", "data_recover"):
+        return "ignored:unknown_op"
+
+    records, skipped = normalize_rows([data])
+    if not records:
+        reason = skipped[0]["reason"] if skipped else "invalid"
+        logger.warning("rd_project push skipped: external_id=%s reason=%s", external_id, reason)
+        return f"skipped:{reason}"
+    record = records[0]
+
+    workspaces = _push_target_workspaces(external_id)
+    if not workspaces:
+        return "ignored:no_synced_workspace"
+
+    outcomes = []
+    for workspace in workspaces:
+        if (
+            record["business_unit"]
+            and not DataDictionaryItem.objects.filter(
+                dictionary__workspace=workspace,
+                dictionary__key=PROJECT_DICTIONARY_FIELD_KEYS["business_unit"],
+                label=record["business_unit"],
+            ).exists()
+        ):
+            ensure_system_dictionaries(workspace)
+            _ensure_dictionary_labels(
+                workspace, PROJECT_DICTIONARY_FIELD_KEYS["business_unit"], [record["business_unit"]], None
+            )
+        if (
+            record["code"]
+            and not DataDictionaryItem.objects.filter(
+                dictionary__workspace=workspace,
+                dictionary__key=PROJECT_CODE_DICTIONARY_KEY,
+                label=record["code"],
+            ).exists()
+        ):
+            ensure_system_dictionaries(workspace)
+            _ensure_dictionary_labels(workspace, PROJECT_CODE_DICTIONARY_KEY, [record["code"]], None)
+
+        with transaction.atomic():
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        [f"jdy_rd_project:{workspace.id}:{external_id}"],
+                    )
+            sync = _ProjectSync(workspace, actor=None)
+            sync.apply(record)
+
+        if sync.skipped:
+            outcomes.append(f"skipped:{sync.skipped[0]['reason']}")
+        elif sync.counts["created"]:
+            outcomes.append("created")
+        elif sync.counts["updated"]:
+            outcomes.append("updated")
+        else:
+            outcomes.append("unchanged")
+
+    return outcomes[0] if len(outcomes) == 1 else ",".join(outcomes)
 
 
 def _describe_target(workspace):

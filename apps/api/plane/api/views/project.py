@@ -38,6 +38,7 @@ from plane.db.models import (
     ProjectPage,
 )
 from plane.bgtasks.webhook_task import model_activity, webhook_activity
+from plane.integrations import project_sync
 from .base import BaseAPIView
 from plane.utils.host import base_host
 from plane.utils.customer_requirement import copy_customer_requirement_modules_from_dev_mode
@@ -410,6 +411,7 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                 )
 
             old_lead_id = project.project_lead_id
+            outbound_before = project_sync.snapshot_outbound(project)
             serializer = ProjectUpdateSerializer(
                 project,
                 data={**request.data, "intake_view": intake_view},
@@ -430,6 +432,7 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                                 project=updated_project,
                                 is_default=True,
                             )
+                    project_sync.enqueue_outbound_update(outbound_before, updated_project)
 
                 project = self.get_queryset().filter(pk=serializer.instance.id).first()
 
