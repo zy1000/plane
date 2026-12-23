@@ -126,6 +126,7 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
 
   return (
     <TestHubEntityBar
+      className="[&>div:first-child_.font-medium]:font-normal"
       meta={
         <>
           <TestHubEntityBar.Meta label={referenceSetName ? "引用用例" : "用例"}>
@@ -184,7 +185,7 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
                 workspaceSlug={workspaceSlug}
                 productId={productId}
                 className="inline-flex"
-                buttonClassName="min-w-0 border-0 px-1.5 py-1 text-14 font-semibold text-primary hover:bg-layer-1 cursor-pointer gap-2 h-full"
+                buttonClassName="min-w-0 border-0 px-1.5 py-1 text-13 font-normal text-primary hover:bg-layer-1 cursor-pointer gap-2 h-full"
                 labelClassName="max-w-[240px] leading-4"
                 defaultRepositoryId={repositoryId}
                 fallbackLabel={activeRepository?.name}

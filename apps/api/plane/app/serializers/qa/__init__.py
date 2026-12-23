@@ -1138,9 +1138,24 @@ class ReviewListSerializer(ModelSerializer):
 
 
 class ReviewSerializer(ModelSerializer):
+    module_id = serializers.UUIDField(read_only=True, allow_null=True)
+    module_path = serializers.SerializerMethodField()
+
+    def get_module_path(self, obj: CaseReview):
+        """根 → 评审所属模块的 [{id, name}]；依赖 context["module_map"]（id -> (name, parent_id)），缺省返回 []。"""
+        module_map = self.context.get("module_map") or {}
+        path, visited, current = [], set(), obj.module_id
+        while current and current in module_map and current not in visited:
+            visited.add(current)
+            name, parent_id = module_map[current]
+            path.append({"id": str(current), "name": name})
+            current = parent_id
+        path.reverse()
+        return path
+
     class Meta:
         model = CaseReview
-        fields = ["id", "name"]
+        fields = ["id", "name", "module_id", "module_path"]
 
 
 class ReviewCaseRecordsSerializer(ModelSerializer):

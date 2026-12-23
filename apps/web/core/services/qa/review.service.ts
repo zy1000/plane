@@ -28,12 +28,19 @@ export type ReviewCaseListItem = {
   reviewer_count: number;
 };
 
+export type TReviewListOption = {
+  id: string;
+  name: string;
+  module_id?: string | null;
+  module_path?: Array<{ id: string; name: string }>;
+};
+
 export class CaseService extends APIService {
   constructor() {
     super(API_BASE_URL);
    }
 
-  async getReviewList(workspaceSlug: string, queries?: any): Promise<Array<{ id: string; name: string }>> {
+  async getReviewList(workspaceSlug: string, queries?: any): Promise<TReviewListOption[]> {
     return this.get(`/api/workspaces/${workspaceSlug}/test/review/list/`, { params: queries })
       .then((response) => response?.data || [])
       .catch((error) => {

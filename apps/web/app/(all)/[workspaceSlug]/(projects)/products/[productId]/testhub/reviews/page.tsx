@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useSearchParams } from "react-router";
 import { useCaseBasePath } from "@/components/qa/shared/testhub/use-case-base-path";
 import {
   ProjectReviewScopeTree,
@@ -26,6 +27,7 @@ import {
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
   UNASSIGNED_MODULE_LABEL,
+  collectAncestorKeys,
   prependUnassignedNode,
   type TBulkModuleItem,
   type TModuleTreeDropEvent,
@@ -38,6 +40,16 @@ import { DEFAULT_REVIEW_DISPLAY_PROPERTIES } from "@/components/qa/review/review
 import { ReviewsTable } from "@/components/qa/review/reviews-table";
 import type { TReviewTableRecord } from "@/components/qa/review/reviews-table";
 import { useAppRouter } from "@/hooks/use-app-router";
+import {
+  extractReviewModuleId,
+  findReviewModuleAncestors,
+  getCachedReviewTree,
+  invalidateReviewListCache,
+  makeReviewScopeKey,
+  primeReviewMetaCache,
+  readStoredReviewTree,
+  writeReviewTreeCache,
+} from "@/hooks/store/use-case-review-modules-cache";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useTestHub } from "@/components/qa/shared/testhub/testhub-context";
 import { useTranslation } from "@plane/i18n";
@@ -122,8 +134,11 @@ export default function ReviewsPage() {
     projectId?: string;
   }>();
   const caseBase = useCaseBasePath();
-  const searchParams = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const router = useAppRouter();
+  const urlModuleId = searchParams.get("moduleId") || null;
+  const scopeKey = makeReviewScopeKey(workspaceSlug, productId);
+  const initialTreeSnapshot = getCachedReviewTree(scopeKey);
   const repositoryIdFromUrl = searchParams.get("repositoryId");
   const repositoryId =
     repositoryIdFromUrl || (typeof window !== "undefined" ? sessionStorage.getItem("selectedRepositoryId") : null);
@@ -134,13 +149,15 @@ export default function ReviewsPage() {
   const canCreateReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY);
   const canEditReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_EDIT_PERMISSION_KEY);
   const canDeleteReview = permissionsFetched && hasPermission(PRODUCT_CASE_REVIEW_DELETE_PERMISSION_KEY);
-  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(urlModuleId);
+  const syncedModuleRef = useRef<string | null>(urlModuleId);
   useEffect(() => {
     selectedModuleIdRef.current = selectedModuleId;
   }, [selectedModuleId]);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
-  const [modules, setModules] = useState<ReviewModule[]>([]);
+  const [modules, setModules] = useState<ReviewModule[]>(() => initialTreeSnapshot?.modules ?? []);
+  const [modulesLoaded, setModulesLoaded] = useState<boolean>(() => Boolean(initialTreeSnapshot));
   // 树的行内编辑态（新建 / 重命名），同一时间只有一个
   const [editing, setEditing] = useState<TModuleTreeEditing>(null);
   /** 批量新建弹窗：undefined = 关；null = 顶级；string = 上级模块 */
@@ -148,9 +165,9 @@ export default function ReviewsPage() {
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [reviews, setReviews] = useState<ReviewItem[]>(initialReviews);
   const [total, setTotal] = useState<number>(0);
-  const [allTotal, setAllTotal] = useState<number | undefined>(undefined);
+  const [allTotal, setAllTotal] = useState<number | undefined>(() => initialTreeSnapshot?.allTotal);
   // 未归类（module 为空）的评审数，树里「未归类」节点用
-  const [unassignedTotal, setUnassignedTotal] = useState<number | undefined>(undefined);
+  const [unassignedTotal, setUnassignedTotal] = useState<number | undefined>(() => initialTreeSnapshot?.unassignedTotal);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [reviewEnums, setReviewEnums] = useState<Record<string, Record<string, { label: string; color: string }>>>({});
@@ -184,6 +201,13 @@ export default function ReviewsPage() {
 
   useEffect(() => {
     if (!workspaceSlug) return;
+    const storedTree = getCachedReviewTree(scopeKey) ?? readStoredReviewTree(scopeKey);
+    if (storedTree) {
+      setModules(storedTree.modules);
+      if (storedTree.allTotal !== undefined) setAllTotal(storedTree.allTotal);
+      if (storedTree.unassignedTotal !== undefined) setUnassignedTotal(storedTree.unassignedTotal);
+      setModulesLoaded(true);
+    }
     try {
       if (repositoryIdFromUrl) sessionStorage.setItem("selectedRepositoryId", repositoryIdFromUrl);
     } catch {}
@@ -195,7 +219,6 @@ export default function ReviewsPage() {
     const initFilters: TReviewFilters = savedName ? { search: savedName } : {};
     setFilters(initFilters);
     setReviewSearchValue(initFilters.search || "");
-    void fetchReviews(1, pageSize, selectedModuleId, initFilters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSlug, repositoryKey]);
 
@@ -203,9 +226,12 @@ export default function ReviewsPage() {
     if (!workspaceSlug || !productId) return;
     try {
       const data: ReviewModule[] = await caseService.getReviewModules(workspaceSlug as string, productId as string);
-      setModules(Array.isArray(data) ? data : []);
+      const nextModules = Array.isArray(data) ? data : [];
+      setModules(nextModules);
+      setModulesLoaded(true);
+      writeReviewTreeCache(scopeKey, { modules: nextModules });
     } catch {
-      // ignore error for placeholder page
+      setModulesLoaded(true);
     }
   };
 
@@ -228,8 +254,11 @@ export default function ReviewsPage() {
           module_id: UNASSIGNED_MODULE_KEY,
         }),
       ]);
-      setAllTotal(Number(res?.count || 0));
-      setUnassignedTotal(Number(unassignedRes?.count || 0));
+      const nextAll = Number(res?.count || 0);
+      const nextUnassigned = Number(unassignedRes?.count || 0);
+      setAllTotal(nextAll);
+      setUnassignedTotal(nextUnassigned);
+      writeReviewTreeCache(scopeKey, { allTotal: nextAll, unassignedTotal: nextUnassigned });
     } catch {
       setAllTotal(undefined);
       setUnassignedTotal(undefined);
@@ -311,6 +340,7 @@ export default function ReviewsPage() {
     if (!name || !workspaceSlug) return;
     try {
       await caseService.updateReviewModule(workspaceSlug as string, moduleId, { name });
+      invalidateReviewListCache(scopeKey);
       await fetchModules();
     } catch (e: unknown) {
       qaCaseSetToastError(e, t, "重命名评审模块失败");
@@ -334,8 +364,12 @@ export default function ReviewsPage() {
       onOk: async () => {
         if (!workspaceSlug || !module?.id) return;
         try {
+          const willRemoveSelected =
+            selectedModuleId !== null &&
+            (selectedModuleId === module.id || hasDescendant(module, selectedModuleId));
           await caseService.deleteReviewModule(workspaceSlug as string, { ids: [module.id] });
-          if (selectedModuleId === module.id) setSelectedModuleId(null);
+          invalidateReviewListCache(scopeKey);
+          if (willRemoveSelected) applySelectedModule(null);
           await fetchModules();
           await fetchAllReviewsTotal();
         } catch (e: unknown) {
@@ -357,6 +391,7 @@ export default function ReviewsPage() {
         if (!workspaceSlug || !review?.id) return;
         try {
           await caseService.deleteReview(workspaceSlug as string, productId as string, { ids: [review.id] });
+          invalidateReviewListCache(scopeKey);
           await fetchReviews(currentPage, pageSize, selectedModuleId, filters);
           await fetchModules();
           await fetchAllReviewsTotal();
@@ -422,11 +457,53 @@ export default function ReviewsPage() {
     return items;
   };
 
+  const applySelectedModule = useCallback(
+    (nextModuleId: string | null) => {
+      syncedModuleRef.current = nextModuleId;
+      setSelectedModuleId(nextModuleId);
+      setCurrentPage(1);
+      const next = new URLSearchParams(searchParams);
+      if (nextModuleId) next.set("moduleId", nextModuleId);
+      else next.delete("moduleId");
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  // 浏览器前进/后退或点击顶部「用例评审」页签改变 ?moduleId= 时同步左树选中项
+  useEffect(() => {
+    if (urlModuleId === syncedModuleRef.current) return;
+    syncedModuleRef.current = urlModuleId;
+    setSelectedModuleId(urlModuleId);
+    setCurrentPage(1);
+  }, [urlModuleId]);
+
+  // 选中项（如从评审详情面包屑跳回深层文件夹）藏在收起的分支里时自动展开所有祖先
+  const lastExpandedTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedModuleId) {
+      lastExpandedTargetRef.current = null;
+      return;
+    }
+    if (lastExpandedTargetRef.current === selectedModuleId || treeNodes.length === 0) return;
+    const ancestors = collectAncestorKeys(treeNodes, selectedModuleId);
+    if (ancestors === null) return;
+    lastExpandedTargetRef.current = selectedModuleId;
+    if (ancestors.length) setExpandedKeys((prev) => Array.from(new Set([...prev, ...ancestors])));
+  }, [selectedModuleId, treeNodes]);
+
+  // URL 带入的 moduleId 已失效（如文件夹被删除）时自动退回「全部评审」
+  useEffect(() => {
+    if (!modulesLoaded || !selectedModuleId || selectedModuleId === UNASSIGNED_MODULE_KEY) return;
+    if (!findModuleById(modules, selectedModuleId)) {
+      applySelectedModule(null);
+    }
+  }, [applySelectedModule, modules, modulesLoaded, selectedModuleId]);
+
   const handleTreeSelect = (key: string) => {
     const nextModuleId = key === MODULE_TREE_ROOT_KEY ? null : key;
     if (nextModuleId === selectedModuleId) return;
-    setSelectedModuleId(nextModuleId);
-    setCurrentPage(1);
+    applySelectedModule(nextModuleId);
     fetchModules();
   };
 
@@ -439,6 +516,7 @@ export default function ReviewsPage() {
     const newParent = targetKey === MODULE_TREE_ROOT_KEY ? null : targetKey;
     try {
       await caseService.updateReviewModule(workspaceSlug as string, dragKey, { parent: newParent });
+      invalidateReviewListCache(scopeKey);
       if (newParent) setExpandedKeys((prev) => (prev.includes(newParent) ? prev : [...prev, newParent]));
       await fetchModules();
       await fetchAllReviewsTotal();
@@ -478,7 +556,35 @@ export default function ReviewsPage() {
     if (currentPage !== 1) setCurrentPage(1);
   };
 
+  // 列表与模块树就绪时预热共享元信息缓存，进入详情页时首帧即可渲染文件夹面包屑
+  useEffect(() => {
+    if (!reviews.length) return;
+    primeReviewMetaCache(
+      reviews.map((item) => {
+        const modId = extractReviewModuleId(item);
+        return {
+          id: String(item.id),
+          name: String(item.name || "-"),
+          module_id: modId,
+          module_path: modId ? (findReviewModuleAncestors(modules, modId) ?? []) : [],
+        };
+      })
+    );
+  }, [modules, reviews]);
+
   const handleOpenReview = (record: TReviewTableRecord) => {
+    const modId = extractReviewModuleId(record);
+    primeReviewMetaCache(
+      [
+        {
+          id: String(record.id),
+          name: String(record.name || "-"),
+          module_id: modId,
+          module_path: modId ? (findReviewModuleAncestors(modules, modId) ?? []) : [],
+        },
+      ],
+      { persist: true }
+    );
     try {
       sessionStorage.setItem("selectedReviewName", record.name || "");
     } catch {}
@@ -629,6 +735,7 @@ export default function ReviewsPage() {
             open={createReviewOpen}
             initialValues={createReviewInitialValues}
             onClose={() => {
+              invalidateReviewListCache(scopeKey);
               fetchReviews(currentPage, pageSize, selectedModuleId, filters);
               fetchModules();
               fetchAllReviewsTotal();
@@ -643,6 +750,7 @@ export default function ReviewsPage() {
             mode="edit"
             initialValues={editReview || undefined}
             onClose={() => {
+              invalidateReviewListCache(scopeKey);
               fetchReviews(currentPage, pageSize, selectedModuleId, filters);
               fetchModules();
               fetchAllReviewsTotal();

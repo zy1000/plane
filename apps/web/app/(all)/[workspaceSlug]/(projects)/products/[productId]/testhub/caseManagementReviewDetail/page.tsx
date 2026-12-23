@@ -11,13 +11,18 @@ import {
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
+import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { ChevronDownIcon } from "@plane/propel/icons";
 import { ClipboardCheck } from "lucide-react";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
 import { TestHubHeaderActions } from "@/components/qa/shared/testhub-header-actions";
 import { Pagination, Popconfirm, Select } from "antd";
 import { CaseService as CaseApiService } from "@/services/qa/case.service";
-import { CaseService as ReviewApiService, type ReviewCaseListItem } from "@/services/qa/review.service";
+import {
+  CaseService as ReviewApiService,
+  type ReviewCaseListItem,
+  type TReviewListOption,
+} from "@/services/qa/review.service";
 import UpdateModal from "@/components/qa/cases/update-modal";
 import {
   ModuleTreePanel,
@@ -54,6 +59,15 @@ import type {
 import type { TReviewCaseFilterSelectOption } from "@/components/qa/review/review-case-list-filters/use-review-case-filters-config";
 import { useUser } from "@/hooks/store/user";
 import { useMember } from "@/hooks/store/use-member";
+import {
+  getCachedReviewList,
+  getCachedReviewMeta,
+  makeReviewScopeKey,
+  primeReviewMetaCache,
+  readStoredReviewMeta,
+  type TReviewMeta,
+  writeReviewListCache,
+} from "@/hooks/store/use-case-review-modules-cache";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { useTranslation } from "@plane/i18n";
@@ -128,8 +142,11 @@ export default function CaseManagementReviewDetailPage() {
   const [bulkAssignees, setBulkAssignees] = useState<string[]>([]);
   const [bulkAssigneeUpdating, setBulkAssigneeUpdating] = useState(false);
 
-  const [reviewList, setReviewList] = useState<Array<{ id: string; name: string }>>([]);
+  const reviewScopeKey = makeReviewScopeKey(workspaceSlugString, productIdString);
+  const [reviewList, setReviewList] = useState<TReviewListOption[]>(() => getCachedReviewList(reviewScopeKey) ?? []);
+  const [reviewListSettled, setReviewListSettled] = useState<boolean>(() => Boolean(getCachedReviewList(reviewScopeKey)));
   const [reviewListLoading, setReviewListLoading] = useState<boolean>(false);
+  const [cachedCurrentMeta, setCachedCurrentMeta] = useState<TReviewMeta | null>(() => getCachedReviewMeta(reviewId));
 
   const casePriorityEnums = useMemo(
     () =>
@@ -477,19 +494,103 @@ export default function CaseManagementReviewDetailPage() {
   }, [repositoryId, reviewId]);
 
   useEffect(() => {
+    if (!reviewId) {
+      setCachedCurrentMeta(null);
+      return;
+    }
+    const cached = getCachedReviewMeta(reviewId) ?? readStoredReviewMeta(reviewId);
+    setCachedCurrentMeta(cached);
+  }, [reviewId]);
+
+  useEffect(() => {
     if (!workspaceSlug || !productId) return;
-    setReviewListLoading(true);
+    const cachedList = getCachedReviewList(reviewScopeKey);
+    if (cachedList) {
+      setReviewList(cachedList);
+      setReviewListSettled(true);
+    } else {
+      setReviewListLoading(true);
+    }
+    let cancelled = false;
     reviewService
       .getReviewList(String(workspaceSlug), { product_id: String(productId) })
-      .then((data) => setReviewList(Array.isArray(data) ? data : []))
-      .catch(() => setReviewList([]))
-      .finally(() => setReviewListLoading(false));
-  }, [workspaceSlug, productId, reviewService]);
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : [];
+        writeReviewListCache(reviewScopeKey, list);
+        const matched = list.find((item) => String(item.id) === String(reviewId));
+        if (matched) {
+          primeReviewMetaCache(
+            [
+              {
+                id: String(matched.id),
+                name: String(matched.name || "-"),
+                module_id: matched.module_id ? String(matched.module_id) : null,
+                module_path: Array.isArray(matched.module_path) ? matched.module_path : [],
+              },
+            ],
+            { persist: true }
+          );
+        }
+        setReviewList(list);
+        setReviewListSettled(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (!cachedList) setReviewList([]);
+        setReviewListSettled(true);
+      })
+      .finally(() => {
+        if (!cancelled) setReviewListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceSlug, productId, reviewScopeKey, reviewService]);
+
+  const activeReviewMeta = useMemo<TReviewMeta | null>(() => {
+    if (!reviewId) return null;
+    const fromList = reviewList.find((r) => String(r.id) === String(reviewId));
+    if (fromList) {
+      return {
+        id: String(fromList.id),
+        name: String(fromList.name || "-"),
+        module_id: fromList.module_id ? String(fromList.module_id) : null,
+        module_path: Array.isArray(fromList.module_path) ? fromList.module_path : [],
+      };
+    }
+    if (cachedCurrentMeta?.id === reviewId) return cachedCurrentMeta;
+    return getCachedReviewMeta(reviewId);
+  }, [cachedCurrentMeta, reviewId, reviewList]);
+
+  const isBreadcrumbPending = Boolean(reviewId) && !activeReviewMeta && !reviewListSettled;
+  const reviewsBaseHref = `${caseBase}/reviews`;
+  const reviewSelectOptions = useMemo(() => {
+    const base = reviewList.map((r) => ({ value: String(r.id), label: String(r.name || "-") }));
+    if (reviewId && activeReviewMeta?.name && !base.some((opt) => opt.value === String(reviewId))) {
+      return [{ value: String(reviewId), label: activeReviewMeta.name }, ...base];
+    }
+    return base;
+  }, [activeReviewMeta?.name, reviewId, reviewList]);
 
   const onChangeReview = (nextReviewId: string) => {
     const found = reviewList.find((r) => String(r.id) === String(nextReviewId));
-    if (typeof window !== "undefined") {
-      if (found?.name) sessionStorage.setItem("selectedReviewName", String(found.name));
+    if (found) {
+      primeReviewMetaCache(
+        [
+          {
+            id: String(found.id),
+            name: String(found.name || "-"),
+            module_id: found.module_id ? String(found.module_id) : null,
+            module_path: Array.isArray(found.module_path) ? found.module_path : [],
+          },
+        ],
+        { persist: true }
+      );
+      if (typeof window !== "undefined" && found.name) {
+        sessionStorage.setItem("selectedReviewName", String(found.name));
+      }
     }
     const params = new URLSearchParams(searchParams.toString());
     params.set("review_id", String(nextReviewId));
@@ -579,28 +680,68 @@ export default function CaseManagementReviewDetailPage() {
               关联用例
             </button>
           </TestHubHeaderActions>
-          <TestHubEntityBar icon={<ClipboardCheck className="size-4" strokeWidth={1.75} />}>
-            <Breadcrumbs.Item
-              component={
-                <div className="flex h-full items-center">
-                  <Select
-                    value={reviewId || undefined}
-                    placeholder="选择评审"
-                    loading={reviewListLoading}
-                    size="small"
-                    showSearch
-                    optionFilterProp="label"
-                    style={{ height: "100%" }}
-                    popupMatchSelectWidth={260}
-                    className="h-full max-w-[360px] cursor-pointer [&_.ant-select-arrow]:!right-0 [&_.ant-select-arrow]:!text-tertiary [&_.ant-select-selection-item]:!max-w-[280px] [&_.ant-select-selection-item]:!truncate [&_.ant-select-selection-item]:!text-14 [&_.ant-select-selection-item]:!font-semibold [&_.ant-select-selection-item]:!leading-4 [&_.ant-select-selection-item]:!text-primary [&_.ant-select-selection-placeholder]:!text-14 [&_.ant-select-selection-placeholder]:!leading-4 [&_.ant-select-selection-placeholder]:!text-secondary [&_.ant-select-selection-search]:!h-full [&_.ant-select-selection-search-input]:!h-full [&_.ant-select-selection-search-input]:!text-14 [&_.ant-select-selection-wrap]:!flex [&_.ant-select-selection-wrap]:!h-full [&_.ant-select-selection-wrap]:!items-center [&_.ant-select-selector]:!h-full [&_.ant-select-selector]:!min-h-full [&_.ant-select-selector]:!cursor-pointer [&_.ant-select-selector]:!items-center [&_.ant-select-selector]:!bg-transparent [&_.ant-select-selector]:!py-0 [&_.ant-select-selector]:!pl-0 [&_.ant-select-selector]:!pr-5 [&_.ant-select-selector]:!shadow-none"
-                    variant="borderless"
-                    suffixIcon={<ChevronDownIcon className="size-3.5" />}
-                    options={reviewList.map((r) => ({ value: String(r.id), label: String(r.name || "-") }))}
-                    onChange={onChangeReview}
+          <TestHubEntityBar
+            icon={<ClipboardCheck className="size-4" strokeWidth={1.75} />}
+            className="[&_.font-medium]:font-normal"
+          >
+            {isBreadcrumbPending && (
+              <Breadcrumbs.Item
+                key="review-path-loading"
+                component={
+                  <span className="inline-flex items-center gap-2 px-1.5">
+                    <span className="inline-block h-4 w-20 animate-pulse rounded-sm bg-layer-1" />
+                    <span className="inline-block h-4 w-36 animate-pulse rounded-sm bg-layer-1" />
+                  </span>
+                }
+              />
+            )}
+            {!isBreadcrumbPending &&
+              (activeReviewMeta?.module_path ?? []).map((mod) => (
+                <Breadcrumbs.Item
+                  key={mod.id}
+                  component={
+                    <BreadcrumbLink
+                      href={`${reviewsBaseHref}?moduleId=${encodeURIComponent(mod.id)}`}
+                      label={mod.name}
+                    />
+                  }
+                />
+              ))}
+            {!isBreadcrumbPending && activeReviewMeta && (activeReviewMeta.module_path?.length ?? 0) === 0 && (
+              <Breadcrumbs.Item
+                key={UNASSIGNED_MODULE_KEY}
+                component={
+                  <BreadcrumbLink
+                    href={`${reviewsBaseHref}?moduleId=${encodeURIComponent(UNASSIGNED_MODULE_KEY)}`}
+                    label={UNASSIGNED_MODULE_LABEL}
                   />
-                </div>
-              }
-            />
+                }
+              />
+            )}
+            {!isBreadcrumbPending && (
+              <Breadcrumbs.Item
+                key="current-review"
+                component={
+                  <div className="flex h-full items-center">
+                    <Select
+                      value={reviewId || undefined}
+                      placeholder="选择评审"
+                      loading={reviewListLoading}
+                      size="small"
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ height: "100%" }}
+                      popupMatchSelectWidth={260}
+                      className="h-full max-w-[360px] cursor-pointer [&_.ant-select-arrow]:!right-0 [&_.ant-select-arrow]:!text-tertiary [&_.ant-select-selection-item]:!max-w-[280px] [&_.ant-select-selection-item]:!truncate [&_.ant-select-selection-item]:!text-13 [&_.ant-select-selection-item]:!font-normal [&_.ant-select-selection-item]:!leading-4 [&_.ant-select-selection-item]:!text-primary [&_.ant-select-selection-placeholder]:!text-13 [&_.ant-select-selection-placeholder]:!leading-4 [&_.ant-select-selection-placeholder]:!text-secondary [&_.ant-select-selection-search]:!h-full [&_.ant-select-selection-search-input]:!h-full [&_.ant-select-selection-search-input]:!text-13 [&_.ant-select-selection-wrap]:!flex [&_.ant-select-selection-wrap]:!h-full [&_.ant-select-selection-wrap]:!items-center [&_.ant-select-selector]:!h-full [&_.ant-select-selector]:!min-h-full [&_.ant-select-selector]:!cursor-pointer [&_.ant-select-selector]:!items-center [&_.ant-select-selector]:!bg-transparent [&_.ant-select-selector]:!py-0 [&_.ant-select-selector]:!pl-0 [&_.ant-select-selector]:!pr-5 [&_.ant-select-selector]:!shadow-none"
+                      variant="borderless"
+                      suffixIcon={<ChevronDownIcon className="size-3.5" />}
+                      options={reviewSelectOptions}
+                      onChange={onChangeReview}
+                    />
+                  </div>
+                }
+              />
+            )}
           </TestHubEntityBar>
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <ModuleTreePanel

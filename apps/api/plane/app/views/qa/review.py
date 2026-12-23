@@ -283,7 +283,16 @@ class ReviewListAPIView(BaseAPIView):
         queryset = self.filter_queryset(self.queryset.filter(product__workspace__slug=slug)).distinct()
         if not product_ids:
             queryset = queryset.filter(product_id__in=_readable_review_product_ids(request, slug))
-        serializer = self.serializer_class(queryset, many=True)
+        module_qs = CaseReviewModule.objects.filter(
+            product__workspace__slug=slug, deleted_at__isnull=True
+        )
+        if product_ids:
+            module_qs = module_qs.filter(product_id__in=product_ids)
+        module_map = {
+            mid: (name, parent_id)
+            for mid, name, parent_id in module_qs.values_list('id', 'name', 'parent_id')
+        }
+        serializer = self.serializer_class(queryset, many=True, context={'module_map': module_map})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
