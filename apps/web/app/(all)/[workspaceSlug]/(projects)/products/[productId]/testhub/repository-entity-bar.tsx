@@ -5,21 +5,22 @@ import { Layers } from "lucide-react";
 import { Breadcrumbs } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
+import { UNASSIGNED_MODULE_KEY, UNASSIGNED_MODULE_LABEL } from "@/components/qa/module-tree";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
-import { buildRepositoryModulePathMap, useCaseRepositoryModules } from "@/hooks/store/use-case-repository-modules";
+import {
+  findRepositoryModuleAncestors,
+  getCachedRepositoryMeta,
+  primeRepositoryMetaCache,
+  readStoredRepositoryMeta,
+  type TRepositoryMeta,
+  useCaseRepositoryModules,
+} from "@/hooks/store/use-case-repository-modules";
 import { RepositoryService } from "@/services/qa/repository.service";
 import { RepositorySelect } from "./repository-select";
 
 const repositoryService = new RepositoryService();
 
-export type TRepositoryMeta = {
-  id?: string;
-  /** depth=1：所属产品整行；集内产品看产品集的库时它是产品集 */
-  product?: { id: string } | null;
-  module_id?: string | null;
-  case_count?: number;
-  created_by?: { id: string; display_name?: string } | null;
-};
+export type { TRepositoryMeta };
 
 type TRepositoryEntityBarProps = {
   workspaceSlug: string;
@@ -40,8 +41,8 @@ type TRepositoryEntityBarProps = {
 };
 
 /**
- * 库内用例页的实体栏：「用例库 › 当前库 ▾」+ 用例数 / 所属模块 / 创建者。
- * 用例库列表页有同一条栏（只有「用例库」一级），两页靠这一行的层级区分。
+ * 库内用例页的实体栏：「用例库 › 目录层级 › 当前库 ▾」+ 用例数 / 创建者。
+ * 点击「用例库」回到全部用例库，点击任意一级目录回到列表页并定位展开该目录，点击当前库名称可快速切换。
  */
 export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
   const {
@@ -54,13 +55,34 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
     referenceSetName,
     onRepositoryLoaded,
   } = props;
-  const [repository, setRepository] = useState<TRepositoryMeta | null>(null);
-  const { modules } = useCaseRepositoryModules(workspaceSlug || undefined, productId || undefined);
-  const modulePathMap = useMemo(() => buildRepositoryModulePathMap(modules), [modules]);
+  const [repository, setRepository] = useState<TRepositoryMeta | null>(() => getCachedRepositoryMeta(repositoryId));
+  const [settledRepoId, setSettledRepoId] = useState<string | null>(() =>
+    getCachedRepositoryMeta(repositoryId) ? repositoryId : null
+  );
+  const { modules, hasLoaded: modulesReady } = useCaseRepositoryModules(
+    workspaceSlug || undefined,
+    productId || undefined
+  );
+
+  // 切库那一帧直接同步命中缓存，不等 useEffect 即可零闪烁切换到新库的目录与名称
+  const activeRepository =
+    repositoryId && repository?.id && String(repository.id) === String(repositoryId)
+      ? repository
+      : getCachedRepositoryMeta(repositoryId);
+  const repoReady = !repositoryId || Boolean(activeRepository) || settledRepoId === repositoryId;
 
   useEffect(() => {
-    setRepository(null);
-    if (!workspaceSlug || !repositoryId) return;
+    if (!workspaceSlug || !repositoryId) {
+      setRepository(null);
+      setSettledRepoId(null);
+      return;
+    }
+    const cached = getCachedRepositoryMeta(repositoryId) ?? readStoredRepositoryMeta(repositoryId);
+    if (cached) {
+      setRepository(cached);
+      setSettledRepoId(repositoryId);
+      onRepositoryLoaded?.(cached);
+    }
     let cancelled = false;
     repositoryService
       .getRepositories(workspaceSlug, {
@@ -70,10 +92,14 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
       .then((response) => {
         if (cancelled) return;
         const record = response?.data?.[0] ?? null;
+        if (record) primeRepositoryMetaCache([record], { persist: true });
         setRepository(record);
+        setSettledRepoId(repositoryId);
         onRepositoryLoaded?.(record);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setSettledRepoId(repositoryId);
+      });
     return () => {
       cancelled = true;
     };
@@ -81,9 +107,22 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSlug, repositoryId, referenceProductId]);
 
-  const total = caseTotal ?? repository?.case_count;
-  const modulePath = repository?.module_id ? modulePathMap.get(repository.module_id) : undefined;
-  const creator = repository?.created_by;
+  const total = caseTotal ?? activeRepository?.case_count;
+  const isOwnRepository =
+    Boolean(activeRepository) &&
+    !referenceSetName &&
+    (!activeRepository?.product?.id || String(activeRepository.product.id) === String(productId));
+  const moduleAncestors = useMemo(
+    () => (isOwnRepository ? findRepositoryModuleAncestors(modules, activeRepository?.module_id) : null),
+    [isOwnRepository, modules, activeRepository?.module_id]
+  );
+  const isUnassigned = isOwnRepository && !activeRepository?.module_id;
+  // 冷启动直达且无任何缓存时，等库元信息与目录树就绪后一次性渲染完整路径，避免先出库名再被目录挤跑
+  const isPathPending =
+    Boolean(repositoryId) &&
+    (!repoReady || (Boolean(activeRepository?.module_id) && isOwnRepository && !modulesReady));
+  const creator = activeRepository?.created_by;
+  const listBaseHref = `/${workspaceSlug}/products/${productId}/testhub`;
 
   return (
     <TestHubEntityBar
@@ -92,16 +131,6 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
           <TestHubEntityBar.Meta label={referenceSetName ? "引用用例" : "用例"}>
             {total?.toLocaleString() ?? "—"}
           </TestHubEntityBar.Meta>
-          {modulePath && (
-            <>
-              <TestHubEntityBar.Divider />
-              <TestHubEntityBar.Meta label="所属模块">
-                <span className="max-w-[220px] truncate" title={modulePath}>
-                  {modulePath}
-                </span>
-              </TestHubEntityBar.Meta>
-            </>
-          )}
           {creator?.id && (
             <>
               <TestHubEntityBar.Divider />
@@ -114,35 +143,68 @@ export function RepositoryEntityBar(props: TRepositoryEntityBarProps) {
         </>
       }
     >
-      <Breadcrumbs.Item
-        component={<BreadcrumbLink href={`/${workspaceSlug}/products/${productId}/testhub`} label="用例库" />}
-      />
-      <Breadcrumbs.Item
-        component={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <RepositorySelect
-              key={`repository-select-${repositoryId || "all"}`}
-              workspaceSlug={workspaceSlug}
-              productId={productId}
-              className="inline-flex"
-              buttonClassName="min-w-0 border-0 px-1.5 py-1 text-14 font-semibold text-primary hover:bg-layer-1 cursor-pointer gap-2 h-full"
-              labelClassName="max-w-[240px] leading-4"
-              defaultRepositoryId={repositoryId}
-              onRepositoryChange={onRepositoryChange}
-              referenceProductId={referenceProductId}
+      <Breadcrumbs.Item component={<BreadcrumbLink href={listBaseHref} label="用例库" />} />
+      {isPathPending && (
+        <Breadcrumbs.Item
+          key="path-loading"
+          component={
+            <span className="inline-flex items-center gap-2 px-1.5">
+              <span className="inline-block h-4 w-24 animate-pulse rounded-sm bg-layer-1" />
+              <span className="inline-block h-4 w-32 animate-pulse rounded-sm bg-layer-1" />
+            </span>
+          }
+        />
+      )}
+      {!isPathPending &&
+        moduleAncestors?.map((mod) => (
+          <Breadcrumbs.Item
+            key={mod.id}
+            component={
+              <BreadcrumbLink href={`${listBaseHref}?moduleId=${encodeURIComponent(mod.id)}`} label={mod.name} />
+            }
+          />
+        ))}
+      {!isPathPending && isUnassigned && (
+        <Breadcrumbs.Item
+          key={UNASSIGNED_MODULE_KEY}
+          component={
+            <BreadcrumbLink
+              href={`${listBaseHref}?moduleId=${encodeURIComponent(UNASSIGNED_MODULE_KEY)}`}
+              label={UNASSIGNED_MODULE_LABEL}
             />
-            {referenceSetName && (
-              <span
-                title={`来自产品集「${referenceSetName}」，只读`}
-                className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
-              >
-                <Layers className="size-3" />
-                产品集
-              </span>
-            )}
-          </span>
-        }
-      />
+          }
+        />
+      )}
+      {!isPathPending && (
+        <Breadcrumbs.Item
+          key="current-repository"
+          component={
+            <span className="flex min-w-0 items-center gap-1.5">
+              <RepositorySelect
+                workspaceSlug={workspaceSlug}
+                productId={productId}
+                className="inline-flex"
+                buttonClassName="min-w-0 border-0 px-1.5 py-1 text-14 font-semibold text-primary hover:bg-layer-1 cursor-pointer gap-2 h-full"
+                labelClassName="max-w-[240px] leading-4"
+                defaultRepositoryId={repositoryId}
+                fallbackLabel={activeRepository?.name}
+                allowAll={false}
+                onRepositoryChange={onRepositoryChange}
+                referenceProductId={referenceProductId}
+              />
+              {referenceSetName && (
+                <span
+                  title={`来自产品集「${referenceSetName}」，只读`}
+                  className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
+                >
+                  <Layers className="size-3" />
+                  产品集
+                </span>
+              )}
+            </span>
+          }
+        />
+      )}
     </TestHubEntityBar>
   );
 }

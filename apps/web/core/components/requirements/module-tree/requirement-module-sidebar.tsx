@@ -190,13 +190,19 @@ export const RequirementModuleSidebar = (props: TProps) => {
       setExpandedKeys((prev) => (prev.includes(REFERENCED_GROUP_KEY) ? prev : [...prev, REFERENCED_GROUP_KEY]));
   }, [referencedNode]);
 
-  // 选中项（通常来自 URL）藏在收起的分支里时，把它的祖先展开；只在第一次拿到树时做
-  const initialExpandDone = useRef(false);
+  // 选中项（通常来自 URL 或前进/后退）藏在收起的分支里时，把它的祖先展开；
+  // 同一选中项只自动展开一次，避免用户手动折叠父节点时被反复弹开
+  const lastExpandedTargetRef = useRef<string | null>(null);
   useEffect(() => {
-    if (initialExpandDone.current || !selectedModuleId || displayNodes.length === 0) return;
-    initialExpandDone.current = true;
+    if (!selectedModuleId) {
+      lastExpandedTargetRef.current = null;
+      return;
+    }
+    if (lastExpandedTargetRef.current === selectedModuleId || displayNodes.length === 0) return;
     const ancestors = collectAncestorKeys(displayNodes, selectedModuleId);
-    if (ancestors?.length) setExpandedKeys((prev) => Array.from(new Set([...prev, ...ancestors])));
+    if (ancestors === null) return;
+    lastExpandedTargetRef.current = selectedModuleId;
+    if (ancestors.length) setExpandedKeys((prev) => Array.from(new Set([...prev, ...ancestors])));
   }, [selectedModuleId, displayNodes]);
 
   const showError = useCallback(

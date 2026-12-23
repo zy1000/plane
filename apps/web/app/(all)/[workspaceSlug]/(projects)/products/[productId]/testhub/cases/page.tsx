@@ -7,6 +7,7 @@ import { useProductsContext } from "@/components/products/context";
 import { useSetProductTemplateAction } from "@/components/products/use-set-product-template-action";
 import { RepositoryCasesView } from "@/components/qa/cases/repository-cases-view";
 import { TESTHUB_HEADER_ACTIONS_ID } from "@/components/qa/shared/testhub-header-actions";
+import { getCachedRepositoryMeta } from "@/hooks/store/use-case-repository-modules";
 import { qaCaseSetToastWarning } from "@/utils/qa-case-error";
 import { RepositoryEntityBar } from "../repository-entity-bar";
 
@@ -36,10 +37,14 @@ export default function TestCasesPage() {
     () => (isProductSet ? (sets.productSets.find((item) => item.id === productId)?.products ?? []) : undefined),
     [isProductSet, productId, sets.productSets]
   );
-  const [repositoryProductId, setRepositoryProductId] = useState<string | null>(null);
-  // 换库后等新库记录回来再判断，免得沿用上一个库的引用状态
+  const [repositoryProductId, setRepositoryProductId] = useState<string | null>(() => {
+    const cached = getCachedRepositoryMeta(repositoryIdFromUrl);
+    return cached?.product?.id ? String(cached.product.id) : null;
+  });
+  // 换库后优先用共享缓存里的所属产品，没命中再清空等新库记录回来，避免引用标记闪跳
   useEffect(() => {
-    setRepositoryProductId(null);
+    const cached = getCachedRepositoryMeta(repositoryId);
+    setRepositoryProductId(cached?.product?.id ? String(cached.product.id) : null);
   }, [repositoryId]);
   const isReference = Boolean(parentSet && repositoryProductId && repositoryProductId !== String(productId || ""));
   const reference = useMemo(
@@ -56,15 +61,15 @@ export default function TestCasesPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (repositoryIdFromUrl) {
+      setRepositoryId(repositoryIdFromUrl);
+    } else if (typeof window !== "undefined") {
       const storedId = sessionStorage.getItem("selectedRepositoryId");
+      if (storedId) setRepositoryId(storedId);
+    }
+    if (typeof window !== "undefined") {
       const storedName = sessionStorage.getItem("selectedRepositoryName");
-      if (!repositoryIdFromUrl && storedId) {
-        setRepositoryId(storedId);
-      }
-      if (storedName) {
-        setRepositoryName(storedName);
-      }
+      if (storedName) setRepositoryName(storedName);
     }
   }, [repositoryIdFromUrl]);
 

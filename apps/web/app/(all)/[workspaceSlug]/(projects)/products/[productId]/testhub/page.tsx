@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { useSearchParams } from "react-router";
 import { Layers } from "lucide-react";
 import {
   PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY,
@@ -16,7 +17,11 @@ import { RequirementSourceSwitcher } from "@/components/products/requirements/pr
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { RequirementModuleSidebar, type TModuleSidebarStore } from "@/components/requirements/module-tree";
-import { buildRepositoryModulePathMap, useCaseRepositoryModules } from "@/hooks/store/use-case-repository-modules";
+import {
+  buildRepositoryModulePathMap,
+  primeRepositoryMetaCache,
+  useCaseRepositoryModules,
+} from "@/hooks/store/use-case-repository-modules";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { useProductTemplate } from "@/hooks/store/use-product-template";
 import { RepositoryService } from "@/services/qa/repository.service";
@@ -50,7 +55,8 @@ const getModuleDeleteContent = (node: TModuleTreeNode) => {
 export default function TestManagementHomePage() {
   const { workspaceSlug, productId } = useParams<{ workspaceSlug: string; productId: string }>();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlModuleId = searchParams.get("moduleId") || null;
   const [repositories, setRepositories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,8 +99,9 @@ export default function TestManagementHomePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [apiLoading, setApiLoading] = useState(false);
-  // 左侧用例库模块树：null = 全部用例库，UNASSIGNED_MODULE_KEY = 未归类
-  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
+  // 左侧用例库模块树：null = 全部用例库，UNASSIGNED_MODULE_KEY = 未归类；与 URL ?moduleId= 双向同步
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(urlModuleId);
+  const syncedModuleRef = useRef<string | null>(urlModuleId);
   /*
    * 本产品属于某个产品集（后端 utils/case_product_scope.py）：列表并入引用了用例的产品集用例库，
    * 多「来源」列和「全部 / 自有 / 引用」分段；引用的库只读（不能编辑 / 删除），点进去只看本产品引用的用例。
@@ -233,6 +240,7 @@ export default function TestManagementHomePage() {
       render: (text, record) => (
         <a
           onClick={() => {
+            primeRepositoryMetaCache([record], { persist: true });
             sessionStorage.setItem("selectedRepositoryId", record.id);
             sessionStorage.setItem("selectedRepositoryName", record.name);
             const ws = String(workspaceSlug || "");
@@ -386,6 +394,7 @@ export default function TestManagementHomePage() {
       if (moduleId) queryParams.module_id = moduleId;
       const response: any = await repositoryService.getRepositories(String(workspaceSlug), queryParams);
       const list = response?.data || [];
+      primeRepositoryMetaCache(list);
       setSourceCounts(response?.source_counts ?? null);
       if (response?.reference_totals) setReferenceTotals(response.reference_totals);
       setRepositories(list);
@@ -442,12 +451,22 @@ export default function TestManagementHomePage() {
     setSearchedColumn("");
     setFilters({});
     setOverviewSearchValue("");
-    setSelectedModuleId(null);
+    syncedModuleRef.current = urlModuleId;
+    setSelectedModuleId(urlModuleId);
     setSource(undefined);
-    fetchRepositories(1, 20, {}, null, undefined);
-    // parentSet 来自产品列表，晚于首屏到达时要按引用口径重拉一次
+    fetchRepositories(1, 20, {}, urlModuleId, undefined);
+    // parentSet 来自产品列表，晚于首屏到达时保留当前 URL 目录按引用口径重拉一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSlug, productId, parentSet?.id]);
+
+  // 浏览器前进/后退或点击顶部「测试用例」页签改变 ?moduleId= 时同步左树和列表
+  useEffect(() => {
+    if (urlModuleId === syncedModuleRef.current) return;
+    syncedModuleRef.current = urlModuleId;
+    setSelectedModuleId(urlModuleId);
+    fetchRepositories(1, pageSize, filters, urlModuleId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlModuleId]);
 
   const handleSourceChange = (next: TRequirementSource | undefined) => {
     setSource(next);
@@ -455,9 +474,23 @@ export default function TestManagementHomePage() {
   };
 
   const handleSelectModule = (moduleId: string | null) => {
+    syncedModuleRef.current = moduleId;
     setSelectedModuleId(moduleId);
+    const next = new URLSearchParams(searchParams);
+    if (moduleId) next.set("moduleId", moduleId);
+    else next.delete("moduleId");
+    setSearchParams(next, { replace: true });
     fetchRepositories(1, pageSize, filters, moduleId);
   };
+
+  // URL 带入的 moduleId 已失效（如模块被删除）时自动退回「全部用例库」
+  useEffect(() => {
+    if (!moduleStore.hasLoaded || !selectedModuleId || selectedModuleId === UNASSIGNED_MODULE_KEY) return;
+    if (!modulePathMap.has(selectedModuleId)) {
+      handleSelectModule(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleStore.hasLoaded, modulePathMap, selectedModuleId]);
 
   // 删模块后其下的库回到「未归类」：看「全部 / 未归类」时右表要重拉；
   // 选中项在被删子树里时侧栏会退回「全部」（走 handleSelectModule），其余模块的列表不受影响
@@ -517,6 +550,7 @@ export default function TestManagementHomePage() {
         </TestHubEntityBar>
         <div className="flex min-h-0 w-full flex-1 overflow-hidden">
           <RequirementModuleSidebar
+            key={String(productId || "")}
             store={sidebarStore}
             selectedModuleId={selectedModuleId}
             onSelect={handleSelectModule}
