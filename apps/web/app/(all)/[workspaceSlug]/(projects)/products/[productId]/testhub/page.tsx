@@ -1,21 +1,35 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ThHTMLAttributes,
+} from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSearchParams } from "react-router";
-import { Layers } from "lucide-react";
+import { GripVertical, Layers } from "lucide-react";
 import {
   PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY,
   PRODUCT_TEST_CASE_VIEW_PERMISSION_KEY,
 } from "@plane/constants";
+import { Button as PlaneButton } from "@plane/propel/button";
 import type { TRequirementSource } from "@plane/types";
 import { Breadcrumbs } from "@plane/ui";
+import { cn } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
+import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageHead } from "@/components/core/page-title";
 import { useProductsContext } from "@/components/products/context";
 import { RequirementSourceSwitcher } from "@/components/products/requirements/product-set/requirement-set-cells";
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
+import { MoveRepositoriesToModuleModal } from "@/components/qa/move-repositories-to-module-modal";
+import { RepositoryModuleInlineSelect } from "@/components/qa/repository-module-inline-select";
 import { RequirementModuleSidebar, type TModuleSidebarStore } from "@/components/requirements/module-tree";
 import {
   buildRepositoryModulePathMap,
@@ -39,8 +53,111 @@ import styles from "./reviews/reviews.module.css";
 
 const repositoryService = new RepositoryService();
 
+const SELECTION_COLUMN_WIDTH = 42;
+/** 定长列保持紧凑恒定宽度，不随大屏放大留白；大屏富余空间只分给「用例库」与「描述」两列 */
+const FIXED_COLUMN_WIDTHS = {
+  source: 88,
+  case_count: 84,
+  module_id: 160,
+  created_by: 108,
+  created_at: 160,
+  actions: 76,
+} as const;
+
+type TResizableHeaderCellProps = ThHTMLAttributes<HTMLTableCellElement> & {
+  onResizeDelta?: (delta: number, startWidth: number, nextSiblingStartWidth: number) => void;
+};
+
+/**
+ * 无横向滚动条的全宽表格表头格：
+ * 按住右缘拖动时同时拿到当前列与右侧相邻列的起始宽度，按容器内联动调宽，不撑出横向滚动条。
+ */
+const ResizableHeaderCell = ({ onResizeDelta, children, className, ...rest }: TResizableHeaderCellProps) => {
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!onResizeDelta || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const th = event.currentTarget.parentElement;
+    const nextTh = th?.nextElementSibling as HTMLElement | null;
+    const startX = event.clientX;
+    const startWidth = th?.getBoundingClientRect().width ?? 0;
+    const nextStartWidth = nextTh?.getBoundingClientRect().width ?? 0;
+
+    const previousCursor = document.body.style.cursor;
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      onResizeDelta(moveEvent.clientX - startX, startWidth, nextStartWidth);
+    };
+
+    const handleMouseUp = () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelect;
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+  };
+
+  return (
+    <th {...rest} className={cn(className, onResizeDelta && "group/header")}>
+      {children}
+      {onResizeDelta && (
+        <div
+          className="group/resizer absolute top-0 right-0 z-[1] h-full w-2 cursor-col-resize"
+          onMouseDown={handleMouseDown}
+          onClick={(event) => event.stopPropagation()}
+          role="presentation"
+        >
+          <span className="absolute top-0 right-0 h-full w-px bg-transparent transition-colors group-hover/header:bg-accent-primary/40 group-hover/resizer:bg-accent-primary" />
+        </div>
+      )}
+    </th>
+  );
+};
+
+const TABLE_COMPONENTS = {
+  header: {
+    cell: ResizableHeaderCell,
+  },
+};
+
 const countDescendants = (node: TModuleTreeNode): number =>
   (node.children ?? []).reduce((sum, child) => sum + 1 + countDescendants(child), 0);
+
+/** 拖拽用例库到左侧目录时的紧凑胶囊预览，避免整行遮挡目录树 */
+const attachRepositoryDragGhost = (event: DragEvent<HTMLElement>, label: string) => {
+  if (typeof document === "undefined") return;
+  const ghost = document.createElement("div");
+  ghost.textContent = label;
+  Object.assign(ghost.style, {
+    position: "fixed",
+    top: "-9999px",
+    left: "-9999px",
+    maxWidth: "240px",
+    padding: "6px 12px",
+    borderRadius: "8px",
+    background: "#ffffff",
+    border: "1px solid #c2e2f2",
+    boxShadow: "0 6px 18px rgba(15, 23, 42, 0.14)",
+    color: "#1f2328",
+    fontSize: "13px",
+    fontWeight: "500",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    pointerEvents: "none",
+    zIndex: "9999",
+  });
+  document.body.appendChild(ghost);
+  event.dataTransfer.setDragImage(ghost, 14, 16);
+  requestAnimationFrame(() => ghost.remove());
+};
 
 /** 删除模块的确认文案：子模块一并删除，用例库移到「未归类」 */
 const getModuleDeleteContent = (node: TModuleTreeNode) => {
@@ -99,6 +216,27 @@ export default function TestManagementHomePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [apiLoading, setApiLoading] = useState(false);
+  // 勾选批量移动 & 拖拽到左侧目录树
+  const [selectedRepositoryIds, setSelectedRepositoryIds] = useState<string[]>([]);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [draggingRepoIds, setDraggingRepoIds] = useState<string[]>([]);
+  const draggingRepoIdsRef = useRef<string[]>([]);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  useEffect(() => {
+    const el = tableContainerRef.current;
+    if (!el) return;
+    const update = () => {
+      const next = el.clientWidth;
+      if (next > 0) setContainerWidth((prev) => (prev === next ? prev : next));
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, error]);
   // 左侧用例库模块树：null = 全部用例库，UNASSIGNED_MODULE_KEY = 未归类；与 URL ?moduleId= 双向同步
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(urlModuleId);
   const syncedModuleRef = useRef<string | null>(urlModuleId);
@@ -156,6 +294,7 @@ export default function TestManagementHomePage() {
     setSearchedColumn("name");
     setFilters(newFilters);
     setOverviewSearchValue(trimmedQuery);
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, pageSize, newFilters);
   };
 
@@ -217,6 +356,7 @@ export default function TestManagementHomePage() {
     }
     setFilters(newFilters);
     if (dataIndex === "name") setOverviewSearchValue(selectedKeys[0] || "");
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, pageSize, newFilters);
     close?.();
   };
@@ -228,30 +368,227 @@ export default function TestManagementHomePage() {
     if (dataIndex === "name") delete newFilters.name;
     setFilters(newFilters);
     if (dataIndex === "name") setOverviewSearchValue("");
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, pageSize, newFilters);
   };
+
+  // 定长列（用例数/所属模块/创建者/创建时间/操作）保持贴合内容的紧凑宽度；
+  // 剩余空间由「用例库」（约 52%，略宽于描述）与弹性「描述」列（约 48%）共享
+  const responsiveDefaults = useMemo<Record<string, number>>(() => {
+    const fixedTotal =
+      (canManageRepositories ? SELECTION_COLUMN_WIDTH : 0) +
+      (parentSet ? FIXED_COLUMN_WIDTHS.source : 0) +
+      FIXED_COLUMN_WIDTHS.case_count +
+      FIXED_COLUMN_WIDTHS.module_id +
+      FIXED_COLUMN_WIDTHS.created_by +
+      FIXED_COLUMN_WIDTHS.created_at +
+      FIXED_COLUMN_WIDTHS.actions;
+    const textBudget = Math.max(380, containerWidth - fixedTotal);
+    const defaultNameWidth = Math.min(360, Math.max(220, Math.round(textBudget * 0.4)));
+    return {
+      name: defaultNameWidth,
+      source: FIXED_COLUMN_WIDTHS.source,
+      case_count: FIXED_COLUMN_WIDTHS.case_count,
+      module_id: FIXED_COLUMN_WIDTHS.module_id,
+      description: Math.max(160, textBudget - defaultNameWidth),
+      created_by: FIXED_COLUMN_WIDTHS.created_by,
+      created_at: FIXED_COLUMN_WIDTHS.created_at,
+      actions: FIXED_COLUMN_WIDTHS.actions,
+    };
+  }, [canManageRepositories, containerWidth, parentSet]);
+
+  const { widthOf, setWidth } = useColumnWidths(
+    responsiveDefaults,
+    workspaceSlug ? `testhub-repositories-column-widths:v5:${workspaceSlug}` : undefined
+  );
+
+  const draggingRepoIdSet = useMemo(() => new Set(draggingRepoIds), [draggingRepoIds]);
+
+  /**
+   * 统一移动用例库目录（拖拽到左树 / 行内所属模块切换 / 批量移动到目录共用）：
+   * 过滤无变化项，分批并发 PUT 更新 module_id，同步更新共享元信息缓存并静默刷新列表与目录树。
+   */
+  const moveRepositories = async (
+    repoIds: string[],
+    targetModuleId: string | null,
+    options: { notifySuccess?: boolean } = {}
+  ) => {
+    if (!workspaceSlug || !repoIds.length) return;
+    const repoById = new Map(repositories.map((item) => [String(item.id), item]));
+    const targetIds = repoIds.filter((id) => {
+      const repo = repoById.get(id);
+      if (!repo) return true;
+      if (repo.is_reference) return false;
+      return (repo.module_id ?? null) !== targetModuleId;
+    });
+    if (!targetIds.length) {
+      if (options.notifySuccess) message.info("所选用例库已在目标目录下");
+      return;
+    }
+
+    const ws = String(workspaceSlug);
+    const updatedRecords: any[] = [];
+    let failedCount = 0;
+    let firstErrorMsg = "";
+
+    const BATCH_SIZE = 5;
+    for (let i = 0; i < targetIds.length; i += BATCH_SIZE) {
+      const chunk = targetIds.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        chunk.map((id) => repositoryService.updateRepository(ws, { id, module_id: targetModuleId }))
+      );
+      results.forEach((result) => {
+        if (result.status === "fulfilled") {
+          if (result.value) updatedRecords.push(result.value);
+        } else {
+          failedCount += 1;
+          if (!firstErrorMsg) {
+            const err: any = result.reason;
+            firstErrorMsg = err?.message || err?.detail || err?.error || "";
+          }
+        }
+      });
+    }
+
+    const succeededCount = targetIds.length - failedCount;
+    if (updatedRecords.length) {
+      primeRepositoryMetaCache(updatedRecords, { persist: true });
+      const updatedMap = new Map(updatedRecords.map((item) => [String(item.id), item]));
+      setRepositories((prev) =>
+        prev.map((item) => {
+          const updated = updatedMap.get(String(item.id));
+          return updated ? { ...item, module_id: updated.module_id ?? targetModuleId } : item;
+        })
+      );
+    }
+
+    if (succeededCount > 0) {
+      setSelectedRepositoryIds((prev) => prev.filter((id) => !targetIds.includes(id)));
+      const nextPage =
+        selectedModuleId !== null && repositories.length <= succeededCount && currentPage > 1
+          ? currentPage - 1
+          : currentPage;
+      await Promise.allSettled([
+        fetchRepositories(nextPage, pageSize, filters, selectedModuleId, source, { silent: true }),
+        moduleStore.refresh(),
+      ]);
+    }
+
+    if (failedCount > 0) {
+      message.error(
+        succeededCount > 0
+          ? `已移动 ${succeededCount} 个用例库，${failedCount} 个失败${firstErrorMsg ? `（${firstErrorMsg}）` : ""}`
+          : firstErrorMsg || "移动目录失败，请稍后重试"
+      );
+    } else if (options.notifySuccess) {
+      message.success(`已移动 ${succeededCount} 个用例库`);
+    }
+  };
+
+  // 拖到左侧模块树或「未归类」上松手：立刻保存，成功不弹打扰提示
+  const handleDropToModule = (targetKey: string) => {
+    const ids = draggingRepoIdsRef.current.length ? draggingRepoIdsRef.current : draggingRepoIds;
+    draggingRepoIdsRef.current = [];
+    setDraggingRepoIds([]);
+    if (!ids.length) return;
+    const targetModuleId = targetKey === UNASSIGNED_MODULE_KEY ? null : targetKey;
+    void moveRepositories(ids, targetModuleId, { notifySuccess: false });
+  };
+
+  const DESCRIPTION_MIN_WIDTH = 100;
+  /** 除弹性「描述」列外其余列当前占用的总宽，用来限制左侧列拖宽上限，防止撑出横向滚动条 */
+  const fixedColsTotal =
+    (canManageRepositories ? SELECTION_COLUMN_WIDTH : 0) +
+    widthOf("name") +
+    (parentSet ? widthOf("source") : 0) +
+    widthOf("case_count") +
+    widthOf("module_id") +
+    widthOf("created_by") +
+    widthOf("created_at") +
+    widthOf("actions");
+
+  /** 「描述」左侧各列：直接改自身宽度，弹性「描述」列自动吸收增减，且保证给「描述」留出最小宽度 */
+  const leftColumnHeader = (key: string, minWidth: number) => () =>
+    ({
+      onResizeDelta: (delta: number, startWidth: number) => {
+        const currentDescSlack =
+          containerWidth > 0 ? Math.max(0, containerWidth - (fixedColsTotal - widthOf(key)) - DESCRIPTION_MIN_WIDTH) : Infinity;
+        const nextWidth = Math.round(Math.min(Math.max(minWidth, startWidth + delta), Math.max(minWidth, currentDescSlack)));
+        setWidth(key, nextWidth);
+      },
+    }) as ThHTMLAttributes<HTMLTableCellElement>;
+
+  /** 「描述」列自身右缘（描述 | 创建者）：反向调整右侧「创建者」宽度，「描述」随之跟手伸缩 */
+  const descriptionHeader = () =>
+    ({
+      onResizeDelta: (delta: number, startDescWidth: number, startCreatorWidth: number) => {
+        const maxReduceDesc = startDescWidth - DESCRIPTION_MIN_WIDTH;
+        const maxReduceCreator = startCreatorWidth - 92;
+        const clampedDelta = Math.min(Math.max(delta, -maxReduceDesc), maxReduceCreator);
+        setWidth("created_by", Math.round(startCreatorWidth - clampedDelta));
+      },
+    }) as ThHTMLAttributes<HTMLTableCellElement>;
+
+  /** 「描述」右侧相邻两列（如 创建者 | 创建时间、创建时间 | 操作）：双列对调宽度，总宽恒定不出滚动条 */
+  const pairedColumnHeader = (leftKey: string, leftMin: number, rightKey: string, rightMin: number) => () =>
+    ({
+      onResizeDelta: (delta: number, startLeft: number, startRight: number) => {
+        const clamped = Math.min(Math.max(delta, -(startLeft - leftMin)), startRight - rightMin);
+        setWidth(leftKey, Math.round(startLeft + clamped));
+        setWidth(rightKey, Math.round(startRight - clamped));
+      },
+    }) as ThHTMLAttributes<HTMLTableCellElement>;
 
   const columns: TableProps<any>["columns"] = [
     {
       title: "用例库",
       dataIndex: "name",
       key: "name",
-      width: 190,
+      width: widthOf("name"),
+      onHeaderCell: leftColumnHeader("name", 150),
       render: (text, record) => (
-        <a
-          onClick={() => {
-            primeRepositoryMetaCache([record], { persist: true });
-            sessionStorage.setItem("selectedRepositoryId", record.id);
-            sessionStorage.setItem("selectedRepositoryName", record.name);
-            const ws = String(workspaceSlug || "");
-            const pid = String(productId || "");
-            const target = `/${ws}/products/${pid}/testhub/cases/?repositoryId=${encodeURIComponent(String(record.id))}`;
-            router.push(target);
-          }}
-          className="block min-w-0 cursor-pointer font-medium"
-        >
-          <span className="block truncate text-accent-primary hover:underline">{text || "-"}</span>
-        </a>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {canManageRepositories && !record.is_reference && (
+            <span
+              draggable
+              title="按住拖动到左侧目录可更换归属"
+              onDragStart={(event) => {
+                const id = String(record.id);
+                // 拖动的是已勾选项之一时，将所选多个用例库一起拖入目标目录
+                const movingIds = selectedRepositoryIds.includes(id) ? selectedRepositoryIds : [id];
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", movingIds.join(","));
+                attachRepositoryDragGhost(
+                  event,
+                  movingIds.length > 1 ? `移动 ${movingIds.length} 个用例库` : String(record.name || "用例库")
+                );
+                draggingRepoIdsRef.current = movingIds;
+                setDraggingRepoIds(movingIds);
+              }}
+              onDragEnd={() => {
+                draggingRepoIdsRef.current = [];
+                setDraggingRepoIds([]);
+              }}
+              className="-ml-1 inline-flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-placeholder transition-colors hover:bg-layer-1 hover:text-secondary active:cursor-grabbing"
+            >
+              <GripVertical className="size-3.5" />
+            </span>
+          )}
+          <a
+            onClick={() => {
+              primeRepositoryMetaCache([record], { persist: true });
+              sessionStorage.setItem("selectedRepositoryId", record.id);
+              sessionStorage.setItem("selectedRepositoryName", record.name);
+              const ws = String(workspaceSlug || "");
+              const pid = String(productId || "");
+              const target = `/${ws}/products/${pid}/testhub/cases/?repositoryId=${encodeURIComponent(String(record.id))}`;
+              router.push(target);
+            }}
+            className="block min-w-0 flex-1 cursor-pointer font-medium"
+          >
+            <span className="block truncate text-accent-primary hover:underline">{text || "-"}</span>
+          </a>
+        </div>
       ),
       ...getColumnSearchProps("name"),
     },
@@ -260,7 +597,8 @@ export default function TestManagementHomePage() {
           {
             title: "来源",
             key: "source",
-            width: 104,
+            width: widthOf("source"),
+            onHeaderCell: leftColumnHeader("source", 72),
             render: (_: any, record: any) =>
               record.is_reference ? (
                 <span
@@ -280,32 +618,32 @@ export default function TestManagementHomePage() {
       title: "用例数",
       dataIndex: "case_count",
       key: "case_count",
-      width: 88,
-      align: "right",
-      render: (count?: number) => <span className="tabular-nums">{(count ?? 0).toLocaleString()}</span>,
+      width: widthOf("case_count"),
+      onHeaderCell: leftColumnHeader("case_count", 72),
+      render: (count?: number) => <span className="whitespace-nowrap tabular-nums">{(count ?? 0).toLocaleString()}</span>,
     },
     {
       title: "所属模块",
       dataIndex: "module_id",
       key: "module_id",
-      width: 190,
-      render: (moduleId: string | null) => {
-        const path = moduleId ? modulePathMap.get(moduleId) : undefined;
-        if (!path) return <span className="text-placeholder">—</span>;
-        return (
-          <span
-            className="inline-block max-w-full truncate rounded-sm bg-layer-1 px-1.5 py-0.5 align-middle text-12 text-secondary"
-            title={path}
-          >
-            {path}
-          </span>
-        );
-      },
+      width: widthOf("module_id"),
+      onHeaderCell: leftColumnHeader("module_id", 110),
+      render: (moduleId: string | null, record: any) => (
+        <RepositoryModuleInlineSelect
+          modules={moduleStore.modules}
+          value={moduleId ?? null}
+          pathMap={modulePathMap}
+          disabled={Boolean(record.is_reference) || !canManageRepositories}
+          onChange={(nextModuleId) => moveRepositories([String(record.id)], nextModuleId, { notifySuccess: false })}
+        />
+      ),
     },
     {
       title: "描述",
       dataIndex: "description",
       key: "description",
+      // 不设死 width：作为唯一弹性列自动贴合 100% 容器宽度，彻底消除横向滚动条并锁住右侧「操作」列紧凑宽度
+      onHeaderCell: descriptionHeader,
       render: (description: string) => {
         const descriptionText = String(description ?? "").trim();
 
@@ -313,7 +651,7 @@ export default function TestManagementHomePage() {
 
         return (
           <Tooltip title={descriptionText} placement="topLeft">
-            <span className="block max-w-[420px] truncate">{descriptionText}</span>
+            <span className="block w-full truncate">{descriptionText}</span>
           </Tooltip>
         );
       },
@@ -322,7 +660,8 @@ export default function TestManagementHomePage() {
       title: "创建者",
       key: "created_by",
       dataIndex: "created_by",
-      width: 124,
+      width: widthOf("created_by"),
+      onHeaderCell: pairedColumnHeader("created_by", 92, "created_at", 145),
       render: (_: any, record: any) => (
         <MemberDropdown
           multiple={true}
@@ -343,7 +682,8 @@ export default function TestManagementHomePage() {
       title: "创建时间",
       key: "created_at",
       dataIndex: "created_at",
-      width: 190,
+      width: widthOf("created_at"),
+      onHeaderCell: pairedColumnHeader("created_at", 145, "actions", 72),
       render: (dateString: string) => <span className="whitespace-nowrap">{formatDateTime(dateString)}</span>,
       defaultSortOrder: "descend",
       sorter: (a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
@@ -351,13 +691,14 @@ export default function TestManagementHomePage() {
     {
       title: "操作",
       key: "actions",
-      width: 96,
+      width: widthOf("actions"),
+      align: "center",
       render: (_: any, record: any) =>
         // 引用的库归产品集维护，或无用例库管理权限时不能编辑 / 删除
         record.is_reference || !canManageRepositories ? (
           <span className="text-placeholder">—</span>
         ) : (
-          <Space>
+          <Space size={4}>
             <Button
               type="text"
               size="small"
@@ -378,11 +719,12 @@ export default function TestManagementHomePage() {
     size: number = pageSize,
     filterParams = filters,
     moduleId: string | null = selectedModuleId,
-    sourceParam: TRequirementSource | undefined = source
+    sourceParam: TRequirementSource | undefined = source,
+    options: { silent?: boolean } = {}
   ) => {
     if (!workspaceSlug) return;
     try {
-      setLoading(true);
+      if (!options.silent) setLoading(true);
       setError(null);
       const queryParams: any = { page, page_size: size };
       if (filterParams.name) queryParams.name__icontains = filterParams.name;
@@ -402,9 +744,9 @@ export default function TestManagementHomePage() {
       setCurrentPage(page);
       setPageSize(size);
     } catch (err) {
-      setError("获取用例库数据失败，请稍后重试");
+      if (!options.silent) setError("获取用例库数据失败，请稍后重试");
     } finally {
-      setLoading(false);
+      if (!options.silent) setLoading(false);
     }
   };
 
@@ -421,6 +763,7 @@ export default function TestManagementHomePage() {
           setApiLoading(true);
           await repositoryService.deleteRepository(String(workspaceSlug), { ids: [repo.id] });
           message.success("删除成功");
+          setSelectedRepositoryIds((prev) => prev.filter((id) => id !== String(repo.id)));
           await fetchRepositories(1, pageSize, filters);
           void moduleStore.refresh().catch(() => undefined);
         } catch (e: any) {
@@ -434,10 +777,12 @@ export default function TestManagementHomePage() {
 
   const handlePaginationChange = (page: number, size?: number) => {
     const newPageSize = size || pageSize;
+    setSelectedRepositoryIds([]);
     fetchRepositories(page, newPageSize, filters);
   };
 
   const handlePageSizeChange = (_current: number, size: number) => {
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, size, filters);
   };
 
@@ -451,6 +796,7 @@ export default function TestManagementHomePage() {
     setSearchedColumn("");
     setFilters({});
     setOverviewSearchValue("");
+    setSelectedRepositoryIds([]);
     syncedModuleRef.current = urlModuleId;
     setSelectedModuleId(urlModuleId);
     setSource(undefined);
@@ -464,18 +810,21 @@ export default function TestManagementHomePage() {
     if (urlModuleId === syncedModuleRef.current) return;
     syncedModuleRef.current = urlModuleId;
     setSelectedModuleId(urlModuleId);
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, pageSize, filters, urlModuleId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlModuleId]);
 
   const handleSourceChange = (next: TRequirementSource | undefined) => {
     setSource(next);
+    setSelectedRepositoryIds([]);
     fetchRepositories(1, pageSize, filters, selectedModuleId, next);
   };
 
   const handleSelectModule = (moduleId: string | null) => {
     syncedModuleRef.current = moduleId;
     setSelectedModuleId(moduleId);
+    setSelectedRepositoryIds([]);
     const next = new URLSearchParams(searchParams);
     if (moduleId) next.set("moduleId", moduleId);
     else next.delete("moduleId");
@@ -559,41 +908,71 @@ export default function TestManagementHomePage() {
             allLabel="全部用例库"
             getDeleteConfirmContent={getModuleDeleteContent}
             onModuleMoved={() => fetchRepositories(1, pageSize, filters)}
+            externalDrop={
+              canManageRepositories ? { active: draggingRepoIds.length > 0, onDrop: handleDropToModule } : undefined
+            }
           />
-          <div className="min-w-0 flex-1 overflow-auto">
-            {loading && (
-              <div className="flex items-center justify-center py-12">
-                <div className="text-secondary">加载中...</div>
-              </div>
-            )}
-            {error && (
-              <div className="bg-red-50 border-red-200 mb-4 rounded-md border p-4">
-                <div className="text-red-800 text-sm">{error}</div>
-              </div>
-            )}
-            <style
-              dangerouslySetInnerHTML={{
-                __html: `
-                  .testhub-overview-table-scroll .ant-table-thead > tr > th {
-                    background: var(--bg-layer-1) !important;
-                    border-color: var(--border-subtle) !important;
-                    font-size: 13px !important;
-                    font-weight: 500 !important;
-                    color: var(--text-color-secondary) !important;
-                  }
-                `,
-              }}
-            />
-            {!loading && !error && (
-              <>
+          <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div
+              ref={tableContainerRef}
+              className={`min-w-0 flex-1 overflow-auto${selectedRepositoryIds.length > 0 ? " pb-16" : ""}`}
+            >
+              {loading && (
+                <div className="flex items-center justify-center py-12">
+                  <div className="text-secondary">加载中...</div>
+                </div>
+              )}
+              {error && (
+                <div className="bg-red-50 border-red-200 mb-4 rounded-md border p-4">
+                  <div className="text-red-800 text-sm">{error}</div>
+                </div>
+              )}
+              <style
+                dangerouslySetInnerHTML={{
+                  __html: `
+                    .testhub-overview-table-scroll .ant-table-thead > tr > th {
+                      background: var(--bg-layer-1) !important;
+                      border-color: var(--border-subtle) !important;
+                      padding: 0 12px !important;
+                      font-size: 13px !important;
+                      font-weight: 500 !important;
+                      color: var(--text-color-secondary) !important;
+                      white-space: nowrap;
+                    }
+                    .testhub-overview-table-scroll .ant-table-tbody > tr > td {
+                      padding: 0 12px !important;
+                    }
+                    .testhub-overview-table-scroll .ant-table-selection-column {
+                      padding: 0 !important;
+                      text-align: center !important;
+                    }
+                    .testhub-overview-table-scroll .ant-table-tbody > tr.repo-row-dragging > td {
+                      opacity: 0.45;
+                    }
+                  `,
+                }}
+              />
+              {!loading && !error && (
                 <div className={`${styles.reviewLikeAntTable} testhub-overview-table-scroll`}>
                   <Table
                     dataSource={repositories}
                     columns={columns}
+                    components={TABLE_COMPONENTS}
                     loading={loading}
                     rowKey="id"
                     bordered={true}
                     tableLayout="fixed"
+                    rowClassName={(record) => (draggingRepoIdSet.has(String(record.id)) ? "repo-row-dragging" : "")}
+                    rowSelection={
+                      canManageRepositories
+                        ? {
+                            columnWidth: SELECTION_COLUMN_WIDTH,
+                            selectedRowKeys: selectedRepositoryIds,
+                            onChange: (keys) => setSelectedRepositoryIds(keys.map(String)),
+                            getCheckboxProps: (record) => ({ disabled: Boolean(record.is_reference) }),
+                          }
+                        : undefined
+                    }
                     pagination={{
                       current: currentPage,
                       pageSize: pageSize,
@@ -619,8 +998,33 @@ export default function TestManagementHomePage() {
                     onCancel={() => setModalOpen(false)}
                     onSuccess={refreshAfterRepositoryChange}
                   />
+                  <MoveRepositoriesToModuleModal
+                    open={bulkMoveOpen}
+                    modules={moduleStore.modules}
+                    selectedCount={selectedRepositoryIds.length}
+                    onCancel={() => setBulkMoveOpen(false)}
+                    onConfirm={(targetModuleId) =>
+                      moveRepositories(selectedRepositoryIds, targetModuleId, { notifySuccess: true })
+                    }
+                  />
                 </div>
-              </>
+              )}
+            </div>
+            {canManageRepositories && selectedRepositoryIds.length > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-14 z-[20]">
+                <BulkOperationsBar
+                  selectedCount={selectedRepositoryIds.length}
+                  selectedLabel={`已选 ${selectedRepositoryIds.length} 个用例库`}
+                  onClearSelection={() => setSelectedRepositoryIds([])}
+                >
+                  <PlaneButton variant="ghost" size="lg" onClick={() => setBulkMoveOpen(true)}>
+                    移动到目录
+                  </PlaneButton>
+                  <PlaneButton variant="ghost" size="lg" onClick={() => setSelectedRepositoryIds([])}>
+                    取消选择
+                  </PlaneButton>
+                </BulkOperationsBar>
+              </div>
             )}
           </div>
         </div>

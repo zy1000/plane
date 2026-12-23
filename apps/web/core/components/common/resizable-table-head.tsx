@@ -74,6 +74,7 @@ export const ColumnResizeHandle = ({
     <div
       className="group/resizer absolute top-0 right-0 z-[1] h-full w-2 cursor-col-resize"
       onMouseDown={handleMouseDown}
+      onClick={(event) => event.stopPropagation()}
       role="presentation"
     >
       <span className="absolute top-0 right-0 h-full w-px bg-transparent transition-colors group-hover/header:bg-accent-primary/40 group-hover/resizer:bg-accent-primary" />

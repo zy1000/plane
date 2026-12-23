@@ -4,6 +4,7 @@ import React from "react";
 import { Modal, Form, Input, TreeSelect, message } from "antd";
 import { Button } from "@plane/propel/button";
 import { ProductCategorySelect } from "@/components/template-management/libraries/product-category-select";
+import { primeRepositoryMetaCache } from "@/hooks/store/use-case-repository-modules";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
 import { WorkspaceService } from "@/services/workspace.service";
@@ -114,7 +115,11 @@ export const RepositoryModal: React.FC<Props> = ({
 
       const entityLabel = templateMode ? "模板库" : "用例库";
       if (initialValues?.id) {
-        await repositoryService.updateRepository(String(workspaceSlug), { id: initialValues.id, ...payload });
+        const updated = await repositoryService.updateRepository(String(workspaceSlug), {
+          id: initialValues.id,
+          ...payload,
+        });
+        if (updated) primeRepositoryMetaCache([updated], { persist: true });
         message.success(`${entityLabel}已更新`);
       } else {
         await repositoryService.createRepository(String(workspaceSlug), payload);
