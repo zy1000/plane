@@ -19,7 +19,7 @@ from plane.app.permissions import allow_fine_permission, allow_workspace_member,
 from plane.app.views import BaseAPIView
 from plane.bgtasks.external_integration_sync_task import run_external_integration
 from plane.db.models import Workspace
-from plane.integrations import project_sync, risk_sync
+from plane.integrations import product_sync, project_sync, risk_sync
 from plane.integrations.base import (
     ERROR_HTTP_STATUS,
     IntegrationError,
@@ -207,3 +207,10 @@ class JiandaoyunRdProjectPushAPIView(_JiandaoyunPushAPIView):
 
     def handle_event(self, op, data):
         return project_sync.apply_push(op, data)
+
+
+class JiandaoyunProductPushAPIView(_JiandaoyunPushAPIView):
+    """简道云「产品」表单的数据推送接收端。"""
+
+    def handle_event(self, op, data):
+        return product_sync.apply_push(op, data)

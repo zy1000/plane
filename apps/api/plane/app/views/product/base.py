@@ -9,6 +9,7 @@ from plane.app.permissions.base import PRODUCT_DENIED, _get_user_product_permiss
 from plane.app.serializers.product import ProductSerializer, build_product_list_payload
 from plane.app.views.base import BaseAPIView, BaseViewSet
 from plane.db.models import DataDictionaryItem, PlanCase, Product, ProductCategory, User, Workspace
+from plane.integrations import product_sync
 from plane.utils.product import (
     can_create_product,
     can_create_product_set,
@@ -151,6 +152,7 @@ class ProductViewSet(BaseViewSet):
                 {"error": PRODUCT_DENIED},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        outbound_before = product_sync.snapshot_outbound(product)
         data = request.data.copy()
         data.pop("workspace", None)
         serializer = self.get_serializer(
@@ -159,12 +161,13 @@ class ProductViewSet(BaseViewSet):
             partial=partial,
         )
         serializer.is_valid(raise_exception=True)
-        serializer.save(
+        updated_product = serializer.save(
             workspace=product.workspace,
             created_by=product.created_by,
             deleted_at=product.deleted_at,
             updated_by=request.user,
         )
+        product_sync.enqueue_outbound_update(outbound_before, updated_product)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_workspace_member

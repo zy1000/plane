@@ -3,6 +3,7 @@ from django.urls import path
 from plane.app.views.external_integration import (
     ExternalIntegrationListAPIView,
     ExternalIntegrationSyncAPIView,
+    JiandaoyunProductPushAPIView,
     JiandaoyunRdProjectPushAPIView,
     JiandaoyunRiskPushAPIView,
 )
@@ -18,6 +19,11 @@ urlpatterns = [
         "integrations/jiandaoyun/rd-projects/push/",
         JiandaoyunRdProjectPushAPIView.as_view(),
         name="jiandaoyun-rd-project-push",
+    ),
+    path(
+        "integrations/jiandaoyun/products/push/",
+        JiandaoyunProductPushAPIView.as_view(),
+        name="jiandaoyun-product-push",
     ),
     path(
         "workspaces/<str:slug>/external-integrations/",

@@ -18,13 +18,16 @@
 首次要建两千多个产品、每条一个事务（本地实测约 6 s，库慢时会贴近请求超时），所以 ``run_async``：设置页按钮投 Celery 执行。
 """
 
+import logging
+
 from crum import impersonate
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from plane.app.serializers.product import IDENTIFIER_PATTERN
-from plane.db.models import Product, ProductCategory
+from plane.db.models import DataDictionaryItem, Product, ProductCategory, Workspace
 from plane.utils.data_dictionary import (
     PRODUCT_DICTIONARY_FIELD_KEYS,
     PROJECT_CODE_DICTIONARY_KEY,
@@ -42,10 +45,15 @@ from .project_sync import (
     _description_html,
     _dictionary_items,
     _ensure_dictionary_labels,
+    _html_to_plain_text,
     _members_by_employee_id,
     _person,
+    _remote_date,
     _text,
+    _user_employee_id,
 )
+
+logger = logging.getLogger("plane")
 
 EXTERNAL_SOURCE = "jiandaoyun_product"
 
@@ -94,6 +102,30 @@ REQUIRED_SETTINGS = (
     "JIANDAOYUN_APP_KEY",
     "JIANDAOYUN_PRODUCT_APP_ID",
     "JIANDAOYUN_PRODUCT_ENTRY_ID",
+)
+OUTBOUND_REQUIRED_SETTINGS = (
+    "JIANDAOYUN_API_TOKEN",
+    "JIANDAOYUN_APP_KEY",
+    "JIANDAOYUN_PRODUCT_APP_ID",
+    "JIANDAOYUN_PRODUCT_ENTRY_ID",
+    "JIANDAOYUN_API_UPDATE_BASE_URL",
+)
+# PMS 修改产品后允许反向回写简道云的字段（排除 identifier 开发编号 / code 项目代号 / short_name 只读简称 / product_template 产品大类）
+OUTBOUND_FIELDS = (
+    "name",
+    "category",
+    "status",
+    "hardware_level",
+    "structure_level",
+    "software_level",
+    "owner",
+    "project_lead",
+    "start_date",
+    "model_number",
+    "external_model",
+    "o_phase_close_date",
+    "v_phase_close_date",
+    "description_html",
 )
 
 NAME_MAX_LENGTH = Product._meta.get_field("name").max_length
@@ -187,11 +219,27 @@ def _ensure_product_templates(workspace, names, actor):
 
 
 class _ProductSync:
-    def __init__(self, workspace, actor, remote_identifiers):
+    def __init__(self, workspace, actor, remote_identifiers, *, only_for_record=None):
         self.workspace = workspace
         # 更新 / 改名记在触发人名下；定时任务没有触发人，记在工作区所有者名下
         self.editor = actor or workspace.owner
-        products = list(Product.objects.filter(workspace=workspace))
+        if only_for_record is not None:
+            products = list(
+                Product.objects.filter(workspace=workspace).filter(
+                    Q(external_source=EXTERNAL_SOURCE, external_id=only_for_record["external_id"])
+                    | Q(name=only_for_record["name"])
+                    | Q(identifier=only_for_record["identifier"])
+                )
+            )
+            # 若命中了未绑定的本地同名 / 同开发编号产品，需要让位改名，回退加载全表以避开所有已占用的名称和编号
+            if any(
+                p.external_source != EXTERNAL_SOURCE
+                and (p.name == only_for_record["name"] or p.identifier == only_for_record["identifier"])
+                for p in products
+            ):
+                products = list(Product.objects.filter(workspace=workspace))
+        else:
+            products = list(Product.objects.filter(workspace=workspace))
         self.bound = {p.external_id: p for p in products if p.external_source == EXTERNAL_SOURCE and p.external_id}
         self.by_name = {p.name: p for p in products}
         self.by_identifier = {p.identifier: p for p in products}
@@ -465,6 +513,203 @@ def sync_products(workspace, actor=None):
 
 def _synced_products(workspace):
     return Product.objects.filter(workspace=workspace, external_source=EXTERNAL_SOURCE)
+
+
+def is_push_enabled():
+    return all(getattr(settings, name, "") for name in OUTBOUND_REQUIRED_SETTINGS)
+
+
+def is_bound(product):
+    return (
+        product is not None
+        and not product.is_set
+        and product.external_source == EXTERNAL_SOURCE
+        and bool(product.external_id)
+        and product.deleted_at is None
+    )
+
+
+def to_remote_values(product, fields=None):
+    """本地产品 → 简道云 update 的 data（{widget: {"value": ...}}）。
+
+    排除开发编号、项目代号、产品简称、产品大类；人员按工号发，本地用户无工号则跳过该项保留远端原值。
+    """
+    wanted = set(fields) if fields is not None else set(OUTBOUND_FIELDS)
+
+    def want(name):
+        return name in wanted
+
+    values = {}
+    if want("name"):
+        values[FIELD_NAME] = product.name or ""
+    for field, widget in (
+        ("category", FIELD_CATEGORY),
+        ("status", FIELD_STATUS),
+        ("hardware_level", FIELD_HARDWARE_LEVEL),
+        ("structure_level", FIELD_STRUCTURE_LEVEL),
+        ("software_level", FIELD_SOFTWARE_LEVEL),
+    ):
+        if want(field):
+            item = getattr(product, field) if getattr(product, f"{field}_id") else None
+            values[widget] = item.label if item is not None else ""
+    if want("start_date"):
+        values[FIELD_START] = _remote_date(product.start_date)
+    if want("o_phase_close_date"):
+        values[FIELD_O_CLOSE] = _remote_date(product.o_phase_close_date)
+    if want("v_phase_close_date"):
+        values[FIELD_V_CLOSE] = _remote_date(product.v_phase_close_date)
+    if want("model_number"):
+        values[FIELD_MODEL] = product.model_number or ""
+    if want("external_model"):
+        values[FIELD_EXTERNAL_MODEL] = product.external_model or ""
+    if want("description_html"):
+        values[FIELD_DESCRIPTION] = _html_to_plain_text(product.description_html)
+    for field, widget in (("owner", FIELD_OWNER), ("project_lead", FIELD_LEAD)):
+        if not want(field):
+            continue
+        user_id = getattr(product, f"{field}_id")
+        if user_id is None:
+            values[widget] = ""
+            continue
+        employee_id = _user_employee_id(user_id)
+        if employee_id:
+            values[widget] = employee_id
+        else:
+            logger.warning(
+                "product push: %s of product %s has no employee_id; remote value kept",
+                field,
+                product.pk,
+            )
+    return {widget: {"value": value} for widget, value in values.items()}
+
+
+def snapshot_outbound(product):
+    """拍下允许反向回写简道云的产品字段快照，供保存后比对实际变更项。"""
+    snap = {}
+    for field in OUTBOUND_FIELDS:
+        snap[field] = getattr(product, f"{field}_id") if field in FK_FIELDS else getattr(product, field)
+    return snap
+
+
+def changed_outbound_fields(before, product):
+    changed = []
+    for field in OUTBOUND_FIELDS:
+        if field == "description_html":
+            if _html_to_plain_text(before.get("description_html")) != _html_to_plain_text(product.description_html):
+                changed.append("description_html")
+            continue
+        after_val = getattr(product, f"{field}_id") if field in FK_FIELDS else getattr(product, field)
+        if before.get(field) != after_val:
+            changed.append(field)
+    return changed
+
+
+def enqueue_outbound_update(before, product):
+    """仅对已绑定简道云的产品，在允许回写的字段发生变更时，于事务提交后投递回写任务。"""
+    if not is_bound(product):
+        return []
+    changed = changed_outbound_fields(before, product)
+    if not changed or not is_push_enabled():
+        return []
+    from plane.bgtasks.product_sync_task import push_product_update
+
+    product_id = str(product.pk)
+    transaction.on_commit(lambda: push_product_update.delay(product_id, list(changed)))
+    return changed
+
+
+def _push_target_workspaces(external_id):
+    bound_ws_ids = set(
+        Product.objects.filter(external_source=EXTERNAL_SOURCE, external_id=external_id).values_list(
+            "workspace_id", flat=True
+        )
+    )
+    synced_ws_ids = set(
+        Product.objects.filter(external_source=EXTERNAL_SOURCE).values_list("workspace_id", flat=True).distinct()
+    )
+    target_ids = bound_ws_ids | synced_ws_ids
+    if not target_ids:
+        return []
+    return list(Workspace.objects.filter(id__in=target_ids, deleted_at__isnull=True).select_related("owner"))
+
+
+def apply_push(op, data):
+    """简道云「产品」数据推送的一条事件。返回短结果串（日志 / 响应用）；不认识的事件忽略、不报错。"""
+    if not isinstance(data, dict):
+        return "ignored:no_data"
+    entry_id = _text(data.get("entryId"))
+    if entry_id and entry_id != settings.JIANDAOYUN_PRODUCT_ENTRY_ID:
+        return "ignored:other_entry"
+    external_id = _text(data.get("_id"))
+    if not external_id:
+        return "ignored:no_id"
+
+    if op == "data_remove":
+        # 既有规则：简道云删除的产品本地保留不删除
+        return "ignored:remove_kept_locally"
+    if op not in ("data_create", "data_update", "data_recover"):
+        return "ignored:unknown_op"
+
+    records, skipped = normalize_rows([data])
+    if not records:
+        reason = skipped[0]["reason"] if skipped else "invalid"
+        logger.warning("product push skipped: external_id=%s reason=%s", external_id, reason)
+        return f"skipped:{reason}"
+    record = records[0]
+
+    workspaces = _push_target_workspaces(external_id)
+    if not workspaces:
+        return "ignored:no_synced_workspace"
+
+    outcomes = []
+    for workspace in workspaces:
+        for field in DICTIONARY_ADD_FIELDS:
+            if (
+                record[field]
+                and not DataDictionaryItem.objects.filter(
+                    dictionary__workspace=workspace,
+                    dictionary__key=PRODUCT_DICTIONARY_FIELD_KEYS[field],
+                    label=record[field],
+                ).exists()
+            ):
+                ensure_system_dictionaries(workspace)
+                _ensure_dictionary_labels(workspace, PRODUCT_DICTIONARY_FIELD_KEYS[field], [record[field]], None)
+        if (
+            record["code"]
+            and not DataDictionaryItem.objects.filter(
+                dictionary__workspace=workspace,
+                dictionary__key=PROJECT_CODE_DICTIONARY_KEY,
+                label=record["code"],
+            ).exists()
+        ):
+            ensure_system_dictionaries(workspace)
+            _ensure_dictionary_labels(workspace, PROJECT_CODE_DICTIONARY_KEY, [record["code"]], None)
+        if (
+            record["product_template"]
+            and not ProductCategory.objects.filter(workspace=workspace, name=record["product_template"]).exists()
+        ):
+            _ensure_product_templates(workspace, [record["product_template"]], None)
+
+        with transaction.atomic():
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        [f"jdy_product:{workspace.id}:{external_id}"],
+                    )
+            sync = _ProductSync(workspace, actor=None, remote_identifiers={record["identifier"]}, only_for_record=record)
+            sync.apply(record)
+
+        if sync.skipped:
+            outcomes.append(f"skipped:{sync.skipped[0]['reason']}")
+        elif sync.counts["created"]:
+            outcomes.append("created")
+        elif sync.counts["updated"]:
+            outcomes.append("updated")
+        else:
+            outcomes.append("unchanged")
+
+    return outcomes[0] if len(outcomes) == 1 else ",".join(outcomes)
 
 
 def _describe_target(workspace):

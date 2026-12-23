@@ -316,6 +316,7 @@ CELERY_IMPORTS = (
     "plane.bgtasks.release_overdue_task",
     "plane.bgtasks.cycle_overdue_task",
     "plane.bgtasks.external_integration_sync_task",
+    "plane.bgtasks.product_sync_task",
     "plane.bgtasks.project_sync_task",
     "plane.bgtasks.risk_sync_task",
     "plane.license.bgtasks.tracer",
