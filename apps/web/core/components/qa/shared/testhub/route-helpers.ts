@@ -55,6 +55,7 @@ const underProjectProduct = (pathname: string, base: string, ...subs: string[]) 
   if (slash < 0) return false;
   return subs.some((sub) => rest.slice(slash).startsWith(sub));
 };
+export const isTMProjectCasesActive = (pathname: string, base: string) => isAt(pathname, base, "/cases");
 export const isTMProjectCasesMenuActive = (pathname: string, base: string) =>
   isUnder(pathname, base, "/cases") || underProjectProduct(pathname, base, "/cases");
 export const isTMProjectReviewsActive = (pathname: string, base: string) => {

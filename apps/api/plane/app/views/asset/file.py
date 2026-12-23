@@ -29,7 +29,6 @@ from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import (
     FileAsset,
     FileAssetVersion,
-    User,
     Workspace,
 )
 from plane.settings.storage import S3Storage
@@ -64,7 +63,6 @@ from plane.utils.network_zone import (
     asset_restricted,
     can_download_asset,
     is_image_asset,
-    tighten_zone_for_operator,
 )
 from plane.utils.asset_versions import (
     ensure_current_asset_version,
@@ -939,10 +937,7 @@ class FilestoreAssetVersionUploadAPIView(BaseAPIView):
             if request.data.get("size") is not None:
                 attrs["size"] = int(request.data.get("size") or 0)
             asset.attributes = attrs
-            update_fields = ["attributes"]
-            if tighten_zone_for_operator(asset, request.user):
-                update_fields.append("network_zone")
-            asset.save(update_fields=update_fields)
+            asset.save(update_fields=["attributes"])
 
             storage = S3Storage(request=request)
             if not ensure_uploads_bucket_versioning(storage):
@@ -1919,7 +1914,6 @@ class FilestoreAssetOnlyOfficeCallbackAPIView(BaseAPIView):
                     next_sha256 = downloaded["sha256"]
                     version = None
                     created_by_id = None
-                    zone_changed = False
                     checkpoint_version_id_next = checkpoint_version_id
 
                     if not current_sha256 or current_sha256 != next_sha256:
@@ -1942,19 +1936,6 @@ class FilestoreAssetOnlyOfficeCallbackAPIView(BaseAPIView):
                             raise RuntimeError(
                                 "missing storage metadata after upload"
                             )
-                        # 内容已被编辑人替换：小网人保存的文件变小网
-                        editor_id = _onlyoffice_created_by_id(
-                            payload,
-                            asset=asset,
-                            doc_key=doc_key,
-                            trusted_editor_user_id=trusted_editor_user_id,
-                        )
-                        editor = (
-                            User.objects.filter(id=editor_id).first()
-                            if editor_id
-                            else None
-                        )
-                        zone_changed = tighten_zone_for_operator(asset, editor)
 
                         if status_code == 6:
                             checkpoint = record_latest_object_checkpoint(
@@ -2092,11 +2073,7 @@ class FilestoreAssetOnlyOfficeCallbackAPIView(BaseAPIView):
                     asset.attributes = set_onlyoffice_state(
                         asset.attributes, state
                     )
-                    asset.save(
-                        update_fields=["attributes", "network_zone"]
-                        if zone_changed
-                        else ["attributes"]
-                    )
+                    asset.save(update_fields=["attributes"])
                     return Response({"error": 0}, status=status.HTTP_200_OK)
             except Exception as exc:
                 last_exception = exc

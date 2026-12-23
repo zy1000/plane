@@ -31,9 +31,15 @@ export type TProjectCaseScopeProductEntry = {
   repositories: Array<{
     id: string;
     name: string;
+    description?: string;
     module_id: string | null;
     case_count: number;
     module_count: number;
+    created_at?: string | null;
+    created_by?: { id: string; display_name: string } | null;
+    is_reference?: boolean;
+    source_set_id?: string | null;
+    source_set_name?: string | null;
   }>;
   repository_modules: TCaseRepositoryModule[];
 };

@@ -171,7 +171,7 @@ class FileAsset(BaseModel):
         CUSTOMER_REQUIREMENT_FILE = "CUSTOMER_REQUIREMENT_FILE"
         REQUIREMENT_CLARIFICATION_FILE = "REQUIREMENT_CLARIFICATION_FILE"
 
-    # 大网 / 小网归属：新建时 save() 按当前用户归属填，复制时显式继承源文件；存量全部小网
+    # 大网 / 小网归属：首次上传时 save() 按上传人当时的网络环境固定，后续编辑/换网均不变；复制时继承源文件；存量全部小网
     network_zone = models.CharField(
         max_length=8, choices=NetworkZone.choices, default=""
     )

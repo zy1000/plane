@@ -27,6 +27,7 @@ from plane.db.models import (
     ProductCategoryModule,
     ProductProject,
     TestCase,
+    TestCaseProductScope,
     TestCaseRepository,
 )
 from plane.db.models.product_category import MODULE_KIND_CASE
@@ -192,7 +193,7 @@ class ProjectCaseScopeAPIView(BaseAPIView):
                 workspace__slug=slug,
                 project_id=project_id,
                 product__deleted_at__isnull=True,
-            ).select_related("product", "product__workspace")
+            ).select_related("product", "product__workspace", "product__product_set")
         )
         products = [link.product for link in links]
         if not products:
@@ -226,9 +227,20 @@ class ProjectCaseScopeAPIView(BaseAPIView):
             else:
                 failed_pids.add(product.id)
 
+        readable_pid_set = set(readable_pids)
         repos_by_product = defaultdict(list)
         direct_repo_count_by_mod = defaultdict(int)
         if readable_pids:
+            repo_fields = (
+                "id",
+                "name",
+                "description",
+                "product_id",
+                "module_id",
+                "created_at",
+                "created_by_id",
+                "created_by__display_name",
+            )
             repo_rows = list(
                 TestCaseRepository.objects.filter(
                     workspace__slug=slug,
@@ -236,43 +248,129 @@ class ProjectCaseScopeAPIView(BaseAPIView):
                     is_template=False,
                 )
                 .order_by("-created_at")
-                .values("id", "name", "product_id", "module_id")
+                .values(*repo_fields)
             )
-            repo_ids = [row["id"] for row in repo_rows]
+            repo_row_by_id = {row["id"]: row for row in repo_rows}
+            own_repo_ids = [row["id"] for row in repo_rows]
+
+            # 属于产品集的可读产品：并入其引用的产品集用例库（计数按该产品的引用用例数）
+            set_by_member_pid = {
+                p.id: p.product_set
+                for p in products
+                if p.id in readable_pid_set
+                and p.product_set_id
+                and p.product_set is not None
+                and p.product_set.deleted_at is None
+            }
+            ref_entries_by_pid = defaultdict(list)
+            ref_repo_ids = set()
+            if set_by_member_pid:
+                scope_rows = list(
+                    TestCaseProductScope.objects.filter(
+                        product_id__in=list(set_by_member_pid.keys()),
+                        case__deleted_at__isnull=True,
+                        case__repository__workspace__slug=slug,
+                        case__repository__is_template=False,
+                        case__repository__deleted_at__isnull=True,
+                    )
+                    .order_by()
+                    .values("product_id", "case__repository_id", "case__repository__product_id")
+                    .annotate(total=Count("case_id"))
+                )
+                for srow in scope_rows:
+                    member_pid = srow["product_id"]
+                    parent_set = set_by_member_pid.get(member_pid)
+                    if not parent_set or srow["case__repository__product_id"] != parent_set.id or srow["total"] <= 0:
+                        continue
+                    rid = srow["case__repository_id"]
+                    ref_repo_ids.add(rid)
+                    ref_entries_by_pid[member_pid].append((rid, int(srow["total"]), parent_set))
+
+                missing_ref_ids = [rid for rid in ref_repo_ids if rid not in repo_row_by_id]
+                if missing_ref_ids:
+                    for extra_row in TestCaseRepository.objects.filter(
+                        id__in=missing_ref_ids,
+                        is_template=False,
+                    ).values(*repo_fields):
+                        repo_row_by_id[extra_row["id"]] = extra_row
+
             case_counts = (
                 dict(
-                    TestCase.objects.filter(repository_id__in=repo_ids)
+                    TestCase.objects.filter(repository_id__in=own_repo_ids)
                     .order_by()
                     .values("repository_id")
                     .annotate(total=Count("id"))
                     .values_list("repository_id", "total")
                 )
-                if repo_ids
+                if own_repo_ids
                 else {}
             )
+            all_target_repo_ids = list({*own_repo_ids, *ref_repo_ids})
             module_counts = (
                 dict(
-                    CaseModule.objects.filter(repository_id__in=repo_ids)
+                    CaseModule.objects.filter(repository_id__in=all_target_repo_ids)
                     .order_by()
                     .values("repository_id")
                     .annotate(total=Count("id"))
                     .values_list("repository_id", "total")
                 )
-                if repo_ids
+                if all_target_repo_ids
                 else {}
             )
+
+            def serialize_repo_row(row, *, case_count_val, is_reference=False, parent_set=None):
+                return {
+                    "id": str(row["id"]),
+                    "name": row["name"] or "",
+                    "description": row["description"] or "",
+                    "module_id": None if is_reference else (str(row["module_id"]) if row["module_id"] else None),
+                    "case_count": int(case_count_val),
+                    "module_count": int(module_counts.get(row["id"], 0)),
+                    "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+                    "created_by": (
+                        {
+                            "id": str(row["created_by_id"]),
+                            "display_name": row["created_by__display_name"] or "",
+                        }
+                        if row["created_by_id"]
+                        else None
+                    ),
+                    "is_reference": is_reference,
+                    "source_set_id": str(parent_set.id) if is_reference and parent_set else None,
+                    "source_set_name": (parent_set.name or "") if is_reference and parent_set else None,
+                }
+
+            raw_items_by_product = defaultdict(list)
             for row in repo_rows:
                 if row["module_id"] is not None:
                     direct_repo_count_by_mod[row["module_id"]] += 1
-                repos_by_product[row["product_id"]].append(
-                    {
-                        "id": str(row["id"]),
-                        "name": row["name"] or "",
-                        "module_id": str(row["module_id"]) if row["module_id"] else None,
-                        "case_count": int(case_counts.get(row["id"], 0)),
-                        "module_count": int(module_counts.get(row["id"], 0)),
-                    }
+                raw_items_by_product[row["product_id"]].append(
+                    (
+                        row["created_at"],
+                        serialize_repo_row(row, case_count_val=case_counts.get(row["id"], 0)),
+                    )
                 )
+
+            for member_pid, ref_list in ref_entries_by_pid.items():
+                for rid, ref_total, parent_set in ref_list:
+                    rrow = repo_row_by_id.get(rid)
+                    if not rrow:
+                        continue
+                    raw_items_by_product[member_pid].append(
+                        (
+                            rrow["created_at"],
+                            serialize_repo_row(
+                                rrow,
+                                case_count_val=ref_total,
+                                is_reference=True,
+                                parent_set=parent_set,
+                            ),
+                        )
+                    )
+
+            for pid, items in raw_items_by_product.items():
+                items.sort(key=lambda pair: (pair[0] is not None, pair[0]), reverse=True)
+                repos_by_product[pid] = [payload for _, payload in items]
 
             mod_rows = list(
                 CaseRepositoryModule.objects.filter(product_id__in=readable_pids)

@@ -1,59 +1,61 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { TCaseModuleTreeSlot } from "@/components/qa/cases/repository-cases-view";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
+import { Form, Input, Modal, message } from "antd";
+import { FolderPlus, LayoutGrid, Pencil, Trash2 } from "lucide-react";
+import { CustomMenu } from "@plane/ui";
+import { useTranslation } from "@plane/i18n";
 import {
-  CaseRepositoryIcon,
-  collectAncestorKeys,
-  filterModuleTree,
-  MODULE_TREE_ROOT_KEY,
   ModuleFolderIcon,
-  ModuleTree,
   UNASSIGNED_MODULE_KEY,
   UNASSIGNED_MODULE_LABEL,
   UnassignedModuleIcon,
-  type TModuleTreeNode,
+  type TModuleTreeDropPosition,
 } from "@/components/qa/module-tree";
 import {
   ScopeProductRow,
   ScopeSetChildren,
-  ScopeTreeAddMenu,
   ScopeTreeAside,
   ScopeTreeDetailButton,
   ScopeTreeHighlight,
   ScopeTreeNote,
   ScopeTreeRow,
 } from "@/components/products/scope-tree";
-import type { TCaseRepositoryModule } from "@/services/qa/repository.service";
+import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
 import { buildProductSetTree } from "@/utils/product-set-tree";
-import type { TScopeProductGroup, TScopeRepository } from "./project-case-scope";
-import { useProjectCaseTreeDrag } from "./use-project-case-tree-drag";
-import type { TScopeRepositoryModulesCache } from "./use-scope-repository-modules";
+import { qaCaseSetToastError } from "@/utils/qa-case-error";
+import type { TScopeProductGroup } from "./project-case-scope";
+
+const repositoryService = new RepositoryService();
+
+export type TProjectRepoScopeSelection =
+  | { kind: "all"; productId: null; moduleId: null }
+  | { kind: "product"; productId: string; moduleId: null }
+  | { kind: "unassigned"; productId: string; moduleId: typeof UNASSIGNED_MODULE_KEY }
+  | { kind: "module"; productId: string; moduleId: string };
+
+export type TDraggingRepositoriesPayload = {
+  productId: string;
+  repositoryIds: string[];
+};
 
 const productKey = (id: string) => `p:${id}`;
 const repoModuleKey = (prodId: string, modId: string) => `rm:${prodId}:${modId}`;
-const EMPTY_MODULE_KEYS: string[] = [];
-const SCOPE_TREE_INDENT = 16;
-const SCOPE_TREE_BASE_PADDING = 6;
-const SCOPE_TREE_CHEVRON_SLOT = 18;
 
 type TRepoModuleBranch = {
   id: string;
   name: string;
   locked: boolean;
-  /** 对应的原始用例库模块节点（用于拖拽移动时的树关系计算） */
   raw: TCaseRepositoryModule;
   children: TRepoModuleBranch[];
-  repositories: TScopeRepository[];
-  /** 本模块子树（含所有子模块）下的用例总数 */
-  caseTotal: number;
+  /** 本模块子树下的自有用例库数 */
+  repoTotal: number;
 };
 
-type TProductScopeContent = {
-  unassignedRepositories: TScopeRepository[];
-  unassignedCaseTotal: number;
+type TProductRepoContent = {
+  unassignedRepoCount: number;
   branches: TRepoModuleBranch[];
-  totalCaseCount: number;
+  totalRepoCount: number;
 };
 
 const collectValidModuleIds = (modules: TCaseRepositoryModule[], ids = new Set<string>()): Set<string> => {
@@ -64,386 +66,255 @@ const collectValidModuleIds = (modules: TCaseRepositoryModule[], ids = new Set<s
   return ids;
 };
 
-const findRepositoryModuleTrail = (
-  branches: TRepoModuleBranch[],
-  targetRepositoryId: string,
-  trail: string[] = []
-): string[] | null => {
-  for (const branch of branches) {
-    const nextTrail = [...trail, branch.id];
-    if (branch.repositories.some((repo) => repo.id === targetRepositoryId)) return nextTrail;
-    const found = findRepositoryModuleTrail(branch.children, targetRepositoryId, nextTrail);
+export const collectRepoModuleSubtreeIds = (
+  modules: TCaseRepositoryModule[],
+  targetId: string
+): Set<string> | null => {
+  const find = (list: TCaseRepositoryModule[]): TCaseRepositoryModule | null => {
+    for (const item of list) {
+      if (item.id === targetId) return item;
+      const found = find(item.children ?? []);
+      if (found) return found;
+    }
+    return null;
+  };
+  const root = find(modules);
+  if (!root) return null;
+  const ids = new Set<string>();
+  const walk = (node: TCaseRepositoryModule) => {
+    ids.add(node.id);
+    (node.children ?? []).forEach(walk);
+  };
+  walk(root);
+  return ids;
+};
+
+export const findRepoModuleTrail = (
+  modules: TCaseRepositoryModule[],
+  targetId: string,
+  trail: TCaseRepositoryModule[] = []
+): TCaseRepositoryModule[] | null => {
+  for (const mod of modules) {
+    const nextTrail = [...trail, mod];
+    if (mod.id === targetId) return nextTrail;
+    const found = findRepoModuleTrail(mod.children ?? [], targetId, nextTrail);
     if (found) return found;
   }
   return null;
 };
 
-/** 搜索词、各层级展开/收起态：放在页面上，换库时（用例视图整体重挂）不丢 */
-export const useCaseScopeTreeUi = () => {
-  const [query, setQuery] = useState("");
-  /** 产品 / 产品集 / 用例库模块（文件夹，含未归类）：默认收起，此处正向记录已展开的 key */
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
-  /** 用例库：默认收起，此处正向记录已展开的用例库 id，支持多库并行展开 */
-  const [expandedRepoIds, setExpandedRepoIds] = useState<Set<string>>(() => new Set());
-  /** 各用例库内部展开的用例模块 id：跨切库独立保留每个库的目录层级 */
-  const [moduleExpandedKeysByRepo, setModuleExpandedKeysByRepo] = useState<Record<string, string[]>>({});
-
-  const toggle = useCallback(
-    (key: string) =>
-      setExpandedKeys((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      }),
-    []
-  );
-  const expand = useCallback(
-    (key: string) =>
-      setExpandedKeys((prev) => {
-        if (prev.has(key)) return prev;
-        const next = new Set(prev);
-        next.add(key);
-        return next;
-      }),
-    []
-  );
-  const expandMany = useCallback(
-    (keys: string[]) =>
-      setExpandedKeys((prev) => {
-        if (!keys.some((key) => !prev.has(key))) return prev;
-        const next = new Set(prev);
-        keys.forEach((key) => next.add(key));
-        return next;
-      }),
-    []
-  );
-  const collapseAll = useCallback(() => setExpandedKeys(new Set()), []);
-
-  const toggleRepo = useCallback(
-    (repoId: string) =>
-      setExpandedRepoIds((prev) => {
-        const next = new Set(prev);
-        if (next.has(repoId)) next.delete(repoId);
-        else next.add(repoId);
-        return next;
-      }),
-    []
-  );
-  const expandRepo = useCallback(
-    (repoId: string) =>
-      setExpandedRepoIds((prev) => {
-        if (prev.has(repoId)) return prev;
-        const next = new Set(prev);
-        next.add(repoId);
-        return next;
-      }),
-    []
-  );
-  const collapseAllRepos = useCallback(() => setExpandedRepoIds(new Set()), []);
-
-  const getModuleExpandedKeys = useCallback(
-    (repoId: string) => moduleExpandedKeysByRepo[repoId] ?? EMPTY_MODULE_KEYS,
-    [moduleExpandedKeysByRepo]
-  );
-  const setModuleExpandedKeys = useCallback((repoId: string, keys: string[]) => {
-    setModuleExpandedKeysByRepo((prev) => (prev[repoId] === keys ? prev : { ...prev, [repoId]: keys }));
-  }, []);
-  const expandModules = useCallback((repoId: string, keys: string[]) => {
-    if (!keys.length) return;
-    setModuleExpandedKeysByRepo((prev) => {
-      const current = prev[repoId] ?? EMPTY_MODULE_KEYS;
-      const missing = keys.filter((key) => !current.includes(key));
-      if (!missing.length) return prev;
-      return { ...prev, [repoId]: [...current, ...missing] };
-    });
-  }, []);
-  const collapseAllModules = useCallback(() => setModuleExpandedKeysByRepo({}), []);
-
-  return {
-    query,
-    setQuery,
-    expandedKeys,
-    toggle,
-    expand,
-    expandMany,
-    collapseAll,
-    expandedRepoIds,
-    toggleRepo,
-    expandRepo,
-    collapseAllRepos,
-    getModuleExpandedKeys,
-    setModuleExpandedKeys,
-    expandModules,
-    collapseAllModules,
-  };
+const findRepoModuleParentId = (
+  list: TCaseRepositoryModule[],
+  id: string,
+  parentId: string | null = null
+): string | null | undefined => {
+  for (const item of list) {
+    if (item.id === id) return parentId;
+    const found = findRepoModuleParentId(item.children ?? [], id, item.id);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 };
 
-export type TCaseScopeTreeUi = ReturnType<typeof useCaseScopeTreeUi>;
+const isRepoModuleInSubtree = (node: TCaseRepositoryModule | undefined, targetId: string): boolean => {
+  if (!node) return false;
+  if (node.id === targetId) return true;
+  return (node.children ?? []).some((child) => isRepoModuleInSubtree(child, targetId));
+};
 
-type Props = {
+const countModuleDescendants = (node: TRepoModuleBranch): number =>
+  node.children.reduce((sum, child) => sum + 1 + countModuleDescendants(child), 0);
+
+const computeDropPosition = (event: DragEvent<HTMLDivElement>): TModuleTreeDropPosition => {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = (event.clientY - rect.top) / Math.max(rect.height, 1);
+  if (ratio < 0.25) return "before";
+  if (ratio > 0.75) return "after";
+  return "into";
+};
+
+type TActiveModuleDrag = {
+  productId: string;
+  module: TCaseRepositoryModule;
+};
+
+type TDropIndicator =
+  | { kind: "product"; productId: string }
+  | { kind: "unassigned"; productId: string }
+  | { kind: "module"; productId: string; moduleId: string; position: TModuleTreeDropPosition };
+
+type TModuleModalState =
+  | { mode: "create"; productId: string; parentId: string | null; parentName?: string }
+  | { mode: "rename"; productId: string; moduleId: string; initialName: string };
+
+type TProps = {
   workspaceSlug: string;
   groups: TScopeProductGroup[];
-  /** 各关联产品的用例库还在取 */
   loading: boolean;
-  productId: string;
-  repositoryId: string | null;
-  /** 当前库的模块树（用例视图给的）；库还没定下来时不传 */
-  moduleSlot?: TCaseModuleTreeSlot;
-  ui: TCaseScopeTreeUi;
-  /** 多库展开时的模块树按需缓存 */
-  repoModules: TScopeRepositoryModulesCache;
-  onSelectRepository: (productId: string, repositoryId: string) => void;
-  /** 点非当前用例库下已展开的用例模块：切到该库并定位到该模块 */
-  onSelectModule: (productId: string, repositoryId: string, moduleId: string) => void;
-  /** 点没有用例库的产品：右侧给空态 / 无权限说明 */
-  onSelectProduct: (productId: string) => void;
-  /** 点击产品行尾直达按钮：进入产品概览页 */
+  selection: TProjectRepoScopeSelection;
+  onSelect: (next: TProjectRepoScopeSelection) => void;
   onOpenProductDetail: (productId: string) => void;
-  /** 点击用例库行尾直达按钮：进入产品侧用例库页 */
-  onOpenRepositoryDetail: (productId: string, repositoryId: string) => void;
-  /** 拖拽调整用例库模块或跨库移动用例模块后刷新范围树 */
-  onScopeRefresh?: () => void | Promise<void>;
+  /** 右侧表格正在拖拽的自有用例库 */
+  draggingRepositories?: TDraggingRepositoriesPayload | null;
+  onDropRepositoriesToModule?: (productId: string, targetModuleId: string | null) => void | Promise<void>;
+  onRefreshScope?: () => void | Promise<void>;
 };
 
 /**
- * 项目 › 测试 › 测试用例的左栏：产品 › 用例库模块（含首行「未归类」） › 用例库 › 用例模块 四层一棵树。
- * - 产品行：点箭头或名称展开 / 收起（无用例库产品在右侧显示说明），悬停行尾直达按钮进入产品概览页；
- * - 用例库行：点箭头按需展开 / 收起其模块目录（不跳转也不关掉其他已展开库），点名称切换当前库，悬停行尾直达按钮进入产品侧用例库页；
- * - 模块拖拽：同产品内用例库模块支持拖拽排序与变更父子层级（模板锁定的一级模块除外）；
- *   同产品内任意已展开用例库下的用例模块支持同库及跨用例库直接拖拽放入，严格禁止跨产品拖动。
- * 产品集照常把集内产品收在它下面。行和外壳的画法在 components/products/scope-tree（与研发需求 / 评审页共用）。
+ * 项目 › 测试 › 测试用例（一级页）左栏：「全部用例库」+ 产品（含产品集） › 用例库目录。
+ * 点击任意节点直接筛选右侧用例库列表；支持同产品目录管理与把右侧用例库拖入目录归类。
  */
-export const ProjectCaseScopeTree = ({
+export const ProjectRepositoryScopeTree = ({
   workspaceSlug,
   groups,
   loading,
-  productId,
-  repositoryId,
-  moduleSlot,
-  ui,
-  repoModules,
-  onSelectRepository,
-  onSelectModule,
-  onSelectProduct,
+  selection,
+  onSelect,
   onOpenProductDetail,
-  onOpenRepositoryDetail,
-  onScopeRefresh,
-}: Props) => {
-  const {
-    query,
-    setQuery,
-    expandedKeys,
-    toggle,
-    expand,
-    expandMany,
-    collapseAll,
-    expandedRepoIds,
-    toggleRepo,
-    expandRepo,
-    collapseAllRepos,
-    getModuleExpandedKeys,
-    setModuleExpandedKeys,
-    expandModules,
-    collapseAllModules,
-  } = ui;
-  const { entries: repoModuleEntries, ensureLoaded, syncCurrent } = repoModules;
+  draggingRepositories = null,
+  onDropRepositoriesToModule,
+  onRefreshScope,
+}: TProps) => {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const initializedExpandRef = useRef(false);
+  const [activeModDrag, setActiveModDrag] = useState<TActiveModuleDrag | null>(null);
+  const activeModDragRef = useRef<TActiveModuleDrag | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<TDropIndicator | null>(null);
+  const [moduleModal, setModuleModal] = useState<TModuleModalState | null>(null);
+  const [moduleSubmitting, setModuleSubmitting] = useState(false);
+  const [form] = Form.useForm<{ name: string }>();
+
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
-  const tree = moduleSlot?.tree;
-  const isCurrentRepository = (group: TScopeProductGroup, repository: TScopeRepository) =>
-    group.productId === productId && repository.id === repositoryId;
 
-  const getEffectiveRepoNodes = useCallback(
-    (group: TScopeProductGroup, repository: TScopeRepository): TModuleTreeNode[] | null => {
-      if (
-        group.productId === productId &&
-        repository.id === repositoryId &&
-        moduleSlot?.repositoryId === repository.id &&
-        moduleSlot.modulesLoaded
-      ) {
-        return moduleSlot.tree.nodes;
-      }
-      const cached = repoModuleEntries[repository.id];
-      if (cached?.loaded) return cached.nodes;
-      return null;
-    },
-    [productId, repositoryId, moduleSlot, repoModuleEntries]
-  );
-
-  // 当前库的模块树加载或变更后同步进缓存，切走或切回时保持目录零闪烁
-  useEffect(() => {
-    if (!repositoryId || !moduleSlot) return;
-    if (moduleSlot.repositoryId !== repositoryId || !moduleSlot.modulesLoaded) return;
-    syncCurrent(repositoryId, moduleSlot.tree.nodes, moduleSlot.allTotal);
-  }, [repositoryId, moduleSlot, syncCurrent]);
-
-  // 定位到具体子模块（如 URL 带 moduleId）时展开所在库与祖先模块，同一路径只自动展开一次
-  const lastRevealedModuleRef = useRef<string | null>(null);
-  const activeSelectedModuleKey = tree && tree.selectedKey !== MODULE_TREE_ROOT_KEY ? tree.selectedKey : null;
-  useEffect(() => {
-    if (!repositoryId || !activeSelectedModuleKey) {
-      if (lastRevealedModuleRef.current && (!repositoryId || !lastRevealedModuleRef.current.startsWith(`${repositoryId}:`))) {
-        lastRevealedModuleRef.current = null;
-      }
-      return;
-    }
-    const sig = `${repositoryId}:${activeSelectedModuleKey}`;
-    if (lastRevealedModuleRef.current === sig) return;
-    const currentNodes =
-      moduleSlot?.repositoryId === repositoryId && moduleSlot.modulesLoaded
-        ? moduleSlot.tree.nodes
-        : repoModuleEntries[repositoryId]?.nodes;
-    if (!currentNodes?.length) return;
-    const ancestors = collectAncestorKeys(currentNodes, activeSelectedModuleKey);
-    if (ancestors === null) return;
-    lastRevealedModuleRef.current = sig;
-    expandRepo(repositoryId);
-    if (ancestors.length > 0) expandModules(repositoryId, ancestors);
-  }, [repositoryId, activeSelectedModuleKey, moduleSlot, repoModuleEntries, expandRepo, expandModules]);
-
-  // 兜底：切走某库时若它仍处于展开态但尚未写入缓存（如首帧尚未加载完成就切走），补拉一次
-  useEffect(() => {
-    expandedRepoIds.forEach((id) => {
-      if (id === repositoryId) return;
-      if (!repoModuleEntries[id]) ensureLoaded(id);
+  const toggleKey = useCallback((key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
     });
-  }, [expandedRepoIds, repositoryId, repoModuleEntries, ensureLoaded]);
+  }, []);
 
-  /** 当前库的计数用视图里实时的总数，已缓存的非当前库用缓存总数，其余用取库列表时带回来的 */
-  const repositoryCount = (group: TScopeProductGroup, repository: TScopeRepository) => {
-    if (isCurrentRepository(group, repository) && typeof moduleSlot?.allTotal === "number") {
-      return moduleSlot.allTotal;
-    }
-    const cachedTotal = repoModuleEntries[repository.id]?.total;
-    if (typeof cachedTotal === "number") return cachedTotal;
-    return repository.caseCount;
-  };
+  const expandMany = useCallback((keys: string[]) => {
+    if (!keys.length) return;
+    setExpandedKeys((prev) => {
+      if (!keys.some((k) => !prev.has(k))) return prev;
+      const next = new Set(prev);
+      keys.forEach((k) => next.add(k));
+      return next;
+    });
+  }, []);
 
-  // 按产品构建「未归类用例库 + 用例库模块树」及各层累加用例数
+  // 按产品统计未归类自有用例库数与各目录子树的用例库数
   const contentByProduct = useMemo(() => {
-    const map = new Map<string, TProductScopeContent>();
+    const map = new Map<string, TProductRepoContent>();
     for (const group of groups) {
       const validIds = collectValidModuleIds(group.repositoryModules);
-      const reposByModule = new Map<string, TScopeRepository[]>();
-      const unassignedRepositories: TScopeRepository[] = [];
+      const directCountByModule = new Map<string, number>();
+      let unassignedRepoCount = 0;
 
       for (const repo of group.repositories) {
+        if (repo.isReference) continue;
         if (repo.moduleId && validIds.has(repo.moduleId)) {
-          const bucket = reposByModule.get(repo.moduleId);
-          if (bucket) bucket.push(repo);
-          else reposByModule.set(repo.moduleId, [repo]);
+          directCountByModule.set(repo.moduleId, (directCountByModule.get(repo.moduleId) ?? 0) + 1);
         } else {
-          unassignedRepositories.push(repo);
+          unassignedRepoCount += 1;
         }
       }
 
       const buildBranch = (mod: TCaseRepositoryModule): TRepoModuleBranch => {
         const children = (mod.children ?? []).map(buildBranch);
-        const repositories = reposByModule.get(mod.id) ?? [];
-        const directCases = repositories.reduce((sum, repo) => sum + (repositoryCount(group, repo) ?? 0), 0);
-        const childCases = children.reduce((sum, child) => sum + child.caseTotal, 0);
+        const direct = directCountByModule.get(mod.id) ?? 0;
+        const childSum = children.reduce((sum, child) => sum + child.repoTotal, 0);
         return {
           id: mod.id,
           name: mod.name,
           locked: Boolean(mod.locked),
           raw: mod,
           children,
-          repositories,
-          caseTotal: directCases + childCases,
+          repoTotal: direct + childSum,
         };
       };
 
-      const branches = group.repositoryModules.map(buildBranch);
-      const unassignedCaseTotal = unassignedRepositories.reduce(
-        (sum, repo) => sum + (repositoryCount(group, repo) ?? 0),
-        0
-      );
-      const branchCaseTotal = branches.reduce((sum, branch) => sum + branch.caseTotal, 0);
-
       map.set(group.productId, {
-        unassignedRepositories,
-        unassignedCaseTotal,
-        branches,
-        totalCaseCount: unassignedCaseTotal + branchCaseTotal,
+        unassignedRepoCount,
+        branches: group.repositoryModules.map(buildBranch),
+        totalRepoCount: group.repositories.length,
       });
     }
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, productId, repositoryId, moduleSlot?.allTotal, repoModuleEntries]);
+  }, [groups]);
 
-  // 定位或切换当前产品 / 用例库时，仅展开其所在的 产品集 → 产品 → 用例库模块（或未归类）路径，其余保持收起
-  const revealKeys = useMemo(() => {
-    const keys: string[] = [];
-    const activeGroup = groups.find((item) => item.productId === productId);
-    if (activeGroup?.productSetId && groups.some((item) => item.productId === activeGroup.productSetId)) {
-      keys.push(productKey(activeGroup.productSetId));
-    }
-    const activeContent = contentByProduct.get(productId);
-    if (repositoryId && activeContent) {
-      if (activeContent.unassignedRepositories.some((repo) => repo.id === repositoryId)) {
-        keys.push(productKey(productId));
-        keys.push(repoModuleKey(productId, UNASSIGNED_MODULE_KEY));
-      } else {
-        const trail = findRepositoryModuleTrail(activeContent.branches, repositoryId);
-        if (trail) {
-          keys.push(productKey(productId));
-          trail.forEach((modId) => keys.push(repoModuleKey(productId, modId)));
-        }
+  const totalAllRepositories = useMemo(
+    () => groups.reduce((sum, group) => sum + (group.failed ? 0 : group.repositories.length), 0),
+    [groups]
+  );
+
+  // 首屏数据到达时，默认展开包含用例库或目录的产品节点
+  useEffect(() => {
+    if (initializedExpandRef.current || loading || groups.length === 0) return;
+    initializedExpandRef.current = true;
+    const initialKeys: string[] = [];
+    for (const group of groups) {
+      if (group.repositories.length > 0 || group.repositoryModules.length > 0 || group.productIsSet) {
+        initialKeys.push(productKey(group.productId));
       }
     }
-    return keys;
-  }, [groups, contentByProduct, productId, repositoryId]);
+    expandMany(initialKeys);
+  }, [loading, groups, expandMany]);
 
-  const revealSignature = `${productId}:${repositoryId ?? ""}|${revealKeys.join("|")}`;
+  // URL / 面包屑切换选中项时，自动展开所在的产品集 → 产品 → 祖先目录链
   useEffect(() => {
-    if (revealKeys.length > 0) expandMany(revealKeys);
-    // 只在目标库路径变化时自动展开，不打断浏览同一库期间的手动收起操作
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealSignature, expandMany]);
+    if (!selection.productId) return;
+    const group = groups.find((item) => item.productId === selection.productId);
+    if (!group) return;
+    const keys: string[] = [productKey(group.productId)];
+    if (group.productSetId && groups.some((item) => item.productId === group.productSetId)) {
+      keys.push(productKey(group.productSetId));
+    }
+    if (selection.kind === "module") {
+      const trail = findRepoModuleTrail(group.repositoryModules, selection.moduleId);
+      if (trail) {
+        trail.slice(0, -1).forEach((mod) => keys.push(repoModuleKey(group.productId, mod.id)));
+      }
+    }
+    expandMany(keys);
+  }, [selection, groups, expandMany]);
 
-  // 搜索：产品名 / 编号命中保留整棵产品子树；模块名命中保留该模块整棵子树；否则只留命中库 / 已加载用例模块所在的路径链
+  // 搜索过滤：命中产品名/编号保留整棵产品目录；命中目录名保留该目录子树及祖先
   const { visibleContentByProduct, visibleGroups, productTree } = useMemo(() => {
-    const textMatches = (text?: string) => (text ?? "").toLowerCase().includes(q);
-    const repoMatches = (group: TScopeProductGroup, repository: TScopeRepository) => {
-      if (textMatches(repository.name)) return true;
-      if (!searching) return false;
-      const nodes = getEffectiveRepoNodes(group, repository);
-      return Boolean(nodes && filterModuleTree(nodes, query).length > 0);
-    };
-    const filterBranches = (group: TScopeProductGroup, list: TRepoModuleBranch[]): TRepoModuleBranch[] =>
+    const textMatches = (text?: string | null) => (text ?? "").toLowerCase().includes(q);
+    const filterBranches = (list: TRepoModuleBranch[]): TRepoModuleBranch[] =>
       list.flatMap((branch) => {
         if (textMatches(branch.name)) return [branch];
-        const children = filterBranches(group, branch.children);
-        const repositories = branch.repositories.filter((repo) => repoMatches(group, repo));
-        if (children.length > 0 || repositories.length > 0) {
-          return [{ ...branch, children, repositories }];
-        }
+        const children = filterBranches(branch.children);
+        if (children.length > 0) return [{ ...branch, children }];
         return [];
       });
 
-    const nextVisibleContent = new Map<string, { unassigned: TScopeRepository[]; branches: TRepoModuleBranch[] }>();
+    const nextVisibleContent = new Map<string, { showUnassigned: boolean; branches: TRepoModuleBranch[] }>();
     for (const group of groups) {
       const content = contentByProduct.get(group.productId);
       if (!content) continue;
-      if (
+      const prodMatched =
         !searching ||
         textMatches(group.productName) ||
-        textMatches(group.productShortName ?? undefined) ||
-        textMatches(group.productIdentifier)
-      ) {
+        textMatches(group.productShortName) ||
+        textMatches(group.productIdentifier);
+      if (prodMatched) {
         nextVisibleContent.set(group.productId, {
-          unassigned: content.unassignedRepositories,
+          showUnassigned: content.unassignedRepoCount > 0,
           branches: content.branches,
         });
         continue;
       }
-      const unassigned = textMatches(UNASSIGNED_MODULE_LABEL)
-        ? content.unassignedRepositories
-        : content.unassignedRepositories.filter((repo) => repoMatches(group, repo));
-      const branches = filterBranches(group, content.branches);
-      if (unassigned.length > 0 || branches.length > 0) {
-        nextVisibleContent.set(group.productId, { unassigned, branches });
+      const showUnassigned = content.unassignedRepoCount > 0 && textMatches(UNASSIGNED_MODULE_LABEL);
+      const branches = filterBranches(content.branches);
+      if (showUnassigned || branches.length > 0) {
+        nextVisibleContent.set(group.productId, { showUnassigned, branches });
       }
     }
 
@@ -463,209 +334,271 @@ export const ProjectCaseScopeTree = ({
       visibleGroups: nextVisibleGroups,
       productTree: nextProductTree,
     };
-  }, [groups, contentByProduct, searching, q, query, getEffectiveRepoNodes]);
+  }, [groups, contentByProduct, searching, q]);
 
-  const handleExpandRepoModule = useCallback(
-    (prodId: string, modId: string) => expand(repoModuleKey(prodId, modId)),
-    [expand]
-  );
+  // 目录新建 / 重命名 / 删除
+  const openCreateModule = (productId: string, parentId: string | null, parentName?: string) => {
+    setModuleModal({ mode: "create", productId, parentId, parentName });
+    form.setFieldsValue({ name: "" });
+  };
 
-  const drag = useProjectCaseTreeDrag({
-    workspaceSlug,
-    currentRepositoryId: repositoryId,
-    repoModules,
-    onReloadCurrentRepository: moduleSlot?.onReload,
-    onScopeRefresh,
-    onExpandRepoModule: handleExpandRepoModule,
-    onExpandRepo: expandRepo,
-    onExpandCaseModules: expandModules,
-  });
+  const openRenameModule = (productId: string, moduleId: string, initialName: string) => {
+    setModuleModal({ mode: "rename", productId, moduleId, initialName });
+    form.setFieldsValue({ name: initialName });
+  };
 
-  const renderAddMenu = (repoId: string) => (
-    <ScopeTreeAddMenu
-      onAddRoot={
-        moduleSlot?.onAddRoot
-          ? () => {
-              // 收起着时先展开，行内输入框才看得见
-              expandRepo(repoId);
-              moduleSlot.onAddRoot?.();
-            }
-          : undefined
+  const handleModuleModalSubmit = async () => {
+    if (!moduleModal || !workspaceSlug) return;
+    try {
+      const values = await form.validateFields();
+      const trimmed = values.name.trim();
+      if (!trimmed) return;
+      setModuleSubmitting(true);
+      if (moduleModal.mode === "create") {
+        await repositoryService.createRepositoryModule(workspaceSlug, moduleModal.productId, {
+          name: trimmed,
+          parent: moduleModal.parentId,
+        });
+        expandMany([
+          productKey(moduleModal.productId),
+          ...(moduleModal.parentId ? [repoModuleKey(moduleModal.productId, moduleModal.parentId)] : []),
+        ]);
+      } else {
+        await repositoryService.updateRepositoryModule(
+          workspaceSlug,
+          moduleModal.productId,
+          moduleModal.moduleId,
+          { name: trimmed }
+        );
       }
-      onBulkAdd={
-        moduleSlot?.onBulkAdd
-          ? () => {
-              expandRepo(repoId);
-              moduleSlot.onBulkAdd?.();
-            }
-          : undefined
-      }
-    />
-  );
-
-  const handleToggleRepository = (group: TScopeProductGroup, repository: TScopeRepository) => {
-    const willExpand = !expandedRepoIds.has(repository.id);
-    toggleRepo(repository.id);
-    if (willExpand && !isCurrentRepository(group, repository)) {
-      ensureLoaded(repository.id);
+      setModuleModal(null);
+      await onRefreshScope?.();
+    } catch (e: any) {
+      qaCaseSetToastError(e, t, moduleModal.mode === "create" ? "新建模块失败" : "重命名模块失败");
+    } finally {
+      setModuleSubmitting(false);
     }
   };
 
-  const renderInlineStatus = (depth: number, content: ReactNode) => (
-    <div
-      style={{ paddingLeft: SCOPE_TREE_BASE_PADDING + depth * SCOPE_TREE_INDENT + SCOPE_TREE_CHEVRON_SLOT }}
-      className="flex h-7 shrink-0 items-center pr-1.5 text-12 text-tertiary"
-    >
-      {content}
-    </div>
-  );
-
-  const renderRepository = (group: TScopeProductGroup, repository: TScopeRepository, depth: number) => {
-    const isCurrent = isCurrentRepository(group, repository);
-    const count = repositoryCount(group, repository);
-    const label = <ScopeTreeHighlight text={repository.name} query={query} />;
-    const icon = <CaseRepositoryIcon />;
-    const cached = repoModuleEntries[repository.id];
-    const effectiveNodes = getEffectiveRepoNodes(group, repository);
-    const creatingModule = Boolean(isCurrent && tree?.editing?.kind === "create");
-    const repoModuleMatched = Boolean(searching && effectiveNodes && filterModuleTree(effectiveNodes, query).length > 0);
-    const currentTreeReady = Boolean(isCurrent && moduleSlot?.repositoryId === repository.id && moduleSlot.modulesLoaded);
-
-    // 搜索时仅当用例模块命中或正在新建模块时才显示箭头并展开，避免空容器在 gap-px 布局中多占 1px
-    const hasModules = searching
-      ? repoModuleMatched || creatingModule
-      : creatingModule ||
-        (effectiveNodes !== null
-          ? effectiveNodes.length > 0
-          : Boolean(cached?.loading) ||
-            (repository.moduleCount === undefined
-              ? true
-              : repository.moduleCount > 0 || (repository.caseCount ?? 0) > 0));
-    const expanded = searching ? hasModules : hasModules && expandedRepoIds.has(repository.id);
-
-    const canDragCaseModules = group.canManageCaseModules;
-    const currentTreeNodesForDrop = currentTreeReady && tree ? tree.nodes : (effectiveNodes ?? []);
-    const crossRepoExternalDrop = drag.getCrossRepoExternalDrop(group, repository.id, currentTreeNodesForDrop);
-
-    return (
-      <Fragment key={repository.id}>
-        <ScopeTreeRow
-          depth={depth}
-          icon={icon}
-          label={label}
-          title={repository.name}
-          count={count}
-          isActive={Boolean(isCurrent && tree && tree.selectedKey === MODULE_TREE_ROOT_KEY)}
-          isExpanded={hasModules ? expanded : undefined}
-          onToggle={hasModules ? () => handleToggleRepository(group, repository) : undefined}
-          onSelect={
-            isCurrent && tree
-              ? () => tree.onSelect(MODULE_TREE_ROOT_KEY)
-              : () => onSelectRepository(group.productId, repository.id)
+  const confirmDeleteModule = (group: TScopeProductGroup, branch: TRepoModuleBranch) => {
+    const childCount = countModuleDescendants(branch);
+    const parts = [`确定删除模块「${branch.name}」吗？`];
+    if (childCount > 0) parts.push(`其下 ${childCount} 个子模块将一并删除。`);
+    if (branch.repoTotal > 0) {
+      parts.push(`所含 ${branch.repoTotal} 个用例库移至「未归类」，用例库及其中的用例不受影响。`);
+    }
+    Modal.confirm({
+      title: "确认删除模块",
+      content: parts.join(""),
+      okText: "删除",
+      cancelText: "取消",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await repositoryService.deleteRepositoryModule(workspaceSlug, group.productId, branch.id);
+          message.success("模块已删除");
+          if (selection.kind === "module" && selection.productId === group.productId) {
+            const deletedSubtree = collectRepoModuleSubtreeIds(group.repositoryModules, branch.id);
+            if (deletedSubtree?.has(selection.moduleId)) {
+              onSelect({ kind: "product", productId: group.productId, moduleId: null });
+            }
           }
-          trailing={isCurrent ? renderAddMenu(repository.id) : undefined}
-          hoverAction={
-            <ScopeTreeDetailButton
-              onClick={() => onOpenRepositoryDetail(group.productId, repository.id)}
-            />
-          }
-          rowProps={drag.getRepositoryRowProps(group, repository.id)}
-          dropPosition={drag.getRepositoryDropPosition(repository.id)}
-        />
-        {expanded &&
-          (isCurrent && tree ? (
-            currentTreeReady || creatingModule ? (
-              <ModuleTree
-                {...tree}
-                baseDepth={depth + 1}
-                query={query}
-                onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
-                externalDrop={crossRepoExternalDrop}
-              />
-            ) : effectiveNodes !== null ? (
-              effectiveNodes.length > 0 ? (
-                <ModuleTree
-                  {...tree}
-                  nodes={effectiveNodes}
-                  baseDepth={depth + 1}
-                  query={query}
-                  onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
-                  externalDrop={crossRepoExternalDrop}
-                />
-              ) : null
-            ) : (
-              renderInlineStatus(depth + 1, "加载中…")
-            )
-          ) : effectiveNodes !== null ? (
-            effectiveNodes.length > 0 ? (
-              <ModuleTree
-                nodes={effectiveNodes}
-                selectedKey=""
-                onSelect={(modKey) => onSelectModule(group.productId, repository.id, modKey)}
-                expandedKeys={getModuleExpandedKeys(repository.id)}
-                onExpandedKeysChange={(keys) => setModuleExpandedKeys(repository.id, keys)}
-                baseDepth={depth + 1}
-                query={query}
-                dragMode={canDragCaseModules ? "sort" : "none"}
-                onDrop={(event) => drag.handleSameRepoDrop(repository.id, effectiveNodes, event)}
-                onDragStateChange={(key) => drag.handleCaseModuleDragChange(group.productId, repository.id, key)}
-                externalDrop={crossRepoExternalDrop}
-              />
-            ) : null
-          ) : cached?.error ? (
-            renderInlineStatus(
-              depth + 1,
-              <button
-                type="button"
-                onClick={() => ensureLoaded(repository.id)}
-                className="cursor-pointer text-tertiary hover:text-primary"
-              >
-                加载失败，点击重试
-              </button>
-            )
-          ) : (
-            renderInlineStatus(depth + 1, "加载中…")
-          ))}
-      </Fragment>
-    );
+          await onRefreshScope?.();
+        } catch (e: any) {
+          qaCaseSetToastError(e, t, "删除模块失败");
+        }
+      },
+    });
   };
 
-  const renderUnassignedRepoGroup = (
-    group: TScopeProductGroup,
-    repositories: TScopeRepository[],
-    caseTotal: number,
-    depth: number
+  // 目录拖拽排序 + 接收右侧用例库拖入
+  const clearDrag = () => {
+    activeModDragRef.current = null;
+    setActiveModDrag(null);
+    setDropIndicator(null);
+  };
+
+  const resolveModuleSortDrop = (
+    drag: TActiveModuleDrag,
+    targetGroup: TScopeProductGroup,
+    targetBranch: TRepoModuleBranch | null,
+    rawPos: TModuleTreeDropPosition,
+    targetExpanded: boolean
   ) => {
-    if (repositories.length === 0) return null;
-    const key = repoModuleKey(group.productId, UNASSIGNED_MODULE_KEY);
-    const expanded = searching || expandedKeys.has(key);
-    return (
-      <Fragment key={key}>
-        <ScopeTreeRow
-          depth={depth}
-          muted
-          icon={<UnassignedModuleIcon />}
-          label={<ScopeTreeHighlight text={UNASSIGNED_MODULE_LABEL} query={query} />}
-          title={UNASSIGNED_MODULE_LABEL}
-          count={caseTotal}
-          isExpanded={expanded}
-          onToggle={() => toggle(key)}
-          onSelect={() => toggle(key)}
-        />
-        {expanded && repositories.map((repository) => renderRepository(group, repository, depth + 1))}
-      </Fragment>
-    );
+    if (drag.productId !== targetGroup.productId || !targetGroup.canManageRepositoryModules) return null;
+    if (drag.module.locked) return null;
+    if (targetBranch === null) {
+      if (targetGroup.rootLocked) return null;
+      return { module_id: drag.module.id, target_parent_id: null as string | null };
+    }
+    if (targetBranch.id === drag.module.id || isRepoModuleInSubtree(drag.module, targetBranch.id)) return null;
+    if (rawPos === "into") {
+      return { module_id: drag.module.id, target_parent_id: targetBranch.id };
+    }
+    const firstChild = targetBranch.children[0];
+    if (rawPos === "after" && targetExpanded && firstChild) {
+      if (firstChild.id === drag.module.id) return null;
+      return {
+        module_id: drag.module.id,
+        target_parent_id: targetBranch.id,
+        anchor_id: firstChild.id,
+        placement: "before" as const,
+      };
+    }
+    const parentId = findRepoModuleParentId(targetGroup.repositoryModules, targetBranch.id);
+    if (parentId === undefined) return null;
+    if (targetGroup.rootLocked && parentId === null) return null;
+    return {
+      module_id: drag.module.id,
+      target_parent_id: parentId,
+      anchor_id: targetBranch.id,
+      placement: rawPos,
+    };
   };
+
+  const getProductRowDropProps = (group: TScopeProductGroup): HTMLAttributes<HTMLDivElement> | undefined => {
+    if (!group.canManageRepositoryModules || group.rootLocked) return undefined;
+    return {
+      onDragOver: (event) => {
+        const drag = activeModDragRef.current;
+        if (!drag || !resolveModuleSortDrop(drag, group, null, "into", false)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropIndicator({ kind: "product", productId: group.productId });
+      },
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDropIndicator((prev) => (prev?.kind === "product" && prev.productId === group.productId ? null : prev));
+        }
+      },
+      onDrop: async (event) => {
+        const drag = activeModDragRef.current;
+        clearDrag();
+        if (!drag) return;
+        const payload = resolveModuleSortDrop(drag, group, null, "into", false);
+        if (!payload) return;
+        event.preventDefault();
+        try {
+          await repositoryService.moveRepositoryModule(workspaceSlug, group.productId, payload);
+          await onRefreshScope?.();
+        } catch (e: any) {
+          qaCaseSetToastError(e, t, "移动模块失败");
+        }
+      },
+    };
+  };
+
+  const getUnassignedRowDropProps = (group: TScopeProductGroup): HTMLAttributes<HTMLDivElement> | undefined => {
+    if (!group.canManageRepositories || !onDropRepositoriesToModule) return undefined;
+    return {
+      onDragOver: (event) => {
+        if (!draggingRepositories || draggingRepositories.productId !== group.productId) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropIndicator({ kind: "unassigned", productId: group.productId });
+      },
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDropIndicator((prev) =>
+            prev?.kind === "unassigned" && prev.productId === group.productId ? null : prev
+          );
+        }
+      },
+      onDrop: (event) => {
+        setDropIndicator(null);
+        if (!draggingRepositories || draggingRepositories.productId !== group.productId) return;
+        event.preventDefault();
+        void onDropRepositoriesToModule(group.productId, null);
+      },
+    };
+  };
+
+  const getModuleRowProps = (
+    group: TScopeProductGroup,
+    branch: TRepoModuleBranch,
+    expanded: boolean,
+    canDrag: boolean
+  ): HTMLAttributes<HTMLDivElement> => ({
+    draggable: canDrag,
+    onDragStart: canDrag
+      ? (event) => {
+          event.stopPropagation();
+          const next = { productId: group.productId, module: branch.raw };
+          activeModDragRef.current = next;
+          setActiveModDrag(next);
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", branch.id);
+        }
+      : undefined,
+    onDragEnd: canDrag ? () => clearDrag() : undefined,
+    onDragOver: (event) => {
+      if (draggingRepositories) {
+        if (!group.canManageRepositories || draggingRepositories.productId !== group.productId) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropIndicator({ kind: "module", productId: group.productId, moduleId: branch.id, position: "into" });
+        return;
+      }
+      const drag = activeModDragRef.current;
+      if (!drag) return;
+      const rawPos = computeDropPosition(event);
+      const payload = resolveModuleSortDrop(drag, group, branch, rawPos, expanded);
+      if (!payload) {
+        setDropIndicator(null);
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDropIndicator({ kind: "module", productId: group.productId, moduleId: branch.id, position: rawPos });
+    },
+    onDragLeave: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        setDropIndicator((prev) =>
+          prev?.kind === "module" && prev.productId === group.productId && prev.moduleId === branch.id ? null : prev
+        );
+      }
+    },
+    onDrop: async (event) => {
+      if (draggingRepositories) {
+        setDropIndicator(null);
+        if (!group.canManageRepositories || draggingRepositories.productId !== group.productId) return;
+        event.preventDefault();
+        void onDropRepositoriesToModule?.(group.productId, branch.id);
+        return;
+      }
+      const drag = activeModDragRef.current;
+      const rawPos = computeDropPosition(event);
+      clearDrag();
+      if (!drag) return;
+      const payload = resolveModuleSortDrop(drag, group, branch, rawPos, expanded);
+      if (!payload) return;
+      event.preventDefault();
+      try {
+        await repositoryService.moveRepositoryModule(workspaceSlug, group.productId, payload);
+        if (payload.target_parent_id) {
+          expandMany([repoModuleKey(group.productId, payload.target_parent_id)]);
+        }
+        await onRefreshScope?.();
+      } catch (e: any) {
+        qaCaseSetToastError(e, t, "移动模块失败");
+      }
+    },
+  });
 
   const renderRepoModule = (group: TScopeProductGroup, branch: TRepoModuleBranch, depth: number) => {
     const key = repoModuleKey(group.productId, branch.id);
-    const canExpand = branch.children.length > 0 || branch.repositories.length > 0;
-    const expanded = canExpand && (searching || expandedKeys.has(key));
+    const hasChildren = branch.children.length > 0;
+    const expanded = hasChildren && (searching || expandedKeys.has(key));
+    const isActive =
+      selection.kind === "module" && selection.productId === group.productId && selection.moduleId === branch.id;
     const canDrag = group.canManageRepositoryModules && !branch.locked;
-    const isDragging =
-      drag.activeDrag?.kind === "repo-module" &&
-      drag.activeDrag.productId === group.productId &&
-      drag.activeDrag.moduleId === branch.id;
+    const isDragging = activeModDrag?.productId === group.productId && activeModDrag.module.id === branch.id;
+    const dropPos =
+      dropIndicator?.kind === "module" &&
+      dropIndicator.productId === group.productId &&
+      dropIndicator.moduleId === branch.id
+        ? dropIndicator.position
+        : null;
 
     return (
       <Fragment key={branch.id}>
@@ -674,23 +607,54 @@ export const ProjectCaseScopeTree = ({
           icon={<ModuleFolderIcon locked={branch.locked} />}
           label={<ScopeTreeHighlight text={branch.name} query={query} />}
           title={branch.name}
-          count={branch.caseTotal}
-          isExpanded={canExpand ? expanded : undefined}
-          onToggle={canExpand ? () => toggle(key) : undefined}
-          onSelect={() => {
-            if (canExpand) toggle(key);
-          }}
+          count={branch.repoTotal}
+          isActive={isActive}
+          isExpanded={hasChildren ? expanded : undefined}
+          onToggle={hasChildren ? () => toggleKey(key) : undefined}
+          onSelect={() => onSelect({ kind: "module", productId: group.productId, moduleId: branch.id })}
           showDragGrip={canDrag}
           isDragging={isDragging}
-          dropPosition={drag.getRepoModuleDropPosition(group.productId, branch.id)}
-          rowProps={drag.getRepoModuleRowProps(group, branch.raw, expanded, canDrag)}
+          dropPosition={dropPos}
+          rowProps={getModuleRowProps(group, branch, expanded, canDrag)}
+          hoverAction={
+            group.canManageRepositoryModules ? (
+              <CustomMenu
+                closeOnSelect
+                placement="bottom-end"
+                ellipsis
+                buttonClassName="grid size-5 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-active hover:text-primary"
+                optionsClassName="min-w-[136px]"
+              >
+                <CustomMenu.MenuItem
+                  onClick={() => openCreateModule(group.productId, branch.id, branch.name)}
+                  className="flex items-center gap-2 px-2 py-1.5 text-13 text-primary"
+                >
+                  <FolderPlus className="size-3.5 text-tertiary" />
+                  添加子模块
+                </CustomMenu.MenuItem>
+                {!branch.locked && (
+                  <CustomMenu.MenuItem
+                    onClick={() => openRenameModule(group.productId, branch.id, branch.name)}
+                    className="flex items-center gap-2 px-2 py-1.5 text-13 text-primary"
+                  >
+                    <Pencil className="size-3.5 text-tertiary" />
+                    重命名
+                  </CustomMenu.MenuItem>
+                )}
+                {!branch.locked && (
+                  <CustomMenu.MenuItem
+                    onClick={() => confirmDeleteModule(group, branch)}
+                    className="flex items-center gap-2 px-2 py-1.5 text-13 text-danger-primary"
+                  >
+                    <Trash2 className="size-3.5" />
+                    删除
+                  </CustomMenu.MenuItem>
+                )}
+              </CustomMenu>
+            ) : undefined
+          }
         />
-        {expanded && (
-          <>
-            {branch.children.map((child) => renderRepoModule(group, child, depth + 1))}
-            {branch.repositories.map((repository) => renderRepository(group, repository, depth + 1))}
-          </>
-        )}
+        {expanded && branch.children.map((child) => renderRepoModule(group, child, depth + 1))}
       </Fragment>
     );
   };
@@ -699,12 +663,12 @@ export const ProjectCaseScopeTree = ({
     const key = productKey(group.productId);
     const content = contentByProduct.get(group.productId);
     const visible = visibleContentByProduct.get(group.productId);
-    const visibleUnassigned = visible?.unassigned ?? [];
+    const showUnassigned = Boolean(visible?.showUnassigned);
     const visibleBranches = visible?.branches ?? [];
-    const canExpand = visibleUnassigned.length > 0 || visibleBranches.length > 0 || children.length > 0;
+    const canExpand = showUnassigned || visibleBranches.length > 0 || children.length > 0;
     const expanded = canExpand && (searching || expandedKeys.has(key));
-    // 取库期间先不算「无库」、不出计数，免得整列先闪一下再变回来
-    const hasNoRepositories = !loading && group.repositories.length === 0 && children.length === 0;
+    const isProductActive = selection.kind === "product" && selection.productId === group.productId;
+    const isUnassignedActive = selection.kind === "unassigned" && selection.productId === group.productId;
 
     return (
       <Fragment key={group.productId}>
@@ -715,21 +679,54 @@ export const ProjectCaseScopeTree = ({
           identifier={group.productIdentifier}
           query={query}
           titleSuffix={group.failed ? "：无查看权限" : ""}
-          count={loading ? undefined : (content?.totalCaseCount ?? 0)}
-          isActive={hasNoRepositories && group.productId === productId}
+          count={loading ? undefined : (content?.totalRepoCount ?? 0)}
+          isActive={isProductActive}
           isExpanded={canExpand ? expanded : undefined}
-          onToggle={canExpand ? () => toggle(key) : undefined}
-          onSelect={() => {
-            if (hasNoRepositories) onSelectProduct(group.productId);
-            else if (canExpand) toggle(key);
-          }}
-          hoverAction={<ScopeTreeDetailButton onClick={() => onOpenProductDetail(group.productId)} />}
-          disableTooltip={drag.activeDrag !== null}
-          dropPosition={drag.getProductDropPosition(group.productId)}
-          rowProps={drag.getProductRowProps(group)}
+          onToggle={canExpand ? () => toggleKey(key) : undefined}
+          onSelect={() => onSelect({ kind: "product", productId: group.productId, moduleId: null })}
+          hoverAction={
+            <span className="flex items-center gap-0.5">
+              {group.canManageRepositoryModules && !group.rootLocked && (
+                <button
+                  type="button"
+                  title="新建模块"
+                  aria-label="新建模块"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openCreateModule(group.productId, null);
+                  }}
+                  className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-md text-tertiary transition-colors hover:bg-layer-transparent-active hover:text-primary"
+                >
+                  <FolderPlus className="size-3.5" strokeWidth={1.85} />
+                </button>
+              )}
+              <ScopeTreeDetailButton onClick={() => onOpenProductDetail(group.productId)} />
+            </span>
+          }
+          disableTooltip={activeModDrag !== null || draggingRepositories !== null}
+          dropPosition={
+            dropIndicator?.kind === "product" && dropIndicator.productId === group.productId ? "into" : null
+          }
+          rowProps={getProductRowDropProps(group)}
         />
-        {expanded &&
-          renderUnassignedRepoGroup(group, visibleUnassigned, content?.unassignedCaseTotal ?? 0, 1)}
+        {expanded && showUnassigned && (
+          <ScopeTreeRow
+            depth={1}
+            muted
+            icon={<UnassignedModuleIcon />}
+            label={<ScopeTreeHighlight text={UNASSIGNED_MODULE_LABEL} query={query} />}
+            title={UNASSIGNED_MODULE_LABEL}
+            count={content?.unassignedRepoCount ?? 0}
+            isActive={isUnassignedActive}
+            onSelect={() =>
+              onSelect({ kind: "unassigned", productId: group.productId, moduleId: UNASSIGNED_MODULE_KEY })
+            }
+            dropPosition={
+              dropIndicator?.kind === "unassigned" && dropIndicator.productId === group.productId ? "into" : null
+            }
+            rowProps={getUnassignedRowDropProps(group)}
+          />
+        )}
         {expanded && visibleBranches.map((branch) => renderRepoModule(group, branch, 1))}
         {expanded && children.length > 0 && (
           <ScopeSetChildren>{children.map((child) => renderProduct(child))}</ScopeSetChildren>
@@ -738,25 +735,58 @@ export const ProjectCaseScopeTree = ({
     );
   };
 
-  const handleCollapseAll = () => {
-    collapseAll();
-    collapseAllRepos();
-    collapseAllModules();
-    tree?.onExpandedKeysChange([]);
-  };
-
   return (
-    <ScopeTreeAside
-      title="产品与用例库"
-      searchPlaceholder="搜索产品、用例库或模块"
-      query={query}
-      onQueryChange={setQuery}
-      onCollapseAll={handleCollapseAll}
-    >
-      {productTree.groups.map(({ set, children }) => renderProduct(set, children))}
-      {productTree.standalone.map((group) => renderProduct(group))}
-      {loading && <ScopeTreeNote>加载中…</ScopeTreeNote>}
-      {searching && visibleGroups.length === 0 && <ScopeTreeNote>没有匹配项</ScopeTreeNote>}
-    </ScopeTreeAside>
+    <>
+      <ScopeTreeAside
+        title="产品与目录"
+        searchPlaceholder="搜索产品或目录"
+        query={query}
+        onQueryChange={setQuery}
+        onCollapseAll={() => setExpandedKeys(new Set())}
+      >
+        <ScopeTreeRow
+          depth={0}
+          strong
+          icon={<LayoutGrid className="size-3.5" />}
+          label="全部用例库"
+          title="全部用例库"
+          count={loading ? undefined : totalAllRepositories}
+          isActive={selection.kind === "all"}
+          onSelect={() => onSelect({ kind: "all", productId: null, moduleId: null })}
+          className="mb-0.5"
+        />
+        {productTree.groups.map(({ set, children }) => renderProduct(set, children))}
+        {productTree.standalone.map((group) => renderProduct(group))}
+        {loading && <ScopeTreeNote>加载中…</ScopeTreeNote>}
+        {searching && visibleGroups.length === 0 && <ScopeTreeNote>没有匹配项</ScopeTreeNote>}
+      </ScopeTreeAside>
+
+      <Modal
+        open={Boolean(moduleModal)}
+        title={
+          moduleModal?.mode === "rename"
+            ? "重命名模块"
+            : moduleModal?.parentName
+              ? `新建子模块（${moduleModal.parentName}）`
+              : "新建模块"
+        }
+        okText="确定"
+        cancelText="取消"
+        confirmLoading={moduleSubmitting}
+        onCancel={() => setModuleModal(null)}
+        onOk={handleModuleModalSubmit}
+        destroyOnHidden
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item
+            name="name"
+            label="模块名称"
+            rules={[{ required: true, whitespace: true, message: "请输入模块名称" }]}
+          >
+            <Input placeholder="请输入模块名称" maxLength={120} autoFocus onPressEnter={handleModuleModalSubmit} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </>
   );
 };

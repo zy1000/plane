@@ -1,13 +1,21 @@
 "use client";
 
 import React from "react";
-import { Modal, Form, Input, TreeSelect, message } from "antd";
+import { Modal, Form, Input, Select, TreeSelect, message } from "antd";
 import { Button } from "@plane/propel/button";
 import { ProductCategorySelect } from "@/components/template-management/libraries/product-category-select";
 import { primeRepositoryMetaCache } from "@/hooks/store/use-case-repository-modules";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/repository.service";
 import { WorkspaceService } from "@/services/workspace.service";
+
+export type TRepositoryProductOption = {
+  id: string;
+  name: string;
+  identifier?: string;
+  isSet?: boolean;
+  modules: TCaseRepositoryModule[];
+};
 
 type Props = {
   open: boolean;
@@ -23,6 +31,8 @@ type Props = {
   } | null;
   /** 用例库所属产品（2026-11 起用例库归产品）；模板库模式不传 */
   productId?: string;
+  /** 项目入口可选：可选的关联产品列表（传了则显示「所属产品」，切换产品联动所属模块树） */
+  productOptions?: TRepositoryProductOption[];
   /** 产品的用例库模块树：传了才显示「所属模块」（模板库不传） */
   modules?: TCaseRepositoryModule[];
   /** 新建时「所属模块」的默认值（通常是左侧树当前选中的模块） */
@@ -47,6 +57,7 @@ export const RepositoryModal: React.FC<Props> = ({
   workspaceSlug,
   initialValues,
   productId,
+  productOptions,
   modules,
   defaultModuleId,
   templateMode = false,
@@ -54,8 +65,16 @@ export const RepositoryModal: React.FC<Props> = ({
   onSuccess,
 }) => {
   const [form] = Form.useForm();
-  const showModuleField = !templateMode && Array.isArray(modules);
-  const moduleTreeData = React.useMemo(() => toTreeSelectData(modules ?? []), [modules]);
+  const showProductField = !templateMode && Array.isArray(productOptions);
+  const [selectedProductId, setSelectedProductId] = React.useState<string | undefined>(productId);
+  const activeModules = React.useMemo(() => {
+    if (showProductField) {
+      return productOptions?.find((item) => item.id === selectedProductId)?.modules ?? [];
+    }
+    return modules;
+  }, [showProductField, productOptions, selectedProductId, modules]);
+  const showModuleField = !templateMode && Array.isArray(activeModules);
+  const moduleTreeData = React.useMemo(() => toTreeSelectData(activeModules ?? []), [activeModules]);
   const [submitting, setSubmitting] = React.useState(false);
   const [workspaceId, setWorkspaceId] = React.useState<string | null>(null);
   const [productCategoryId, setProductCategoryId] = React.useState<string | null>(null);
@@ -86,17 +105,29 @@ export const RepositoryModal: React.FC<Props> = ({
     if (!open) return;
     setProductCategoryId(initialValues?.product_category_detail?.id ?? null);
     setProductCategoryError(null);
+    const initialProdId = showProductField
+      ? initialValues?.id
+        ? productId
+        : productId && productOptions?.some((item) => item.id === productId)
+          ? productId
+          : productOptions?.[0]?.id
+      : productId;
+    setSelectedProductId(initialProdId);
     if (!initialValues) {
       form.resetFields();
-      form.setFieldsValue({ module_id: defaultModuleId ?? undefined });
+      form.setFieldsValue({
+        product_id: initialProdId,
+        module_id: !showProductField || initialProdId === productId ? (defaultModuleId ?? undefined) : undefined,
+      });
     } else {
       form.setFieldsValue({
+        product_id: initialProdId,
         name: initialValues.name ?? "",
         description: initialValues.description ?? "",
         module_id: initialValues.module_id ?? undefined,
       });
     }
-  }, [open, initialValues, defaultModuleId, form]);
+  }, [open, initialValues, defaultModuleId, productId, productOptions, showProductField, form]);
 
   const handleSubmit = async () => {
     try {
@@ -107,8 +138,9 @@ export const RepositoryModal: React.FC<Props> = ({
         description: values.description || "",
         workspace: workspaceId,
       };
+      const resolvedProductId = showProductField ? (values.product_id ?? selectedProductId) : productId;
       // 产品在创建时决定，编辑不改挂
-      if (!initialValues?.id) payload.product = templateMode ? null : productId || null;
+      if (!initialValues?.id) payload.product = templateMode ? null : resolvedProductId || null;
       if (templateMode) payload.is_template = true;
       if (templateMode) payload.product_category_id = productCategoryId;
       if (showModuleField) payload.module_id = values.module_id ?? null;
@@ -162,12 +194,34 @@ export const RepositoryModal: React.FC<Props> = ({
             : "新建模板库"
           : initialValues?.id
             ? "编辑用例库"
-            : "新增用例库"
+            : "新建用例库"
       }
       footer={footer}
       destroyOnHidden
     >
       <Form form={form} layout="vertical">
+        {showProductField && (
+          <Form.Item
+            name="product_id"
+            label="所属产品"
+            rules={[{ required: true, message: "请选择所属产品" }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              disabled={Boolean(initialValues?.id)}
+              placeholder="请选择所属产品"
+              options={(productOptions ?? []).map((item) => ({
+                value: item.id,
+                label: `${item.identifier ? `${item.identifier} — ` : ""}${item.name}${item.isSet ? "（产品集）" : ""}`,
+              }))}
+              onChange={(nextProdId: string) => {
+                setSelectedProductId(nextProdId);
+                form.setFieldValue("module_id", undefined);
+              }}
+            />
+          </Form.Item>
+        )}
         <Form.Item
           name="name"
           label={templateMode ? "模板库名称" : "用例库名称"}

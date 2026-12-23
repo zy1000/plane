@@ -79,6 +79,9 @@ const MoveCaseModal = lazy(() => import("./move-modal").then((m) => ({ default: 
 const CopyCaseModal = lazy(() => import("./copy-modal").then((m) => ({ default: m.CopyCaseModal })));
 const CopyModuleModal = lazy(() => import("./copy-module-modal").then((m) => ({ default: m.CopyModuleModal })));
 const ModulePickerModal = lazy(() => import("./module-picker-modal").then((m) => ({ default: m.ModulePickerModal })));
+const MoveModuleToRepositoryModal = lazy(() =>
+  import("./move-module-to-repository-modal").then((m) => ({ default: m.MoveModuleToRepositoryModal }))
+);
 const ModuleBulkCreateModal = lazy(() =>
   import("@/components/qa/module-tree/module-bulk-create-modal").then((m) => ({ default: m.ModuleBulkCreateModal }))
 );
@@ -216,6 +219,8 @@ export type TRepositoryCasesViewProps = {
   onSetProductTemplate?: () => void;
   /** 项目入口传：新建用例 / 从模板导入时所属产品 / 测试库可改（关联产品及各自用例库），建好或导入后 onCreated 刷新树上的库计数 */
   createScope?: { groups: TScopeProductGroup[]; onCreated?: () => void };
+  /** 模块移动到其他用例库成功后的回调（项目二级页用于刷新各库用例计数） */
+  onExternalModuleMoved?: () => void;
   /*
    * 产品集相关（后端 utils/case_product_scope.py）：
    * - setMembers：当前产品是产品集 → 名称后多「使用范围」列，可单条点开改、勾选后批量设置；
@@ -241,6 +246,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     mode = "product",
     onSetProductTemplate,
     createScope,
+    onExternalModuleMoved,
     setMembers,
     referenceProductId,
     reference,
@@ -305,6 +311,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const [scopeTarget, setScopeTarget] = useState<TScopeCaseTarget | null>(null);
   const [bulkScopeIds, setBulkScopeIds] = useState<string[]>([]);
   const [convertTargets, setConvertTargets] = useState<TConvertCaseTarget[]>([]);
+  const [movingToRepoModule, setMovingToRepoModule] = useState<{ id: string; name: string } | null>(null);
 
   // 分页状态管理
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -795,6 +802,17 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
         disabled: !canManageCaseModules,
         onClick: () => setMovingModule({ id: node.key, name: node.label }),
       },
+      ...(!isTemplateMode && productId
+        ? [
+            {
+              key: "move-repo",
+              label: "移动到其他用例库",
+              icon: <FolderInput className="size-3.5" strokeWidth={1.75} />,
+              disabled: !canManageCaseModules,
+              onClick: () => setMovingToRepoModule({ id: node.key, name: node.label }),
+            },
+          ]
+        : []),
       {
         key: "delete",
         label: "删除",
@@ -1627,6 +1645,33 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
               qaCaseSetToastSuccess("移动成功");
               setMovingModule(null);
             }
+          }}
+        />
+      )}
+
+      {movingToRepoModule && repositoryId && productId && (
+        <MoveModuleToRepositoryModal
+          isOpen={Boolean(movingToRepoModule)}
+          handleClose={() => setMovingToRepoModule(null)}
+          workspaceSlug={workspaceSlug as string}
+          productId={productId}
+          currentRepositoryId={repositoryId}
+          moduleId={movingToRepoModule.id}
+          moduleName={movingToRepoModule.name}
+          onSuccess={async () => {
+            const movedRoot = treeNodesFind(treeNodes, movingToRepoModule.id);
+            const selectionInMovedSubtree = Boolean(
+              selectedModuleId && movedRoot && treeNodesFind([movedRoot], selectedModuleId)
+            );
+            setSelectedCaseIds([]);
+            await fetchModules();
+            if (selectionInMovedSubtree) {
+              if (moduleIdFromUrl) updateQueryParams({ paramsToRemove: ["moduleId"] });
+              setSelectedModuleId(null);
+            } else {
+              await fetchCases(1, pageSize, filters);
+            }
+            onExternalModuleMoved?.();
           }}
         />
       )}

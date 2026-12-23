@@ -22,6 +22,7 @@ import {
   isTMOverviewMenuActive,
   isTMPlansActive,
   isTMPlansMenuActive,
+  isTMProjectCasesActive,
   isTMProjectCasesMenuActive,
   isTMProjectReviewsActive,
   isTMProjectReviewsMenuActive,
@@ -67,7 +68,7 @@ const MENU_ITEMS: Record<TTestHubScopeKind, TMenuItem[]> = {
     },
   ],
   project: [
-    { key: "cases", label: "测试用例", sub: "/cases", isActive: isTMProjectCasesMenuActive, productScoped: true },
+    { key: "cases", label: "测试用例", sub: "/cases", isActive: isTMProjectCasesMenuActive },
     { key: "reviews", label: "用例评审", sub: "/reviews", isActive: isTMProjectReviewsMenuActive, productScoped: true },
     {
       key: "plans",
@@ -92,6 +93,7 @@ export const TestManagementMenuBar = observer(({ scope }: { scope: TTestHubScope
   const searchParams = useSearchParams();
   const {
     overviewSearchValue,
+    overviewCanCreate,
     planSearchValue,
     reportSearchValue,
     reviewSearchValue,
@@ -116,7 +118,8 @@ export const TestManagementMenuBar = observer(({ scope }: { scope: TTestHubScope
   const isProduct = scope === "product";
   const productPerms = useProductPermissions(ws, prodId);
 
-  const isOverviewActive = isProduct && !!pathname && !!base && isTMOverviewActive(pathname, base);
+  const isOverviewActive =
+    !!pathname && !!base && (isProduct ? isTMOverviewActive(pathname, base) : isTMProjectCasesActive(pathname, base));
   const isReviewsActive =
     !!pathname && !!base && (isProduct ? isTMReviewsActive(pathname, base) : isTMProjectReviewsActive(pathname, base));
   const isPlansActive = !isProduct && !!pathname && !!base && isTMPlansActive(pathname, base);
@@ -124,8 +127,9 @@ export const TestManagementMenuBar = observer(({ scope }: { scope: TTestHubScope
   const canCreatePlan = !!ws && !!pid && allowProjectPermissionKeys([PROJECT_QA_PLAN_CREATE_PERMISSION_KEY], ws, pid);
   const canCreateReport =
     !!ws && !!pid && allowProjectPermissionKeys([PROJECT_QA_REPORT_CREATE_PERMISSION_KEY], ws, pid);
-  const canManageRepositories =
-    productPerms.fetched && productPerms.hasPermission(PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY);
+  const canManageRepositories = isProduct
+    ? productPerms.fetched && productPerms.hasPermission(PRODUCT_TEST_CASE_REPOSITORY_MANAGE_PERMISSION_KEY)
+    : overviewCanCreate;
   const canCreateReview =
     productPerms.fetched && productPerms.hasPermission(PRODUCT_CASE_REVIEW_CREATE_PERMISSION_KEY);
   const visibleMenuItems = MENU_ITEMS[scope].filter((item) => {

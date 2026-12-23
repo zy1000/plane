@@ -13,11 +13,18 @@ import { RepositoryService, type TCaseRepositoryModule } from "@/services/qa/rep
 export type TScopeRepository = {
   id: string;
   name: string;
-  /** 所属用例库模块 id（CaseRepositoryModule），未归类为 null */
+  description: string;
+  /** 所属用例库模块 id（CaseRepositoryModule），未归类或引用库为 null */
   moduleId: string | null;
   caseCount?: number;
-  /** 库内用例模块数：左栏没选中的库据此决定有没有展开箭头（选中后看实时的模块树） */
+  /** 库内用例模块数 */
   moduleCount?: number;
+  createdAt?: string | null;
+  createdBy?: { id: string; display_name: string } | null;
+  /** 是否引用自所属产品集的用例库（只读） */
+  isReference: boolean;
+  sourceSetId?: string | null;
+  sourceSetName?: string | null;
 };
 
 export type TScopeProductGroup = {
@@ -28,11 +35,14 @@ export type TScopeProductGroup = {
   /** 产品集与所属产品集：切换器据此把集内产品画在产品集下面 */
   productIsSet: boolean;
   productSetId: string | null;
+  productSetName: string | null;
   /** 产品下的用例库分组模块树（CaseRepositoryModule） */
   repositoryModules: TCaseRepositoryModule[];
   repositories: TScopeRepository[];
   /** 这个产品的用例库没取到（通常是没有该产品的用例查看权限） */
   failed: boolean;
+  /** 是否具备该产品的用例库及用例库模块管理权限 */
+  canManageRepositories: boolean;
   /** 是否具备该产品的用例库模块管理权限（拖拽/排序用例库模块） */
   canManageRepositoryModules: boolean;
   /** 是否具备该产品的用例模块管理权限（拖拽/排序/跨库移动用例模块） */
@@ -103,6 +113,7 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
     const scopeProducts = scopeResp?.products;
     return orderedLinks.map((link) => {
       const entry = scopeProducts?.[link.product];
+      const canManageRepo = Boolean(entry?.can_manage_repository_modules);
       return {
         productId: link.product,
         productName: link.product_name,
@@ -110,17 +121,25 @@ export const useLinkedProductRepositories = (workspaceSlug: string | undefined, 
         productIdentifier: link.product_identifier ?? "",
         productIsSet: link.product_is_set,
         productSetId: link.product_set_id,
+        productSetName: link.product_set_name ?? null,
         failed: entry ? Boolean(entry.failed) : false,
-        canManageRepositoryModules: Boolean(entry?.can_manage_repository_modules),
+        canManageRepositories: canManageRepo,
+        canManageRepositoryModules: canManageRepo,
         canManageCaseModules: Boolean(entry?.can_manage_case_modules),
         rootLocked: Boolean(entry?.root_locked),
         repositoryModules: entry?.repository_modules ?? [],
         repositories: (entry?.repositories ?? []).map((row) => ({
           id: String(row.id),
           name: String(row.name ?? ""),
+          description: String(row.description ?? ""),
           moduleId: row.module_id ? String(row.module_id) : null,
           caseCount: typeof row.case_count === "number" ? row.case_count : undefined,
           moduleCount: typeof row.module_count === "number" ? row.module_count : undefined,
+          createdAt: row.created_at ?? null,
+          createdBy: row.created_by ?? null,
+          isReference: Boolean(row.is_reference),
+          sourceSetId: row.source_set_id ?? null,
+          sourceSetName: row.source_set_name ?? null,
         })),
       };
     });

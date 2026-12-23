@@ -3,7 +3,7 @@
 规则集中在这里，视图 / 中间件 / 模型只调函数：
 - 请求来源：按可信客户端 IP 落在哪个网段判大网 / 小网；服务间互调和未知网段返回 None
 - 用户归属：``User.network_zone``，空 = 未绑定；首次从可识别网段过来时绑定，之后环境不符就拒绝
-- 文件归属：新建按上传人（未知 → 小网，偏严），复制继承源文件，小网人改过内容就变小网
+- 文件归属：首次上传时按上传人当时的网络环境固定（未知 → 小网，偏严），后续编辑/传新版本或上传人换网均不变；复制继承源文件
 """
 
 # Python imports
@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 
 # Third party imports
-from crum import get_current_user
+from crum import get_current_request, get_current_user
 
 # Module imports
 from plane.db.models.network_zone import NetworkZone
@@ -156,15 +156,12 @@ def upload_zone_for_user(user) -> str:
 
 
 def upload_zone_for_current_user() -> str:
-    return upload_zone_for_user(get_current_user())
-
-
-def tighten_zone_for_operator(asset, user) -> bool:
-    """小网用户替换了文件内容（传新版本 / 在线编辑保存）→ 文件变小网。返回是否改了值。"""
-    if user_zone(user) != NetworkZone.LAN or asset.network_zone == NetworkZone.LAN:
-        return False
-    asset.network_zone = NetworkZone.LAN
-    return True
+    """首次上传时按当前请求来源网络（服务间互调或无请求时回退当前用户归属）定归属，落库后不再改动。"""
+    request = get_current_request()
+    zone = (request_zone(request) if request is not None else None) or user_zone(
+        get_current_user()
+    )
+    return NetworkZone.WAN if zone == NetworkZone.WAN else NetworkZone.LAN
 
 
 # ---- 下载 / 查看拦截（批次 3） ----

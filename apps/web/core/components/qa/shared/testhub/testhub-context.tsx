@@ -15,6 +15,8 @@ type TTestHubContext = {
   triggerOverviewSearch: (query: string) => void;
   overviewSearchValue: string;
   setOverviewSearchValue: (value: string) => void;
+  overviewCanCreate: boolean;
+  setOverviewCanCreate: (value: boolean) => void;
   registerPlanSearch: (fn: (query: string) => void) => void;
   triggerPlanSearch: (query: string) => void;
   planSearchValue: string;
@@ -42,6 +44,8 @@ const TestHubContext = createContext<TTestHubContext>({
   triggerOverviewSearch: () => {},
   overviewSearchValue: "",
   setOverviewSearchValue: () => {},
+  overviewCanCreate: true,
+  setOverviewCanCreate: () => {},
   registerPlanSearch: () => {},
   triggerPlanSearch: () => {},
   planSearchValue: "",
@@ -66,6 +70,7 @@ export const TestHubProvider = ({ children }: { children: React.ReactNode }) => 
   const reviewSearchRef = useRef<((query: string) => void) | null>(null);
   const reportSearchRef = useRef<((query: string) => void) | null>(null);
   const [overviewSearchValue, setOverviewSearchValue] = useState<string>("");
+  const [overviewCanCreate, setOverviewCanCreate] = useState<boolean>(true);
   const [planSearchValue, setPlanSearchValue] = useState<string>("");
   const [reviewSearchValue, setReviewSearchValue] = useState<string>("");
   const [reportSearchValue, setReportSearchValue] = useState<string>("");
@@ -141,6 +146,8 @@ export const TestHubProvider = ({ children }: { children: React.ReactNode }) => 
         triggerOverviewSearch,
         overviewSearchValue,
         setOverviewSearchValue,
+        overviewCanCreate,
+        setOverviewCanCreate,
         registerPlanSearch,
         triggerPlanSearch,
         planSearchValue,
