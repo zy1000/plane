@@ -214,6 +214,22 @@ class ProjectSerializer(ProjectExtendedDetailMixin, BaseSerializer):
             raise serializers.ValidationError("PROJECT_CODE_NOT_IN_DICTIONARY")
         return code
 
+    def validate_project_lead(self, user):
+        if user is None:
+            return None
+        # 值没变就不再查成员资格：负责人事后被移出工作区的项目，不该因此改不了别的字段
+        if self.instance is not None and self.instance.project_lead_id == user.id:
+            return user
+        # 要求是工作区活跃成员；设置页保存后由视图层自动补为项目成员（与新建项目 / 简道云同步同口径）
+        if not WorkspaceMember.objects.filter(
+            workspace_id=self.context["workspace_id"],
+            member=user,
+            is_active=True,
+            deleted_at__isnull=True,
+        ).exists():
+            raise serializers.ValidationError("PROJECT_LEAD_NOT_WORKSPACE_MEMBER")
+        return user
+
     def validate_product_manager(self, user):
         # 值没变就不再查成员资格：负责人事后被移出工作区的项目，不该因此改不了别的字段
         if self.instance is not None and self.instance.product_manager_id == user.id:

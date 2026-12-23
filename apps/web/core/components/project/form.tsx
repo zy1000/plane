@@ -164,8 +164,8 @@ export function ProjectDetailsForm(props: IProjectDetailsForm) {
 
           <ProjectSettingsGroup title={t("project_settings.general.groups.team")}>
             <div className={grid}>
-              {/* 负责人只能从项目成员里选：后端 PATCH 不会把负责人补成项目成员，权限层却按负责人给全量权限 */}
-              <ProjectMemberField {...base} name="project_lead" required projectId={projectId} />
+              {/* 负责人和研发产品经理均从工作区成员里选；负责人变更时后端 PATCH 会自动将其补为项目成员 */}
+              <ProjectMemberField {...base} name="project_lead" required />
               <ProjectMemberField {...base} name="product_manager" required />
             </div>
           </ProjectSettingsGroup>

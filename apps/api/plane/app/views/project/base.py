@@ -10,6 +10,7 @@ import pytz
 
 # Django imports
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.db.models import (
     Count,
     Exists,
@@ -633,6 +634,7 @@ class ProjectViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        old_lead_id = project.project_lead_id
         serializer = ProjectSerializer(
             project,
             data={**request.data, "intake_view": intake_view},
@@ -641,15 +643,20 @@ class ProjectViewSet(BaseViewSet):
         )
 
         if serializer.is_valid():
-            serializer.save()
-            if intake_view:
-                intake = Intake.objects.filter(project=project, is_default=True).first()
-                if not intake:
-                    Intake.objects.create(
-                        name=f"{project.name} Intake",
-                        project=project,
-                        is_default=True,
-                    )
+            from plane.utils.project.member import add_project_admins
+
+            with transaction.atomic():
+                updated_project = serializer.save()
+                if updated_project.project_lead_id and updated_project.project_lead_id != old_lead_id:
+                    add_project_admins(updated_project, [updated_project.project_lead_id])
+                if intake_view:
+                    intake = Intake.objects.filter(project=updated_project, is_default=True).first()
+                    if not intake:
+                        Intake.objects.create(
+                            name=f"{updated_project.name} Intake",
+                            project=updated_project,
+                            is_default=True,
+                        )
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 

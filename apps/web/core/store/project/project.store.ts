@@ -652,6 +652,8 @@ export class ProjectStore implements IProjectStore {
    */
   updateProject = async (workspaceSlug: string, projectId: string, data: Partial<TProject>) => {
     const projectDetails = cloneDeep(this.getProjectById(projectId));
+    const leadIdOf = (lead: TProject["project_lead"]) => (typeof lead === "string" ? lead : (lead?.id ?? null));
+    const prevLeadId = leadIdOf(projectDetails?.project_lead);
     try {
       runInAction(() => {
         set(this.projectMap, [projectId], { ...projectDetails, ...data });
@@ -663,6 +665,11 @@ export class ProjectStore implements IProjectStore {
         update(this.projectMap, [projectId], (p) => ({ ...p, ...response }));
         this.isUpdatingProject = false;
       });
+      // 后端变更负责人时会自动将新负责人补为项目成员，若成员缓存已加载则同步刷新
+      const nextLeadId = leadIdOf(response?.project_lead);
+      if (nextLeadId && nextLeadId !== prevLeadId && this.rootStore.memberRoot.project.projectMemberMap?.[projectId]) {
+        void this.rootStore.memberRoot.project.fetchProjectMembers(workspaceSlug, projectId);
+      }
       return response;
     } catch (error) {
       console.log("Failed to create project from project store");

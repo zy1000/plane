@@ -6,7 +6,7 @@
 import json
 
 # Django imports
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Exists, F, Func, OuterRef, Prefetch, Subquery, Count
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -409,6 +409,7 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            old_lead_id = project.project_lead_id
             serializer = ProjectUpdateSerializer(
                 project,
                 data={**request.data, "intake_view": intake_view},
@@ -417,15 +418,18 @@ class ProjectDetailAPIEndpoint(BaseAPIView):
             )
 
             if serializer.is_valid():
-                serializer.save()
-                if serializer.data["intake_view"]:
-                    intake = Intake.objects.filter(project=project, is_default=True).first()
-                    if not intake:
-                        Intake.objects.create(
-                            name=f"{project.name} Intake",
-                            project=project,
-                            is_default=True,
-                        )
+                with transaction.atomic():
+                    updated_project = serializer.save()
+                    if updated_project.project_lead_id and updated_project.project_lead_id != old_lead_id:
+                        add_project_admins(updated_project, [updated_project.project_lead_id])
+                    if serializer.data["intake_view"]:
+                        intake = Intake.objects.filter(project=updated_project, is_default=True).first()
+                        if not intake:
+                            Intake.objects.create(
+                                name=f"{updated_project.name} Intake",
+                                project=updated_project,
+                                is_default=True,
+                            )
 
                 project = self.get_queryset().filter(pk=serializer.instance.id).first()
 

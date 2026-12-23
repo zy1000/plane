@@ -391,19 +391,23 @@ class ProjectMember(ProjectBaseModel):
 
     def save(self, *args, **kwargs):
         if self._state.adding and self.member:
-            # Get the minimum sort_order for this member in the workspace
-            min_sort_order_result = ProjectUserProperty.objects.filter(
-                workspace_id=self.project.workspace_id, user=self.member
-            ).aggregate(min_sort_order=models.Min("sort_order"))
-            min_sort_order = min_sort_order_result.get("min_sort_order")
+            # 访客提前打开过项目时会由 user-properties 接口先建好属性行，这里需判重避免撞唯一约束
+            if not ProjectUserProperty.objects.filter(project=self.project, user=self.member).exists():
+                # Get the minimum sort_order for this member in the workspace
+                min_sort_order_result = ProjectUserProperty.objects.filter(
+                    workspace_id=self.project.workspace_id, user=self.member
+                ).aggregate(min_sort_order=models.Min("sort_order"))
+                min_sort_order = min_sort_order_result.get("min_sort_order")
 
-            # create project user property with project sort order
-            ProjectUserProperty.objects.create(
-                workspace_id=self.project.workspace_id,
-                project=self.project,
-                user=self.member,
-                sort_order=(min_sort_order - 10000 if min_sort_order is not None else 65535),
-            )
+                # create project user property with project sort order
+                ProjectUserProperty.objects.get_or_create(
+                    project=self.project,
+                    user=self.member,
+                    defaults={
+                        "workspace_id": self.project.workspace_id,
+                        "sort_order": (min_sort_order - 10000 if min_sort_order is not None else 65535),
+                    },
+                )
 
         super(ProjectMember, self).save(*args, **kwargs)
 

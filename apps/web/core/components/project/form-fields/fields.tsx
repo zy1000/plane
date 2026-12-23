@@ -171,16 +171,14 @@ export function ProjectDictionaryField(props: TProjectDictionaryFieldProps) {
   );
 }
 
-// ---- 人员单选（负责人 / 研发产品经理）----
+// ---- 人员单选（负责人 / 研发产品经理，均从工作区活跃成员里选）----
 type TProjectMemberFieldProps = TProjectFieldProps & {
   name: TProjectMemberFieldKey;
   required: boolean;
-  /** 传了就只在该项目的成员里选（设置页的负责人）；不传用工作区成员（创建时 / 研发产品经理） */
-  projectId?: string;
 };
 
 export function ProjectMemberField(props: TProjectMemberFieldProps) {
-  const { control, variant, disabled = false, tabIndex, name, required, projectId } = props;
+  const { control, variant, disabled = false, tabIndex, name, required } = props;
   const { t, styles, label, requiredMessage } = useFieldHelpers(variant);
   return (
     <Controller
@@ -192,7 +190,6 @@ export function ProjectMemberField(props: TProjectMemberFieldProps) {
           <div className={styles.control}>
             <MemberDropdown
               multiple={false}
-              projectId={projectId}
               value={normalizeUserId(value)}
               onChange={onChange}
               buttonVariant="border-with-text"

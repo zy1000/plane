@@ -77,7 +77,6 @@ export const ProjectProperties: FC<IProjectProperties> = observer((props) => {
               handleProjectUpdate({ project_lead: Array.isArray(val) ? val[0] : val })
             }
             disabled={disabled}
-            projectId={projectId}
             placeholder="选择负责人"
             buttonVariant="transparent-with-text"
             className="w-2/3 flex-grow group"
