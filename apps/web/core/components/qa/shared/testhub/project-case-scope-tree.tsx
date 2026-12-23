@@ -78,21 +78,11 @@ const findRepositoryModuleTrail = (
   return null;
 };
 
-const collectCollapsibleBranchKeys = (prodId: string, branches: TRepoModuleBranch[], keys: string[] = []): string[] => {
-  for (const branch of branches) {
-    if (branch.children.length > 0 || branch.repositories.length > 0) {
-      keys.push(repoModuleKey(prodId, branch.id));
-    }
-    if (branch.children.length > 0) collectCollapsibleBranchKeys(prodId, branch.children, keys);
-  }
-  return keys;
-};
-
 /** 搜索词、各层级展开/收起态：放在页面上，换库时（用例视图整体重挂）不丢 */
 export const useCaseScopeTreeUi = () => {
   const [query, setQuery] = useState("");
-  /** 产品 / 产品集 / 用例库模块（文件夹）：默认展开，此处记录已收起的 key */
-  const [collapsedKeys, setCollapsedKeys] = useState<Set<string>>(() => new Set());
+  /** 产品 / 产品集 / 用例库模块（文件夹，含未归类）：默认收起，此处正向记录已展开的 key */
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   /** 用例库：默认收起，此处正向记录已展开的用例库 id，支持多库并行展开 */
   const [expandedRepoIds, setExpandedRepoIds] = useState<Set<string>>(() => new Set());
   /** 各用例库内部展开的用例模块 id：跨切库独立保留每个库的目录层级 */
@@ -100,7 +90,7 @@ export const useCaseScopeTreeUi = () => {
 
   const toggle = useCallback(
     (key: string) =>
-      setCollapsedKeys((prev) => {
+      setExpandedKeys((prev) => {
         const next = new Set(prev);
         if (next.has(key)) next.delete(key);
         else next.add(key);
@@ -110,25 +100,25 @@ export const useCaseScopeTreeUi = () => {
   );
   const expand = useCallback(
     (key: string) =>
-      setCollapsedKeys((prev) => {
-        if (!prev.has(key)) return prev;
+      setExpandedKeys((prev) => {
+        if (prev.has(key)) return prev;
         const next = new Set(prev);
-        next.delete(key);
+        next.add(key);
         return next;
       }),
     []
   );
   const expandMany = useCallback(
     (keys: string[]) =>
-      setCollapsedKeys((prev) => {
-        if (!keys.some((key) => prev.has(key))) return prev;
+      setExpandedKeys((prev) => {
+        if (!keys.some((key) => !prev.has(key))) return prev;
         const next = new Set(prev);
-        keys.forEach((key) => next.delete(key));
+        keys.forEach((key) => next.add(key));
         return next;
       }),
     []
   );
-  const collapseAll = useCallback((keys: string[]) => setCollapsedKeys(new Set(keys)), []);
+  const collapseAll = useCallback(() => setExpandedKeys(new Set()), []);
 
   const toggleRepo = useCallback(
     (repoId: string) =>
@@ -173,7 +163,7 @@ export const useCaseScopeTreeUi = () => {
   return {
     query,
     setQuery,
-    collapsedKeys,
+    expandedKeys,
     toggle,
     expand,
     expandMany,
@@ -243,7 +233,7 @@ export const ProjectCaseScopeTree = ({
   const {
     query,
     setQuery,
-    collapsedKeys,
+    expandedKeys,
     toggle,
     expand,
     expandMany,
@@ -287,14 +277,6 @@ export const ProjectCaseScopeTree = ({
     if (moduleSlot.repositoryId !== repositoryId || !moduleSlot.modulesLoaded) return;
     syncCurrent(repositoryId, moduleSlot.tree.nodes, moduleSlot.allTotal);
   }, [repositoryId, moduleSlot, syncCurrent]);
-
-  // 首次进入页面拿到初始用例库时默认展开该库，后续由用户自由展开 / 收起各库
-  const initializedRepoRef = useRef(false);
-  useEffect(() => {
-    if (!repositoryId || initializedRepoRef.current) return;
-    initializedRepoRef.current = true;
-    expandRepo(repositoryId);
-  }, [repositoryId, expandRepo]);
 
   // 定位到具体子模块（如 URL 带 moduleId）时展开所在库与祖先模块，同一路径只自动展开一次
   const lastRevealedModuleRef = useRef<string | null>(null);
@@ -390,9 +372,9 @@ export const ProjectCaseScopeTree = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups, productId, repositoryId, moduleSlot?.allTotal, repoModuleEntries]);
 
-  // 定位或切换当前产品 / 用例库时，确保其所在的 产品集 → 产品 → 用例库模块（或未归类）路径处于展开态
+  // 定位或切换当前产品 / 用例库时，仅展开其所在的 产品集 → 产品 → 用例库模块（或未归类）路径，其余保持收起
   const revealKeys = useMemo(() => {
-    const keys: string[] = [productKey(productId)];
+    const keys: string[] = [];
     const activeGroup = groups.find((item) => item.productId === productId);
     if (activeGroup?.productSetId && groups.some((item) => item.productId === activeGroup.productSetId)) {
       keys.push(productKey(activeGroup.productSetId));
@@ -400,18 +382,22 @@ export const ProjectCaseScopeTree = ({
     const activeContent = contentByProduct.get(productId);
     if (repositoryId && activeContent) {
       if (activeContent.unassignedRepositories.some((repo) => repo.id === repositoryId)) {
+        keys.push(productKey(productId));
         keys.push(repoModuleKey(productId, UNASSIGNED_MODULE_KEY));
       } else {
         const trail = findRepositoryModuleTrail(activeContent.branches, repositoryId);
-        trail?.forEach((modId) => keys.push(repoModuleKey(productId, modId)));
+        if (trail) {
+          keys.push(productKey(productId));
+          trail.forEach((modId) => keys.push(repoModuleKey(productId, modId)));
+        }
       }
     }
     return keys;
   }, [groups, contentByProduct, productId, repositoryId]);
 
-  const revealSignature = revealKeys.join("|");
+  const revealSignature = `${productId}:${repositoryId ?? ""}|${revealKeys.join("|")}`;
   useEffect(() => {
-    expandMany(revealKeys);
+    if (revealKeys.length > 0) expandMany(revealKeys);
     // 只在目标库路径变化时自动展开，不打断浏览同一库期间的手动收起操作
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealSignature, expandMany]);
@@ -479,9 +465,6 @@ export const ProjectCaseScopeTree = ({
     };
   }, [groups, contentByProduct, searching, q, query, getEffectiveRepoNodes]);
 
-  const hasChildIn = (group: TScopeProductGroup, list: TScopeProductGroup[]) =>
-    group.productIsSet && list.some((item) => item.productSetId === group.productId);
-
   const handleExpandRepoModule = useCallback(
     (prodId: string, modId: string) => expand(repoModuleKey(prodId, modId)),
     [expand]
@@ -509,12 +492,18 @@ export const ProjectCaseScopeTree = ({
             }
           : undefined
       }
-      onBulkAdd={moduleSlot?.onBulkAdd}
+      onBulkAdd={
+        moduleSlot?.onBulkAdd
+          ? () => {
+              expandRepo(repoId);
+              moduleSlot.onBulkAdd?.();
+            }
+          : undefined
+      }
     />
   );
 
   const handleToggleRepository = (group: TScopeProductGroup, repository: TScopeRepository) => {
-    initializedRepoRef.current = true;
     const willExpand = !expandedRepoIds.has(repository.id);
     toggleRepo(repository.id);
     if (willExpand && !isCurrentRepository(group, repository)) {
@@ -649,7 +638,7 @@ export const ProjectCaseScopeTree = ({
   ) => {
     if (repositories.length === 0) return null;
     const key = repoModuleKey(group.productId, UNASSIGNED_MODULE_KEY);
-    const expanded = searching || !collapsedKeys.has(key);
+    const expanded = searching || expandedKeys.has(key);
     return (
       <Fragment key={key}>
         <ScopeTreeRow
@@ -671,7 +660,7 @@ export const ProjectCaseScopeTree = ({
   const renderRepoModule = (group: TScopeProductGroup, branch: TRepoModuleBranch, depth: number) => {
     const key = repoModuleKey(group.productId, branch.id);
     const canExpand = branch.children.length > 0 || branch.repositories.length > 0;
-    const expanded = canExpand && (searching || !collapsedKeys.has(key));
+    const expanded = canExpand && (searching || expandedKeys.has(key));
     const canDrag = group.canManageRepositoryModules && !branch.locked;
     const isDragging =
       drag.activeDrag?.kind === "repo-module" &&
@@ -713,7 +702,7 @@ export const ProjectCaseScopeTree = ({
     const visibleUnassigned = visible?.unassigned ?? [];
     const visibleBranches = visible?.branches ?? [];
     const canExpand = visibleUnassigned.length > 0 || visibleBranches.length > 0 || children.length > 0;
-    const expanded = canExpand && (searching || !collapsedKeys.has(key));
+    const expanded = canExpand && (searching || expandedKeys.has(key));
     // 取库期间先不算「无库」、不出计数，免得整列先闪一下再变回来
     const hasNoRepositories = !loading && group.repositories.length === 0 && children.length === 0;
 
@@ -750,21 +739,7 @@ export const ProjectCaseScopeTree = ({
   };
 
   const handleCollapseAll = () => {
-    const keys: string[] = [];
-    for (const group of groups) {
-      const content = contentByProduct.get(group.productId);
-      const hasProductChildren =
-        Boolean(content && (content.unassignedRepositories.length > 0 || content.branches.length > 0)) ||
-        hasChildIn(group, groups);
-      if (hasProductChildren) keys.push(productKey(group.productId));
-      if (content) {
-        if (content.unassignedRepositories.length > 0) {
-          keys.push(repoModuleKey(group.productId, UNASSIGNED_MODULE_KEY));
-        }
-        collectCollapsibleBranchKeys(group.productId, content.branches, keys);
-      }
-    }
-    collapseAll(keys);
+    collapseAll();
     collapseAllRepos();
     collapseAllModules();
     tree?.onExpandedKeysChange([]);
