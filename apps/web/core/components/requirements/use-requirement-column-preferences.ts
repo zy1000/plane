@@ -85,7 +85,7 @@ const writeLocalPrefs = (localKey: string | null, state: TColumnPrefsState) => {
 const sameStringArray = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 
 /**
- * 需求表格「列显隐 + 独立固定列」的用户级持久记忆：
+ * 需求表格「列显隐 + 左侧固定列」的用户级持久记忆：
  * - 主存落在工作区用户属性 `WorkspaceUserProperties.preferences.requirement_columns[scopeKey]`，
  *   同一账号跨浏览器/换电脑打开仍沿用同一套习惯；
  * - 本地镜像写入带 userId 的 localStorage，保证刷新首帧零闪烁且换号不串偏好；

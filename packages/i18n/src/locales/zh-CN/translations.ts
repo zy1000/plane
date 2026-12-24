@@ -2140,10 +2140,10 @@ export default {
       min_one_column: "至少保留一列",
       pin_section: "左侧固定",
       pin_none: "不固定",
-      pin_to_column: "固定此列",
+      pin_to_column: "固定到此列",
       unpin_column: "取消固定",
       unpin_all: "全部取消",
-      pin_too_wide: "固定列总宽不能超过表格宽度的 70%，请减少固定列数",
+      pin_too_wide: "固定到该列及前置列后总宽超出可用宽度，请先隐藏部分前置列或调窄列宽",
     },
     toast: {
       failed: "操作未能完成。",

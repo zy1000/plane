@@ -15,7 +15,7 @@ type TProps = {
   columns: TRequirementDisplayColumn[];
   hiddenIds: string[];
   onToggle: (id: string) => void;
-  /** 可独立固定的当前可见列；不传则不展示「左侧固定」分区 */
+  /** 可固定边界的当前可见列（按表头顺序）；不传则不展示「左侧固定」分区 */
   pinnableColumns?: { id: string; label: string }[];
   pinnedIds?: string[];
   onTogglePin?: (id: string) => void;
@@ -39,9 +39,11 @@ export const RequirementDisplayProperties = ({
     (column) => !column.parentId && (column.locked || !hiddenIds.includes(column.id))
   ).length;
   const showPinSection = Boolean(pinnableColumns && onTogglePin);
-  const activePinnedCount = pinnableColumns
-    ? pinnableColumns.filter((column) => pinnedIds.includes(column.id)).length
-    : 0;
+  const activePinnedColumns = pinnableColumns
+    ? pinnableColumns.filter((column) => pinnedIds.includes(column.id))
+    : [];
+  const activePinnedCount = activePinnedColumns.length;
+  const pinnedEdgeId = activePinnedColumns[activePinnedColumns.length - 1]?.id ?? null;
 
   return (
     <div className="w-full divide-y divide-subtle-1 px-2.5 py-2">
@@ -112,10 +114,12 @@ export const RequirementDisplayProperties = ({
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {pinnableColumns.map((column) => {
                 const isPinned = pinnedIds.includes(column.id);
+                const isEdge = column.id === pinnedEdgeId;
                 return (
                   <button
                     key={column.id}
                     type="button"
+                    title={isEdge ? t("requirement_grid.display.unpin_column") : t("requirement_grid.display.pin_to_column")}
                     className={`rounded-sm border px-2 py-0.5 text-11 transition-all ${
                       isPinned
                         ? "border-accent-strong bg-accent-primary text-on-color"

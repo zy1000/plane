@@ -253,7 +253,7 @@ export interface IProjectUserPropertiesResponse extends IIssueFiltersResponse {
 export type TRequirementColumnPreferences = {
   /** 隐藏的列 ID（内置列 key / 附加列 key / 字段或子字段 UUID） */
   hidden_ids?: string[];
-  /** 用户独立固定的列 ID 列表（不连带前面的列）；空数组表示不固定 */
+  /** 左侧前缀固定的列 ID 列表（从最左到固定边界列）；空数组表示不固定 */
   pinned_ids?: string[];
 };
 

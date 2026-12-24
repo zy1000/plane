@@ -877,7 +877,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                       />
                     )}
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("display_id")}
                     />
                     <RequirementGridColumnResizer
@@ -917,7 +917,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                       />
                     )}
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("title")}
                     />
                     <RequirementGridColumnResizer onMouseDown={(event) => startResize("title", columnSnapshot, event)} />
@@ -934,7 +934,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={column.label} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn(column.key)}
                     />
                   </th>
@@ -950,7 +950,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t("requirement_modules.column")} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("module")}
                     />
                     <RequirementGridColumnResizer onMouseDown={(event) => startResize("module", columnSnapshot, event)} />
@@ -966,7 +966,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t(descriptionColumn.labelKey)} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn(descriptionColumn.key)}
                     />
                     <RequirementGridColumnResizer
@@ -985,7 +985,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t("requirement_approval.column")} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("approval")}
                     />
                     <RequirementGridColumnResizer
@@ -1004,7 +1004,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t(statusColumn.labelKey)} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn(statusColumn.key)}
                     />
                     <RequirementGridColumnResizer
@@ -1024,7 +1024,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t(column.labelKey)} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn(column.key)}
                     />
                     <RequirementGridColumnResizer
@@ -1043,7 +1043,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t("requirements.identifier.source_column")} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("source_display_id")}
                     />
                     <RequirementGridColumnResizer
@@ -1061,7 +1061,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={t("workspace_products.requirements.data.views.requirement_type_column")} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn("requirement_type")}
                     />
                     <RequirementGridColumnResizer
@@ -1080,7 +1080,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   >
                     <RequirementListHeaderLabel label={column.label} />
                     <RequirementColumnPinButton
-                      isPinned={pin.isPinned}
+                      isPinnedEdge={pin.isPinnedEdge}
                       onClick={() => pinning.togglePinColumn(column.key)}
                     />
                   </th>

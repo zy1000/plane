@@ -38,9 +38,11 @@ export const ProjectRequirementDisplayProperties = ({
   );
   const visibleCount = availableColumns.filter((key) => !hiddenColumns.includes(key)).length;
   const showPinSection = Boolean(pinnableColumns && onTogglePin);
-  const activePinnedCount = pinnableColumns
-    ? pinnableColumns.filter((column) => pinnedIds.includes(column.id)).length
-    : 0;
+  const activePinnedColumns = pinnableColumns
+    ? pinnableColumns.filter((column) => pinnedIds.includes(column.id))
+    : [];
+  const activePinnedCount = activePinnedColumns.length;
+  const pinnedEdgeId = activePinnedColumns[activePinnedColumns.length - 1]?.id ?? null;
 
   return (
     <div className="divide-y divide-subtle-1">
@@ -107,10 +109,12 @@ export const ProjectRequirementDisplayProperties = ({
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {pinnableColumns.map((column) => {
                 const isPinned = pinnedIds.includes(column.id);
+                const isEdge = column.id === pinnedEdgeId;
                 return (
                   <button
                     key={column.id}
                     type="button"
+                    title={isEdge ? t("requirement_grid.display.unpin_column") : t("requirement_grid.display.pin_to_column")}
                     className={`rounded-sm border px-2 py-0.5 text-11 transition-all ${
                       isPinned
                         ? "border-accent-strong bg-accent-primary text-on-color"

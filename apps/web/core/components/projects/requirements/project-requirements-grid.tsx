@@ -38,7 +38,7 @@ import { RequirementApprovalCell } from "@/components/products/requirements/appr
 import { ProductChip } from "@/components/products/product-chip";
 import { RequirementStatusCell } from "@/components/requirements";
 import { BuiltinCellValue, REQUIREMENT_BUILTIN_COLUMNS } from "@/components/requirements/requirement-builtin-fields";
-import { mergeBuiltinAndFields, resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
+import { resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
 import { RequirementColumnPinButton } from "@/components/requirements/requirement-grid-pin-controls";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
@@ -84,7 +84,10 @@ import {
   ProjectRequirementActionCell,
 } from "./project-requirement-action-column";
 import { ProjectRequirementTypeTable } from "./project-requirement-type-table";
-import { useProjectRequirementTypeColumns } from "./use-project-requirement-type-columns";
+import {
+  useProjectRequirementTypeColumnLayout,
+  useProjectRequirementTypeColumns,
+} from "./use-project-requirement-type-columns";
 import {
   COLUMN_LABEL_KEYS,
   TOGGLEABLE_COLUMNS,
@@ -131,7 +134,7 @@ type TProps = {
   /** 列显隐由页面持有：视图页签要把它和筛选一起记住 */
   hiddenColumns: TProjectRequirementColumnKey[];
   onToggleColumn: (key: TProjectRequirementColumnKey) => void;
-  /** 「全部」视图的独立固定列偏好（默认空数组 = 不固定） */
+  /** 「全部」视图的左侧固定列偏好（默认空数组 = 不固定） */
   pinnedIds?: string[];
   onPinnedIdsChange?: (columnIds: string[]) => void;
   /** 选中的需求类型：传了就换成该类型的字段视图 */
@@ -267,45 +270,6 @@ export const ProjectRequirementsGrid = (props: TProps) => {
       { id: "approval", name: columnLabel("approval") },
     ];
   }, [activeRequirementType, columnLabel, showProductColumn, t]);
-
-  /** 类型视图「显示」面板里供选择的可固定列（与 ProjectRequirementTypeTable 列序对齐） */
-  const typePinnableColumns = useMemo(() => {
-    if (!activeRequirementType) return [];
-    const hidden = typeColumns.hiddenIds;
-    const cols: { id: string; label: string }[] = [];
-    if (!hidden.includes("display_id")) cols.push({ id: "display_id", label: t("requirements.identifier.column") });
-    if (!hidden.includes("module")) cols.push({ id: "module", label: t("requirement_modules.column") });
-    if (!hidden.includes("title")) cols.push({ id: "title", label: t("requirement_fields.builtin.title") });
-    if (showProductColumn && !hidden.includes("product")) {
-      cols.push({ id: "product", label: columnLabel("product") });
-    }
-    const visibleRootFields = activeRequirementType.fields
-      .filter((field) => field.is_active && !hidden.includes(field.id))
-      .map((field) =>
-        field.field_type === "form"
-          ? { ...field, children: field.children.filter((child) => child.is_active && !hidden.includes(child.id)) }
-          : field
-      );
-    mergeBuiltinAndFields("product", activeRequirementType.builtin_fields, visibleRootFields)
-      .filter((descriptor) => descriptor.kind !== "builtin" || !hidden.includes(descriptor.entry.key))
-      .forEach((descriptor) => {
-        if (descriptor.kind === "builtin") {
-          cols.push({ id: descriptor.entry.key, label: t(descriptor.entry.column.labelKey) });
-          return;
-        }
-        const field = descriptor.field;
-        if (field.field_type !== "form" || !field.children.length) {
-          cols.push({ id: field.id, label: field.name });
-          return;
-        }
-        field.children.forEach((child) => {
-          cols.push({ id: child.id, label: `${field.name} / ${child.name}` });
-        });
-      });
-    if (!hidden.includes("issues")) cols.push({ id: "issues", label: columnLabel("issues") });
-    if (!hidden.includes("approval")) cols.push({ id: "approval", label: columnLabel("approval") });
-    return cols;
-  }, [activeRequirementType, columnLabel, showProductColumn, t, typeColumns.hiddenIds]);
 
   // --- 搜索 -----------------------------------------------------------
   const scheduleSearch = (value: string) => {
@@ -477,6 +441,19 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     containerWidth,
   });
 
+  const effectiveEditableProductIds = onSaveRow ? editableProductIds : EMPTY_PRODUCT_IDS;
+  const typeColumnLayout = useProjectRequirementTypeColumnLayout({
+    requirementType: activeRequirementType,
+    requirements,
+    hiddenIds: typeColumns.hiddenIds,
+    pinnedIds: typeColumns.pinnedIds,
+    onPinnedIdsChange: typeColumns.setPinnedIds,
+    containerWidth,
+    showProductColumn,
+    canManage,
+    editableProductIds: effectiveEditableProductIds,
+  });
+
   /**
    * 父项标题只从**本页已有的行**里解析，不额外发请求。
    *
@@ -635,10 +612,10 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               columns={typeDisplayColumns}
               hiddenIds={typeColumns.hiddenIds}
               onToggle={typeColumns.toggleColumn}
-              pinnableColumns={typePinnableColumns}
-              pinnedIds={typeColumns.pinnedIds}
-              onTogglePin={typeColumns.togglePinColumn}
-              onClearPinned={typeColumns.clearPinnedColumns}
+              pinnableColumns={typeColumnLayout.pinning.pinnableOptions}
+              pinnedIds={typeColumnLayout.pinning.activePinnedIds}
+              onTogglePin={typeColumnLayout.pinning.togglePinColumn}
+              onClearPinned={typeColumnLayout.pinning.clearPinnedColumns}
             />
           </div>
         ) : (
@@ -745,22 +722,18 @@ export const ProjectRequirementsGrid = (props: TProps) => {
           <ProjectRequirementTypeTable
             key={activeRequirementType.id}
             workspaceSlug={workspaceSlug}
-            containerWidth={containerWidth}
             menuPortalEl={menuPortalEl}
             requirementType={activeRequirementType}
             requirements={requirements}
             filters={customFilters}
-            hiddenIds={typeColumns.hiddenIds}
-            pinnedIds={typeColumns.pinnedIds}
-            onPinnedIdsChange={typeColumns.setPinnedIds}
-            showProductColumn={showProductColumn}
+            columnLayout={typeColumnLayout}
             canManage={canManage}
             selectedIds={selectedIds}
             onToggleOne={toggleOne}
             onToggleAll={toggleAll}
             isMutating={isMutating}
             onUnlink={(requirementId) => onUnlink([requirementId])}
-            editableProductIds={onSaveRow ? editableProductIds : EMPTY_PRODUCT_IDS}
+            editableProductIds={effectiveEditableProductIds}
             onSaveRow={onSaveRow ?? rejectSaveRow}
             onOpenDetail={onOpenDetail}
             onStatusChange={onStatusChange}
@@ -836,7 +809,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                           onChange: toggleAll,
                         })}
                       <RequirementColumnPinButton
-                        isPinned={pin.isPinned}
+                        isPinnedEdge={pin.isPinnedEdge}
                         onClick={() => allPinning.togglePinColumn("display_id")}
                       />
                       <RequirementGridColumnResizer
@@ -876,7 +849,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                           onChange: toggleAll,
                         })}
                       <RequirementColumnPinButton
-                        isPinned={pin.isPinned}
+                        isPinnedEdge={pin.isPinnedEdge}
                         onClick={() => allPinning.togglePinColumn("module")}
                       />
                       <RequirementGridColumnResizer
@@ -918,7 +891,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                           onChange: toggleAll,
                         })}
                       <RequirementColumnPinButton
-                        isPinned={pin.isPinned}
+                        isPinnedEdge={pin.isPinnedEdge}
                         onClick={() => allPinning.togglePinColumn("title")}
                       />
                       <RequirementGridColumnResizer
@@ -937,7 +910,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                     >
                       <RequirementListHeaderLabel label={columnLabel(key)} />
                       <RequirementColumnPinButton
-                        isPinned={pin.isPinned}
+                        isPinnedEdge={pin.isPinnedEdge}
                         onClick={() => allPinning.togglePinColumn(key)}
                       />
                       <RequirementGridColumnResizer onMouseDown={(event) => startResize(key, columnSnapshot, event)} />

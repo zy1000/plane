@@ -637,8 +637,15 @@ export const getRequirementResizeMinWidth = (key: string) =>
  * 列宽拖拽。默认用调用方算好的宽度；第一次拖任何列时把当时的 snapshot 钉死，
  * 之后只改被拖的那一列。不写 localStorage，组件卸载即回默认。
  */
-export const useRequirementGridColumnResize = () => {
-  const [overrides, setOverrides] = useState<TRequirementGridColumnWidths | null>(null);
+export const useRequirementGridColumnResize = (resetKey?: string | null) => {
+  const [state, setState] = useState<{
+    key: string | null | undefined;
+    overrides: TRequirementGridColumnWidths | null;
+  }>(() => ({ key: resetKey, overrides: null }));
+  const overrides = state.key === resetKey ? state.overrides : null;
+  if (state.key !== resetKey) {
+    setState({ key: resetKey, overrides: null });
+  }
   const overridesRef = useRef(overrides);
   overridesRef.current = overrides;
 
@@ -665,9 +672,12 @@ export const useRequirementGridColumnResize = () => {
       document.body.style.userSelect = "none";
 
       const handleMouseMove = (moveEvent: MouseEvent) => {
-        setOverrides({
-          ...base,
-          [key]: Math.max(minWidth, Math.round(startWidth + (moveEvent.clientX - startX))),
+        setState({
+          key: resetKey,
+          overrides: {
+            ...base,
+            [key]: Math.max(minWidth, Math.round(startWidth + (moveEvent.clientX - startX))),
+          },
         });
       };
 
@@ -681,7 +691,7 @@ export const useRequirementGridColumnResize = () => {
       document.addEventListener("mousemove", handleMouseMove);
       document.addEventListener("mouseup", handleMouseUp);
     },
-    []
+    [resetKey]
   );
 
   return { getWidth, startResize };
@@ -1050,7 +1060,7 @@ export const RequirementGridHeader = ({
   const renderPinControl = (pinId: string, pin: TColumnPinState | undefined, alignBottom: boolean) =>
     pinning && pin?.isPinnable ? (
       <RequirementColumnPinButton
-        isPinned={pin.isPinned}
+        isPinnedEdge={pin.isPinnedEdge}
         onClick={() => pinning.togglePinColumn(pinId)}
         alignBottom={alignBottom}
       />

@@ -1945,10 +1945,10 @@ export default {
       min_one_column: "Keep at least one column visible",
       pin_section: "Pinned columns",
       pin_none: "None",
-      pin_to_column: "Pin this column",
+      pin_to_column: "Pin up to this column",
       unpin_column: "Unpin",
       unpin_all: "Clear all",
-      pin_too_wide: "Pinned columns cannot exceed 70% of the table width",
+      pin_too_wide: "Pinning up to this column exceeds available width. Hide or narrow some preceding columns first",
     },
     toast: {
       failed: "The action could not be completed.",

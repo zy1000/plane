@@ -36,10 +36,7 @@ import {
   BuiltinCellValue,
   pickBuiltinValues,
 } from "@/components/requirements/requirement-builtin-fields";
-import {
-  mergeBuiltinAndFields,
-  REQUIREMENT_BUILTIN_TITLE_COLUMN,
-} from "@/components/requirements/requirement-builtin-layout";
+import { REQUIREMENT_BUILTIN_TITLE_COLUMN } from "@/components/requirements/requirement-builtin-layout";
 import {
   FORM_GUTTER_COLUMN_WIDTH,
   FORM_ROW_NUMBER_COLUMN_WIDTH,
@@ -58,7 +55,6 @@ import {
   REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
   REQUIREMENT_GRID_CELL_PAD_CLASS,
   REQUIREMENT_GRID_COLUMN_WIDTH,
-  REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH,
   REQUIREMENT_GRID_HEADER_CELL_CLASS,
   REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
   REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS,
@@ -66,14 +62,8 @@ import {
   RequirementGridHeader,
   RequirementGridHeaderLabel,
   RequirementGridHoverSelect,
-  resolveRequirementTitleColumnWidth,
-  useRequirementGridColumnResize,
 } from "@/components/requirements/requirement-grid-shared";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
-import {
-  useRequirementColumnPinning,
-  type TPinningLeafColumn,
-} from "@/components/requirements/use-requirement-column-pinning";
 import { createEmptyRequirementData } from "@/components/requirements/requirement-row-data";
 import {
   canEditRequirementContent,
@@ -88,32 +78,25 @@ import { useRequirementRowAutosave } from "@/components/requirements/use-require
 import { getSubformDropEdgeClass, moveFormRow, useSubformRowDnd } from "@/components/requirements/use-subform-row-dnd";
 import {
   PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL,
-  PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH,
   PROJECT_REQUIREMENT_ACTION_HEADER_CLASS,
   ProjectRequirementActionCell,
 } from "./project-requirement-action-column";
 import { COLUMN_ICONS, COLUMN_LABEL_KEYS } from "./project-requirements-columns";
+import type { TProjectRequirementTypeColumnLayout } from "./use-project-requirement-type-columns";
 
 /** 首屏先画多少行（按子表单展开后的 tr 数估），其余在 transition 里补齐 —— 同产品类型视图 */
 const FIRST_PAINT_ROW_BUDGET = 24;
 
 type TProps = {
   workspaceSlug: string;
-  /** 外层滚动容器的宽度：标题列吃掉剩余宽度要用。滚动容器归外壳，空态与这张表共用一个 */
-  containerWidth: number;
   /** 子表单行菜单的 portal 宿主（挂在滚动容器外），避免 sticky 标题列把菜单盖住 */
   menuPortalEl: HTMLElement | null;
   requirementType: TRequirementTypeSchema;
   requirements: TProjectRequirement[];
   /** 自定义字段 / 子表列筛选条件，用于按命中的子行裁剪展示 */
   filters?: TRequirementFilter[];
-  /** 「显示」里关掉的列：内置列 key / 字段 UUID / product · issues · approval */
-  hiddenIds: string[];
-  /** 独立固定的列 ID 列表；空数组表示不固定 */
-  pinnedIds: string[];
-  onPinnedIdsChange: (columnIds: string[]) => void;
-  /** 跨产品浏览（左栏没选具体产品）时才出「所属产品」列 */
-  showProductColumn: boolean;
+  /** 与工具栏「显示」面板共用的列宽与固定列布局实例 */
+  columnLayout: TProjectRequirementTypeColumnLayout;
   /** 关联管理权限：勾选（解除关联）与改状态共用 */
   canManage: boolean;
   selectedIds: string[];
@@ -143,15 +126,11 @@ const getReadOnlyReason = (requirement: TProjectRequirement, editableProductIds:
 export const ProjectRequirementTypeTable = (props: TProps) => {
   const {
     workspaceSlug,
-    containerWidth,
     menuPortalEl,
     requirementType,
     requirements,
     filters,
-    hiddenIds,
-    pinnedIds,
-    onPinnedIdsChange,
-    showProductColumn: showProductColumnProp,
+    columnLayout,
     canManage,
     selectedIds,
     onToggleOne,
@@ -205,217 +184,32 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
   const autosave = useRequirementRowAutosave({ requirements, onSave: saveRow });
   const uploadFor = useRequirementAssetUploadByEntity({ workspaceSlug });
 
-  // --- 列 ----------------------------------------------------------------
-  const isHidden = useCallback((id: string) => hiddenIds.includes(id), [hiddenIds]);
-  const activeFields = useMemo(() => requirementType.fields.filter((field) => field.is_active), [requirementType]);
-  // 保留类型里配置的字段顺序，只按显隐 / 停用过滤（子表单的子字段同理）
-  const visibleRootFields = useMemo(
-    () =>
-      activeFields
-        .filter((field) => !hiddenIds.includes(field.id))
-        .map((field) =>
-          field.field_type === "form"
-            ? Object.assign({}, field, {
-                children: field.children.filter((child) => child.is_active && !hiddenIds.includes(child.id)),
-              })
-            : field
-        ),
-    [activeFields, hiddenIds]
-  );
-  const formFields = visibleRootFields.filter((field) => field.field_type === "form");
-  const orderedColumns = useMemo(
-    () =>
-      mergeBuiltinAndFields("product", requirementType.builtin_fields, visibleRootFields).filter(
-        (descriptor) => descriptor.kind !== "builtin" || !hiddenIds.includes(descriptor.entry.key)
-      ),
-    [requirementType.builtin_fields, visibleRootFields, hiddenIds]
-  );
-  const showDisplayIdColumn = !isHidden("display_id");
-  const showModuleColumn = !isHidden("module");
-  const showTitleColumn = !isHidden("title");
-  const showFallbackLeadingColumn = !showDisplayIdColumn && !showModuleColumn && !showTitleColumn;
-  const showProductColumn = showProductColumnProp && !isHidden("product");
-  const showIssuesColumn = !isHidden("issues");
-  const showApprovalColumn = !isHidden("approval");
-  const leadingActionHost: "display_id" | "module" | "title" | "fallback" = showDisplayIdColumn
-    ? "display_id"
-    : showModuleColumn
-      ? "module"
-      : showTitleColumn
-        ? "title"
-        : "fallback";
-  const selectHost = canManage ? leadingActionHost : null;
-  const fallbackLeadingWidth = showFallbackLeadingColumn ? REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH : 0;
-  /** 子表单行首的序号 / 拖拽把手与末尾的 + ⋯：整页只读时收起 */
-  const showActionGutter = requirements.some((requirement) => getReadOnlyReason(requirement, editableProductIds) === null);
-
-  const { getWidth, startResize } = useRequirementGridColumnResize();
-
-  const gutterWidth = formFields.reduce(
-    (sum, field) =>
-      field.children.length && showActionGutter ? sum + FORM_GUTTER_COLUMN_WIDTH + FORM_ROW_NUMBER_COLUMN_WIDTH : sum,
-    0
-  );
-  /** 行尾「操作」列（解除关联），与勾选同一个权限 */
-  const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
-  const defaultNonTitleWidth =
-    fallbackLeadingWidth +
-    (showDisplayIdColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) + // 编号
-    (showModuleColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
-    (showProductColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
-    orderedColumns.reduce((sum, descriptor) => {
-      if (descriptor.kind === "builtin") return sum + getRequirementColumnWidth(descriptor.entry.key);
-      const field = descriptor.field;
-      if (field.field_type !== "form" || !field.children.length) return sum + REQUIREMENT_GRID_COLUMN_WIDTH;
-      return sum + field.children.length * REQUIREMENT_GRID_COLUMN_WIDTH;
-    }, 0) +
-    gutterWidth +
-    (showIssuesColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
-    (showApprovalColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
-    actionColumnWidth;
-  const defaultTitleColumnWidth = resolveRequirementTitleColumnWidth(containerWidth, defaultNonTitleWidth);
-  const columnSnapshot = useMemo(() => {
-    const snapshot: Record<string, number> = {};
-    if (showDisplayIdColumn) snapshot.display_id = REQUIREMENT_GRID_COLUMN_WIDTH;
-    if (showTitleColumn) snapshot.title = defaultTitleColumnWidth;
-    if (showModuleColumn) snapshot.module = REQUIREMENT_GRID_COLUMN_WIDTH;
-    if (showProductColumn) snapshot.product = REQUIREMENT_GRID_COLUMN_WIDTH;
-    orderedColumns.forEach((descriptor) => {
-      if (descriptor.kind === "builtin") {
-        snapshot[descriptor.entry.key] = getRequirementColumnWidth(descriptor.entry.key);
-        return;
-      }
-      const field = descriptor.field;
-      if (field.field_type !== "form" || !field.children.length) {
-        snapshot[field.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
-        return;
-      }
-      field.children.forEach((child) => {
-        snapshot[child.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
-      });
-    });
-    if (showIssuesColumn) snapshot.issues = REQUIREMENT_GRID_COLUMN_WIDTH;
-    if (showApprovalColumn) snapshot.approval = REQUIREMENT_GRID_COLUMN_WIDTH;
-    return snapshot;
-  }, [
-    defaultTitleColumnWidth,
+  // --- 列（与工具栏共用 useProjectRequirementTypeColumnLayout）--------------
+  const {
+    visibleRootFields,
+    formFields,
     orderedColumns,
-    showApprovalColumn,
     showDisplayIdColumn,
-    showIssuesColumn,
     showModuleColumn,
-    showProductColumn,
     showTitleColumn,
-  ]);
-  const displayIdWidth = showDisplayIdColumn ? getWidth("display_id", REQUIREMENT_GRID_COLUMN_WIDTH) : 0;
-  const moduleWidth = showModuleColumn ? getWidth("module", REQUIREMENT_GRID_COLUMN_WIDTH) : 0;
-  const titleColumnWidth = showTitleColumn ? getWidth("title", defaultTitleColumnWidth) : 0;
-  const tableWidth =
-    fallbackLeadingWidth +
-    Object.entries(columnSnapshot).reduce((sum, [key, width]) => sum + getWidth(key, width), 0) +
-    gutterWidth +
-    actionColumnWidth;
-
-  const leafColumns = useMemo<TPinningLeafColumn[]>(() => {
-    const cols: TPinningLeafColumn[] = [];
-    if (showFallbackLeadingColumn) cols.push({ id: "fallback", width: fallbackLeadingWidth, pinnable: false });
-    if (showDisplayIdColumn) {
-      cols.push({ id: "display_id", label: t("requirements.identifier.column"), width: displayIdWidth });
-    }
-    if (showModuleColumn) {
-      cols.push({ id: "module", label: t("requirement_modules.column"), width: moduleWidth });
-    }
-    if (showTitleColumn) {
-      cols.push({
-        id: "title",
-        label: t(REQUIREMENT_BUILTIN_TITLE_COLUMN.labelKey),
-        width: titleColumnWidth,
-      });
-    }
-    if (showProductColumn) {
-      cols.push({
-        id: "product",
-        label: t(COLUMN_LABEL_KEYS.product ?? ""),
-        width: getWidth("product", REQUIREMENT_GRID_COLUMN_WIDTH),
-      });
-    }
-    orderedColumns.forEach((descriptor) => {
-      if (descriptor.kind === "builtin") {
-        const entry = descriptor.entry;
-        cols.push({
-          id: entry.key,
-          label: t(entry.column.labelKey),
-          width: getWidth(entry.key, getRequirementColumnWidth(entry.key)),
-        });
-        return;
-      }
-      const field = descriptor.field;
-      if (field.field_type !== "form" || !field.children.length) {
-        cols.push({
-          id: field.id,
-          label: field.name,
-          width: getWidth(field.id, REQUIREMENT_GRID_COLUMN_WIDTH),
-        });
-        return;
-      }
-      if (showActionGutter) {
-        cols.push({ id: `${field.id}::row-number`, width: FORM_ROW_NUMBER_COLUMN_WIDTH, pinnable: false });
-      }
-      field.children.forEach((child) => {
-        cols.push({
-          id: child.id,
-          label: `${field.name} / ${child.name}`,
-          width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
-        });
-      });
-      if (showActionGutter) {
-        cols.push({ id: `${field.id}::gutter`, width: FORM_GUTTER_COLUMN_WIDTH, pinnable: false });
-      }
-    });
-    if (showIssuesColumn) {
-      cols.push({
-        id: "issues",
-        label: t(COLUMN_LABEL_KEYS.issues ?? ""),
-        width: getWidth("issues", REQUIREMENT_GRID_COLUMN_WIDTH),
-      });
-    }
-    if (showApprovalColumn) {
-      cols.push({
-        id: "approval",
-        label: t(COLUMN_LABEL_KEYS.approval ?? ""),
-        width: getWidth("approval", REQUIREMENT_GRID_COLUMN_WIDTH),
-      });
-    }
-    if (canManage) {
-      cols.push({ id: "actions", width: actionColumnWidth, pinnable: false });
-    }
-    return cols;
-  }, [
-    actionColumnWidth,
-    canManage,
-    displayIdWidth,
-    fallbackLeadingWidth,
-    getWidth,
-    moduleWidth,
-    orderedColumns,
-    showActionGutter,
-    showApprovalColumn,
-    showDisplayIdColumn,
     showFallbackLeadingColumn,
-    showIssuesColumn,
-    showModuleColumn,
     showProductColumn,
-    showTitleColumn,
-    t,
+    showIssuesColumn,
+    showApprovalColumn,
+    leadingActionHost,
+    selectHost,
+    fallbackLeadingWidth,
+    displayIdWidth,
+    moduleWidth,
     titleColumnWidth,
-  ]);
-
-  const pinning = useRequirementColumnPinning({
-    leafColumns,
-    pinnedIds,
-    onPinnedIdsChange,
-    containerWidth,
-  });
+    actionColumnWidth,
+    tableWidth,
+    showActionGutter,
+    columnSnapshot,
+    getWidth,
+    startResize,
+    pinning,
+  } = columnLayout;
 
   /** 父项标题只从本页已有的行里解析 —— 跨产品补齐要按产品发 N 次请求，同「全部」视图 */
   const resolveParentTitle = useCallback(

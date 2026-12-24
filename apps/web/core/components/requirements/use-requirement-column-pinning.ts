@@ -1,6 +1,4 @@
 import { useCallback, useMemo } from "react";
-import { useTranslation } from "@plane/i18n";
-import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 
 export type TPinningLeafColumn = {
   /** 叶子列 ID（内置列 key / 附加列 key / 字段 UUID / 子表单子字段 UUID / 内部不可选占位列 ID） */
@@ -14,9 +12,10 @@ export type TPinningLeafColumn = {
 };
 
 export type TColumnPinState = {
+  /** 当前列是否位于左侧固定区内（第 0 列至固定边界列之间，含结构列） */
   isPinned: boolean;
   left?: number;
-  /** 当前列是否位于某一段连续固定列的右边缘（横滚时显示右投影） */
+  /** 当前列是否为最右侧固定边界列（常显取消固定按钮，横滚时显示右投影） */
   isPinnedEdge: boolean;
   isPinnable: boolean;
 };
@@ -33,58 +32,57 @@ type TUseRequirementColumnPinningParams = {
   leafColumns: TPinningLeafColumn[];
   pinnedIds: string[];
   onPinnedIdsChange: (nextIds: string[]) => void;
-  containerWidth: number;
+  containerWidth?: number;
 };
 
-/** 固定列总宽上限占视口宽度的比例：至少留出约 28% 给横向滚动区 */
-const MAX_PINNED_WIDTH_RATIO = 0.72;
-const MIN_PINNED_WIDTH_BUDGET = 240;
-
 /**
- * 通用需求表格「单列 / 多列独立固定」引擎：
- * - 不连带固定前面未选中的列，也不改变表格原始列序；
- * - 横向滚动时，仅被用户固定的列按原顺序依次吸在视口左侧（left = 左侧所有已固定列宽之和），
- *   其余未固定列正常滚出视野；
- * - 支持子表单父分组表头按任意连续/不连续固定子列自动拆段。
+ * 通用需求表格「前缀冻结（固定到此列）」引擎：
+ * - 参照 Excel / 简道云冻结列：固定某列时，将该列及其左侧全部列（含兜底槽、子表单行号等结构列）
+ *   一并吸在视口左侧，不改变表格原始列序；
+ * - 仅在最右侧固定边界列常显取消固定按钮，其余列（含固定区内部列与右侧列）点击直接将固定边界调整到该列；
+ * - 不对固定列总宽做上限拦截，用户可自由固定任意列。
  */
 export const useRequirementColumnPinning = ({
   leafColumns,
   pinnedIds,
   onPinnedIdsChange,
-  containerWidth,
 }: TUseRequirementColumnPinningParams) => {
-  const { t } = useTranslation();
-
-  const maxPinnedWidth = useMemo(
-    () =>
-      containerWidth > 0
-        ? Math.max(MIN_PINNED_WIDTH_BUDGET, Math.floor(containerWidth * MAX_PINNED_WIDTH_RATIO))
-        : Number.POSITIVE_INFINITY,
-    [containerWidth]
-  );
-
   const layout = useMemo(() => {
     const requestedSet = new Set(pinnedIds);
     const leftById = new Map<string, number>();
     const indexById = new Map<string, number>();
     const columnById = new Map<string, TPinningLeafColumn>();
     const pinnableOptions: { id: string; label: string }[] = [];
-    const activePinnedIds: string[] = [];
 
-    let pinnedOffset = 0;
+    let pinnedEndIndex = -1;
+
     leafColumns.forEach((col, index) => {
       indexById.set(col.id, index);
       columnById.set(col.id, col);
+
       const isPinnable = col.pinnable !== false;
       if (isPinnable && col.label) {
         pinnableOptions.push({ id: col.id, label: col.label });
       }
       if (isPinnable && requestedSet.has(col.id)) {
-        leftById.set(col.id, pinnedOffset);
-        pinnedOffset += col.width;
-        activePinnedIds.push(col.id);
+        pinnedEndIndex = index;
       }
     });
+
+    const activePinnedIds: string[] = [];
+    let pinnedOffset = 0;
+    if (pinnedEndIndex >= 0) {
+      for (let i = 0; i <= pinnedEndIndex; i += 1) {
+        const col = leafColumns[i];
+        leftById.set(col.id, pinnedOffset);
+        pinnedOffset += col.width;
+        if (col.pinnable !== false) {
+          activePinnedIds.push(col.id);
+        }
+      }
+    }
+
+    const pinnedEdgeId = pinnedEndIndex >= 0 ? leafColumns[pinnedEndIndex].id : null;
 
     return {
       leftById,
@@ -92,6 +90,8 @@ export const useRequirementColumnPinning = ({
       columnById,
       pinnableOptions,
       activePinnedIds,
+      pinnedEdgeId,
+      pinnedEndIndex,
       pinnedTotalWidth: pinnedOffset,
     };
   }, [leafColumns, pinnedIds]);
@@ -106,21 +106,19 @@ export const useRequirementColumnPinning = ({
       const isPinnable = col?.pinnable !== false;
       const left = layout.leftById.get(columnId);
       const isPinned = left !== undefined;
-      const nextCol = leafColumns[index + 1];
-      const isNextPinned = nextCol ? layout.leftById.has(nextCol.id) : false;
       return {
         isPinned,
         left,
-        isPinnedEdge: isPinned && !isNextPinned,
+        isPinnedEdge: isPinned && index === layout.pinnedEndIndex,
         isPinnable,
       };
     },
-    [layout, leafColumns]
+    [layout]
   );
 
   /**
    * 按子表单内部叶子列的固定状态合并连续段，供二级表头第一行分组头拆段渲染。
-   * 例如子表单有 10 列、只固定第 3 列时，自动拆成「前 2 列滚动 + 第 3 列 sticky + 后 7 列滚动」。
+   * 前缀固定下，子表单最多拆为「左侧固定段 + 右侧滚动段」两段。
    */
   const getGroupPinSegments = useCallback(
     (leafIds: string[]): TGroupPinSegment[] => {
@@ -160,9 +158,10 @@ export const useRequirementColumnPinning = ({
           seg.showLabel = true;
           seg.isEdge = getColumnPinState(endLeafId).isPinnedEdge;
         } else if (!shownUnpinnedLabel && seg.colSpan >= 1) {
-          // 优先在右侧未固定段淡显分组名，滚到后面时依然看得清所属子表单
+          // 右侧未固定段淡显分组名，滚到后面时依然看得清所属子表单；仅剩操作沟槽时不重复显示
           const hasPinnedBefore = cursor - seg.colSpan > 0;
-          if (hasPinnedBefore) {
+          const isOnlyGutter = seg.colSpan === 1 && endLeafId.endsWith("::gutter");
+          if (hasPinnedBefore && !isOnlyGutter) {
             seg.showLabel = true;
             shownUnpinnedLabel = true;
           }
@@ -175,22 +174,24 @@ export const useRequirementColumnPinning = ({
 
   const togglePinColumn = useCallback(
     (columnId: string) => {
-      if (pinnedIds.includes(columnId)) {
-        onPinnedIdsChange(pinnedIds.filter((id) => id !== columnId));
+      if (layout.pinnedEdgeId === columnId) {
+        onPinnedIdsChange([]);
         return;
       }
-      const targetCol = layout.columnById.get(columnId);
+      const targetIndex = layout.indexById.get(columnId);
+      if (targetIndex === undefined) return;
+      const targetCol = leafColumns[targetIndex];
       if (!targetCol || targetCol.pinnable === false) return;
-      if (layout.pinnedTotalWidth + targetCol.width > maxPinnedWidth) {
-        setToast({
-          type: TOAST_TYPE.INFO,
-          title: t("requirement_grid.display.pin_too_wide"),
-        });
-        return;
+
+      const nextPinnedIds: string[] = [];
+      for (let i = 0; i <= targetIndex; i += 1) {
+        if (leafColumns[i].pinnable !== false) {
+          nextPinnedIds.push(leafColumns[i].id);
+        }
       }
-      onPinnedIdsChange([...pinnedIds, columnId]);
+      onPinnedIdsChange(nextPinnedIds);
     },
-    [layout.columnById, layout.pinnedTotalWidth, maxPinnedWidth, onPinnedIdsChange, pinnedIds, t]
+    [layout.indexById, layout.pinnedEdgeId, leafColumns, onPinnedIdsChange]
   );
 
   const clearPinnedColumns = useCallback(() => {
@@ -199,6 +200,7 @@ export const useRequirementColumnPinning = ({
 
   return {
     activePinnedIds: layout.activePinnedIds,
+    pinnedEdgeId: layout.pinnedEdgeId,
     pinnedTotalWidth: layout.pinnedTotalWidth,
     pinnableOptions: layout.pinnableOptions,
     getColumnPinState,
