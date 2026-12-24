@@ -73,7 +73,7 @@ from plane.utils.requirement_change import (
     RequirementChangeError,
     submit_change_request,
 )
-from plane.utils.work_item_picker import order_picker_requirements
+from plane.utils.requirement_sort import apply_requirement_sort
 from plane.utils.requirement_project import (
     RequirementLinkError,
     apply_project_requirement_list_filters,
@@ -348,11 +348,16 @@ class ProjectRequirementViewSet(BaseViewSet):
         if error is not None:
             return error
 
-        # 表格选择器的列头排序；不带 order_by 时保持项目内排序（主列表）
+        # 表头排序与选择器列头排序统一走 requirement_sort；不带 order_by 时保持项目内排序
         order_by = request.query_params.get("order_by")
         if order_by:
-            queryset = order_picker_requirements(
-                queryset, order_by, request.query_params.get("order", "desc")
+            queryset = apply_requirement_sort(
+                queryset,
+                order_by=order_by,
+                order=request.query_params.get("order", "desc"),
+                fields=specs,
+                scope="project",
+                fallback_ordering=("link_sort_order", "product__identifier", "sequence_id", "id"),
             )
 
         product_ids = split_query_csv(request.query_params.get("product_id"))

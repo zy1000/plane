@@ -17,6 +17,7 @@ import type {
   TRequirementStatusUpdatePayload,
   TRequirementTypeSchema,
 } from "@plane/types";
+import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementService, type TRequirementOwnerTarget } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -85,6 +86,8 @@ export const useProductRequirements = ({
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId ?? null);
   /** 产品属于某个产品集时的「全部 / 自有 / 引用」分段；undefined = 全部 */
   const [source, setSource] = useState<TRequirementSource | undefined>();
+  /** 当前页面会话内的表头排序（不计入用户偏好） */
+  const [sort, setSortState] = useState<TRequirementSort>(null);
   const fetchReqSeqRef = useRef(0);
   const skipNextCursorEffectRef = useRef(false);
 
@@ -119,6 +122,8 @@ export const useProductRequirements = ({
           requirementTypeId: requirementTypeFilter,
           moduleId: moduleId ?? undefined,
           source: scopeKind === "product" ? source : undefined,
+          orderBy: sort?.field,
+          order: sort?.order,
         });
         if (seq === fetchReqSeqRef.current) {
           setRequirementsPage(response);
@@ -135,7 +140,7 @@ export const useProductRequirements = ({
         }
       }
     },
-    [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, source, workspaceSlug]
+    [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, sort, source, workspaceSlug]
   );
 
   const loadPageByCursor = useCallback(
@@ -156,6 +161,7 @@ export const useProductRequirements = ({
     setCursor(undefined);
     // 「自有 / 引用」分段只对当前产品有意义：换到不属于产品集的产品时分段被隐藏，残留的「引用」会让列表一直为空
     setSource(undefined);
+    setSortState(null);
     void fetchConfiguration().catch(() => undefined);
   }, [fetchConfiguration]);
 
@@ -449,11 +455,16 @@ export const useProductRequirements = ({
     setCursor(undefined);
     setSource(value);
   }, []);
+  const updateSort = useCallback((value: TRequirementSort) => {
+    setCursor(undefined);
+    setSortState(value);
+  }, []);
   /** 切类型视图。搜索与筛选一并清空 —— 筛选条件是按字段 ID 定的，换个类型就没有意义了 */
   const updateRequirementTypeFilter = useCallback((value: string | undefined) => {
     setCursor(undefined);
     setSearch("");
     setFilters([]);
+    setSortState(null);
     /*
      * 行也要一并清掉。列随类型走，行却是上一个类型的 —— 网格已经不再用骨架屏遮住
      * 加载中的这一帧（见 requirement-grid.tsx 的 isLoading && !requirements.length），
@@ -489,6 +500,7 @@ export const useProductRequirements = ({
     filters,
     moduleId,
     source,
+    sort,
     cursor,
     perPage,
     requirementTypeFilter,
@@ -496,6 +508,7 @@ export const useProductRequirements = ({
     setFilters: updateFilters,
     setModuleId: updateModuleId,
     setSource: updateSource,
+    setSort: updateSort,
     setCursor,
     setPerPage: updatePerPage,
     setRequirementTypeFilter: updateRequirementTypeFilter,

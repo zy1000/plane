@@ -63,6 +63,7 @@ import {
   RequirementGridHeaderLabel,
   RequirementGridHoverSelect,
 } from "@/components/requirements/requirement-grid-shared";
+import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
 import { createEmptyRequirementData } from "@/components/requirements/requirement-row-data";
 import {
@@ -111,6 +112,8 @@ type TProps = {
   onSaveRow: (productId: string, payload: TRequirementBatchSavePayload) => Promise<TRequirementBatchSaveResponse>;
   onOpenDetail: (requirementId: string) => void;
   onStatusChange?: (requirementId: string, status: TRequirementItemStatus) => void;
+  sort?: TRequirementSort;
+  onSortChange?: (value: TRequirementSort) => void;
 };
 
 /** 这一行为什么不能改。null = 能改 */
@@ -141,6 +144,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     onSaveRow,
     onOpenDetail,
     onStatusChange,
+    sort,
+    onSortChange,
   } = props;
   const { t } = useTranslation();
   /** 待确认删除的子表单行。改动即时落库、没有撤销，所以一律二次确认 */
@@ -937,6 +942,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
           showActionGutter={showActionGutter}
           showFormRowNumber={showActionGutter}
           pinning={pinning}
+          sort={sort}
+          onSortChange={onSortChange}
           leadingHeaders={(() => {
             const headerSelectCheckbox = (
               <RequirementGridHoverSelect
@@ -974,19 +981,11 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       className: leadingHeaderClassName,
                       style: headerWidthStyle(displayIdWidth),
                       onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("display_id", columnSnapshot, event),
-                      content: (
-                        <>
-                          <div
-                            className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5",
-                              selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                            )}
-                          >
-                            <RequirementGridHeaderLabel icon={Hash} label={t("requirements.identifier.column")} />
-                          </div>
-                          {selectHost === "display_id" && headerSelectCheckbox}
-                        </>
-                      ),
+                      flush: selectHost === "display_id",
+                      triggerClassName:
+                        selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                      overlay: selectHost === "display_id" ? headerSelectCheckbox : undefined,
+                      content: <RequirementGridHeaderLabel icon={Hash} label={t("requirements.identifier.column")} />,
                     },
                   ]
                 : []),
@@ -998,19 +997,11 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       className: leadingHeaderClassName,
                       style: headerWidthStyle(moduleWidth),
                       onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("module", columnSnapshot, event),
-                      content: (
-                        <>
-                          <div
-                            className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5",
-                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                            )}
-                          >
-                            <RequirementGridHeaderLabel icon={FolderOpenDot} label={t("requirement_modules.column")} />
-                          </div>
-                          {selectHost === "module" && headerSelectCheckbox}
-                        </>
-                      ),
+                      flush: selectHost === "module",
+                      triggerClassName:
+                        selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                      overlay: selectHost === "module" ? headerSelectCheckbox : undefined,
+                      content: <RequirementGridHeaderLabel icon={FolderOpenDot} label={t("requirement_modules.column")} />,
                     },
                   ]
                 : []),
@@ -1022,21 +1013,15 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       className: leadingHeaderClassName,
                       style: headerWidthStyle(titleColumnWidth),
                       onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("title", columnSnapshot, event),
+                      flush: selectHost === "title",
+                      triggerClassName:
+                        selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                      overlay: selectHost === "title" ? headerSelectCheckbox : undefined,
                       content: (
-                        <>
-                          <div
-                            className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5",
-                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                            )}
-                          >
-                            <RequirementGridHeaderLabel
-                              icon={REQUIREMENT_BUILTIN_TITLE_COLUMN.icon}
-                              label={t(REQUIREMENT_BUILTIN_TITLE_COLUMN.labelKey)}
-                            />
-                          </div>
-                          {selectHost === "title" && headerSelectCheckbox}
-                        </>
+                        <RequirementGridHeaderLabel
+                          icon={REQUIREMENT_BUILTIN_TITLE_COLUMN.icon}
+                          label={t(REQUIREMENT_BUILTIN_TITLE_COLUMN.labelKey)}
+                        />
                       ),
                     },
                   ]
@@ -1077,7 +1062,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
               ? [
                   {
                     key: "issues",
-                    className: REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                    className: REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
                     content: <RequirementGridHeaderLabel icon={COLUMN_ICONS.issues} label={t(COLUMN_LABEL_KEYS.issues ?? "")} />,
                     onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("issues", columnSnapshot, event),
                   },
@@ -1087,7 +1072,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
               ? [
                   {
                     key: "approval",
-                    className: REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                    className: REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
                     content: <RequirementGridHeaderLabel icon={COLUMN_ICONS.approval} label={t(COLUMN_LABEL_KEYS.approval ?? "")} />,
                     onResize: (event: ReactMouseEvent<HTMLDivElement>) => startResize("approval", columnSnapshot, event),
                   },
@@ -1097,6 +1082,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
               ? [
                   {
                     key: "actions",
+                    sortKey: false as const,
                     className: cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, PROJECT_REQUIREMENT_ACTION_HEADER_CLASS),
                     content: <RequirementGridHeaderLabel label={PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL} />,
                   },

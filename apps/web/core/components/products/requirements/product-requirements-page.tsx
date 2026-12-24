@@ -432,6 +432,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
             key: "source",
             label: t("workspace_product_sets.requirements.source"),
             width: 172,
+            sortable: true,
             position: "after-title",
             render: (requirement) => (
               <RequirementSourceCell requirement={requirement} onConvert={canCreate ? openConvert : undefined} />
@@ -678,10 +679,12 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   canDelete={canDelete}
                   search={store.search}
                   filters={store.filters}
+                  sort={store.sort}
                   onSearchChange={store.setSearch}
                   onFiltersChange={store.setFilters}
                   onCursorChange={store.setCursor}
                   onPerPageChange={store.setPerPage}
+                  onSortChange={store.setSort}
                   onDelete={handleDeleteRequirements}
                   onDuplicate={async ({ requirementTypeId, data, afterId }) => {
                     const response = await store.createRequirement(data, requirementTypeId, { after_id: afterId });
@@ -756,10 +759,12 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   search={store.search}
                   filters={store.filters}
                   perPage={store.perPage}
+                  sort={store.sort}
                   onSearchChange={store.setSearch}
                   onFiltersChange={store.setFilters}
                   onPerPageChange={store.setPerPage}
                   onCursorChange={store.setCursor}
+                  onSortChange={store.setSort}
                   onRefresh={store.fetchRequirements}
                   onBulkSave={handleBulkSave}
                   onOpenDetail={setPeekRequirement}

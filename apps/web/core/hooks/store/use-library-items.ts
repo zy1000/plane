@@ -8,6 +8,7 @@ import type {
   TRequirementsResponse,
   TRequirementLibraryConfiguration,
 } from "@plane/types";
+import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementService } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -62,6 +63,8 @@ export const useLibraryItems = ({
   const [filters, setFilters] = useState<TRequirementFilter[]>([]);
   /** 左侧模块树的过滤（含子模块）；`"none"` = 未归类；null = 「全部」 */
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId ?? null);
+  /** 当前页面会话内的表头排序（不计入用户偏好） */
+  const [sort, setSortState] = useState<TRequirementSort>(null);
   const [cursor, setCursor] = useState<string | undefined>();
   const [perPage, setPerPage] = useState(20);
   const fetchReqSeqRef = useRef(0);
@@ -97,6 +100,8 @@ export const useLibraryItems = ({
           filters,
           excludeImportedIntoProduct,
           moduleId: moduleId ?? undefined,
+          orderBy: sort?.field,
+          order: sort?.order,
         });
         if (seq === fetchReqSeqRef.current) {
           setRequirementsPage(response);
@@ -113,7 +118,7 @@ export const useLibraryItems = ({
         }
       }
     },
-    [cursor, excludeImportedIntoProduct, filters, libraryId, moduleId, perPage, search, workspaceSlug]
+    [cursor, excludeImportedIntoProduct, filters, libraryId, moduleId, perPage, search, sort, workspaceSlug]
   );
 
   const loadPageByCursor = useCallback(
@@ -132,6 +137,7 @@ export const useLibraryItems = ({
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
     setCursor(undefined);
+    setSortState(null);
     void fetchConfiguration().catch(() => undefined);
   }, [fetchConfiguration]);
 
@@ -289,6 +295,10 @@ export const useLibraryItems = ({
     setCursor(undefined);
     setModuleId(value);
   }, []);
+  const updateSort = useCallback((value: TRequirementSort) => {
+    setCursor(undefined);
+    setSortState(value);
+  }, []);
 
   return {
     configuration,
@@ -304,10 +314,12 @@ export const useLibraryItems = ({
     search,
     filters,
     moduleId,
+    sort,
     cursor,
     perPage,
     setSearch: updateSearch,
     setFilters: updateFilters,
+    setSort: updateSort,
     setModuleId: updateModuleId,
     setCursor,
     setPerPage: updatePerPage,

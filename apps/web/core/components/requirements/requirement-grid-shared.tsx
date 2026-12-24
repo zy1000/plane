@@ -24,7 +24,11 @@ import { cn, getEditorAssetDownloadSrc, getEditorAssetSrc, getFileURL, stripAndT
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import { useMember } from "@/hooks/store/use-member";
-import { RequirementColumnPinButton } from "./requirement-grid-pin-controls";
+import {
+  RequirementColumnHeaderMenu,
+  isRequirementFieldSortable,
+  type TRequirementSort,
+} from "./requirement-column-header-menu";
 import {
   RequirementRichTextCell,
   RequirementRichTextEditor,
@@ -961,6 +965,8 @@ type TRequirementGridBuiltinHeader = {
   key: string;
   /** 用于匹配 useRequirementColumnPinning 的叶子列 ID；省略时回退使用 key */
   pinId?: string;
+  /** 排序字段 key；传 false 显式禁用排序，省略时默认取 pinId ?? key */
+  sortKey?: string | false;
   className?: string;
   content: React.ReactNode;
   onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -984,6 +990,8 @@ export const RequirementGridHeader = ({
   trailingHeader,
   onFieldResize,
   pinning,
+  sort,
+  onSortChange,
 }: {
   rootFields: TRequirementField[];
   showActionGutter: boolean;
@@ -998,17 +1006,25 @@ export const RequirementGridHeader = ({
   leadingHeader?: {
     className: string;
     content: React.ReactNode;
+    overlay?: React.ReactNode;
+    triggerClassName?: string;
+    flush?: boolean;
     style?: React.CSSProperties;
     stickyCell?: boolean;
     pinId?: string;
+    sortKey?: string | false;
     onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   };
   /** 多列左首簇（编号 / 模块 / 标题等）。有它时优先于 leadingHeader */
   leadingHeaders?: {
     key: string;
     pinId?: string;
+    sortKey?: string | false;
     className: string;
     content: React.ReactNode;
+    overlay?: React.ReactNode;
+    triggerClassName?: string;
+    flush?: boolean;
     style?: React.CSSProperties;
     stickyCell?: boolean;
     onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -1028,6 +1044,7 @@ export const RequirementGridHeader = ({
   extraHeaders?: {
     key: string;
     pinId?: string;
+    sortKey?: string | false;
     className: string;
     content: React.ReactNode;
     onResize?: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -1035,8 +1052,12 @@ export const RequirementGridHeader = ({
   trailingHeader?: { className: string; content: React.ReactNode };
   /** 自定义字段 / 表单子字段的列宽拖拽。分组表头和操作沟槽不走这里 */
   onFieldResize?: (fieldId: string, event: ReactMouseEvent<HTMLDivElement>) => void;
-  /** 用户自定义左侧固定列引擎；传入后所有可固定表头自动支持图钉与动态 sticky */
+  /** 用户自定义左侧固定列引擎；传入后所有可固定表头自动支持菜单内冻结与动态 sticky */
   pinning?: TRequirementColumnPinning;
+  /** 当前表头排序状态 */
+  sort?: TRequirementSort;
+  /** 表头排序变更回调；未传时仅展示冻结菜单（如有 pinning） */
+  onSortChange?: (next: TRequirementSort) => void;
 }) => {
   const { t } = useTranslation();
   const orderedRootFields = orderedColumns
@@ -1057,27 +1078,35 @@ export const RequirementGridHeader = ({
       content
     );
 
-  const renderPinControl = (pinId: string, pin: TColumnPinState | undefined, alignBottom: boolean) =>
-    pinning && pin?.isPinnable ? (
-      <RequirementColumnPinButton
-        isPinnedEdge={pin.isPinnedEdge}
-        onClick={() => pinning.togglePinColumn(pinId)}
-        alignBottom={alignBottom}
-      />
-    ) : null;
-
   const renderBuiltinHeader = (header: TRequirementGridBuiltinHeader) => {
     const pinId = header.pinId ?? header.key;
     const pin = pinning?.getColumnPinState(pinId);
+    const resolvedSortKey = header.sortKey === false ? undefined : (header.sortKey ?? pinId);
+    const useFlush = Boolean(pin?.isPinnable || (resolvedSortKey && onSortChange));
     return (
       <th
         key={header.key}
         rowSpan={spanRows}
-        className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, header.className, spannedHeaderClass, getPinnedHeaderClass(pin))}
+        className={cn(
+          useFlush ? REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS : REQUIREMENT_GRID_HEADER_CELL_CLASS,
+          header.className,
+          spannedHeaderClass,
+          getPinnedHeaderClass(pin)
+        )}
         style={getPinnedCellStyle(pin)}
       >
-        {renderSpannedContent(header.content)}
-        {renderPinControl(pinId, pin, spanRows > 1)}
+        <RequirementColumnHeaderMenu
+          sortable={Boolean(resolvedSortKey)}
+          sortKey={resolvedSortKey}
+          sort={sort}
+          onSortChange={onSortChange}
+          pin={pin}
+          onTogglePin={pinning ? () => pinning.togglePinColumn(pinId) : undefined}
+          spanned={spanRows > 1}
+          flush={!useFlush}
+        >
+          {header.content}
+        </RequirementColumnHeaderMenu>
         {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
       </th>
     );
@@ -1134,17 +1163,31 @@ export const RequirementGridHeader = ({
       );
     }
     const pin = pinning?.getColumnPinState(field.id);
+    const fieldSortable = isRequirementFieldSortable(field.field_type);
+    const useFlush = Boolean(pin?.isPinnable || (fieldSortable && onSortChange));
     return (
       <th
         key={field.id}
         rowSpan={spanRows}
-        className={cn(REQUIREMENT_GRID_HEADER_CELL_CLASS, spannedHeaderClass, getPinnedHeaderClass(pin))}
+        className={cn(
+          useFlush ? REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS : REQUIREMENT_GRID_HEADER_CELL_CLASS,
+          spannedHeaderClass,
+          getPinnedHeaderClass(pin)
+        )}
         style={getPinnedCellStyle(pin)}
       >
-        {renderSpannedContent(
+        <RequirementColumnHeaderMenu
+          sortable={fieldSortable}
+          sortKey={field.id}
+          sort={sort}
+          onSortChange={onSortChange}
+          pin={pin}
+          onTogglePin={pinning ? () => pinning.togglePinColumn(field.id) : undefined}
+          spanned={spanRows > 1}
+          flush={!useFlush}
+        >
           <RequirementGridHeaderLabel label={field.name} isRequired={field.is_required} />
-        )}
-        {renderPinControl(field.id, pin, spanRows > 1)}
+        </RequirementColumnHeaderMenu>
         {onFieldResize && (
           <RequirementGridColumnResizer onMouseDown={(event) => onFieldResize(field.id, event)} />
         )}
@@ -1158,6 +1201,9 @@ export const RequirementGridHeader = ({
         {resolvedLeadingHeaders.map((header) => {
           const pinId = header.pinId ?? header.key;
           const pin = pinning?.getColumnPinState(pinId);
+          const resolvedSortKey =
+            header.sortKey === false ? undefined : (header.sortKey ?? (pin?.isPinnable ? pinId : undefined));
+          const isInteractive = Boolean(pin?.isPinnable || (resolvedSortKey && onSortChange));
           return (
             <th
               key={header.key}
@@ -1166,8 +1212,29 @@ export const RequirementGridHeader = ({
               style={pinning ? getPinnedCellStyle(pin, header.style) : header.style}
               data-requirement-sticky-cell={!pinning && header.stickyCell ? "" : undefined}
             >
-              {renderSpannedContent(header.content)}
-              {renderPinControl(pinId, pin, spanRows > 1)}
+              {isInteractive ? (
+                <RequirementColumnHeaderMenu
+                  sortable={Boolean(resolvedSortKey)}
+                  sortKey={resolvedSortKey}
+                  sort={sort}
+                  onSortChange={onSortChange}
+                  pin={pin}
+                  onTogglePin={pinning ? () => pinning.togglePinColumn(pinId) : undefined}
+                  spanned={spanRows > 1}
+                  overlay={header.overlay}
+                  triggerClassName={header.triggerClassName}
+                  flush={header.flush}
+                >
+                  {header.content}
+                </RequirementColumnHeaderMenu>
+              ) : (
+                renderSpannedContent(
+                  <>
+                    {header.content}
+                    {header.overlay}
+                  </>
+                )
+              )}
               {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
             </th>
           );
@@ -1181,15 +1248,36 @@ export const RequirementGridHeader = ({
         {extraHeaders?.map((header) => {
           const pinId = header.pinId ?? header.key;
           const pin = pinning?.getColumnPinState(pinId);
+          const resolvedSortKey = header.sortKey === false ? undefined : (header.sortKey ?? (pin?.isPinnable ? pinId : undefined));
+          const isInteractive = Boolean(pin?.isPinnable || (resolvedSortKey && onSortChange));
           return (
             <th
               key={header.key}
               rowSpan={spanRows}
-              className={cn(header.className, spannedHeaderClass, getPinnedHeaderClass(pin))}
+              className={cn(
+                isInteractive ? REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS : header.className,
+                isInteractive && header.className,
+                spannedHeaderClass,
+                getPinnedHeaderClass(pin)
+              )}
               style={getPinnedCellStyle(pin)}
             >
-              {renderSpannedContent(header.content)}
-              {renderPinControl(pinId, pin, spanRows > 1)}
+              {isInteractive ? (
+                <RequirementColumnHeaderMenu
+                  sortable={Boolean(resolvedSortKey)}
+                  sortKey={resolvedSortKey}
+                  sort={sort}
+                  onSortChange={onSortChange}
+                  pin={pin}
+                  onTogglePin={pinning ? () => pinning.togglePinColumn(pinId) : undefined}
+                  spanned={spanRows > 1}
+                  flush={header.className.includes("px-")}
+                >
+                  {header.content}
+                </RequirementColumnHeaderMenu>
+              ) : (
+                renderSpannedContent(header.content)
+              )}
               {header.onResize && <RequirementGridColumnResizer onMouseDown={header.onResize} />}
             </th>
           );
@@ -1226,19 +1314,26 @@ export const RequirementGridHeader = ({
                   })()}
                 {field.children.map((child) => {
                   const childPin = pinning?.getColumnPinState(child.id);
+                  const useFlush = Boolean(childPin?.isPinnable);
                   return (
                     <th
                       key={child.id}
                       className={cn(
-                        REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                        useFlush ? REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS : REQUIREMENT_GRID_HEADER_CELL_CLASS,
                         HEADER_FORM_LEAF_ROW_CLASS,
                         "font-normal",
                         getPinnedHeaderClass(childPin)
                       )}
                       style={getPinnedCellStyle(childPin)}
                     >
-                      <RequirementGridHeaderLabel label={child.name} isRequired={child.is_required} />
-                      {renderPinControl(child.id, childPin, false)}
+                      <RequirementColumnHeaderMenu
+                        sortable={false}
+                        pin={childPin}
+                        onTogglePin={pinning ? () => pinning.togglePinColumn(child.id) : undefined}
+                        flush={!useFlush}
+                      >
+                        <RequirementGridHeaderLabel label={child.name} isRequired={child.is_required} />
+                      </RequirementColumnHeaderMenu>
                       {onFieldResize && (
                         <RequirementGridColumnResizer onMouseDown={(event) => onFieldResize(child.id, event)} />
                       )}
@@ -1265,19 +1360,26 @@ export const RequirementGridHeader = ({
             ) : (
               (() => {
                 const emptyPin = pinning?.getColumnPinState(field.id);
+                const useFlush = Boolean(emptyPin?.isPinnable);
                 return (
                   <th
                     key={`${field.id}-empty`}
                     className={cn(
-                      REQUIREMENT_GRID_HEADER_CELL_CLASS,
+                      useFlush ? REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS : REQUIREMENT_GRID_HEADER_CELL_CLASS,
                       HEADER_FORM_LEAF_ROW_CLASS,
                       "font-normal text-placeholder",
                       getPinnedHeaderClass(emptyPin)
                     )}
                     style={getPinnedCellStyle(emptyPin)}
                   >
-                    {t("requirement_fields.fields.no_children")}
-                    {renderPinControl(field.id, emptyPin, false)}
+                    <RequirementColumnHeaderMenu
+                      sortable={false}
+                      pin={emptyPin}
+                      onTogglePin={pinning ? () => pinning.togglePinColumn(field.id) : undefined}
+                      flush={!useFlush}
+                    >
+                      {t("requirement_fields.fields.no_children")}
+                    </RequirementColumnHeaderMenu>
                   </th>
                 );
               })()

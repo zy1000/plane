@@ -135,6 +135,10 @@ import {
   useRequirementBulkEdit,
 } from "@/components/requirements/bulk-edit";
 import { RequirementDataToolbar } from "@/components/requirements/requirement-data-toolbar";
+import {
+  RequirementGridStatusBadges,
+  type TRequirementSort,
+} from "@/components/requirements/requirement-column-header-menu";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import { useRequirementColumnPinning, type TPinningLeafColumn } from "@/components/requirements/use-requirement-column-pinning";
 import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
@@ -199,10 +203,12 @@ type TProps = {
   search: string;
   filters: TRequirementFilter[];
   perPage: number;
+  sort?: TRequirementSort;
   onSearchChange: (value: string) => void;
   onFiltersChange: (value: TRequirementFilter[]) => void;
   onPerPageChange: (value: number) => void;
   onCursorChange: (value: string | undefined) => void;
+  onSortChange?: (value: TRequirementSort) => void;
   onRefresh: () => Promise<unknown>;
   onBulkSave: (payload: TRequirementBatchSavePayload) => Promise<TRequirementBatchSaveResponse>;
   /** 打开这一行的详情抽屉。不传则编号不可点、也不渲染详情入口 */
@@ -248,6 +254,7 @@ export type TRequirementGridExtraColumn = {
   key: string;
   label: string;
   width: number;
+  sortable?: boolean;
   render: (requirement: TRequirement) => ReactNode;
 };
 
@@ -286,10 +293,12 @@ export const RequirementGrid = observer(
       search,
       filters,
       perPage,
+      sort,
       onSearchChange,
       onFiltersChange,
       onPerPageChange,
       onCursorChange,
+      onSortChange,
       onRefresh,
       onBulkSave,
       onOpenDetail,
@@ -2048,6 +2057,8 @@ export const RequirementGrid = observer(
                 showActionGutter={showActionGutter}
                 showFormRowNumber={showActionGutter}
                 pinning={pinning}
+                sort={sort}
+                onSortChange={onSortChange}
                 renderFormRowNumberHeader={
                   !readOnly
                     ? (formField) => {
@@ -2138,18 +2149,12 @@ export const RequirementGrid = observer(
                             },
                             onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
                               startResize("display_id", columnSnapshot, event),
+                            flush: selectHost === "display_id",
+                            triggerClassName:
+                              selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                            overlay: selectHost === "display_id" ? headerSelectCheckbox : undefined,
                             content: (
-                              <>
-                                <div
-                                  className={cn(
-                                    "flex h-full w-full min-w-0 items-center gap-1.5",
-                                    selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                                  )}
-                                >
-                                  <RequirementGridHeaderLabel icon={Hash} label={t("requirements.identifier.column")} />
-                                </div>
-                                {selectHost === "display_id" && headerSelectCheckbox}
-                              </>
+                              <RequirementGridHeaderLabel icon={Hash} label={t("requirements.identifier.column")} />
                             ),
                           },
                         ]
@@ -2167,21 +2172,15 @@ export const RequirementGrid = observer(
                             },
                             onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
                               startResize("module_name", columnSnapshot, event),
+                            flush: selectHost === "module",
+                            triggerClassName:
+                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                            overlay: selectHost === "module" ? headerSelectCheckbox : undefined,
                             content: (
-                              <>
-                                <div
-                                  className={cn(
-                                    "flex h-full w-full min-w-0 items-center gap-1.5",
-                                    selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                                  )}
-                                >
-                                  <RequirementGridHeaderLabel
-                                    icon={FolderOpenDot}
-                                    label={t("requirement_modules.column")}
-                                  />
-                                </div>
-                                {selectHost === "module" && headerSelectCheckbox}
-                              </>
+                              <RequirementGridHeaderLabel
+                                icon={FolderOpenDot}
+                                label={t("requirement_modules.column")}
+                              />
                             ),
                           },
                         ]
@@ -2199,21 +2198,15 @@ export const RequirementGrid = observer(
                             },
                             onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
                               startResize("title", columnSnapshot, event),
+                            flush: selectHost === "title",
+                            triggerClassName:
+                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined,
+                            overlay: selectHost === "title" ? headerSelectCheckbox : undefined,
                             content: (
-                              <>
-                                <div
-                                  className={cn(
-                                    "flex h-full w-full min-w-0 items-center gap-1.5",
-                                    selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                                  )}
-                                >
-                                  <RequirementGridHeaderLabel
-                                    icon={titleColumn?.icon}
-                                    label={t(titleColumn?.labelKey ?? "requirement_fields.builtin.title")}
-                                  />
-                                </div>
-                                {selectHost === "title" && headerSelectCheckbox}
-                              </>
+                              <RequirementGridHeaderLabel
+                                icon={titleColumn?.icon}
+                                label={t(titleColumn?.labelKey ?? "requirement_fields.builtin.title")}
+                              />
                             ),
                           },
                         ]
@@ -2224,6 +2217,7 @@ export const RequirementGrid = observer(
                   ...visibleExtraColumns.map((column) => ({
                     key: `extra-${column.key}`,
                     pinId: column.key,
+                    sortKey: column.sortable ? column.key : (false as const),
                     content: <RequirementGridHeaderLabel label={column.label} />,
                   })),
                   ...(showSourceColumn
@@ -2395,6 +2389,21 @@ export const RequirementGrid = observer(
             totalCount={totalCount}
             perPage={perPage}
             pageIndex={currentPageOffset}
+            statusSlot={(() => {
+              const allLabelById = new Map(displayColumns.map((column) => [column.id, column.name]));
+              const pinnedLabelById = new Map(pinning.pinnableOptions.map((option) => [option.id, option.label]));
+              const sortLabel = sort ? (allLabelById.get(sort.field) ?? pinnedLabelById.get(sort.field) ?? null) : null;
+              const pinnedEdgeLabel = pinning.pinnedEdgeId ? pinnedLabelById.get(pinning.pinnedEdgeId) ?? null : null;
+              return (
+                <RequirementGridStatusBadges
+                  sortLabel={sortLabel}
+                  sortOrder={sort?.order}
+                  onClearSort={onSortChange ? () => onSortChange(null) : undefined}
+                  pinnedEdgeLabel={pinnedEdgeLabel}
+                  onClearPinned={pinning.clearPinnedColumns}
+                />
+              );
+            })()}
             onPageChange={(pageIndex) => onCursorChange(pageIndex <= 0 ? undefined : `${perPage}:${pageIndex}:0`)}
             onPerPageChange={onPerPageChange}
           />

@@ -351,8 +351,9 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
       const columns = (snapshot?.display_properties as unknown as TRequirementViewDisplayProperties | undefined)
         ?.hidden_columns;
       if (Array.isArray(columns)) setHiddenColumns(columns);
+      store.setSort(null);
     },
-    [filter, setHiddenColumns]
+    [filter, setHiddenColumns, store.setSort]
   );
 
   const getViewSummary = useCallback(
@@ -632,9 +633,11 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
                 store.setSearch("");
               }}
               search={store.search}
+              sort={store.sort}
               onSearchChange={store.setSearch}
               onCursorChange={store.setCursor}
               onPerPageChange={store.setPerPage}
+              onSortChange={store.setSort}
               onOpenDetail={setPeekRequirement}
               onLink={() => setIsLinkModalOpen(true)}
               onCreate={canCreate ? () => setIsCreateOpen(true) : undefined}

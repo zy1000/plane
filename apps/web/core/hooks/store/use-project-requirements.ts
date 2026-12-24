@@ -11,6 +11,7 @@ import type {
   TRequirementTypeSchema,
 } from "@plane/types";
 import type { TProjectRequirementListQuery } from "@/components/projects/requirements/filters";
+import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementService, type TProjectRequirementConfiguration } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -77,6 +78,8 @@ export const useProjectRequirements = ({
   const [filters, setFilters] = useState<TRequirementFilter[]>([]);
   const [cursor, setCursor] = useState<string | undefined>();
   const [perPage, setPerPage] = useState(20);
+  /** 当前页面会话内的表头排序（不计入用户偏好） */
+  const [sort, setSortState] = useState<TRequirementSort>(null);
   const [listFilters, setListFiltersState] = useState<TProjectRequirementListQuery>(initialListQuery ?? {});
   /**
    * 左侧栏的浏览范围；null = 「全部」。独立于 listFilters ——
@@ -160,6 +163,8 @@ export const useProjectRequirements = ({
           targetDateIsEmpty: listFilters.targetDateIsEmpty,
           targetDateIsNotEmpty: listFilters.targetDateIsNotEmpty,
           moduleId: moduleId ?? undefined,
+          orderBy: sort?.field,
+          order: sort?.order,
         });
         if (requestSequence !== requestSequenceRef.current) return response;
         setRequirementsPage(response);
@@ -174,7 +179,7 @@ export const useProjectRequirements = ({
         if (requestSequence === requestSequenceRef.current) setIsRequirementsLoading(false);
       }
     },
-    [cursor, filters, listFilters, moduleId, perPage, productId, projectId, requirementTypeId, search, workspaceSlug]
+    [cursor, filters, listFilters, moduleId, perPage, productId, projectId, requirementTypeId, search, sort, workspaceSlug]
   );
 
   const loadPageByCursor = useCallback(
@@ -192,6 +197,7 @@ export const useProjectRequirements = ({
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
     setCursor(undefined);
+    setSortState(null);
     void fetchConfiguration().catch(() => undefined);
   }, [fetchConfiguration]);
 
@@ -405,7 +411,12 @@ export const useProjectRequirements = ({
   }, []);
   const setRequirementTypeId = useCallback((value: string | null) => {
     setCursor(undefined);
+    setSortState(null);
     setRequirementTypeIdState(value);
+  }, []);
+  const setSort = useCallback((value: TRequirementSort) => {
+    setCursor(undefined);
+    setSortState(value);
   }, []);
 
   const editableProductIds = configuration?.editable_product_ids ?? EMPTY_PRODUCT_IDS;
@@ -424,6 +435,7 @@ export const useProjectRequirements = ({
     filters,
     cursor,
     perPage,
+    sort,
     listFilters,
     moduleId,
     productId,
@@ -434,6 +446,7 @@ export const useProjectRequirements = ({
     setFilters: updateFilters,
     setCursor,
     setPerPage: updatePerPage,
+    setSort,
     setListFilters,
     setModuleId,
     setProductId,

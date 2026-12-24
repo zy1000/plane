@@ -40,7 +40,11 @@ import { RequirementStatusCell } from "@/components/requirements";
 import { BuiltinCellValue, REQUIREMENT_BUILTIN_COLUMNS } from "@/components/requirements/requirement-builtin-fields";
 import { resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
-import { RequirementColumnPinButton } from "@/components/requirements/requirement-grid-pin-controls";
+import {
+  RequirementColumnHeaderMenu,
+  RequirementGridStatusBadges,
+  type TRequirementSort,
+} from "@/components/requirements/requirement-column-header-menu";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import {
   useRequirementColumnPinning,
@@ -115,6 +119,8 @@ type TProps = {
   onSearchChange: (value: string) => void;
   onCursorChange: (value: string | undefined) => void;
   onPerPageChange: (value: number) => void;
+  sort?: TRequirementSort;
+  onSortChange?: (value: TRequirementSort) => void;
   onOpenDetail: (requirementId: string) => void;
   onLink: () => void;
   /** 「提研发需求」：建在所选产品下，产品和需求一并关联进本项目。不传就不出这个按钮（个人页只读复用） */
@@ -174,6 +180,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     onSearchChange,
     onCursorChange,
     onPerPageChange,
+    sort,
+    onSortChange,
     onOpenDetail,
     onLink,
     onCreate,
@@ -737,6 +745,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             onSaveRow={onSaveRow ?? rejectSaveRow}
             onOpenDetail={onOpenDetail}
             onStatusChange={onStatusChange}
+            sort={sort}
+            onSortChange={onSortChange}
           />
         ) : (
           <table className={REQUIREMENT_GRID_TABLE_CLASS} style={{ width: tableWidth }}>
@@ -793,25 +803,30 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         maxWidth: displayIdWidth,
                       })}
                     >
-                      <div
-                        className={cn(
-                          "flex h-full w-full min-w-0 items-center gap-1.5",
-                          selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                        )}
+                      <RequirementColumnHeaderMenu
+                        sortable
+                        sortKey="display_id"
+                        sort={sort}
+                        onSortChange={onSortChange}
+                        pin={pin}
+                        onTogglePin={() => allPinning.togglePinColumn("display_id")}
+                        flush={selectHost === "display_id"}
+                        triggerClassName={
+                          selectHost === "display_id" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined
+                        }
+                        overlay={
+                          selectHost === "display_id"
+                            ? renderHoverSelect({
+                                checked: allSelected,
+                                hoverGroup: "header",
+                                indeterminate: !allSelected && selectedIds.length > 0,
+                                onChange: toggleAll,
+                              })
+                            : undefined
+                        }
                       >
                         <RequirementListHeaderLabel label={columnLabel("display_id")} />
-                      </div>
-                      {selectHost === "display_id" &&
-                        renderHoverSelect({
-                          checked: allSelected,
-                          hoverGroup: "header",
-                          indeterminate: !allSelected && selectedIds.length > 0,
-                          onChange: toggleAll,
-                        })}
-                      <RequirementColumnPinButton
-                        isPinnedEdge={pin.isPinnedEdge}
-                        onClick={() => allPinning.togglePinColumn("display_id")}
-                      />
+                      </RequirementColumnHeaderMenu>
                       <RequirementGridColumnResizer
                         onMouseDown={(event) => startResize("display_id", columnSnapshot, event)}
                       />
@@ -833,25 +848,30 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         maxWidth: moduleWidth,
                       })}
                     >
-                      <div
-                        className={cn(
-                          "flex h-full w-full min-w-0 items-center gap-1.5",
-                          selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                        )}
+                      <RequirementColumnHeaderMenu
+                        sortable
+                        sortKey="module"
+                        sort={sort}
+                        onSortChange={onSortChange}
+                        pin={pin}
+                        onTogglePin={() => allPinning.togglePinColumn("module")}
+                        flush={selectHost === "module"}
+                        triggerClassName={
+                          selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined
+                        }
+                        overlay={
+                          selectHost === "module"
+                            ? renderHoverSelect({
+                                checked: allSelected,
+                                hoverGroup: "header",
+                                indeterminate: !allSelected && selectedIds.length > 0,
+                                onChange: toggleAll,
+                              })
+                            : undefined
+                        }
                       >
                         <RequirementListHeaderLabel label={columnLabel("module")} />
-                      </div>
-                      {selectHost === "module" &&
-                        renderHoverSelect({
-                          checked: allSelected,
-                          hoverGroup: "header",
-                          indeterminate: !allSelected && selectedIds.length > 0,
-                          onChange: toggleAll,
-                        })}
-                      <RequirementColumnPinButton
-                        isPinnedEdge={pin.isPinnedEdge}
-                        onClick={() => allPinning.togglePinColumn("module")}
-                      />
+                      </RequirementColumnHeaderMenu>
                       <RequirementGridColumnResizer
                         onMouseDown={(event) => startResize("module", columnSnapshot, event)}
                       />
@@ -873,27 +893,32 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         maxWidth: titleColumnWidth,
                       })}
                     >
-                      <div
-                        className={cn(
-                          "flex h-full w-full min-w-0 items-center gap-1.5",
-                          selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                        )}
+                      <RequirementColumnHeaderMenu
+                        sortable
+                        sortKey="title"
+                        sort={sort}
+                        onSortChange={onSortChange}
+                        pin={pin}
+                        onTogglePin={() => allPinning.togglePinColumn("title")}
+                        flush={selectHost === "title"}
+                        triggerClassName={
+                          selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : undefined
+                        }
+                        overlay={
+                          selectHost === "title"
+                            ? renderHoverSelect({
+                                checked: allSelected,
+                                hoverGroup: "header",
+                                indeterminate: !allSelected && selectedIds.length > 0,
+                                onChange: toggleAll,
+                              })
+                            : undefined
+                        }
                       >
                         <RequirementListHeaderLabel
                           label={t(titleColumn?.labelKey ?? "requirement_fields.builtin.title")}
                         />
-                      </div>
-                      {selectHost === "title" &&
-                        renderHoverSelect({
-                          checked: allSelected,
-                          hoverGroup: "header",
-                          indeterminate: !allSelected && selectedIds.length > 0,
-                          onChange: toggleAll,
-                        })}
-                      <RequirementColumnPinButton
-                        isPinnedEdge={pin.isPinnedEdge}
-                        onClick={() => allPinning.togglePinColumn("title")}
-                      />
+                      </RequirementColumnHeaderMenu>
                       <RequirementGridColumnResizer
                         onMouseDown={(event) => startResize("title", columnSnapshot, event)}
                       />
@@ -905,14 +930,23 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                   return (
                     <th
                       key={key}
-                      className={cn(REQUIREMENT_LIST_HEADER_CELL_CLASS, getPinnedHeaderClass(pin))}
+                      className={cn(
+                        "group/header relative",
+                        REQUIREMENT_LIST_HEADER_CELL_FLUSH_CLASS,
+                        getPinnedHeaderClass(pin)
+                      )}
                       style={getPinnedCellStyle(pin)}
                     >
-                      <RequirementListHeaderLabel label={columnLabel(key)} />
-                      <RequirementColumnPinButton
-                        isPinnedEdge={pin.isPinnedEdge}
-                        onClick={() => allPinning.togglePinColumn(key)}
-                      />
+                      <RequirementColumnHeaderMenu
+                        sortable
+                        sortKey={key}
+                        sort={sort}
+                        onSortChange={onSortChange}
+                        pin={pin}
+                        onTogglePin={() => allPinning.togglePinColumn(key)}
+                      >
+                        <RequirementListHeaderLabel label={columnLabel(key)} />
+                      </RequirementColumnHeaderMenu>
                       <RequirementGridColumnResizer onMouseDown={(event) => startResize(key, columnSnapshot, event)} />
                     </th>
                   );
@@ -1159,6 +1193,31 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             perPage={perPage}
             pageIndex={currentPageOffset}
             isLoading={isLoading}
+            statusSlot={(() => {
+              const activePinning = activeRequirementType ? typeColumnLayout.pinning : allPinning;
+              const allLabelById = new Map<string, string>(
+                TOGGLEABLE_COLUMNS.map((key) => [key, columnLabel(key)])
+              );
+              if (activeRequirementType) {
+                typeDisplayColumns.forEach((column) => allLabelById.set(column.id, column.name));
+              }
+              const pinnedLabelById = new Map(activePinning.pinnableOptions.map((option) => [option.id, option.label]));
+              const sortLabel = sort
+                ? (allLabelById.get(sort.field) ?? pinnedLabelById.get(sort.field) ?? null)
+                : null;
+              const pinnedEdgeLabel = activePinning.pinnedEdgeId
+                ? pinnedLabelById.get(activePinning.pinnedEdgeId) ?? null
+                : null;
+              return (
+                <RequirementGridStatusBadges
+                  sortLabel={sortLabel}
+                  sortOrder={sort?.order}
+                  onClearSort={onSortChange ? () => onSortChange(null) : undefined}
+                  pinnedEdgeLabel={pinnedEdgeLabel}
+                  onClearPinned={activePinning.clearPinnedColumns}
+                />
+              );
+            })()}
             onPageChange={(pageIndex) => onCursorChange(pageIndex <= 0 ? undefined : `${perPage}:${pageIndex}:0`)}
             onPerPageChange={onPerPageChange}
           />

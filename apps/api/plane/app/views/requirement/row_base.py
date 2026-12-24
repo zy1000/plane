@@ -63,6 +63,7 @@ from plane.utils.requirement import (
 from plane.utils.adjacent import find_adjacent_objects
 from plane.utils.product_category import TEMPLATE_MISMATCH_CODE
 from plane.utils.requirement_scope import converted_display_id, origin_identifier_map
+from plane.utils.requirement_sort import apply_requirement_sort
 from plane.utils.requirement_module import (
     expand_requirement_module_subtree_ids,
     module_name_map,
@@ -512,9 +513,28 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 )
             return Response({"ids": ids, "items": items}, status=status.HTTP_200_OK)
 
+        queryset = self.annotate_extra(annotate_pending(queryset))
+        owner_product_id = getattr(owner, "product_id", None)
+        owner_project_id = getattr(owner, "project_id", None)
+        if owner_product_id is not None:
+            sort_scope = "product"
+        elif owner_project_id is not None:
+            sort_scope = "project_customer"
+        else:
+            sort_scope = "library"
+        queryset = apply_requirement_sort(
+            queryset,
+            order_by=request.query_params.get("order_by"),
+            order=request.query_params.get("order"),
+            fields=layer.fields,
+            scope=sort_scope,
+            owner_product_id=owner_product_id,
+            fallback_ordering=("sort_order", "created_at", "id"),
+        )
+
         return self.paginate(
             request=request,
-            queryset=self.annotate_extra(annotate_pending(queryset)),
+            queryset=queryset,
             on_results=lambda results: RequirementSerializer(
                 results, many=True, context=self._row_context(layer, owner, results)
             ).data,

@@ -396,6 +396,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   // 视图页签快照：记住分类与当前类型视图，对旧版已保存客户需求视图安全降级不报错
   const currentViewSnapshot = useMemo<TViewSnapshot>(
     () => ({
+      rich_filters: {} as IProjectView["rich_filters"],
       display_properties: {
         kind: "customer",
         active_view: getViewKey(activeView),
@@ -406,6 +407,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
 
   const applyViewSnapshot = useCallback(
     (snapshot: TViewSnapshot | null) => {
+      store.setSort(null);
       const props = snapshot?.display_properties as unknown as TCustomerViewDisplayProps | undefined;
       if (props?.active_view) {
         const resolved = resolveRequirementDataView(requirementTypes, props.active_view);
@@ -414,7 +416,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
         changeView({ kind: "default" });
       }
     },
-    [changeView, requirementTypes]
+    [changeView, requirementTypes, store.setSort]
   );
 
   const getViewSummary = useCallback(
@@ -638,10 +640,12 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
                   canDelete={canDelete}
                   search={store.search}
                   filters={store.filters}
+                  sort={store.sort}
                   onSearchChange={store.setSearch}
                   onFiltersChange={store.setFilters}
                   onCursorChange={store.setCursor}
                   onPerPageChange={store.setPerPage}
+                  onSortChange={store.setSort}
                   onDelete={handleDeleteRequirements}
                   onDuplicate={async ({ requirementTypeId, data, afterId }) => {
                     const response = await store.createRequirement(data, requirementTypeId, { after_id: afterId });
@@ -707,10 +711,12 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
                   search={store.search}
                   filters={store.filters}
                   perPage={store.perPage}
+                  sort={store.sort}
                   onSearchChange={store.setSearch}
                   onFiltersChange={store.setFilters}
                   onPerPageChange={store.setPerPage}
                   onCursorChange={store.setCursor}
+                  onSortChange={store.setSort}
                   onRefresh={store.fetchRequirements}
                   onBulkSave={handleBulkSave}
                   onOpenDetail={setPeekRequirementId}

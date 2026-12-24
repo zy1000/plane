@@ -181,8 +181,8 @@ export type TRequirementListParams = {
   exclude_customer_requirement_id?: string;
   /** 关联选择器用：排除已关闭的需求（主列表不带 —— 项目页仍要看到已关闭需求） */
   excludeClosed?: boolean;
-  /** 表格选择器的列头排序；不传保持项目内排序 */
-  orderBy?: "priority" | "sequence_id" | "created_at" | "updated_at";
+  /** 列头排序字段 key（内置列或根自定义字段 UUID）；不传保持默认排序 */
+  orderBy?: string;
   order?: "asc" | "desc";
   /** 左侧模块树的过滤（含子模块）；模块归产品，项目侧只读 */
   moduleId?: string;
@@ -564,6 +564,9 @@ export class RequirementService extends APIService {
       excludeImportedIntoProduct?: string;
       /** 按模块过滤（含子模块）；`"none"` = 只看未挂靠的条目；不传 = 全部 */
       moduleId?: string;
+      /** 列头排序字段 key 与方向 */
+      orderBy?: string;
+      order?: "asc" | "desc";
     } = {}
   ): Promise<TRequirementsResponse> {
     return this.get(`/api/workspaces/${workspaceSlug}/requirement-libraries/${libraryId}/items/`, {
@@ -577,6 +580,7 @@ export class RequirementService extends APIService {
           ? { exclude_imported_into_product: params.excludeImportedIntoProduct }
           : {}),
         ...(params.moduleId ? { module_id: params.moduleId } : {}),
+        ...(params.orderBy ? { order_by: params.orderBy, order: params.order ?? "desc" } : {}),
       },
     })
       .then((response) => response?.data)
@@ -946,6 +950,9 @@ export class RequirementService extends APIService {
       /** 客户需求选择器：排除已关联到工作项/研发需求的行 */
       excludeIssueId?: string;
       excludeRequirementId?: string;
+      /** 列头排序字段 key 与方向 */
+      orderBy?: string;
+      order?: "asc" | "desc";
     } = {}
   ): Promise<TRequirementsResponse> {
     return this.get(`${this.requirementsRoot(workspaceSlug, target)}/`, {
@@ -962,6 +969,7 @@ export class RequirementService extends APIService {
         ...(params.source ? { source: params.source } : {}),
         ...(params.excludeIssueId ? { exclude_issue_id: params.excludeIssueId } : {}),
         ...(params.excludeRequirementId ? { exclude_requirement_id: params.excludeRequirementId } : {}),
+        ...(params.orderBy ? { order_by: params.orderBy, order: params.order ?? "desc" } : {}),
       },
     })
       .then((response) => response?.data)
