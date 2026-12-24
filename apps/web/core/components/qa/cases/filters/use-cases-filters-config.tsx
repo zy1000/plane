@@ -9,7 +9,13 @@ import type { SVGAttributes } from "react";
 import { Folder } from "lucide-react";
 import { LayersIcon, LabelPropertyIcon, MembersPropertyIcon, PriorityPropertyIcon, StatePropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TFilterConfig, TSupportedOperators } from "@plane/types";
-import { COLLECTION_OPERATOR, EQUALITY_OPERATOR, EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
+import {
+  COLLECTION_OPERATOR,
+  EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "@plane/types";
 import { Avatar } from "@plane/ui";
 import {
   createFilterConfig,
@@ -17,7 +23,9 @@ import {
   getAssigneeFilterConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
   getTextInputConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import {
   ModuleFolderIcon,
@@ -58,7 +66,8 @@ const getMultiSelectOperatorConfigs = (
     isEnabled: boolean;
     allowedOperators: Set<TSupportedOperators>;
     allowNegative: boolean;
-  }
+  },
+  emptyOption?: TEmptySelectOptionConfig
 ) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
@@ -72,6 +81,22 @@ const getMultiSelectOperatorConfigs = (
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
           isOperatorEnabled: updatedParams.isOperatorEnabled,
+          emptyOption,
+        }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      getMultiSelectConfig<TSelectOption, string, undefined>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updatedParams.isOperatorEnabled,
+          emptyOption,
         }
       )
     ),
@@ -129,11 +154,9 @@ export const useCasesFiltersConfig = ({
     }));
   }, [casePriorityEnums]);
 
-  // 第一项固定「未归类」，其后按树序列出模块，子模块写成「父 / 子」路径
+  // 按树序列出模块，子模块写成「父 / 子」路径；「未归类」通过 emptyOption 置顶并带分割线
   const moduleOptions = useMemo<TSelectOption[]>(() => {
-    const options: TSelectOption[] = [
-      { id: UNASSIGNED_MODULE_KEY, value: UNASSIGNED_MODULE_KEY, label: UNASSIGNED_MODULE_LABEL },
-    ];
+    const options: TSelectOption[] = [];
     const walk = (list: TCaseModuleSource[], parentPath: string) => {
       list.forEach((node) => {
         if (node?.id === undefined || node?.id === null) return;
@@ -197,7 +220,7 @@ export const useCasesFiltersConfig = ({
   const assigneeFilterConfig = useMemo<TFilterConfig<TCaseFilterProperty>>(
     () =>
       getAssigneeFilterConfig<TCaseFilterProperty>("assignee")({
-        isEnabled: members.length > 0,
+        isEnabled: true,
         filterIcon: MembersPropertyIcon,
         members,
         getOptionIcon: (memberDetails) => (
@@ -227,42 +250,74 @@ export const useCasesFiltersConfig = ({
               placeholder: "输入标签关键字",
             })
           ),
+          createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, operatorConfigs, (updatedParams) =>
+            getTextInputConfig({
+              ...updatedParams,
+              placeholder: "输入标签关键字",
+            })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, operatorConfigs, (updatedParams) =>
+            getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, operatorConfigs, (updatedParams) =>
+            getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
         ]),
       }),
     [operatorConfigs]
   );
 
-  const moduleFilterConfig = useMemo<TFilterConfig<TCaseFilterProperty>>(
-    () =>
-      createFilterConfig<TCaseFilterProperty>({
-        id: "module",
-        label: "模块",
-        icon: ModuleFilterIcon,
-        isEnabled: true,
-        supportedOperatorConfigsMap: new Map([
-          createOperatorConfigEntry(COLLECTION_OPERATOR.IN, operatorConfigs, (updatedParams) =>
-            getMultiSelectConfig<TSelectOption, string, boolean>(
-              {
-                items: moduleOptions,
-                getId: (option) => option.id,
-                getLabel: (option) => option.label,
-                getValue: (option) => option.value,
-                getIconData: (option) => option.id === UNASSIGNED_MODULE_KEY,
-              },
-              {
-                singleValueOperator: EQUALITY_OPERATOR.EXACT,
-                isOperatorEnabled: updatedParams.isOperatorEnabled,
-              },
-              {
-                getOptionIcon: (isUnassigned) =>
-                  isUnassigned ? <UnassignedModuleIcon /> : <ModuleFolderIcon />,
-              }
-            )
-          ),
-        ]),
-      }),
-    [moduleOptions, operatorConfigs]
-  );
+  const moduleFilterConfig = useMemo<TFilterConfig<TCaseFilterProperty>>(() => {
+    const emptyOption: TEmptySelectOptionConfig = {
+      value: UNASSIGNED_MODULE_KEY,
+      label: UNASSIGNED_MODULE_LABEL,
+      icon: <UnassignedModuleIcon />,
+    };
+    return createFilterConfig<TCaseFilterProperty>({
+      id: "module",
+      label: "模块",
+      icon: ModuleFilterIcon,
+      isEnabled: true,
+      supportedOperatorConfigsMap: new Map([
+        createOperatorConfigEntry(COLLECTION_OPERATOR.IN, operatorConfigs, (updatedParams) =>
+          getMultiSelectConfig<TSelectOption, string, undefined>(
+            {
+              items: moduleOptions,
+              getId: (option) => option.id,
+              getLabel: (option) => option.label,
+              getValue: (option) => option.value,
+            },
+            {
+              singleValueOperator: EQUALITY_OPERATOR.EXACT,
+              isOperatorEnabled: updatedParams.isOperatorEnabled,
+              emptyOption,
+            },
+            {
+              getOptionIcon: () => <ModuleFolderIcon />,
+            }
+          )
+        ),
+        createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, operatorConfigs, (updatedParams) =>
+          getMultiSelectConfig<TSelectOption, string, undefined>(
+            {
+              items: moduleOptions,
+              getId: (option) => option.id,
+              getLabel: (option) => option.label,
+              getValue: (option) => option.value,
+            },
+            {
+              singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+              isOperatorEnabled: updatedParams.isOperatorEnabled,
+              emptyOption,
+            },
+            {
+              getOptionIcon: () => <ModuleFolderIcon />,
+            }
+          )
+        ),
+      ]),
+    });
+  }, [moduleOptions, operatorConfigs]);
 
   const configs = useMemo(
     () => [

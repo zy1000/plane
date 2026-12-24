@@ -102,7 +102,7 @@ from plane.utils.requirement_project import (
 )
 from plane.app.serializers.requirement_project import ProjectRequirementSerializer
 from plane.app.views.requirement.row_base import annotate_pending
-from plane.utils.filters import ComplexFilterBackend
+from plane.utils.filters import IssueComplexFilterBackend
 from plane.utils.filters import IssueFilterSet
 from plane.utils.visibility import visible_projects_q
 
@@ -138,7 +138,7 @@ class UserLastProjectWithWorkspaceEndpoint(BaseAPIView):
 
 
 class WorkspaceUserProfileIssuesEndpoint(BaseAPIView):
-    filter_backends = (ComplexFilterBackend,)
+    filter_backends = (IssueComplexFilterBackend,)
     filterset_class = IssueFilterSet
 
     def apply_annotations(self, issues):

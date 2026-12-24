@@ -60,7 +60,23 @@ MODELS = {"projects": Project, "products": Product}
 EXTRA_CONDITIONS = {"project_projectmember__member_id": {"project_projectmember__is_active": True}}
 
 OPTION_OPERATORS = ("in", "exact", "not_in", "not_exact")
-DATE_OPERATORS = ("exact", "lt", "gt", "lte", "gte", "range", "not_exact", "not_lt", "not_gt", "not_lte", "not_gte", "not_range")
+NULL_OPERATORS = ("is_empty", "is_not_empty")
+DATE_OPERATORS = (
+    "exact",
+    "lt",
+    "gt",
+    "lte",
+    "gte",
+    "range",
+    "not_exact",
+    "not_lt",
+    "not_gt",
+    "not_lte",
+    "not_gte",
+    "not_range",
+    "is_empty",
+    "is_not_empty",
+)
 
 
 class DataScopeError(Exception):
@@ -104,7 +120,13 @@ def _conditions(expression):
         index = key.rfind("__")
         if index <= 0 or index == len(key) - 2:
             raise DataScopeError(f"筛选条件 {key} 格式不对")
-        result.append((key[:index], key[index + 2 :], _values(raw)))
+        prop, operator = key[:index], key[index + 2 :]
+        if operator in NULL_OPERATORS:
+            if raw is False or raw in ("false", "0", "", None):
+                continue
+            result.append((prop, operator, []))
+        else:
+            result.append((prop, operator, _values(raw)))
     return result
 
 
@@ -118,7 +140,7 @@ def _check_date(value):
 def validate_expression(expression, kind):
     """检查属性、操作符、值都认识；没有条件视为无效（「按条件」必须至少一条）。"""
     fields = FIELDS[kind]
-    conditions = [c for c in _conditions(expression) if c[2]]
+    conditions = [c for c in _conditions(expression) if c[1] in NULL_OPERATORS or c[2]]
     if not conditions:
         raise DataScopeError("按条件的白名单至少要有一个条件")
     for prop, operator, values in conditions:
@@ -128,8 +150,9 @@ def validate_expression(expression, kind):
         if field_type in ("date", "datetime"):
             if operator not in DATE_OPERATORS:
                 raise DataScopeError(f"{prop} 不支持操作符 {operator}")
-            for value in values:
-                _check_date(value)
+            if operator not in NULL_OPERATORS:
+                for value in values:
+                    _check_date(value)
         elif operator not in OPTION_OPERATORS:
             raise DataScopeError(f"{prop} 不支持操作符 {operator}")
     return expression
@@ -175,7 +198,7 @@ def _option_q(field, operator, values, user, field_type):
     wanted = []
     want_none = False
     for value in values:
-        if value == VALUE_NONE:
+        if value in (VALUE_NONE, "__empty__"):
             want_none = True
         elif value == VALUE_ME:
             if user is not None and getattr(user, "id", None):
@@ -196,6 +219,10 @@ def _option_q(field, operator, values, user, field_type):
 
 
 def _date_q(field, operator, values, field_type):
+    if operator == "is_empty":
+        return Q(**{f"{field}__isnull": True})
+    if operator == "is_not_empty":
+        return Q(**{f"{field}__isnull": False})
     negate = operator.startswith("not_")
     op = operator[4:] if negate else operator
     lookup = f"{field}__date" if field_type == "datetime" else field
@@ -223,7 +250,9 @@ def expression_q(expression, kind, user=None):
     q = Q()
     matched = False
     for prop, operator, values in _conditions(expression):
-        if not values or prop not in fields:
+        if prop not in fields:
+            continue
+        if operator not in NULL_OPERATORS and not values:
             continue
         field_type, field = fields[prop]
         if field_type in ("date", "datetime"):

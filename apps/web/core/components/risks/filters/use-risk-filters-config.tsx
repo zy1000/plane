@@ -8,6 +8,9 @@ import {
   COLLECTION_OPERATOR,
   COMPARISON_OPERATOR,
   EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
   RISK_CATEGORIES,
   RISK_LEVELS,
   RISK_SCALES,
@@ -23,6 +26,8 @@ import {
   getDateRangePickerConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
@@ -53,7 +58,7 @@ type TOperatorParams = {
   isOperatorEnabled?: boolean;
 };
 
-const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -64,7 +69,28 @@ const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel:
           getValue: (option) => option.value,
           getIconData: (option) => option,
         },
-        { singleValueOperator: EQUALITY_OPERATOR.EXACT, isOperatorEnabled: Boolean(updated.isOperatorEnabled), operatorLabel },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          isOperatorEnabled: Boolean(updated.isOperatorEnabled),
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: Boolean(updated.isOperatorEnabled),
+          emptyOption,
+        },
         { getOptionIcon: (option) => option.icon }
       )
     ),
@@ -77,6 +103,12 @@ const dateOperators = (params: TOperatorParams, labels: { is: string; between: s
     ),
     createOperatorConfigEntry(COMPARISON_OPERATOR.RANGE, params, (updated) =>
       getDateRangePickerConfig({ isOperatorEnabled: Boolean(updated.isOperatorEnabled), operatorLabel: labels.between })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, params, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: Boolean(updated.isOperatorEnabled) })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, params, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: Boolean(updated.isOperatorEnabled) })
     ),
   ]);
 
@@ -114,7 +146,10 @@ export const useRiskFiltersConfig = ({
     };
     const isLabel = t(`${RISK_I18N}.filters.operator_is`);
     const dateLabels = { is: isLabel, between: t(`${RISK_I18N}.filters.operator_between`) };
-    const noneOption: TOption = { id: RISK_FILTER_NONE, value: RISK_FILTER_NONE, label: t(`${RISK_I18N}.filters.none`) };
+    const emptyOption: TEmptySelectOptionConfig = {
+      value: RISK_FILTER_NONE,
+      label: t(`${RISK_I18N}.filters.none`),
+    };
 
     const people: TOption[] = [
       ...(currentUser
@@ -125,7 +160,6 @@ export const useRiskFiltersConfig = ({
         .filter((user): user is IUserLite => Boolean(user))
         .map((user) => ({ id: user.id, value: user.id, label: user.display_name, icon: avatar(user) }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-      noneOption,
     ];
 
     const scaleOptions = (field: TRiskScaleField): TOption[] =>
@@ -148,8 +182,7 @@ export const useRiskFiltersConfig = ({
             label: t(riskStatusLabelKey(status)),
             icon: <span className={cn("size-2 rounded-full", RISK_STATUS_STYLE[status].dot)} />,
           })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TRiskFilterProperty>({
@@ -158,16 +191,13 @@ export const useRiskFiltersConfig = ({
         icon: Tag,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(
-          [
-            ...RISK_CATEGORIES.map((category) => ({
-              id: category,
-              value: category,
-              label: t(riskCategoryLabelKey(category)),
-            })),
-            noneOption,
-          ],
+          RISK_CATEGORIES.map((category) => ({
+            id: category,
+            value: category,
+            label: t(riskCategoryLabelKey(category)),
+          })),
           params,
-          isLabel
+          emptyOption
         ),
       }),
       createFilterConfig<TRiskFilterProperty>({
@@ -182,8 +212,7 @@ export const useRiskFiltersConfig = ({
             label: t(riskLevelLabelKey(level)),
             icon: <span className={cn("size-2 rounded-[2px]", RISK_LEVEL_STYLE[level].square)} />,
           })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TRiskFilterProperty>({
@@ -191,14 +220,14 @@ export const useRiskFiltersConfig = ({
         label: t(`${RISK_I18N}.filters.impact_level`),
         icon: Gauge,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(scaleOptions("impact_level"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(scaleOptions("impact_level"), params),
       }),
       createFilterConfig<TRiskFilterProperty>({
         id: "probability",
         label: t(`${RISK_I18N}.filters.probability`),
         icon: Percent,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(scaleOptions("probability"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(scaleOptions("probability"), params),
       }),
       createFilterConfig<TRiskFilterProperty>({
         id: "strategy",
@@ -206,16 +235,13 @@ export const useRiskFiltersConfig = ({
         icon: Route,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(
-          [
-            ...RISK_STRATEGIES.map((strategy) => ({
-              id: strategy,
-              value: strategy,
-              label: t(riskStrategyLabelKey(strategy)),
-            })),
-            noneOption,
-          ],
+          RISK_STRATEGIES.map((strategy) => ({
+            id: strategy,
+            value: strategy,
+            label: t(riskStrategyLabelKey(strategy)),
+          })),
           params,
-          isLabel
+          emptyOption
         ),
       }),
       createFilterConfig<TRiskFilterProperty>({
@@ -223,14 +249,14 @@ export const useRiskFiltersConfig = ({
         label: t(`${RISK_I18N}.filters.owner`),
         icon: MembersPropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(people, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(people, params, emptyOption),
       }),
       createFilterConfig<TRiskFilterProperty>({
         id: "proposer_id",
         label: t(`${RISK_I18N}.filters.proposer`),
         icon: UserRound,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(people, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(people, params, emptyOption),
       }),
       createFilterConfig<TRiskFilterProperty>({
         id: "proposed_date",

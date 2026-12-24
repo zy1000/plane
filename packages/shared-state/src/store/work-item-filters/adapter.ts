@@ -18,7 +18,13 @@ import type {
   TWorkItemFilterProperty,
 } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS, WORK_ITEM_FILTER_PROPERTY_KEYS } from "@plane/types";
-import { createConditionNode, createAndGroupNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import {
+  createConditionNode,
+  createAndGroupNode,
+  isAndGroupNode,
+  isConditionNode,
+  isNoValueOperator,
+} from "@plane/utils";
 // local imports
 import { FilterAdapter } from "../rich-filters/adapter";
 
@@ -202,6 +208,10 @@ class WorkItemFiltersAdapter extends FilterAdapter<TWorkItemFilterProperty, TWor
 
     const rawValue = data[key];
 
+    if (isNoValueOperator(operator)) {
+      return [property as TWorkItemFilterProperty, operator, undefined];
+    }
+
     // Parse comma-separated values
     const parsedValue = MULTI_VALUE_OPERATORS.includes(operator) ? this._parseFilterValue(rawValue) : rawValue;
 
@@ -249,6 +259,12 @@ class WorkItemFiltersAdapter extends FilterAdapter<TWorkItemFilterProperty, TWor
     value: SingleOrArray<TFilterValue>
   ): TWorkItemFilterConditionData => {
     const conditionKey = `${property}__${operator}`;
+
+    if (isNoValueOperator(operator)) {
+      return {
+        [conditionKey]: true,
+      } as TWorkItemFilterConditionData;
+    }
 
     // Convert value to string format
     const stringValue = Array.isArray(value) ? value.join(",") : value;

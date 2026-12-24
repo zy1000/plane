@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { TFilterConditionNodeForDisplay, TFilterValue, TRequirementClarification, TSupportedOperators } from "@plane/types";
 import { EXTENDED_COLLECTION_OPERATOR, EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
 import { toFilterArray } from "@plane/utils";
@@ -40,7 +41,12 @@ const matchCondition = (
 ) => {
   const selected = asStrings(condition.value);
   if (selected.length === 0) return true;
-  const wanted = new Set(selected.map((val) => (val === CLARIFICATION_FILTER_ME ? (currentUserId ?? val) : val)));
+  const wanted = new Set(
+    selected.map((val) => {
+      if (val === FILTER_EMPTY_VALUE) return CLARIFICATION_FILTER_NONE;
+      return val === CLARIFICATION_FILTER_ME ? (currentUserId ?? val) : val;
+    })
+  );
   const hit = candidatesOf(row, condition.property).some((candidate) => wanted.has(candidate));
   return isNegated(condition.operator) ? !hit : hit;
 };

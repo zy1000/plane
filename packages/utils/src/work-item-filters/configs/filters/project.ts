@@ -31,5 +31,8 @@ export const getProjectFilterConfig =
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getProjectMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
         ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getProjectMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
+        ),
       ]),
     });

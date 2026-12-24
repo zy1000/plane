@@ -1,5 +1,6 @@
 // plane imports
-import type { TProductOption, TFilterProperty } from "@plane/types";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
+import type { TProductOption, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
 import type { TCreateFilterConfigParams, IFilterIconConfig, TCreateFilterConfig } from "../../../rich-filters";
@@ -14,7 +15,10 @@ export type TCreateProductFilterParams = TCreateFilterConfigParams &
  * 工作项「产品」筛选：候选是项目关联产品池，照 release.ts。
  * 候选顺序由 store 按父子排好（产品集后面紧跟集内产品），图标交给调用方区分产品集 / 集内产品。
  */
-export const getProductMultiSelectConfig = (params: TCreateProductFilterParams) =>
+export const getProductMultiSelectConfig = (
+  params: TCreateProductFilterParams,
+  singleValueOperator: TSupportedOperators = EQUALITY_OPERATOR.EXACT
+) =>
   getMultiSelectConfig<TProductOption, string, TProductOption>(
     {
       items: params.products,
@@ -24,7 +28,8 @@ export const getProductMultiSelectConfig = (params: TCreateProductFilterParams) 
       getIconData: (product) => product,
     },
     {
-      singleValueOperator: EQUALITY_OPERATOR.EXACT,
+      singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -42,7 +47,10 @@ export const getProductFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getProductMultiSelectConfig(updatedParams)
+          getProductMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getProductMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

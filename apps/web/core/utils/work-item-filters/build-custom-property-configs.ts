@@ -5,6 +5,7 @@
  */
 
 import React from "react";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import { Avatar } from "@plane/ui";
 import {
   EQUALITY_OPERATOR,
@@ -13,6 +14,7 @@ import {
   EXTENDED_EQUALITY_OPERATOR,
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  NULL_OPERATOR,
   CORE_OPERATORS,
   EXTENDED_OPERATORS,
 } from "@plane/types";
@@ -20,8 +22,8 @@ import type { IUserLite, TFilterConfig, TWorkItemFilterProperty, TSupportedOpera
 import {
   createFilterConfig,
   createOperatorConfigEntry,
-  getSingleSelectConfig,
   getMultiSelectConfig,
+  getNoValueConfig,
   getDatePickerConfig,
   getDateRangePickerConfig,
   getTextInputConfig,
@@ -32,7 +34,6 @@ import type { TIssueType, TTypeExtraField } from "@/services/project/project-iss
 import {
   FIELD_TYPE_ICON,
   getSelectOptions,
-  getSelectionMode,
 } from "@/components/issues/extra-fields/extra-field-control";
 import { IssueTypeFilterIcon } from "./issue-type-filter-icon";
 
@@ -52,17 +53,23 @@ const BASE_CUSTOM_PARAMS = {
 function getTextOperatorEntries(field: TTypeExtraField): TOperatorConfigMap {
   const placeholder = `筛选 ${field.name}...`;
   return new Map([
+    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, BASE_CUSTOM_PARAMS, (p) =>
+      getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
+    ),
+    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, BASE_CUSTOM_PARAMS, (p) =>
+      getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
+    ),
     createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, BASE_CUSTOM_PARAMS, (p) =>
       getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
     ),
     createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, BASE_CUSTOM_PARAMS, (p) =>
       getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
     ),
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, BASE_CUSTOM_PARAMS, (p) =>
-      getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
     ),
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, BASE_CUSTOM_PARAMS, (p) =>
-      getTextInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
     ),
   ]);
 }
@@ -106,6 +113,12 @@ function getNumberOperatorEntries(field: TTypeExtraField): TOperatorConfigMap {
     createOperatorConfigEntry(EXTENDED_COMPARISON_OPERATOR.NOT_RANGE, BASE_CUSTOM_PARAMS, (p) =>
       getNumberInputConfig({ isOperatorEnabled: p.isOperatorEnabled, placeholder })
     ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
+    ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
+    ),
   ]);
 }
 
@@ -147,6 +160,12 @@ function getDateOperatorEntries(): TOperatorConfigMap {
     createOperatorConfigEntry(EXTENDED_COMPARISON_OPERATOR.NOT_RANGE, BASE_CUSTOM_PARAMS, (p) =>
       getDateRangePickerConfig({ isOperatorEnabled: p.isOperatorEnabled })
     ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
+    ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, BASE_CUSTOM_PARAMS, (p) =>
+      getNoValueConfig({ isOperatorEnabled: p.isOperatorEnabled })
+    ),
   ]);
 }
 
@@ -154,48 +173,41 @@ function getBooleanOperatorEntries(
   booleanOptions: { id: string; label: string; value: string }[]
 ): TOperatorConfigMap {
   return new Map([
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<{ id: string; label: string; value: string }, string, undefined>(
+    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, BASE_CUSTOM_PARAMS, (p) =>
+      getMultiSelectConfig<{ id: string; label: string; value: string }, string, undefined>(
         { items: booleanOptions, getId: (o) => o.id, getLabel: (o) => o.label, getValue: (o) => o.value },
-        { isOperatorEnabled: p.isOperatorEnabled }
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
+          isOperatorEnabled: p.isOperatorEnabled,
+        }
       )
     ),
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<{ id: string; label: string; value: string }, string, undefined>(
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, BASE_CUSTOM_PARAMS, (p) =>
+      getMultiSelectConfig<{ id: string; label: string; value: string }, string, undefined>(
         { items: booleanOptions, getId: (o) => o.id, getLabel: (o) => o.label, getValue: (o) => o.value },
-        { isOperatorEnabled: p.isOperatorEnabled }
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
+          isOperatorEnabled: p.isOperatorEnabled,
+        }
       )
     ),
   ]);
 }
 
-function getSingleSelectOperatorEntries(
-  items: { key: string; label: string }[]
-): TOperatorConfigMap {
-  return new Map([
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<{ key: string; label: string }, string, undefined>(
-        { items, getId: (o) => o.key, getLabel: (o) => o.label, getValue: (o) => o.key },
-        { isOperatorEnabled: p.isOperatorEnabled }
-      )
-    ),
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<{ key: string; label: string }, string, undefined>(
-        { items, getId: (o) => o.key, getLabel: (o) => o.label, getValue: (o) => o.key },
-        { isOperatorEnabled: p.isOperatorEnabled }
-      )
-    ),
-  ]);
-}
-
-function getMultiSelectOperatorEntries(
+function getSelectOperatorEntries(
   items: { key: string; label: string }[]
 ): TOperatorConfigMap {
   return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, BASE_CUSTOM_PARAMS, (p) =>
       getMultiSelectConfig<{ key: string; label: string }, string, undefined>(
         { items, getId: (o) => o.key, getLabel: (o) => o.label, getValue: (o) => o.key },
-        { singleValueOperator: EQUALITY_OPERATOR.EXACT, isOperatorEnabled: p.isOperatorEnabled, operatorLabel: "is" }
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
+          isOperatorEnabled: p.isOperatorEnabled,
+        }
       )
     ),
     createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, BASE_CUSTOM_PARAMS, (p) =>
@@ -203,45 +215,24 @@ function getMultiSelectOperatorEntries(
         { items, getId: (o) => o.key, getLabel: (o) => o.label, getValue: (o) => o.key },
         {
           singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
           isOperatorEnabled: p.isOperatorEnabled,
-          operatorLabel: "is not",
         }
       )
     ),
   ]);
 }
 
-function getSingleUserOperatorEntries(members: IUserLite[]): TOperatorConfigMap {
-  return new Map([
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<IUserLite, string, IUserLite>(
-        { items: members, getId: (m) => m.id, getLabel: (m) => m.display_name, getValue: (m) => m.id, getIconData: (m) => m },
-        { isOperatorEnabled: p.isOperatorEnabled },
-        {
-          getOptionIcon: (m) =>
-            React.createElement(Avatar, { name: m.display_name, src: getFileURL(m.avatar_url), showTooltip: false, size: "sm" }),
-        }
-      )
-    ),
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, BASE_CUSTOM_PARAMS, (p) =>
-      getSingleSelectConfig<IUserLite, string, IUserLite>(
-        { items: members, getId: (m) => m.id, getLabel: (m) => m.display_name, getValue: (m) => m.id, getIconData: (m) => m },
-        { isOperatorEnabled: p.isOperatorEnabled },
-        {
-          getOptionIcon: (m) =>
-            React.createElement(Avatar, { name: m.display_name, src: getFileURL(m.avatar_url), showTooltip: false, size: "sm" }),
-        }
-      )
-    ),
-  ]);
-}
-
-function getMultiUserOperatorEntries(members: IUserLite[]): TOperatorConfigMap {
+function getUserOperatorEntries(members: IUserLite[]): TOperatorConfigMap {
   return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, BASE_CUSTOM_PARAMS, (p) =>
       getMultiSelectConfig<IUserLite, string, IUserLite>(
         { items: members, getId: (m) => m.id, getLabel: (m) => m.display_name, getValue: (m) => m.id, getIconData: (m) => m },
-        { singleValueOperator: EQUALITY_OPERATOR.EXACT, isOperatorEnabled: p.isOperatorEnabled, operatorLabel: "is" },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
+          isOperatorEnabled: p.isOperatorEnabled,
+        },
         {
           getOptionIcon: (m) =>
             React.createElement(Avatar, { name: m.display_name, src: getFileURL(m.avatar_url), showTooltip: false, size: "sm" }),
@@ -253,8 +244,8 @@ function getMultiUserOperatorEntries(members: IUserLite[]): TOperatorConfigMap {
         { items: members, getId: (m) => m.id, getLabel: (m) => m.display_name, getValue: (m) => m.id, getIconData: (m) => m },
         {
           singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption: { value: FILTER_EMPTY_VALUE },
           isOperatorEnabled: p.isOperatorEnabled,
-          operatorLabel: "is not",
         },
         {
           getOptionIcon: (m) =>
@@ -328,8 +319,8 @@ export const buildCustomPropertyConfigs = (
 
       if (field.field_type === "boolean") {
         const booleanOptions = [
-          { id: "true", label: "True", value: "true" },
-          { id: "false", label: "False", value: "false" },
+          { id: "true", label: "是", value: "true" },
+          { id: "false", label: "否", value: "false" },
         ];
         return createFilterConfig<TWorkItemFilterProperty>({
           id: propertyId,
@@ -343,7 +334,6 @@ export const buildCustomPropertyConfigs = (
 
       if (field.field_type === "select") {
         const selectOptions = getSelectOptions(field as any);
-        const isMultiple = getSelectionMode(field.options) === "multiple";
 
         return createFilterConfig<TWorkItemFilterProperty>({
           id: propertyId,
@@ -351,22 +341,18 @@ export const buildCustomPropertyConfigs = (
           icon: propertyIcon,
           rightContent,
           isEnabled: true,
-          supportedOperatorConfigsMap: isMultiple
-            ? getMultiSelectOperatorEntries(selectOptions)
-            : getSingleSelectOperatorEntries(selectOptions),
+          supportedOperatorConfigsMap: getSelectOperatorEntries(selectOptions),
         });
       }
 
       if (field.field_type === "user") {
-        const isMultiple = getSelectionMode(field.options) === "multiple";
-
         return createFilterConfig<TWorkItemFilterProperty>({
           id: propertyId,
           label,
           icon: propertyIcon,
           rightContent,
           isEnabled: true,
-          supportedOperatorConfigsMap: isMultiple ? getMultiUserOperatorEntries(members) : getSingleUserOperatorEntries(members),
+          supportedOperatorConfigsMap: getUserOperatorEntries(members),
         });
       }
 

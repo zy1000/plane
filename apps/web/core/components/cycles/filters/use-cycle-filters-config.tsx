@@ -9,7 +9,10 @@ import {
   COLLECTION_OPERATOR,
   COMPARISON_OPERATOR,
   EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
 import {
   createFilterConfig,
@@ -17,7 +20,9 @@ import {
   getDatePickerConfig,
   getDateRangePickerConfig,
   getMultiSelectConfig,
+  getNoValueConfig,
   getStageFilterOptionLabel,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { DictionaryColorDot } from "@/components/data-dictionaries";
 import { useProjectStage } from "@/hooks/store/use-project-stage";
@@ -37,15 +42,17 @@ type TOperatorParams = {
   isOperatorEnabled?: boolean;
 };
 
-/** 日期字段额外放行「早于 / 晚于」：CE 的 useFiltersOperatorConfigs 只给 exact / in / range */
+/** 日期字段额外放行「早于 / 晚于 / 为空 / 不为空」 */
 const DATE_OPERATORS = new Set<TSupportedOperators>([
   EQUALITY_OPERATOR.EXACT,
   COMPARISON_OPERATOR.RANGE,
   EXTENDED_COMPARISON_OPERATOR.LT,
   EXTENDED_COMPARISON_OPERATOR.GT,
+  EXTENDED_NULL_OPERATOR.IS_EMPTY,
+  EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
 ]);
 
-const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -56,8 +63,28 @@ const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel:
           getValue: (option) => option.value,
           getIconData: (option) => option,
         },
-        // 只选一个值时也按 IN 显示，否则会落到 map 里没有的 EXACT、标签变成英文 "is"
-        { singleValueOperator: COLLECTION_OPERATOR.IN, isOperatorEnabled: updated.isOperatorEnabled, operatorLabel },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
         { getOptionIcon: (option) => option.icon }
       )
     ),
@@ -80,6 +107,12 @@ const dateOperators = (
     ),
     createOperatorConfigEntry(COMPARISON_OPERATOR.RANGE, dateParams, (updated) =>
       getDateRangePickerConfig({ isOperatorEnabled: updated.isOperatorEnabled, operatorLabel: labels.between })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, dateParams, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, dateParams, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
     ),
   ]);
 };
@@ -123,14 +156,11 @@ export const useCycleFiltersConfig = ({ workspaceSlug, projectId }: { workspaceS
       icon: <DictionaryColorDot color={status.color} size="sm" />,
     }));
 
-    const stageSelectOptions: TOption[] = [
-      ...stageOptions.map((option) => ({
-        id: option.stage.id,
-        value: option.stage.id,
-        label: getStageFilterOptionLabel(option),
-      })),
-      { id: CYCLE_FILTER_NONE, value: CYCLE_FILTER_NONE, label: t("stage_field.no_stage") },
-    ];
+    const stageSelectOptions: TOption[] = stageOptions.map((option) => ({
+      id: option.stage.id,
+      value: option.stage.id,
+      label: getStageFilterOptionLabel(option),
+    }));
 
     return [
       createFilterConfig<TCycleFilterProperty>({
@@ -138,14 +168,17 @@ export const useCycleFiltersConfig = ({ workspaceSlug, projectId }: { workspaceS
         label: t(`${I18N}.filters.status`),
         icon: CircleDot,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(statusOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(statusOptions, params),
       }),
       createFilterConfig<TCycleFilterProperty>({
         id: "stage",
         label: t(`${I18N}.filters.stage`),
         icon: Layers,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(stageSelectOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(stageSelectOptions, params, {
+          value: CYCLE_FILTER_NONE,
+          label: t("stage_field.no_stage"),
+        }),
       }),
       createFilterConfig<TCycleFilterProperty>({
         id: "start_date",

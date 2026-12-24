@@ -5,6 +5,7 @@
  */
 
 // plane imports
+import { FILTER_EMPTY_VALUE, FILTER_UNASSIGNED_OPTION_LABEL } from "@plane/constants";
 import type { TFilterProperty } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
@@ -34,7 +35,16 @@ export const getAssigneeFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT, {
+            value: FILTER_EMPTY_VALUE,
+            label: FILTER_UNASSIGNED_OPTION_LABEL,
+          })
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT, {
+            value: FILTER_EMPTY_VALUE,
+            label: FILTER_UNASSIGNED_OPTION_LABEL,
+          })
         ),
       ]),
     });
@@ -62,7 +72,10 @@ export const getMentionFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT, { value: FILTER_EMPTY_VALUE })
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT, { value: FILTER_EMPTY_VALUE })
         ),
       ]),
     });
@@ -92,6 +105,9 @@ export const getCreatedByFilterConfig =
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
         ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
+        ),
       ]),
     });
 
@@ -118,7 +134,10 @@ export const getSubscriberFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT, { value: FILTER_EMPTY_VALUE })
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT, { value: FILTER_EMPTY_VALUE })
         ),
       ]),
     });

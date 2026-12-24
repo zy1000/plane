@@ -5,17 +5,33 @@
  */
 
 // plane imports
-import type { SingleOrArray, TFilterExpression, TFilterProperty, TFilterValue } from "@plane/types";
+import type {
+  SingleOrArray,
+  TFilterExpression,
+  TFilterProperty,
+  TFilterValue,
+  TSupportedOperators,
+} from "@plane/types";
 // local imports
+import { isNoValueOperator } from "../operators/core";
 import { getGroupChildren } from "../types";
 import { isConditionNode, isGroupNode } from "../types/core";
 
 /**
- * Determines whether to notify about a change based on the filter value.
+ * Determines whether to notify about a change based on the filter value (and optional operator).
+ * Valueless operators (is_empty / is_not_empty) are always considered valid even without a value.
  * @param value - The filter value to check
+ * @param operator - Optional condition operator
  * @returns True if we should notify, false otherwise
  */
-export const hasValidValue = (value: SingleOrArray<TFilterValue>): boolean => {
+export const hasValidValue = (
+  value: SingleOrArray<TFilterValue>,
+  operator?: TSupportedOperators | string
+): boolean => {
+  if (operator && isNoValueOperator(operator)) {
+    return true;
+  }
+
   if (value === null || value === undefined) {
     return false;
   }
@@ -45,7 +61,7 @@ export const shouldNotifyChangeForExpression = <P extends TFilterProperty>(
 
   // If it's a condition, check its value
   if (isConditionNode(expression)) {
-    return hasValidValue(expression.value);
+    return hasValidValue(expression.value, expression.operator);
   }
 
   // If it's a group, check if any of its children have meaningful values

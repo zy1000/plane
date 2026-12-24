@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { TFilterConditionNodeForDisplay, TFilterValue, TReviewTailoringItem } from "@plane/types";
 import { asStrings, matchOption } from "../../list/rich-filters/match-tailoring";
 import type { TMatrixGroup } from "../tailoring-matrix-model";
@@ -16,7 +17,7 @@ const cellValue = (item: TReviewTailoringItem, property: TDetailFilterProperty) 
     if (item.selected) return "";
     return item.reason.trim() ? DETAIL_REASON_FILLED : DETAIL_REASON_MISSING;
   }
-  return item.stage_review_id ? (item.stage_review_status ?? "") : "";
+  return item.stage_review_id ? (item.stage_review_status || FILTER_EMPTY_VALUE) : FILTER_EMPTY_VALUE;
 };
 
 export type TDetailMatcher = {

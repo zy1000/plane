@@ -8,7 +8,7 @@ import { isEmpty } from "lodash-es";
 import { FilterAdapter } from "@plane/shared-state";
 import type { SingleOrArray, TFilterExpression, TFilterValue, TSupportedOperators } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS } from "@plane/types";
-import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode, isNoValueOperator } from "@plane/utils";
 import type {
   TReviewFilterConditionData,
   TReviewFilterExpression,
@@ -144,6 +144,9 @@ class ReviewFiltersAdapter extends FilterAdapter<TReviewFilterProperty, TReviewF
     const operator = key.substring(lastDoubleUnderscoreIndex + 2) as TSupportedOperators;
 
     const rawValue = data[key as keyof TReviewFilterConditionData] as TFilterValue;
+    if (isNoValueOperator(operator)) {
+      return [property, operator, undefined as unknown as TFilterValue];
+    }
     const parsedValue = MULTI_VALUE_OPERATORS.includes(operator) ? this._parseFilterValue(rawValue) : rawValue;
 
     return [property, operator, parsedValue];
@@ -171,7 +174,7 @@ class ReviewFiltersAdapter extends FilterAdapter<TReviewFilterProperty, TReviewF
     value: SingleOrArray<TFilterValue>
   ): TReviewFilterConditionData {
     const conditionKey = `${property}__${operator}`;
-    const stringValue = Array.isArray(value) ? value.join(",") : value;
+    const stringValue = isNoValueOperator(operator) ? true : Array.isArray(value) ? value.join(",") : value;
 
     return {
       [conditionKey]: stringValue as string | boolean | number,

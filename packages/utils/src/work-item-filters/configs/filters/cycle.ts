@@ -5,6 +5,7 @@
  */
 
 // plane imports
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { ICycle, TCycleGroups, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
@@ -35,6 +36,7 @@ export const getCycleMultiSelectConfig = (params: TCreateCycleFilterParams, sing
     },
     {
       singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -59,6 +61,9 @@ export const getCycleFilterConfig =
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getCycleMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getCycleMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

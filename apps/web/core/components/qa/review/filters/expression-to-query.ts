@@ -4,16 +4,31 @@
  * See the LICENSE file for details.
  */
 
-import { LOGICAL_OPERATOR } from "@plane/types";
+import {
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+  LOGICAL_OPERATOR,
+} from "@plane/types";
 import type { TReviewFilterExpression, TReviewFilterExpressionData, TReviewFilterProperty } from "./types";
 
 export type TReviewsFilterQueryParams = {
   assignee__in?: string;
+  assignee__not_in?: string;
   ended_at__gte?: string;
   mode__in?: string;
+  mode__not_in?: string;
+  period__is_empty?: string;
+  period__is_not_empty?: string;
   started_at__lte?: string;
   state__in?: string;
+  state__not_in?: string;
 };
+
+type TCsvParamKey = "assignee__in" | "assignee__not_in" | "mode__in" | "mode__not_in" | "state__in" | "state__not_in";
+
+const isNegatedSelect = (operator: string) =>
+  operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN || operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT;
 
 const toStringArray = (value: unknown): string[] => {
   if (value === null || value === undefined) return [];
@@ -30,11 +45,7 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item) => item.length > 0);
 };
 
-const mergeCsvValue = (
-  params: TReviewsFilterQueryParams,
-  key: "assignee__in" | "mode__in" | "state__in",
-  values: string[]
-) => {
+const mergeCsvValue = (params: TReviewsFilterQueryParams, key: TCsvParamKey, values: string[]) => {
   if (values.length === 0) return;
   const currentValues = toStringArray(params[key]);
   const mergedValues = Array.from(new Set([...currentValues, ...values]));
@@ -43,7 +54,15 @@ const mergeCsvValue = (
   }
 };
 
-const applyPeriodFilter = (params: TReviewsFilterQueryParams, value: unknown) => {
+const applyPeriodFilter = (params: TReviewsFilterQueryParams, operator: string, value: unknown) => {
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) {
+    params.period__is_empty = "true";
+    return;
+  }
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) {
+    params.period__is_not_empty = "true";
+    return;
+  }
   const values = toStringArray(value);
   if (values.length === 0) return;
 
@@ -58,19 +77,25 @@ const applyPeriodFilter = (params: TReviewsFilterQueryParams, value: unknown) =>
   if (endDate) params.started_at__lte = endDate;
 };
 
-const applyCondition = (params: TReviewsFilterQueryParams, property: TReviewFilterProperty, value: unknown) => {
+const applyCondition = (
+  params: TReviewsFilterQueryParams,
+  property: TReviewFilterProperty,
+  operator: string,
+  value: unknown
+) => {
+  const negated = isNegatedSelect(operator);
   switch (property) {
     case "state":
-      mergeCsvValue(params, "state__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "state__not_in" : "state__in", toStringArray(value));
       break;
     case "mode":
-      mergeCsvValue(params, "mode__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "mode__not_in" : "mode__in", toStringArray(value));
       break;
     case "assignee":
-      mergeCsvValue(params, "assignee__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "assignee__not_in" : "assignee__in", toStringArray(value));
       break;
     case "period":
-      applyPeriodFilter(params, value);
+      applyPeriodFilter(params, operator, value);
       break;
     default:
       break;
@@ -93,7 +118,8 @@ const walkExpression = (node: TReviewFilterExpressionData, params: TReviewsFilte
     if (splitIndex <= 0) return;
 
     const property = key.slice(0, splitIndex) as TReviewFilterProperty;
-    applyCondition(params, property, value);
+    const operator = key.slice(splitIndex + 2);
+    applyCondition(params, property, operator, value);
   });
 };
 

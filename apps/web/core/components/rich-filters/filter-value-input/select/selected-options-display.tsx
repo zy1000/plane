@@ -43,8 +43,12 @@ export function SelectedOptionsDisplay<V extends TFilterValue>(props: TSelectedO
       {selectedOptions.slice(0, displayCount).map((option, index) => (
         <React.Fragment key={index}>
           <div className="flex items-center whitespace-nowrap">
-            {option?.icon && <span className={cn("mr-1", option.iconClassName)}>{option.icon}</span>}
-            <span className="max-w-24 truncate">{option?.label}</span>
+            {option?.icon && !option.isEmptyOption && (
+              <span className={cn("mr-1", option.iconClassName)}>{option.icon}</span>
+            )}
+            <span className={cn("max-w-24 truncate", option.isEmptyOption && "font-medium text-accent-primary")}>
+              {option?.chipLabel ?? option?.label}
+            </span>
           </div>
           {index < Math.min(displayCount, selectedOptions.length) - 1 && <span className="mx-1 text-tertiary">,</span>}
         </React.Fragment>

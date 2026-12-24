@@ -8,7 +8,10 @@ import {
   COLLECTION_OPERATOR,
   COMPARISON_OPERATOR,
   EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import {
@@ -18,6 +21,8 @@ import {
   getDateRangePickerConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
@@ -37,15 +42,17 @@ type TOperatorParams = {
   isOperatorEnabled?: boolean;
 };
 
-/** 日期字段额外放行「早于 / 晚于」：CE 的 useFiltersOperatorConfigs 只给 exact / in / range */
+/** 日期字段额外放行「早于 / 晚于 / 为空 / 不为空」 */
 const DATE_OPERATORS = new Set<TSupportedOperators>([
   EQUALITY_OPERATOR.EXACT,
   COMPARISON_OPERATOR.RANGE,
   EXTENDED_COMPARISON_OPERATOR.LT,
   EXTENDED_COMPARISON_OPERATOR.GT,
+  EXTENDED_NULL_OPERATOR.IS_EMPTY,
+  EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
 ]);
 
-const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -56,8 +63,28 @@ const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel:
           getValue: (option) => option.value,
           getIconData: (option) => option,
         },
-        // 只选一个值时也按 IN 显示，否则会落到 map 里没有的 EXACT、标签变成英文 "is"
-        { singleValueOperator: COLLECTION_OPERATOR.IN, isOperatorEnabled: updated.isOperatorEnabled, operatorLabel },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
         { getOptionIcon: (option) => option.icon }
       )
     ),
@@ -65,7 +92,8 @@ const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel:
 
 const dateOperators = (
   params: TOperatorParams,
-  labels: { is: string; between: string; before: string; after: string }
+  labels: { is: string; between: string; before: string; after: string },
+  allowEmpty = true
 ) => {
   const dateParams: TOperatorParams = { ...params, allowedOperators: DATE_OPERATORS };
   return new Map([
@@ -81,6 +109,16 @@ const dateOperators = (
     createOperatorConfigEntry(COMPARISON_OPERATOR.RANGE, dateParams, (updated) =>
       getDateRangePickerConfig({ isOperatorEnabled: updated.isOperatorEnabled, operatorLabel: labels.between })
     ),
+    ...(allowEmpty
+      ? [
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, dateParams, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, dateParams, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+        ]
+      : []),
   ]);
 };
 
@@ -126,8 +164,7 @@ export const useProjectFiltersConfig = ({
       before: t(`${I18N}.filters.operator_before`),
       after: t(`${I18N}.filters.operator_after`),
     };
-    const noneOption: TOption = {
-      id: PROJECT_FILTER_NONE,
+    const emptyOption: TEmptySelectOptionConfig = {
       value: PROJECT_FILTER_NONE,
       label: t(`${I18N}.fields.not_set`),
     };
@@ -138,22 +175,19 @@ export const useProjectFiltersConfig = ({
     const dictionaryOptions = (field: TProjectDictionaryField): TOption[] => {
       const dictionary = lookups.getDictionary(field);
       const items = dictionary?.items ?? [];
-      return [
-        ...items.map((item) => {
-          // 状态在列表里永远带色，筛选选项的色点与之一致
-          const color =
-            field === "status"
-              ? resolveProjectStatusColor(item, dictionary)
-              : resolveDictionaryItemColor(item, dictionary);
-          return {
-            id: item.id,
-            value: item.id,
-            label: item.label,
-            icon: color ? <DictionaryColorDot color={color} size="sm" /> : undefined,
-          };
-        }),
-        noneOption,
-      ];
+      return items.map((item) => {
+        // 状态在列表里永远带色，筛选选项的色点与之一致
+        const color =
+          field === "status"
+            ? resolveProjectStatusColor(item, dictionary)
+            : resolveDictionaryItemColor(item, dictionary);
+        return {
+          id: item.id,
+          value: item.id,
+          label: item.label,
+          icon: color ? <DictionaryColorDot color={color} size="sm" /> : undefined,
+        };
+      });
     };
 
     const peopleFromProjects = (pick: (project: TProject) => string | null | undefined): TOption[] => {
@@ -167,7 +201,7 @@ export const useProjectFiltersConfig = ({
         .filter((user): user is IUserLite => Boolean(user))
         .map((user) => ({ id: user.id, value: user.id, label: user.display_name, icon: avatar(user) }))
         .sort((a, b) => a.label.localeCompare(b.label));
-      return [...meOption, ...options, noneOption];
+      return [...meOption, ...options];
     };
 
     const memberOptions: TOption[] = [
@@ -200,35 +234,35 @@ export const useProjectFiltersConfig = ({
         label: t(`${I18N}.fields.code`),
         icon: Hash,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(codeOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(codeOptions, params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "status",
         label: t(`${I18N}.fields.status`),
         icon: CircleDot,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("status"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("status"), params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "project_type",
         label: t(`${I18N}.fields.project_type`),
         icon: Tag,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("project_type"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("project_type"), params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "business_unit",
         label: t(`${I18N}.fields.business_unit`),
         icon: Building2,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("business_unit"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("business_unit"), params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "business_category",
         label: t(`${I18N}.fields.business_category`),
         icon: Package,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("business_category"), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(dictionaryOptions("business_category"), params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "dev_mode",
@@ -238,7 +272,7 @@ export const useProjectFiltersConfig = ({
         supportedOperatorConfigsMap: multiSelect(
           [...devModes.values()].sort((a, b) => a.label.localeCompare(b.label)),
           { ...params, isEnabled: devModes.size > 0 },
-          isLabel
+          emptyOption
         ),
       }),
       createFilterConfig<TProjectFilterProperty>({
@@ -251,7 +285,7 @@ export const useProjectFiltersConfig = ({
             typeof project.project_lead === "string" ? project.project_lead : project.project_lead?.id
           ),
           params,
-          isLabel
+          emptyOption
         ),
       }),
       createFilterConfig<TProjectFilterProperty>({
@@ -259,14 +293,18 @@ export const useProjectFiltersConfig = ({
         label: t(`${I18N}.fields.product_manager`),
         icon: UserCheck,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(peopleFromProjects((project) => project.product_manager), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(
+          peopleFromProjects((project) => project.product_manager),
+          params,
+          emptyOption
+        ),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "members",
         label: t(`${I18N}.fields.members`),
         icon: Users,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(memberOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(memberOptions, params, emptyOption),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "is_overdue",
@@ -278,8 +316,7 @@ export const useProjectFiltersConfig = ({
             { id: PROJECT_FILTER_TRUE, value: PROJECT_FILTER_TRUE, label: t(`${I18N}.filters.overdue_yes`) },
             { id: PROJECT_FILTER_FALSE, value: PROJECT_FILTER_FALSE, label: t(`${I18N}.filters.overdue_no`) },
           ],
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProjectFilterProperty>({
@@ -292,8 +329,7 @@ export const useProjectFiltersConfig = ({
             { id: PROJECT_FILTER_FALSE, value: PROJECT_FILTER_FALSE, label: t(`${I18N}.filters.archived_no`) },
             { id: PROJECT_FILTER_TRUE, value: PROJECT_FILTER_TRUE, label: t(`${I18N}.filters.archived_yes`) },
           ],
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProjectFilterProperty>({
@@ -301,21 +337,21 @@ export const useProjectFiltersConfig = ({
         label: t(`${I18N}.fields.start_date`),
         icon: StartDatePropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: dateOperators(params, dateLabels),
+        supportedOperatorConfigsMap: dateOperators(params, dateLabels, true),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "end_date",
         label: t(`${I18N}.fields.end_date`),
         icon: DueDatePropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: dateOperators(params, dateLabels),
+        supportedOperatorConfigsMap: dateOperators(params, dateLabels, true),
       }),
       createFilterConfig<TProjectFilterProperty>({
         id: "created_at",
         label: t(`${I18N}.fields.created_at`),
         icon: Calendar,
         isEnabled: true,
-        supportedOperatorConfigsMap: dateOperators(params, dateLabels),
+        supportedOperatorConfigsMap: dateOperators(params, dateLabels, false),
       }),
     ];
     // t 每次渲染都是新引用，放进依赖会让配置每帧重建、筛选行反复重注册；语言切换极少，忽略它

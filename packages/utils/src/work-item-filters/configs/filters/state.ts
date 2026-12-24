@@ -63,6 +63,9 @@ export const getStateGroupFilterConfig =
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getStateGroupMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
         ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getStateGroupMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
+        ),
       ]),
     });
 
@@ -116,6 +119,9 @@ export const getStateFilterConfig =
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getStateMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getStateMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

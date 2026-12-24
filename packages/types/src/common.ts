@@ -39,4 +39,5 @@ export type ICustomSearchSelectOption = {
   content: React.ReactNode;
   disabled?: boolean;
   tooltip?: string | React.ReactNode;
+  dividerAfter?: boolean;
 };

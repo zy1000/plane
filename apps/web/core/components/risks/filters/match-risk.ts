@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { TFilterConditionNodeForDisplay, TFilterValue, TRisk, TSupportedOperators } from "@plane/types";
 import {
   COLLECTION_OPERATOR,
@@ -5,8 +6,9 @@ import {
   EQUALITY_OPERATOR,
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
-import { toFilterArray } from "@plane/utils";
+import { isNoValueOperator, toFilterArray } from "@plane/utils";
 import type { TRiskFilterProperty } from "./types";
 import { RISK_FILTER_ME, RISK_FILTER_NONE } from "./types";
 
@@ -23,8 +25,10 @@ const asStrings = (value: unknown): string[] => {
 const isNegated = (operator: TSupportedOperators) =>
   operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT || operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN;
 
+const normalizeEmpty = (value: string) => (value === FILTER_EMPTY_VALUE ? RISK_FILTER_NONE : value);
+
 const matchOption = (candidate: string, operator: TSupportedOperators, selected: string[]) => {
-  const selectedSet = new Set(selected);
+  const selectedSet = new Set(selected.map(normalizeEmpty));
   switch (operator) {
     case EXTENDED_EQUALITY_OPERATOR.NOT_EXACT:
     case EXTENDED_COLLECTION_OPERATOR.NOT_IN:
@@ -36,8 +40,10 @@ const matchOption = (candidate: string, operator: TSupportedOperators, selected:
   }
 };
 
-/** 日期统一比 `YYYY-MM-DD` 字符串；没填日期的，任何日期条件都不命中 */
+/** 日期统一比 `YYYY-MM-DD` 字符串；没填日期的仅在 `is_empty` 条件下命中 */
 const matchDate = (value: string | null, operator: TSupportedOperators, selected: string[]) => {
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !value;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return Boolean(value);
   if (!value) return false;
   const candidate = value.slice(0, 10);
   const [start, end] = selected.map((item) => item.slice(0, 10));
@@ -51,12 +57,17 @@ const matchDate = (value: string | null, operator: TSupportedOperators, selected
 
 const matchCondition = (risk: TRisk, condition: TRiskCondition, currentUserId: string | undefined) => {
   const selected = asStrings(condition.value);
-  // 刚加上、还没选值的条件不参与筛选
-  if (selected.length === 0) return true;
+  // 刚加上、还没选值的条件不参与筛选（无值操作符除外）
+  if (!isNoValueOperator(condition.operator) && selected.length === 0) return true;
 
   // 责任人 / 提出人是单个人：「我」换成当前用户，没人按「未指定」算
   const person = (id: string | null) => {
-    const wanted = new Set(selected.map((value) => (value === RISK_FILTER_ME ? (currentUserId ?? value) : value)));
+    const wanted = new Set(
+      selected.map((value) => {
+        const normalized = normalizeEmpty(value);
+        return normalized === RISK_FILTER_ME ? (currentUserId ?? normalized) : normalized;
+      })
+    );
     const hit = wanted.has(id ?? RISK_FILTER_NONE);
     return isNegated(condition.operator) ? !hit : hit;
   };

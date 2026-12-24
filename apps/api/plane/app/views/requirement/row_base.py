@@ -111,8 +111,8 @@ class RowQuery(NamedTuple):
     requirement_type_ids: list
     search: str
     filters: list
-    # 富筛选「模块」条件选中的值：模块 id 与 "none"（未归类），取或
-    module_ids: list
+    # 富筛选「模块」条件：每项为 (operator, values)，operator 支持 in/equals 与 not_in
+    module_filters: list
 
     def apply(self, queryset, layer):
         if self.requirement_type_ids:
@@ -123,8 +123,12 @@ class RowQuery(NamedTuple):
         return self.apply_search(queryset, layer)
 
     def apply_module_filter(self, queryset):
-        module_q = requirement_module_filter_q(self.module_ids)
-        return queryset if module_q is None else queryset.filter(module_q)
+        for operator, values in self.module_filters:
+            module_q = requirement_module_filter_q(values)
+            if module_q is None:
+                continue
+            queryset = queryset.filter(~module_q if operator == "not_in" else module_q)
+        return queryset
 
     def apply_search(self, queryset, layer, prepare_rows=None):
         """prepare_rows：逐行判定前对行做的加工（产品把引用行上本产品那一份状态 / 排期盖上去，
@@ -333,12 +337,14 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        module_ids = []
+        module_filters = []
         field_filters = []
         for item in filter_payload:
             if isinstance(item, dict) and item.get("field_id") == MODULE_FILTER_FIELD_ID:
                 value = item.get("value")
-                module_ids.extend(value if isinstance(value, list) else [value])
+                op = item.get("operator") or "in"
+                values = value if isinstance(value, list) else [value]
+                module_filters.append((op, values))
             else:
                 field_filters.append(item)
         filter_payload = field_filters
@@ -368,7 +374,7 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     }
                     for item in filter_serializer.validated_data
                 ],
-                module_ids=module_ids,
+                module_filters=module_filters,
             ),
             None,
         )

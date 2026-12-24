@@ -1,15 +1,22 @@
 import { isEmpty } from "lodash-es";
 import type { SingleOrArray, TFilterExpression, TFilterValue, TSupportedOperators } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS } from "@plane/types";
-import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import {
+  createAndGroupNode,
+  createConditionNode,
+  isAndGroupNode,
+  isConditionNode,
+  isNoValueOperator,
+} from "@plane/utils";
 import { FilterAdapter } from "@plane/shared-state";
 import type {
+  TProjectRequirementBuiltinFilterProperty,
   TProjectRequirementFilterConditionData,
   TProjectRequirementFilterExpression,
   TProjectRequirementFilterExpressionData,
   TProjectRequirementFilterProperty,
 } from "./types";
-import { PROJECT_REQUIREMENT_FILTER_PROPERTY_KEYS } from "./types";
+import { PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX, PROJECT_REQUIREMENT_FILTER_PROPERTY_KEYS } from "./types";
 
 class ProjectRequirementFiltersAdapter extends FilterAdapter<
   TProjectRequirementFilterProperty,
@@ -113,7 +120,13 @@ class ProjectRequirementFiltersAdapter extends FilterAdapter<
     const property = key.substring(0, lastDoubleUnderscoreIndex);
     const operator = key.substring(lastDoubleUnderscoreIndex + 2);
 
-    if (!PROJECT_REQUIREMENT_FILTER_PROPERTY_KEYS.includes(property as TProjectRequirementFilterProperty)) {
+    const isBuiltin = PROJECT_REQUIREMENT_FILTER_PROPERTY_KEYS.includes(
+      property as TProjectRequirementBuiltinFilterProperty
+    );
+    const isCustom =
+      property.startsWith(PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX) &&
+      property.length > PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX.length;
+    if (!isBuiltin && !isCustom) {
       return false;
     }
 
@@ -140,6 +153,9 @@ class ProjectRequirementFiltersAdapter extends FilterAdapter<
     const operator = key.substring(lastDoubleUnderscoreIndex + 2) as TSupportedOperators;
 
     const rawValue = data[key as keyof TProjectRequirementFilterConditionData] as TFilterValue;
+    if (isNoValueOperator(operator)) {
+      return [property, operator, undefined];
+    }
     const parsedValue = MULTI_VALUE_OPERATORS.includes(operator) ? this._parseFilterValue(rawValue) : rawValue;
 
     return [property, operator, parsedValue];
@@ -167,6 +183,11 @@ class ProjectRequirementFiltersAdapter extends FilterAdapter<
     value: SingleOrArray<TFilterValue>
   ): TProjectRequirementFilterConditionData {
     const conditionKey = `${property}__${operator}`;
+    if (isNoValueOperator(operator)) {
+      return {
+        [conditionKey]: true,
+      };
+    }
     const stringValue = Array.isArray(value) ? value.join(",") : value;
 
     return {

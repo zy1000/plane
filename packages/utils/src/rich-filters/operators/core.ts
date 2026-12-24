@@ -11,7 +11,9 @@ import type {
   TAllAvailableOperatorsForDisplay,
   TFilterValue,
   TAllAvailableDateFilterOperatorsForDisplay,
+  TSupportedOperators,
 } from "@plane/types";
+import { NO_VALUE_OPERATORS } from "@plane/types";
 
 // -------- OPERATOR LABEL UTILITIES --------
 
@@ -46,3 +48,9 @@ export const isDateFilterOperator = <V extends TFilterValue = TFilterValue>(
   operator: TAllAvailableOperatorsForDisplay
 ): operator is TAllAvailableDateFilterOperatorsForDisplay<V> =>
   Object.keys(DATE_OPERATOR_LABELS_MAP).includes(operator);
+
+/**
+ * Checks whether an operator requires no value input (e.g., is_empty / is_not_empty).
+ */
+export const isNoValueOperator = (operator: TSupportedOperators | string | undefined | null): boolean =>
+  Boolean(operator && NO_VALUE_OPERATORS.includes(operator as TSupportedOperators));

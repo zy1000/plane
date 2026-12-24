@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { ICycle, TFilterConditionNodeForDisplay, TFilterValue, TSupportedOperators } from "@plane/types";
 import {
   COMPARISON_OPERATOR,
@@ -5,8 +6,9 @@ import {
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
-import { toFilterArray } from "@plane/utils";
+import { isNoValueOperator, toFilterArray } from "@plane/utils";
 import type { TCycleFilterProperty } from "./types";
 import { CYCLE_FILTER_NONE } from "./types";
 
@@ -23,14 +25,18 @@ const asStrings = (value: unknown): string[] => {
 const isNegated = (operator: TSupportedOperators) =>
   operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT || operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN;
 
+const normalizeEmpty = (value: string) => (value === FILTER_EMPTY_VALUE ? CYCLE_FILTER_NONE : value);
+
 /** 单值字段（状态 / 阶段）：空值按「无」参与匹配 */
 const matchOption = (candidate: string | null | undefined, operator: TSupportedOperators, selected: string[]) => {
-  const hit = new Set(selected).has(candidate || CYCLE_FILTER_NONE);
+  const hit = new Set(selected.map(normalizeEmpty)).has(candidate || CYCLE_FILTER_NONE);
   return isNegated(operator) ? !hit : hit;
 };
 
-/** 日期统一比 `YYYY-MM-DD` 字符串；没填日期的迭代，任何日期条件都不命中 */
+/** 日期统一比 `YYYY-MM-DD` 字符串；没填日期的迭代仅在 `is_empty` 条件下命中 */
 const matchDate = (value: string | null | undefined, operator: TSupportedOperators, selected: string[]) => {
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !value;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return Boolean(value);
   if (!value) return false;
   const candidate = value.slice(0, 10);
   const [start, end] = selected.map((item) => item.slice(0, 10));
@@ -51,8 +57,8 @@ const matchDate = (value: string | null | undefined, operator: TSupportedOperato
 
 const matchCondition = (cycle: ICycle, condition: TCycleFilterCondition) => {
   const selected = asStrings(condition.value);
-  // 刚加上、还没选值的条件不参与筛选
-  if (selected.length === 0) return true;
+  // 刚加上、还没选值的条件不参与筛选（无值操作符除外）
+  if (!isNoValueOperator(condition.operator) && selected.length === 0) return true;
 
   switch (condition.property) {
     case "status":

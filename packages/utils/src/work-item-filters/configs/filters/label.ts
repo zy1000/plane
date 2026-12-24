@@ -5,6 +5,7 @@
  */
 
 // plane imports
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { IIssueLabel, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
@@ -35,6 +36,7 @@ export const getLabelMultiSelectConfig = (params: TCreateLabelFilterParams, sing
     },
     {
       singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -59,6 +61,9 @@ export const getLabelFilterConfig =
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getLabelMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getLabelMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

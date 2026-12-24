@@ -1,5 +1,16 @@
 import { useMemo } from "react";
-import { ShieldCheck } from "lucide-react";
+import {
+  AlignLeft,
+  FileImage,
+  ListChecks,
+  Paperclip,
+  ShieldCheck,
+  ToggleLeft,
+  Type,
+  UserRound,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { FILTER_EMPTY_OPTION_LABEL, FILTER_EMPTY_VALUE } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import {
   DueDatePropertyIcon,
@@ -10,11 +21,18 @@ import {
   StartDatePropertyIcon,
   StatePropertyIcon,
 } from "@plane/propel/icons";
-import type { IUserLite, TFilterConfig, TSupportedOperators } from "@plane/types";
+import type {
+  IUserLite,
+  TFilterConfig,
+  TRequirementField,
+  TRequirementFieldType,
+  TSupportedOperators,
+} from "@plane/types";
 import {
   COLLECTION_OPERATOR,
   EQUALITY_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  NULL_OPERATOR,
   REQUIREMENT_APPROVAL_STATES,
   REQUIREMENT_PRIORITIES,
   REQUIREMENT_STATUSES,
@@ -26,12 +44,15 @@ import {
   getAssigneeFilterConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
   getSupportedDateOperators,
   getTextInputConfig,
 } from "@plane/utils";
+import { collectRequirementGridFilterFields } from "@/components/requirements/filters";
+import { getRequirementSelectOptions } from "@/components/requirements/requirement-select";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
-import type { TProjectRequirementFilterProperty } from "./types";
+import { PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX, type TProjectRequirementFilterProperty } from "./types";
 
 type TSelectOption = {
   id: string;
@@ -44,15 +65,32 @@ type TRequirementTypeOption = {
   name: string;
 };
 
+type TOperatorParams = {
+  isEnabled: boolean;
+  allowedOperators: Set<TSupportedOperators>;
+  allowNegative: boolean;
+};
+
+const CUSTOM_FIELD_ICONS: Record<TRequirementFieldType, LucideIcon> = {
+  text: Type,
+  rich_text: AlignLeft,
+  select: ListChecks,
+  member: UserRound,
+  boolean: ToggleLeft,
+  attachment: Paperclip,
+  image: FileImage,
+  form: ListChecks,
+  rule: Type,
+  rule_value: Type,
+};
+
 const getMultiSelectOperatorConfigs = (
   options: TSelectOption[],
-  params: {
-    isEnabled: boolean;
-    allowedOperators: Set<TSupportedOperators>;
-    allowNegative: boolean;
-  }
-) =>
-  new Map([
+  params: TOperatorParams,
+  allowEmpty?: boolean
+) => {
+  const emptyOption = allowEmpty ? { value: FILTER_EMPTY_VALUE, label: FILTER_EMPTY_OPTION_LABEL } : undefined;
+  return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
       getMultiSelectConfig<TSelectOption, string, undefined>(
         {
@@ -63,25 +101,58 @@ const getMultiSelectOperatorConfigs = (
         },
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption,
           isOperatorEnabled: updatedParams.isOperatorEnabled,
         }
       )
     ),
+    createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      getMultiSelectConfig<TSelectOption, string, undefined>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption,
+          isOperatorEnabled: updatedParams.isOperatorEnabled,
+        }
+      )
+    ),
+  ]);
+};
+
+const getTextOperatorConfigs = (params: TOperatorParams, placeholder: string) =>
+  new Map([
+    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, params, (updatedParams) =>
+      getTextInputConfig({ ...updatedParams, placeholder })
+    ),
+    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, params, (updatedParams) =>
+      getTextInputConfig({ ...updatedParams, placeholder })
+    ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
   ]);
 
 export const useProjectRequirementFiltersConfig = ({
   workspaceSlug,
   projectId,
   requirementTypes,
+  activeTypeFields,
 }: {
   workspaceSlug: string;
   projectId: string;
   requirementTypes: TRequirementTypeOption[];
+  /** 类型视图激活时传入该类型的字段定义，自动纳入自定义字段与子表列筛选 */
+  activeTypeFields?: TRequirementField[];
 }) => {
   const { t } = useTranslation();
   const {
     getUserDetails,
     project: { getProjectMemberIds },
+    workspace: { workspaceMemberIds },
   } = useMember();
   const operatorConfigs = useFiltersOperatorConfigs({ workspaceSlug });
 
@@ -89,6 +160,13 @@ export const useProjectRequirementFiltersConfig = ({
   const members = useMemo(
     () => memberIds.map((memberId) => getUserDetails(memberId)).filter((member) => member) as IUserLite[],
     [getUserDetails, memberIds]
+  );
+  const workspaceMembers = useMemo(
+    () =>
+      (workspaceMemberIds ?? [])
+        .map((memberId) => getUserDetails(memberId))
+        .filter((member): member is IUserLite => Boolean(member)),
+    [getUserDetails, workspaceMemberIds]
   );
 
   const statusOptions = useMemo<TSelectOption[]>(
@@ -121,6 +199,14 @@ export const useProjectRequirementFiltersConfig = ({
     [t]
   );
 
+  const booleanOptions = useMemo<TSelectOption[]>(
+    () => [
+      { id: "true", label: t("requirement_grid.data.yes"), value: "true" },
+      { id: "false", label: t("requirement_grid.data.no"), value: "false" },
+    ],
+    [t]
+  );
+
   const typeOptions = useMemo<TSelectOption[]>(
     () =>
       requirementTypes.map((requirementType) => ({
@@ -131,6 +217,15 @@ export const useProjectRequirementFiltersConfig = ({
     [requirementTypes]
   );
 
+  const baseParams: TOperatorParams = useMemo(
+    () => ({
+      isEnabled: true,
+      allowedOperators: operatorConfigs.allowedOperators,
+      allowNegative: operatorConfigs.allowNegative,
+    }),
+    [operatorConfigs.allowNegative, operatorConfigs.allowedOperators]
+  );
+
   const titleFilterConfig = useMemo<TFilterConfig<TProjectRequirementFilterProperty>>(
     () =>
       createFilterConfig<TProjectRequirementFilterProperty>({
@@ -138,16 +233,9 @@ export const useProjectRequirementFiltersConfig = ({
         label: t("requirement_fields.builtin.title"),
         icon: SearchIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: new Map([
-          createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, operatorConfigs, (updatedParams) =>
-            getTextInputConfig({
-              ...updatedParams,
-              placeholder: t("search"),
-            })
-          ),
-        ]),
+        supportedOperatorConfigsMap: getTextOperatorConfigs(baseParams, t("search")),
       }),
-    [operatorConfigs, t]
+    [baseParams, t]
   );
 
   const statusFilterConfig = useMemo<TFilterConfig<TProjectRequirementFilterProperty>>(
@@ -157,13 +245,9 @@ export const useProjectRequirementFiltersConfig = ({
         label: t("requirement_fields.builtin.status"),
         icon: StatePropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(statusOptions, {
-          isEnabled: true,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(statusOptions, baseParams, false),
       }),
-    [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, statusOptions, t]
+    [baseParams, statusOptions, t]
   );
 
   const approvalFilterConfig = useMemo<TFilterConfig<TProjectRequirementFilterProperty>>(
@@ -173,13 +257,9 @@ export const useProjectRequirementFiltersConfig = ({
         label: t("requirement_approval.column"),
         icon: ShieldCheck,
         isEnabled: true,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(approvalOptions, {
-          isEnabled: true,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(approvalOptions, baseParams, false),
       }),
-    [approvalOptions, operatorConfigs.allowNegative, operatorConfigs.allowedOperators, t]
+    [approvalOptions, baseParams, t]
   );
 
   const priorityFilterConfig = useMemo<TFilterConfig<TProjectRequirementFilterProperty>>(
@@ -189,19 +269,15 @@ export const useProjectRequirementFiltersConfig = ({
         label: t("requirement_fields.builtin.priority"),
         icon: PriorityPropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(priorityOptions, {
-          isEnabled: true,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(priorityOptions, baseParams, false),
       }),
-    [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, priorityOptions, t]
+    [baseParams, priorityOptions, t]
   );
 
   const assigneeFilterConfig = useMemo<TFilterConfig<TProjectRequirementFilterProperty>>(
     () =>
       getAssigneeFilterConfig<TProjectRequirementFilterProperty>("assignee")({
-        isEnabled: members.length > 0,
+        isEnabled: true,
         filterIcon: MembersPropertyIcon,
         members,
         getOptionIcon: (memberDetails) => (
@@ -225,11 +301,14 @@ export const useProjectRequirementFiltersConfig = ({
         icon: StartDatePropertyIcon,
         isEnabled: true,
         allowMultipleFilters: true,
-        supportedOperatorConfigsMap: getSupportedDateOperators({
-          isEnabled: true,
-          filterIcon: StartDatePropertyIcon,
-          ...operatorConfigs,
-        }),
+        supportedOperatorConfigsMap: getSupportedDateOperators(
+          {
+            isEnabled: true,
+            filterIcon: StartDatePropertyIcon,
+            ...operatorConfigs,
+          },
+          { allowEmpty: true }
+        ),
       }),
     [operatorConfigs, t]
   );
@@ -242,11 +321,14 @@ export const useProjectRequirementFiltersConfig = ({
         icon: DueDatePropertyIcon,
         isEnabled: true,
         allowMultipleFilters: true,
-        supportedOperatorConfigsMap: getSupportedDateOperators({
-          isEnabled: true,
-          filterIcon: DueDatePropertyIcon,
-          ...operatorConfigs,
-        }),
+        supportedOperatorConfigsMap: getSupportedDateOperators(
+          {
+            isEnabled: true,
+            filterIcon: DueDatePropertyIcon,
+            ...operatorConfigs,
+          },
+          { allowEmpty: true }
+        ),
       }),
     [operatorConfigs, t]
   );
@@ -258,14 +340,103 @@ export const useProjectRequirementFiltersConfig = ({
         label: t("requirement_detail.requirement_type"),
         icon: LayersIcon,
         isEnabled: typeOptions.length > 0,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(typeOptions, {
-          isEnabled: typeOptions.length > 0,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(typeOptions, baseParams, false),
       }),
-    [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, t, typeOptions]
+    [baseParams, t, typeOptions]
   );
+
+  const customFieldConfigs = useMemo<TFilterConfig<TProjectRequirementFilterProperty>[]>(() => {
+    if (!activeTypeFields?.length) return [];
+    const leaves = collectRequirementGridFilterFields(activeTypeFields);
+    const placeholder = t("search");
+    const list: TFilterConfig<TProjectRequirementFilterProperty>[] = [];
+    for (const field of leaves) {
+      const id = `${PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX}${field.id}` as TProjectRequirementFilterProperty;
+      const icon = CUSTOM_FIELD_ICONS[field.field_type] ?? Type;
+      const rightContent = field.parentFormName ? (
+        <span className="rounded bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-tertiary">
+          {field.parentFormName}
+        </span>
+      ) : undefined;
+      const tooltipContent = field.parentFormName ? `${field.parentFormName} / ${field.name}` : undefined;
+
+      if (field.field_type === "text" || field.field_type === "rich_text") {
+        list.push(
+          createFilterConfig<TProjectRequirementFilterProperty>({
+            id,
+            label: field.name,
+            icon,
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getTextOperatorConfigs(baseParams, placeholder),
+          })
+        );
+      } else if (field.field_type === "select") {
+        const options = getRequirementSelectOptions(field).map((opt) => ({
+          id: opt.id,
+          label: opt.label,
+          value: opt.id,
+        }));
+        list.push(
+          createFilterConfig<TProjectRequirementFilterProperty>({
+            id,
+            label: field.name,
+            icon,
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(options, baseParams, true),
+          })
+        );
+      } else if (field.field_type === "boolean") {
+        list.push(
+          createFilterConfig<TProjectRequirementFilterProperty>({
+            id,
+            label: field.name,
+            icon,
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(booleanOptions, baseParams, true),
+          })
+        );
+      } else if (field.field_type === "member") {
+        const memberOpts = workspaceMembers.map((m) => ({
+          id: m.id,
+          label: m.display_name,
+          value: m.id,
+        }));
+        list.push(
+          createFilterConfig<TProjectRequirementFilterProperty>({
+            id,
+            label: field.name,
+            icon,
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(memberOpts, baseParams, true),
+          })
+        );
+      } else if (field.field_type === "attachment" || field.field_type === "image") {
+        list.push(
+          createFilterConfig<TProjectRequirementFilterProperty>({
+            id,
+            label: field.name,
+            icon,
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: new Map([
+              createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, baseParams, (p) => getNoValueConfig(p)),
+              createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, baseParams, (p) => getNoValueConfig(p)),
+            ]),
+          })
+        );
+      }
+    }
+    return list;
+  }, [activeTypeFields, baseParams, booleanOptions, t, workspaceMembers]);
 
   return {
     areAllConfigsInitialized: true,
@@ -278,6 +449,7 @@ export const useProjectRequirementFiltersConfig = ({
       startDateFilterConfig,
       targetDateFilterConfig,
       typeFilterConfig,
+      ...customFieldConfigs,
     ],
   };
 };

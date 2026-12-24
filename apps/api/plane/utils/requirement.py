@@ -2051,6 +2051,9 @@ def prune_requirement_data_to_fields(data, fields):
     return pruned
 
 
+REQUIREMENT_FILTER_EMPTY_VALUE = "__empty__"
+
+
 def _is_empty_requirement_value(value):
     if value is None:
         return True
@@ -2064,20 +2067,60 @@ def _is_empty_requirement_value(value):
     return False
 
 
+def _match_in_values(value, expected, field=None):
+    targets = expected if isinstance(expected, list) else [expected]
+    want_empty = REQUIREMENT_FILTER_EMPTY_VALUE in targets
+    non_empty_targets = [t for t in targets if t != REQUIREMENT_FILTER_EMPTY_VALUE]
+
+    if _is_empty_requirement_value(value):
+        return want_empty
+    if not non_empty_targets:
+        return False
+
+    field_type = field_attr(field, "field_type") if field is not None else None
+    if (
+        field_type == RequirementFieldType.SELECT
+        and get_requirement_select_mode(field) == "multiple"
+    ):
+        if not isinstance(value, list):
+            return False
+        target_strs = {str(t) for t in non_empty_targets}
+        return any(str(v) in target_strs for v in value)
+
+    if field_type == RequirementFieldType.BOOLEAN:
+        return any(isinstance(t, bool) and value is t for t in non_empty_targets)
+
+    if isinstance(value, str):
+        val_folded = value.casefold()
+        return any(
+            isinstance(t, str) and val_folded == t.casefold()
+            for t in non_empty_targets
+        )
+    return value in non_empty_targets
+
+
 def _value_matches_filter(value, operator, expected, field=None):
     if operator == "is_empty":
         return _is_empty_requirement_value(value)
     if operator == "is_not_empty":
         return not _is_empty_requirement_value(value)
-    if operator == "contains":
+    if operator == "in":
+        return _match_in_values(value, expected, field)
+    if operator == "not_in":
+        return not _match_in_values(value, expected, field)
+    if operator in ("contains", "not_contains"):
         if (
             field is not None
             and field_attr(field, "field_type") == RequirementFieldType.SELECT
             and get_requirement_select_mode(field) == "multiple"
         ):
-            return isinstance(value, list) and expected in value
-        return str(expected or "").casefold() in strip_tags(str(value or "")).casefold()
+            matched = isinstance(value, list) and expected in value
+        else:
+            matched = str(expected or "").casefold() in strip_tags(str(value or "")).casefold()
+        return matched if operator == "contains" else not matched
     if operator == "equals":
+        if expected == REQUIREMENT_FILTER_EMPTY_VALUE:
+            return _is_empty_requirement_value(value)
         if isinstance(value, str) and isinstance(expected, str):
             return value.casefold() == expected.casefold()
         return value == expected
@@ -2217,6 +2260,31 @@ def filter_requirement_row_ids(
             )
         return str(value or "")
 
+    # 预先拆分为根字段条件与按子表单分组的子列条件（同一子表单多条件走同子行 AND 匹配）
+    resolved_root_filters = []
+    subform_filters_by_form = {}
+    has_invalid_filter = False
+    for item in filters:
+        field = fields_by_id.get(str(item.get("field_id")))
+        if (
+            field is None
+            # 表单、取值规则、动态取值不可筛选（写序列化器同口径，见
+            # RequirementFilterSerializer._resolve_field）
+            or field_attr(field, "field_type")
+            in (RequirementFieldType.FORM, *RULE_FIELD_TYPES)
+        ):
+            has_invalid_filter = True
+            break
+        parent_field_id = field_attr(field, "parent_field_id")
+        entry = (field, str(field_attr(field, "id")), item.get("operator"), item.get("value"))
+        if parent_field_id:
+            subform_filters_by_form.setdefault(str(parent_field_id), []).append(entry)
+        else:
+            resolved_root_filters.append(entry)
+
+    if has_invalid_filter:
+        return []
+
     normalized_search = search.strip().casefold()
     matching_ids = []
     for row in rows:
@@ -2238,35 +2306,47 @@ def filter_requirement_row_ids(
                     continue
 
         matches = True
-        for item in filters:
-            field = fields_by_id.get(str(item.get("field_id")))
-            if (
-                field is None
-                # 表单、取值规则、动态取值不可筛选（写序列化器同口径，见
-                # RequirementFilterSerializer._resolve_field）
-                or field_attr(field, "field_type")
-                in (RequirementFieldType.FORM, *RULE_FIELD_TYPES)
-                # 这一行的需求类型没有这个字段 —— 跨类型的筛选条件不命中它
-                or str(field_attr(field, "id")) not in own_field_ids
+        for field, field_id, operator, expected in resolved_root_filters:
+            if field_id not in own_field_ids:
+                matches = False
+                break
+            if not _value_matches_filter(
+                data_by_row[row.id].get(field_id), operator, expected, field
             ):
                 matches = False
                 break
-            values = get_field_values(row, field)
-            operator = item.get("operator")
-            expected = item.get("value")
-            if field_attr(field, "parent_field_id") and operator == "is_empty":
-                item_matches = not values or all(
-                    _value_matches_filter(value, operator, expected, field)
-                    for value in values
-                )
-            else:
-                item_matches = any(
-                    _value_matches_filter(value, operator, expected, field)
-                    for value in values
-                )
-            if not item_matches:
-                matches = False
-                break
+
+        if matches and subform_filters_by_form:
+            for form_id, form_filters in subform_filters_by_form.items():
+                if any(fid not in own_field_ids for _, fid, _, _ in form_filters):
+                    matches = False
+                    break
+                raw_subrows = data_by_row[row.id].get(form_id)
+                subrows = [sr for sr in raw_subrows if isinstance(sr, dict)] if isinstance(raw_subrows, list) else []
+                if not subrows:
+                    # 无子行时：所有条件对空值（None）均成立才命中（如 is_empty / in:[__empty__,...] / not_in:[Yes]）
+                    item_matches = all(
+                        _value_matches_filter(None, operator, expected, field)
+                        for field, _, operator, expected in form_filters
+                    )
+                else:
+                    # 存在至少一条子行同时满足同一子表单下的全部条件（与前端仅展示命中子行口径一致）
+                    item_matches = any(
+                        all(
+                            _value_matches_filter(
+                                (sr.get("values") or {}).get(field_id),
+                                operator,
+                                expected,
+                                field,
+                            )
+                            for field, field_id, operator, expected in form_filters
+                        )
+                        for sr in subrows
+                    )
+                if not item_matches:
+                    matches = False
+                    break
+
         if matches:
             matching_ids.append(row.id)
     return matching_ids

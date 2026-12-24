@@ -126,7 +126,7 @@ export const normalizeFilterExpression = <P extends TFilterProperty>(
     // Only transform condition nodes - check if they have valid values
     if (isConditionNode(node)) {
       return {
-        expression: hasValidValue(node.value) ? node : null,
+        expression: hasValidValue(node.value, node.operator) ? node : null,
         shouldNotify: false,
       };
     }

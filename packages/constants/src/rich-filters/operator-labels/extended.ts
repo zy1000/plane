@@ -5,7 +5,12 @@
  */
 
 import type { TExtendedSupportedOperators, TExtendedSupportedDateFilterOperators } from "@plane/types";
-import { EXTENDED_EQUALITY_OPERATOR, EXTENDED_COLLECTION_OPERATOR, EXTENDED_COMPARISON_OPERATOR } from "@plane/types";
+import {
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "@plane/types";
 
 /**
  * Extended operator labels (generic, non-date context)
@@ -24,6 +29,8 @@ export const EXTENDED_OPERATOR_LABELS_MAP: Record<TExtendedSupportedOperators, s
   [EXTENDED_COMPARISON_OPERATOR.GTE]: "大于等于",
   [EXTENDED_COMPARISON_OPERATOR.NOT_GTE]: "不大于等于",
   [EXTENDED_COMPARISON_OPERATOR.NOT_RANGE]: "不介于",
+  [EXTENDED_NULL_OPERATOR.IS_EMPTY]: "为空",
+  [EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY]: "不为空",
 } as const;
 
 /**
@@ -40,6 +47,8 @@ export const EXTENDED_DATE_OPERATOR_LABELS_MAP: Record<TExtendedSupportedDateFil
   [EXTENDED_COMPARISON_OPERATOR.GTE]: "晚于或等于",
   [EXTENDED_COMPARISON_OPERATOR.NOT_GTE]: "不晚于或等于",
   [EXTENDED_COMPARISON_OPERATOR.NOT_RANGE]: "不介于",
+  [EXTENDED_NULL_OPERATOR.IS_EMPTY]: "为空",
+  [EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY]: "不为空",
 } as const;
 
 /**

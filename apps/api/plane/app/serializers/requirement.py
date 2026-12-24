@@ -1712,7 +1712,15 @@ class RequirementFilterSerializer(serializers.Serializer):
     # 字段的 UUID 在同一个维度上表达
     field_id = serializers.CharField(max_length=64)
     operator = serializers.ChoiceField(
-        choices=["contains", "equals", "is_empty", "is_not_empty"]
+        choices=[
+            "contains",
+            "not_contains",
+            "equals",
+            "in",
+            "not_in",
+            "is_empty",
+            "is_not_empty",
+        ]
     )
     value = serializers.JSONField(required=False, allow_null=True)
 
@@ -1732,6 +1740,20 @@ class RequirementFilterSerializer(serializers.Serializer):
             None,
         )
 
+    @staticmethod
+    def _coerce_bool_item(item):
+        if item == "__empty__":
+            return "__empty__"
+        if isinstance(item, bool):
+            return item
+        if isinstance(item, str):
+            low = item.strip().lower()
+            if low == "true":
+                return True
+            if low == "false":
+                return False
+        raise serializers.ValidationError({"value": "The boolean filter value is invalid."})
+
     def validate(self, attrs):
         field = self._resolve_field(attrs["field_id"])
         if field is None:
@@ -1740,10 +1762,10 @@ class RequirementFilterSerializer(serializers.Serializer):
             )
         field_type = field_attr(field, "field_type")
         operator = attrs["operator"]
-        if operator in ("contains", "equals") and "value" not in attrs:
+        if operator in ("contains", "not_contains", "equals", "in", "not_in") and "value" not in attrs:
             raise serializers.ValidationError({"value": "This field is required."})
         if (
-            operator == "contains"
+            operator in ("contains", "not_contains")
             and field_type
             not in (RequirementFieldType.TEXT, RequirementFieldType.RICH_TEXT)
             and not (
@@ -1759,8 +1781,30 @@ class RequirementFilterSerializer(serializers.Serializer):
                     )
                 }
             )
-        if field_type == RequirementFieldType.SELECT and operator in (
+        if operator in ("in", "not_in"):
+            raw_val = attrs.get("value")
+            values = raw_val if isinstance(raw_val, list) else [raw_val]
+            if not values:
+                raise serializers.ValidationError({"value": "At least one filter value is required."})
+            if field_type == RequirementFieldType.SELECT:
+                option_ids = {
+                    str(option.get("id"))
+                    for option in get_requirement_select_options(field)
+                    if isinstance(option, dict) and option.get("id")
+                }
+                for item in values:
+                    if item == "__empty__":
+                        continue
+                    if not isinstance(item, str) or item not in option_ids:
+                        raise serializers.ValidationError(
+                            {"value": "The filter option is not available."}
+                        )
+            elif field_type == RequirementFieldType.BOOLEAN:
+                values = [self._coerce_bool_item(item) for item in values]
+            attrs["value"] = values
+        elif field_type == RequirementFieldType.SELECT and operator in (
             "contains",
+            "not_contains",
             "equals",
         ):
             option_ids = {
@@ -1769,7 +1813,7 @@ class RequirementFilterSerializer(serializers.Serializer):
                 if isinstance(option, dict) and option.get("id")
             }
             value = attrs.get("value")
-            if not isinstance(value, str) or value not in option_ids:
+            if value != "__empty__" and (not isinstance(value, str) or value not in option_ids):
                 raise serializers.ValidationError(
                     {"value": "The filter option is not available."}
                 )

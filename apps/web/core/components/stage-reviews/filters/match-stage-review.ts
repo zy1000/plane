@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type {
   TFilterConditionNodeForDisplay,
   TFilterValue,
@@ -10,8 +11,9 @@ import {
   EQUALITY_OPERATOR,
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
-import { toFilterArray } from "@plane/utils";
+import { isNoValueOperator, toFilterArray } from "@plane/utils";
 import type { TStageReviewFilterProperty } from "./types";
 import { STAGE_REVIEW_FILTER_ME, STAGE_REVIEW_FILTER_NONE } from "./types";
 
@@ -28,8 +30,10 @@ const asStrings = (value: unknown): string[] => {
 const isNegated = (operator: TSupportedOperators) =>
   operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT || operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN;
 
+const normalizeEmpty = (value: string) => (value === FILTER_EMPTY_VALUE ? STAGE_REVIEW_FILTER_NONE : value);
+
 const matchOption = (candidate: string, operator: TSupportedOperators, selected: string[]) => {
-  const selectedSet = new Set(selected);
+  const selectedSet = new Set(selected.map(normalizeEmpty));
   switch (operator) {
     case EXTENDED_EQUALITY_OPERATOR.NOT_EXACT:
     case EXTENDED_COLLECTION_OPERATOR.NOT_IN:
@@ -41,8 +45,10 @@ const matchOption = (candidate: string, operator: TSupportedOperators, selected:
   }
 };
 
-/** 日期统一比 `YYYY-MM-DD` 字符串；评审上没填日期的，任何日期条件都不命中 */
+/** 日期统一比 `YYYY-MM-DD` 字符串；评审上没填日期的仅在 `is_empty` 条件下命中 */
 const matchDate = (value: string | null, operator: TSupportedOperators, selected: string[]) => {
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !value;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return Boolean(value);
   if (!value) return false;
   const candidate = value.slice(0, 10);
   const [start, end] = selected.map((item) => item.slice(0, 10));
@@ -56,14 +62,17 @@ const matchDate = (value: string | null, operator: TSupportedOperators, selected
 
 const matchCondition = (review: TStageReview, condition: TStageReviewCondition, currentUserId: string | undefined) => {
   const selected = asStrings(condition.value);
-  // 刚加上、还没选值的条件不参与筛选
-  if (selected.length === 0) return true;
+  // 刚加上、还没选值的条件不参与筛选（无值操作符除外）
+  if (!isNoValueOperator(condition.operator) && selected.length === 0) return true;
 
   // 负责人 / 审核者是名单：「是其中之一」= 名单里有任意一个所选的人，「不是」= 一个都没有；
   // 名单为空按「未指定」算
   const people = (ids: string[]) => {
     const wanted = new Set(
-      selected.map((value) => (value === STAGE_REVIEW_FILTER_ME ? (currentUserId ?? value) : value))
+      selected.map((value) => {
+        const normalized = normalizeEmpty(value);
+        return normalized === STAGE_REVIEW_FILTER_ME ? (currentUserId ?? normalized) : normalized;
+      })
     );
     const hasAny = (ids.length > 0 ? ids : [STAGE_REVIEW_FILTER_NONE]).some((id) => wanted.has(id));
     return isNegated(condition.operator) ? !hasAny : hasAny;
@@ -71,9 +80,14 @@ const matchCondition = (review: TStageReview, condition: TStageReviewCondition, 
 
   switch (condition.property) {
     case "title": {
-      // 「标题 包含」同时匹配标准编号，与搜索框口径一致
+      const hasText = Boolean(review.title?.trim() || review.standard_code?.trim());
+      if (condition.operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !hasText;
+      if (condition.operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return hasText;
+      // 「标题 包含/不包含」同时匹配标准编号，与搜索框口径一致
       const keyword = selected.join(",").toLowerCase();
-      return review.title.toLowerCase().includes(keyword) || review.standard_code.toLowerCase().includes(keyword);
+      const matched =
+        review.title.toLowerCase().includes(keyword) || review.standard_code.toLowerCase().includes(keyword);
+      return condition.operator === EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS ? !matched : matched;
     }
     case "status":
       return matchOption(review.status, condition.operator, selected);

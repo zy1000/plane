@@ -18,7 +18,9 @@ import {
   EXTENDED_EQUALITY_OPERATOR,
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
   EXTENDED_MULTI_VALUE_OPERATORS,
+  EXTENDED_NO_VALUE_OPERATORS,
 } from "./extended";
 
 // -------- COMPOSED OPERATORS --------
@@ -43,10 +45,16 @@ export const COMPARISON_OPERATOR = {
   ...EXTENDED_COMPARISON_OPERATOR,
 } as const;
 
+export const NULL_OPERATOR = {
+  ...EXTENDED_NULL_OPERATOR,
+} as const;
+
 export const MULTI_VALUE_OPERATORS: ReadonlyArray<TSupportedOperators> = [
   ...CORE_MULTI_VALUE_OPERATORS,
   ...EXTENDED_MULTI_VALUE_OPERATORS,
 ] as const;
+
+export const NO_VALUE_OPERATORS: ReadonlyArray<TSupportedOperators> = [...EXTENDED_NO_VALUE_OPERATORS] as const;
 
 // -------- COMPOSED TYPES --------
 
@@ -54,6 +62,7 @@ export type TLogicalOperator = (typeof LOGICAL_OPERATOR)[keyof typeof LOGICAL_OP
 export type TEqualityOperator = (typeof EQUALITY_OPERATOR)[keyof typeof EQUALITY_OPERATOR];
 export type TCollectionOperator = (typeof COLLECTION_OPERATOR)[keyof typeof COLLECTION_OPERATOR];
 export type TComparisonOperator = (typeof COMPARISON_OPERATOR)[keyof typeof COMPARISON_OPERATOR];
+export type TNullOperator = (typeof NULL_OPERATOR)[keyof typeof NULL_OPERATOR];
 
 /**
  * Union type representing all operators that can be used in a filter condition.

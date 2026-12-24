@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { CircleCheck, ClipboardCheck, Layers, MessageSquareText, Package, Shapes } from "lucide-react";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { FilterInstance } from "@plane/shared-state";
 import type { TFilterConfig, TReviewTailoringItem, TReviewTailoringProduct, TReviewTailoringRow } from "@plane/types";
@@ -76,7 +77,6 @@ export const useDetailFilter = ({
       allowedOperators: operatorConfigs.allowedOperators,
       allowNegative: operatorConfigs.allowNegative,
     };
-    const isLabel = t(`${I18N}.filters.operator_is`);
     const option = (value: string, label: string): TOption => ({ id: value, value, label });
     const stageOptions = stages
       ? stages.split("\u0001").map((entry) => {
@@ -94,14 +94,14 @@ export const useDetailFilter = ({
         label: t(`${I18N}.matrix.stage_column`),
         icon: Layers,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(stageOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(stageOptions, params),
       }),
       createFilterConfig<TDetailFilterProperty>({
         id: "kind",
         label: t(`${I18N}.matrix.type_column`),
         icon: Shapes,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(kindOptions, params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(kindOptions, params),
       }),
       createFilterConfig<TDetailFilterProperty>({
         id: "product",
@@ -111,8 +111,7 @@ export const useDetailFilter = ({
         // 与矩阵列头同一口径：写开发编号，产品名太长
         supportedOperatorConfigsMap: multiSelect(
           products.map((product) => option(product.id, product.identifier || product.name)),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TDetailFilterProperty>({
@@ -122,8 +121,7 @@ export const useDetailFilter = ({
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(
           [option(DETAIL_RESULT_KEEP, t(`${I18N}.matrix.keep`)), option(DETAIL_RESULT_CUT, t(`${I18N}.matrix.cut`))],
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TDetailFilterProperty>({
@@ -136,8 +134,7 @@ export const useDetailFilter = ({
             option(DETAIL_REASON_FILLED, t(`${I18N}.detail.filter_reason_filled`)),
             option(DETAIL_REASON_MISSING, t(`${I18N}.detail.filter_reason_missing`)),
           ],
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TDetailFilterProperty>({
@@ -148,7 +145,7 @@ export const useDetailFilter = ({
         supportedOperatorConfigsMap: multiSelect(
           REVIEW_STATUS_ORDER.map((status) => option(status, t(`stage_review.status.${status}`))),
           params,
-          isLabel
+          { value: FILTER_EMPTY_VALUE, label: "空值" }
         ),
       }),
     ];

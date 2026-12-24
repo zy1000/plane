@@ -5,7 +5,12 @@
  */
 
 import type { TFilterValue } from "../expression";
-import type { EXTENDED_EQUALITY_OPERATOR, EXTENDED_COMPARISON_OPERATOR } from "../operators";
+import type {
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "../operators";
 
 // -------- DATE FILTER OPERATORS --------
 
@@ -22,7 +27,9 @@ export type TExtendedSupportedDateFilterOperators<_V extends TFilterValue = TFil
   | (typeof EXTENDED_COMPARISON_OPERATOR)["NOT_GT"]
   | (typeof EXTENDED_COMPARISON_OPERATOR)["GTE"]
   | (typeof EXTENDED_COMPARISON_OPERATOR)["NOT_GTE"]
-  | (typeof EXTENDED_COMPARISON_OPERATOR)["NOT_RANGE"];
+  | (typeof EXTENDED_COMPARISON_OPERATOR)["NOT_RANGE"]
+  | (typeof EXTENDED_NULL_OPERATOR)["IS_EMPTY"]
+  | (typeof EXTENDED_NULL_OPERATOR)["IS_NOT_EMPTY"];
 
 export type TExtendedAllAvailableDateFilterOperatorsForDisplay<V extends TFilterValue = TFilterValue> =
   TExtendedSupportedDateFilterOperators<V>;
@@ -32,6 +39,9 @@ export type TExtendedAllAvailableDateFilterOperatorsForDisplay<V extends TFilter
 /**
  * Union type representing all extended operators that support select filter types.
  */
-export type TExtendedSupportedSelectFilterOperators<_V extends TFilterValue = TFilterValue> = never;
+export type TExtendedSupportedSelectFilterOperators<_V extends TFilterValue = TFilterValue> =
+  | (typeof EXTENDED_EQUALITY_OPERATOR)["NOT_EXACT"]
+  | (typeof EXTENDED_COLLECTION_OPERATOR)["NOT_IN"];
 
-export type TExtendedAllAvailableSelectFilterOperatorsForDisplay<_V extends TFilterValue = TFilterValue> = never;
+export type TExtendedAllAvailableSelectFilterOperatorsForDisplay<V extends TFilterValue = TFilterValue> =
+  TExtendedSupportedSelectFilterOperators<V>;

@@ -67,7 +67,7 @@ def build_module_filter_q(raw, model=CaseModule, field="module_id"):
             part = part.strip()
             if not part:
                 continue
-            if part == UNASSIGNED_MODULE_ID:
+            if part in (UNASSIGNED_MODULE_ID, "__empty__"):
                 include_unassigned = True
                 continue
             try:

@@ -10,7 +10,9 @@ import {
   EQUALITY_OPERATOR,
   EStageReviewKind,
   EStageReviewResult,
+  EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
   STAGE_REVIEW_STATUS_ORDER,
 } from "@plane/types";
 import { Avatar } from "@plane/ui";
@@ -21,7 +23,9 @@ import {
   getDateRangePickerConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
   getTextInputConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TStageReviewScopeKind } from "../scope";
@@ -35,7 +39,7 @@ type TOption = { id: string; label: string; value: string; icon?: ReactNode };
 
 type TOperatorParams = { isEnabled: boolean; allowedOperators: Set<TSupportedOperators>; allowNegative: boolean };
 
-const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -46,7 +50,28 @@ const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel:
           getValue: (option) => option.value,
           getIconData: (option) => option,
         },
-        { singleValueOperator: EQUALITY_OPERATOR.EXACT, isOperatorEnabled: updated.isOperatorEnabled, operatorLabel },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
         { getOptionIcon: (option) => option.icon }
       )
     ),
@@ -59,6 +84,12 @@ const dateOperators = (params: TOperatorParams, labels: { is: string; between: s
     ),
     createOperatorConfigEntry(COMPARISON_OPERATOR.RANGE, params, (updated) =>
       getDateRangePickerConfig({ isOperatorEnabled: updated.isOperatorEnabled, operatorLabel: labels.between })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, params, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+    ),
+    createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, params, (updated) =>
+      getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
     ),
   ]);
 
@@ -109,8 +140,11 @@ export const useStageReviewFiltersConfig = ({
           ? [{ id: STAGE_REVIEW_FILTER_ME, value: STAGE_REVIEW_FILTER_ME, label: t(`${I18N}.list.me`), icon: avatar(currentUser) }]
           : []),
         ...[...map.values()].sort((a, b) => a.label.localeCompare(b.label)),
-        { id: STAGE_REVIEW_FILTER_NONE, value: STAGE_REVIEW_FILTER_NONE, label: t(`${I18N}.list.unassigned`) },
       ];
+    };
+    const unassignedEmptyOption: TEmptySelectOptionConfig = {
+      value: STAGE_REVIEW_FILTER_NONE,
+      label: t(`${I18N}.list.unassigned`),
     };
 
     const products = new Map<string, TOption>();
@@ -144,10 +178,16 @@ export const useStageReviewFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: new Map([
           createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, params, (updated) =>
-            getTextInputConfig({
-              isOperatorEnabled: updated.isOperatorEnabled,
-              operatorLabel: t(`${I18N}.filters.operator_contains`),
-            })
+            getTextInputConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, params, (updated) =>
+            getTextInputConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, params, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, params, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
           ),
         ]),
       }),
@@ -163,8 +203,7 @@ export const useStageReviewFiltersConfig = ({
             label: t(`${I18N}.status.${status}`),
             icon: <StageReviewStatusIcon status={status} className="size-3.5" />,
           })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
@@ -173,16 +212,13 @@ export const useStageReviewFiltersConfig = ({
         icon: ClipboardCheck,
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(
-          [
-            ...Object.values(EStageReviewResult).map((result) => ({
-              id: result,
-              value: result,
-              label: t(`${I18N}.result.${result}`),
-            })),
-            { id: STAGE_REVIEW_FILTER_NONE, value: STAGE_REVIEW_FILTER_NONE, label: t(`${I18N}.list.no_result`) },
-          ],
+          Object.values(EStageReviewResult).map((result) => ({
+            id: result,
+            value: result,
+            label: t(`${I18N}.result.${result}`),
+          })),
           params,
-          isLabel
+          { value: STAGE_REVIEW_FILTER_NONE, label: t(`${I18N}.list.no_result`) }
         ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
@@ -190,21 +226,29 @@ export const useStageReviewFiltersConfig = ({
         label: t(`${I18N}.filters.leader`),
         icon: MembersPropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(people((review) => review.leader_details), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(
+          people((review) => review.leader_details),
+          params,
+          unassignedEmptyOption
+        ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
         id: "auditor_id",
         label: t(`${I18N}.filters.auditor`),
         icon: UserCheck,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(people((review) => review.auditor_details), params, isLabel),
+        supportedOperatorConfigsMap: multiSelect(
+          people((review) => review.auditor_details),
+          params,
+          unassignedEmptyOption
+        ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
         id: "product_id",
         label: t(`${I18N}.filters.product`),
         icon: Package,
         isEnabled: isProductEnabled,
-        supportedOperatorConfigsMap: multiSelect([...products.values()], { ...params, isEnabled: isProductEnabled }, isLabel),
+        supportedOperatorConfigsMap: multiSelect([...products.values()], { ...params, isEnabled: isProductEnabled }),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
         id: "project_id",
@@ -213,8 +257,7 @@ export const useStageReviewFiltersConfig = ({
         isEnabled: isProjectEnabled,
         supportedOperatorConfigsMap: multiSelect(
           [...projects.values()].sort((a, b) => a.label.localeCompare(b.label)),
-          { ...params, isEnabled: isProjectEnabled },
-          isLabel
+          { ...params, isEnabled: isProjectEnabled }
         ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({
@@ -228,8 +271,7 @@ export const useStageReviewFiltersConfig = ({
             value: kind,
             label: t(`workspace_templates.reviews.kind.${kind}`),
           })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TStageReviewFilterProperty>({

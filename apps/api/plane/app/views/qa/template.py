@@ -20,6 +20,7 @@ from plane.app.views.qa.case import (
 )
 from plane.app.views.qa.case_import_target import default_module_for
 from plane.app.views.qa.case_scope import CASE_IMPORT, TEMPLATE_MANAGE, case_scope_error
+from plane.app.views.qa.filters import TestCaseFilter
 from plane.app.views.qa.plan import NumericSuffixCodeOrderingFilter
 from plane.app.views.qa.template_permissions import FORBIDDEN_MESSAGE, can_read_case_templates
 from plane.app.views.qa.utils import build_case_activity_snapshot, build_module_filter_q
@@ -47,17 +48,8 @@ class TemplateCaseAPIView(BaseAPIView):
         NumericSuffixCodeOrderingFilter,
     )
     search_fields = ["name", "code"]
-    # 与 CaseAPIView 一致，去掉执行语境的 plan_cases__plan__id
-    filterset_fields = {
-        "name": ["exact", "icontains", "in"],
-        "code": ["exact", "icontains", "in"],
-        "labels__name": ["exact", "icontains"],
-        "repository_id": ["exact"],
-        "type": ["exact", "in"],
-        "priority": ["exact", "in"],
-        "assignee": ["exact", "in"],
-        "id": ["exact", "in"],
-    }
+    # 与 CaseAPIView 共用 TestCaseFilter，支持空值与取反筛选
+    filterset_class = TestCaseFilter
     ordering_fields = ["updated_at", "created_at", "code", "priority"]
 
     def get_queryset(self, *, is_lite=False, only_ids=False):
@@ -115,6 +107,9 @@ class TemplateCaseAPIView(BaseAPIView):
             module_q = build_module_filter_q(request.query_params.get(param))
             if module_q is not None:
                 queryset = queryset.filter(module_q)
+        module_not_q = build_module_filter_q(request.query_params.get("module_ids__not_in"))
+        if module_not_q is not None:
+            queryset = queryset.exclude(module_not_q)
 
         if not only_ids:
             # 模板用例没有评审/执行语境，注解常量短路 serializer 的逐行评审与执行回查

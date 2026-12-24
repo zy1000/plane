@@ -48,9 +48,11 @@ import { useRequirementModules } from "@/hooks/store/use-requirement-modules";
 import { useUserPermissions } from "@/hooks/store/user";
 import { RequirementService } from "@/services/requirement.service";
 import {
+  PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX,
   applyListQueryToSearchParams,
   listQueryToExpression,
   parseListQueryFromSearchParams,
+  projectRequirementExpressionToCustomFilters,
   projectRequirementExpressionToQuery,
   projectRequirementFiltersAdapter,
   serializeListQuery,
@@ -263,11 +265,19 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
     workspaceSlug: slug ?? "",
     projectId: project ?? "",
     requirementTypes: store.requirementTypes,
+    activeTypeFields: activeRequirementType?.fields,
   });
 
+  const syncedCustomFiltersRef = useRef<string>("[]");
   const handleExpressionChange = useCallback(
     (expression: TProjectRequirementFilterExpression) => {
       const query = projectRequirementExpressionToQuery(expression);
+      const customFilters = projectRequirementExpressionToCustomFilters(expression);
+      const customSig = JSON.stringify(customFilters);
+      if (customSig !== syncedCustomFiltersRef.current) {
+        syncedCustomFiltersRef.current = customSig;
+        store.setFilters(customFilters);
+      }
       const snapshot = serializeListQuery(query);
       if (snapshot === syncedFilterRef.current) return;
       syncedFilterRef.current = snapshot;
@@ -281,7 +291,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
         { replace: true }
       );
     },
-    [setSearchParams, store.setListFilters]
+    [setSearchParams, store.setFilters, store.setListFilters]
   );
 
   const filter = useProjectRequirementFilter({
@@ -291,6 +301,30 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
     configs,
     onExpressionChange: handleExpressionChange,
   });
+
+  // 切换需求类型页签（含切回「全部」）后，清除已不在当前类型配置中的自定义/子表筛选条件，
+  // 避免筛选条残留失效芯片，或继续向后端传旧类型 ?filters= 把新页签列表筛空
+  useEffect(() => {
+    if (!store.configuration) return;
+    const validCustomIds = new Set(
+      configs.map((config) => config.id).filter((id) => id.startsWith(PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX))
+    );
+    const staleConditions = filter.allConditions.filter(
+      (condition) =>
+        condition.property.startsWith(PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX) &&
+        !validCustomIds.has(condition.property)
+    );
+    for (const condition of staleConditions) {
+      filter.removeCondition(condition.id);
+    }
+    const nextCustomFilters = store.filters.filter((item) =>
+      validCustomIds.has(`${PROJECT_REQUIREMENT_CUSTOM_FIELD_PREFIX}${item.field_id}`)
+    );
+    if (nextCustomFilters.length !== store.filters.length) {
+      syncedCustomFiltersRef.current = JSON.stringify(nextCustomFilters);
+      store.setFilters(nextCustomFilters);
+    }
+  }, [configs, filter, selectedRequirementTypeId, store.configuration, store.filters, store.setFilters]);
 
   // 前进后退改了筛选参数时，把表达式和列表 query 一起灌回去
   useEffect(() => {
@@ -613,6 +647,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
               pinnedIds={pinnedIds}
               onPinnedIdsChange={setPinnedIds}
               activeRequirementType={displayedRequirementType}
+              customFilters={store.filters}
               // 左栏选了具体产品（或其下模块）时整页只有一个产品，「所属产品」列是冗余的
               showProductColumn={!selectedProductId}
               editableProductIds={store.editableProductIds}

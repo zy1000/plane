@@ -7,7 +7,7 @@
 import { isEmpty } from "lodash-es";
 import type { SingleOrArray, TFilterExpression, TFilterValue, TSupportedOperators } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS } from "@plane/types";
-import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode, isNoValueOperator } from "@plane/utils";
 import { FilterAdapter } from "@plane/shared-state";
 import type { TCaseFilterConditionData, TCaseFilterExpression, TCaseFilterExpressionData, TCaseFilterProperty } from "./types";
 import { CASE_FILTER_PROPERTY_KEYS } from "./types";
@@ -135,6 +135,9 @@ class CaseFiltersAdapter extends FilterAdapter<TCaseFilterProperty, TCaseFilterE
     const operator = key.substring(lastDoubleUnderscoreIndex + 2) as TSupportedOperators;
 
     const rawValue = data[key as keyof TCaseFilterConditionData] as TFilterValue;
+    if (isNoValueOperator(operator)) {
+      return [property, operator, undefined as unknown as TFilterValue];
+    }
     const parsedValue = MULTI_VALUE_OPERATORS.includes(operator) ? this._parseFilterValue(rawValue) : rawValue;
 
     return [property, operator, parsedValue];
@@ -162,7 +165,7 @@ class CaseFiltersAdapter extends FilterAdapter<TCaseFilterProperty, TCaseFilterE
     value: SingleOrArray<TFilterValue>
   ): TCaseFilterConditionData {
     const conditionKey = `${property}__${operator}`;
-    const stringValue = Array.isArray(value) ? value.join(",") : value;
+    const stringValue = isNoValueOperator(operator) ? true : Array.isArray(value) ? value.join(",") : value;
 
     return {
       [conditionKey]: stringValue as string | boolean | number,

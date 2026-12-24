@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { LOGICAL_OPERATOR } from "@plane/types";
+import { EXTENDED_COLLECTION_OPERATOR, EXTENDED_EQUALITY_OPERATOR, LOGICAL_OPERATOR } from "@plane/types";
 import type {
   TReviewCaseFilterExpression,
   TReviewCaseFilterExpressionData,
@@ -13,11 +13,19 @@ import type {
 
 export type TReviewCaseFilterQueryParams = {
   assignee__in?: string;
+  assignee__not_in?: string;
   module_ids?: string;
+  module_ids__not_in?: string;
   priority__in?: string;
+  priority__not_in?: string;
   repository_ids?: string;
+  repository_ids__not_in?: string;
   result__in?: string;
+  result__not_in?: string;
 };
+
+const isNegatedSelect = (operator: string) =>
+  operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN || operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT;
 
 const toStringArray = (value: unknown): string[] => {
   if (value === null || value === undefined) return [];
@@ -36,7 +44,7 @@ const toStringArray = (value: unknown): string[] => {
 
 const mergeCsvValue = (
   params: TReviewCaseFilterQueryParams,
-  key: "assignee__in" | "module_ids" | "priority__in" | "repository_ids" | "result__in",
+  key: keyof TReviewCaseFilterQueryParams,
   values: string[]
 ) => {
   if (values.length === 0) return;
@@ -50,23 +58,25 @@ const mergeCsvValue = (
 const applyCondition = (
   params: TReviewCaseFilterQueryParams,
   property: TReviewCaseFilterProperty,
+  operator: string,
   value: unknown
 ) => {
+  const negated = isNegatedSelect(operator);
   switch (property) {
     case "result":
-      mergeCsvValue(params, "result__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "result__not_in" : "result__in", toStringArray(value));
       break;
     case "priority":
-      mergeCsvValue(params, "priority__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "priority__not_in" : "priority__in", toStringArray(value));
       break;
     case "assignee":
-      mergeCsvValue(params, "assignee__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "assignee__not_in" : "assignee__in", toStringArray(value));
       break;
     case "repository":
-      mergeCsvValue(params, "repository_ids", toStringArray(value));
+      mergeCsvValue(params, negated ? "repository_ids__not_in" : "repository_ids", toStringArray(value));
       break;
     case "module":
-      mergeCsvValue(params, "module_ids", toStringArray(value));
+      mergeCsvValue(params, negated ? "module_ids__not_in" : "module_ids", toStringArray(value));
       break;
     default:
       break;
@@ -89,7 +99,8 @@ const walkExpression = (node: TReviewCaseFilterExpressionData, params: TReviewCa
     if (splitIndex <= 0) return;
 
     const property = key.slice(0, splitIndex) as TReviewCaseFilterProperty;
-    applyCondition(params, property, value);
+    const operator = key.slice(splitIndex + 2);
+    applyCondition(params, property, operator, value);
   });
 };
 

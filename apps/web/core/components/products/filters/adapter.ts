@@ -2,7 +2,7 @@ import { isEmpty } from "lodash-es";
 import { FilterAdapter } from "@plane/shared-state";
 import type { SingleOrArray, TFilterExpression, TFilterValue, TSupportedOperators } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS } from "@plane/types";
-import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode, isNoValueOperator } from "@plane/utils";
 import type {
   TProductFilterConditionData,
   TProductFilterExpression,
@@ -55,7 +55,11 @@ class ProductFiltersAdapter extends FilterAdapter<TProductFilterProperty, TProdu
 
   private _toExternal(expression: TFilterExpression<TProductFilterProperty>): TProductFilterExpressionData {
     if (isConditionNode(expression)) {
-      const value = Array.isArray(expression.value) ? expression.value.join(",") : expression.value;
+      const value = isNoValueOperator(expression.operator)
+        ? true
+        : Array.isArray(expression.value)
+          ? expression.value.join(",")
+          : expression.value;
       return { [`${expression.property}__${expression.operator}`]: value as string | boolean | number };
     }
     if (isAndGroupNode(expression)) {
@@ -85,13 +89,17 @@ class ProductFiltersAdapter extends FilterAdapter<TProductFilterProperty, TProdu
   ): [TProductFilterProperty, TSupportedOperators, SingleOrArray<TFilterValue>] {
     const keys = Object.keys(data);
     if (keys.length !== 1) throw new Error("Product filter condition must have exactly one key");
-    const [property, operator] = this._splitKey(keys[0])!;
+    const [property, rawOperator] = this._splitKey(keys[0])!;
+    const operator = rawOperator as TSupportedOperators;
+    if (isNoValueOperator(operator)) {
+      return [property as TProductFilterProperty, operator, undefined as unknown as TFilterValue];
+    }
     const rawValue = data[keys[0] as keyof TProductFilterConditionData] as TFilterValue;
     const value =
-      MULTI_VALUE_OPERATORS.includes(operator as TSupportedOperators) && typeof rawValue === "string"
+      MULTI_VALUE_OPERATORS.includes(operator) && typeof rawValue === "string"
         ? this._splitValue(rawValue)
         : rawValue;
-    return [property as TProductFilterProperty, operator as TSupportedOperators, value];
+    return [property as TProductFilterProperty, operator, value];
   }
 
   private _splitValue(value: string): SingleOrArray<TFilterValue> {

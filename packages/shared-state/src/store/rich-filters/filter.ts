@@ -215,8 +215,8 @@ export class FilterInstance<P extends TFilterProperty, E extends TExternalFilter
     if (!this.expression) return false;
     // if there are no conditions, return false
     if (this.allConditionsForDisplay.length === 0) return false;
-    // if there are conditions, return true if any of them have a valid value
-    return this.allConditionsForDisplay.some((condition) => hasValidValue(condition.value));
+    // if there are conditions, return true if any of them have a valid value (or valueless operator)
+    return this.allConditionsForDisplay.some((condition) => hasValidValue(condition.value, condition.operator));
   }
 
   /**
@@ -373,7 +373,7 @@ export class FilterInstance<P extends TFilterProperty, E extends TExternalFilter
 
     this.expression = this.helper.addConditionToExpression(this.expression, groupOperator, condition, isNegation);
 
-    if (hasValidValue(conditionValue)) {
+    if (hasValidValue(conditionValue, condition.operator)) {
       this._notifyExpressionChange();
     }
   });
@@ -439,7 +439,10 @@ export class FilterInstance<P extends TFilterProperty, E extends TExternalFilter
         this.expression = updatedExpression;
       }
 
-      if (hasValidValue(conditionBeforeUpdate.value)) {
+      const wasValid = hasValidValue(conditionBeforeUpdate.value, conditionBeforeUpdate.operator);
+      const nextValue = shouldResetConditionValue ? undefined : conditionBeforeUpdate.value;
+      const isNowValid = hasValidValue(nextValue, operator);
+      if (wasValid || isNowValid) {
         this._notifyExpressionChange();
       }
     }
@@ -461,6 +464,11 @@ export class FilterInstance<P extends TFilterProperty, E extends TExternalFilter
 
       // If the condition is not valid, return
       if (!conditionBeforeUpdate || conditionBeforeUpdate.type !== FILTER_NODE_TYPE.CONDITION) return;
+
+      // Valueless operators (is_empty / is_not_empty) do not accept value updates
+      if (hasValidValue(undefined, conditionBeforeUpdate.operator)) {
+        return;
+      }
 
       // If the value is not valid, remove the condition
       if (!hasValidValue(value)) {

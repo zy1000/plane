@@ -9,6 +9,7 @@ import type {
   TDateFilterFieldConfig,
   TDateRangeFilterFieldConfig,
   TMultiSelectFilterFieldConfig,
+  TNoValueFilterFieldConfig,
   TNumberFilterFieldConfig,
   TSingleSelectFilterFieldConfig,
   TTextFilterFieldConfig,
@@ -17,6 +18,7 @@ import type {
   EXTENDED_EQUALITY_OPERATOR,
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "../operators";
 
 // ----------------------------- EXACT Operator -----------------------------
@@ -52,4 +54,6 @@ export type TExtendedOperatorSpecificConfigs = {
   [EXTENDED_COMPARISON_OPERATOR.GTE]: TNumericOrDateConfig;
   [EXTENDED_COMPARISON_OPERATOR.NOT_GTE]: TNumericOrDateConfig;
   [EXTENDED_COMPARISON_OPERATOR.NOT_RANGE]: TNumericOrDateRangeConfig;
+  [EXTENDED_NULL_OPERATOR.IS_EMPTY]: TNoValueFilterFieldConfig;
+  [EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY]: TNoValueFilterFieldConfig;
 };

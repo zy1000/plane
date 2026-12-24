@@ -122,5 +122,10 @@ export const FilterValueInput = observer(function FilterValueInput<P extends TFi
     );
   }
 
+  // Valueless filter (is_empty / is_not_empty)
+  if (filterFieldConfig?.type === FILTER_FIELD_TYPE.NO_VALUE) {
+    return null;
+  }
+
   return <AdditionalFilterValueInput {...props} />;
 });

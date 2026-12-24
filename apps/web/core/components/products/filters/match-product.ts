@@ -1,3 +1,4 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { TFilterConditionNodeForDisplay, TFilterValue, TProduct, TSupportedOperators } from "@plane/types";
 import {
   COMPARISON_OPERATOR,
@@ -5,8 +6,9 @@ import {
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
-import { renderFormattedPayloadDate, toFilterArray } from "@plane/utils";
+import { isNoValueOperator, renderFormattedPayloadDate, toFilterArray } from "@plane/utils";
 import type { TProductFilterProperty } from "./types";
 import { PRODUCT_FILTER_ME, PRODUCT_FILTER_NONE } from "./types";
 
@@ -23,18 +25,22 @@ const asStrings = (value: unknown): string[] => {
 const isNegated = (operator: TSupportedOperators) =>
   operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT || operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN;
 
+const normalizeEmpty = (value: string) => (value === FILTER_EMPTY_VALUE ? PRODUCT_FILTER_NONE : value);
+
 /** 单值字段（字典值 / 代号 / 型号 / 可见性…）：空值按「未设置」参与匹配 */
 const matchOption = (candidate: string | null | undefined, operator: TSupportedOperators, selected: string[]) => {
-  const hit = new Set(selected).has(candidate || PRODUCT_FILTER_NONE);
+  const hit = new Set(selected.map(normalizeEmpty)).has(candidate || PRODUCT_FILTER_NONE);
   return isNegated(operator) ? !hit : hit;
 };
 
 /**
  * 日期统一比 `YYYY-MM-DD` 字符串。`created_at` / `updated_at` 是带时区的 ISO 串，先按本地日期归一；
- * 没填日期的产品，任何日期条件都不命中。
+ * 没填日期的产品仅在 `is_empty` 条件下命中。
  */
 const matchDate = (value: string | Date | null | undefined, operator: TSupportedOperators, selected: string[]) => {
   const candidate = value ? renderFormattedPayloadDate(value) : undefined;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !candidate;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return Boolean(candidate);
   if (!candidate) return false;
   const [start, end] = selected.map((item) => item.slice(0, 10));
   switch (operator) {
@@ -54,12 +60,17 @@ const matchDate = (value: string | Date | null | undefined, operator: TSupported
 
 const matchCondition = (product: TProduct, condition: TProductFilterCondition, currentUserId: string | undefined) => {
   const selected = asStrings(condition.value);
-  // 刚加上、还没选值的条件不参与筛选
-  if (selected.length === 0) return true;
+  // 刚加上、还没选值的条件不参与筛选（无值操作符除外）
+  if (!isNoValueOperator(condition.operator) && selected.length === 0) return true;
 
   // 人员字段：「我」换成当前用户；评审人是名单，「是」= 名单里有任意一个所选的人
   const people = (ids: (string | null | undefined)[]) => {
-    const wanted = new Set(selected.map((value) => (value === PRODUCT_FILTER_ME ? (currentUserId ?? value) : value)));
+    const wanted = new Set(
+      selected.map((value) => {
+        const normalized = normalizeEmpty(value);
+        return normalized === PRODUCT_FILTER_ME ? (currentUserId ?? normalized) : normalized;
+      })
+    );
     const present = ids.filter((id): id is string => Boolean(id));
     const hasAny = (present.length > 0 ? present : [PRODUCT_FILTER_NONE]).some((id) => wanted.has(id));
     return isNegated(condition.operator) ? !hasAny : hasAny;

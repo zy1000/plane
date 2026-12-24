@@ -12,7 +12,7 @@ import type {
   TSupportedOperators,
 } from "@plane/types";
 import { LOGICAL_OPERATOR, MULTI_VALUE_OPERATORS } from "@plane/types";
-import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode } from "@plane/utils";
+import { createAndGroupNode, createConditionNode, isAndGroupNode, isConditionNode, isNoValueOperator } from "@plane/utils";
 import { FilterAdapter } from "@plane/shared-state";
 import type {
   TOverdueFilterConditionData,
@@ -145,6 +145,9 @@ class OverdueFiltersAdapter extends FilterAdapter<TOverdueFilterProperty, TOverd
     const operator = key.substring(lastDoubleUnderscoreIndex + 2) as TSupportedOperators;
 
     const rawValue = data[key as keyof TOverdueFilterConditionData] as TFilterValue;
+    if (isNoValueOperator(operator)) {
+      return [property, operator, undefined as unknown as TFilterValue];
+    }
     const parsedValue = MULTI_VALUE_OPERATORS.includes(operator) ? this._parseFilterValue(rawValue) : rawValue;
 
     return [property, operator, parsedValue];
@@ -172,7 +175,7 @@ class OverdueFiltersAdapter extends FilterAdapter<TOverdueFilterProperty, TOverd
     value: SingleOrArray<TFilterValue>
   ): TOverdueFilterConditionData {
     const conditionKey = `${property}__${operator}`;
-    const stringValue = Array.isArray(value) ? value.join(",") : value;
+    const stringValue = isNoValueOperator(operator) ? true : Array.isArray(value) ? value.join(",") : value;
 
     return {
       [conditionKey]: stringValue as string | boolean | number,

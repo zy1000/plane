@@ -10,6 +10,11 @@ import {
   UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import {
+  FILTER_EMPTY_OPTION_LABEL,
+  FILTER_EMPTY_VALUE,
+  FILTER_UNASSIGNED_OPTION_LABEL,
+} from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { MembersPropertyIcon } from "@plane/propel/icons";
 import type {
@@ -24,6 +29,7 @@ import {
   COLLECTION_OPERATOR,
   EQUALITY_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  NULL_OPERATOR,
   REQUIREMENT_PRIORITIES,
   REQUIREMENT_STATUSES,
 } from "@plane/types";
@@ -33,7 +39,7 @@ import {
   createOperatorConfigEntry,
   getFileURL,
   getMultiSelectConfig,
-  getSingleSelectConfig,
+  getNoValueConfig,
   getTextInputConfig,
 } from "@plane/utils";
 import { ModuleFolderIcon, UNASSIGNED_MODULE_KEY, UnassignedModuleIcon } from "@/components/qa/module-tree";
@@ -43,14 +49,10 @@ import {
   type TResolvedBuiltinEntry,
 } from "@/components/requirements/requirement-builtin-layout";
 import { CUSTOMER_REQUIREMENT_STATUSES } from "@/components/requirements/requirement-status-cell";
-import { getRequirementSelectMode, getRequirementSelectOptions } from "@/components/requirements/requirement-select";
+import { getRequirementSelectOptions } from "@/components/requirements/requirement-select";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
-import {
-  REQUIREMENT_EMPTY_FILTER_VALUE,
-  REQUIREMENT_MODULE_FILTER_FIELD,
-  REQUIREMENT_NOT_EMPTY_FILTER_VALUE,
-} from "./expression-to-requirement-filters";
+import { REQUIREMENT_MODULE_FILTER_FIELD } from "./expression-to-requirement-filters";
 import type { TRequirementGridFilterProperty } from "./types";
 
 type TSelectOption = {
@@ -63,6 +65,11 @@ type TOperatorParams = {
   isEnabled: boolean;
   allowedOperators: Set<TSupportedOperators>;
   allowNegative: boolean;
+};
+
+export type TRequirementFilterFieldItem = TRequirementField & {
+  /** 子表单归属名称（供筛选下拉右侧区分来源子表） */
+  parentFormName?: string;
 };
 
 const CUSTOM_FIELD_ICONS: Record<TRequirementFieldType, LucideIcon> = {
@@ -79,15 +86,18 @@ const CUSTOM_FIELD_ICONS: Record<TRequirementFieldType, LucideIcon> = {
   rule_value: Type,
 };
 
-/** 表单本身不能筛，只收启用中的叶子字段（含子表单 child） */
-export const collectRequirementGridFilterFields = (fields: TRequirementField[]): TRequirementField[] =>
+/** 表单本身不能筛，只收启用中的叶子字段（含子表单 child，并附带所属子表单名称） */
+export const collectRequirementGridFilterFields = (fields: TRequirementField[]): TRequirementFilterFieldItem[] =>
   fields.flatMap((field) => {
     if (!field.is_active) return [];
-    if (field.field_type === "form") return field.children.filter((child) => child.is_active);
+    if (field.field_type === "form")
+      return field.children
+        .filter((child) => child.is_active)
+        .map((child) => ({ ...child, parentFormName: field.name }));
     return [field];
   });
 
-const getTextOperatorConfigs = (params: TOperatorParams, placeholder: string, emptyOptions: TSelectOption[]) =>
+const getTextOperatorConfigs = (params: TOperatorParams, placeholder: string) =>
   new Map([
     createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, params, (updatedParams) =>
       getTextInputConfig({
@@ -95,48 +105,58 @@ const getTextOperatorConfigs = (params: TOperatorParams, placeholder: string, em
         placeholder,
       })
     ),
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, params, (updatedParams) =>
-      getSingleSelectConfig<TSelectOption, string, undefined>(
-        {
-          items: emptyOptions,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-        },
-        { isOperatorEnabled: updatedParams.isOperatorEnabled }
-      )
+    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, params, (updatedParams) =>
+      getTextInputConfig({
+        ...updatedParams,
+        placeholder,
+      })
     ),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
   ]);
 
-const getExactSelectOperatorConfigs = (options: TSelectOption[], params: TOperatorParams) =>
-  new Map([
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, params, (updatedParams) =>
-      getSingleSelectConfig<TSelectOption, string, undefined>(
+const getMultiSelectOperatorConfigs = (
+  options: TSelectOption[],
+  params: TOperatorParams,
+  emptyLabel?: string | false
+) => {
+  const emptyOption =
+    emptyLabel === false
+      ? undefined
+      : { value: FILTER_EMPTY_VALUE, label: emptyLabel ?? FILTER_EMPTY_OPTION_LABEL };
+  return new Map([
+    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
+      getMultiSelectConfig<TSelectOption, string, undefined>(
         {
           items: options,
           getId: (option) => option.id,
           getLabel: (option) => option.label,
           getValue: (option) => option.value,
         },
-        { isOperatorEnabled: updatedParams.isOperatorEnabled }
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption,
+          isOperatorEnabled: updatedParams.isOperatorEnabled,
+        }
       )
     ),
-  ]);
-
-const getContainsSelectOperatorConfigs = (options: TSelectOption[], params: TOperatorParams) =>
-  new Map([
-    createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, params, (updatedParams) =>
-      getSingleSelectConfig<TSelectOption, string, undefined>(
+    createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      getMultiSelectConfig<TSelectOption, string, undefined>(
         {
           items: options,
           getId: (option) => option.id,
           getLabel: (option) => option.label,
           getValue: (option) => option.value,
         },
-        { isOperatorEnabled: updatedParams.isOperatorEnabled }
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption,
+          isOperatorEnabled: updatedParams.isOperatorEnabled,
+        }
       )
     ),
   ]);
+};
 
 /** 模块树按树序拍平；子模块用「父 / 子」路径作名称，选项里能看出层级、搜子模块名也能命中 */
 const flattenModuleOptions = (modules: TRequirementModule[], parentPath = ""): TSelectOption[] =>
@@ -145,48 +165,83 @@ const flattenModuleOptions = (modules: TRequirementModule[], parentPath = ""): T
     return [{ id: module.id, label: path, value: module.id }, ...flattenModuleOptions(module.children ?? [], path)];
   });
 
-/** 模块筛选多选：选父模块含子模块、「未归类」= 未挂靠，二者取或，均由后端解析。不提供取反（后端只认正向） */
-const getModuleOperatorConfigs = (options: TSelectOption[], params: TOperatorParams) =>
-  new Map([
-    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, { ...params, allowNegative: false }, (updatedParams) =>
-      getMultiSelectConfig<TSelectOption, string, string>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option.id,
-        },
-        {
-          singleValueOperator: EQUALITY_OPERATOR.EXACT,
-          isOperatorEnabled: updatedParams.isOperatorEnabled,
-        },
-        {
-          getOptionIcon: (optionId) =>
-            optionId === UNASSIGNED_MODULE_KEY ? (
-              <UnassignedModuleIcon className="size-3.5 text-tertiary" />
-            ) : (
-              <ModuleFolderIcon />
-            ),
-        }
-      )
+/** 模块筛选多选：选父模块含子模块、「未归类」= 未挂靠，支持正向（是/属于）与反向（不是/不属于） */
+const getModuleOperatorConfigs = (options: TSelectOption[], params: TOperatorParams) => {
+  const makeConfig = (singleValueOperator: TSupportedOperators, isOperatorEnabled: boolean | undefined) =>
+    getMultiSelectConfig<TSelectOption, string, string>(
+      {
+        items: options,
+        getId: (option) => option.id,
+        getLabel: (option) => option.label,
+        getValue: (option) => option.value,
+        getIconData: (option) => option.id,
+      },
+      {
+        singleValueOperator,
+        emptyOption: { value: UNASSIGNED_MODULE_KEY },
+        isOperatorEnabled,
+      },
+      {
+        getOptionIcon: (optionId) =>
+          optionId === UNASSIGNED_MODULE_KEY ? (
+            <UnassignedModuleIcon className="size-3.5 text-tertiary" />
+          ) : (
+            <ModuleFolderIcon />
+          ),
+      }
+    );
+  return new Map([
+    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
+      makeConfig(EQUALITY_OPERATOR.EXACT, updatedParams.isOperatorEnabled)
     ),
+    createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      makeConfig(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, updatedParams.isOperatorEnabled)
+    ),
+  ]);
+};
+
+const getValuelessEmptyOperatorConfigs = (params: TOperatorParams) =>
+  new Map([
+    createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
+    createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
   ]);
 
-const getEmptyOperatorConfigs = (options: TSelectOption[], params: TOperatorParams) =>
-  new Map([
-    createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, params, (updatedParams) =>
-      getSingleSelectConfig<TSelectOption, string, undefined>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-        },
-        { isOperatorEnabled: updatedParams.isOperatorEnabled }
-      )
+const getMemberOperatorConfigs = (members: IUserLite[], params: TOperatorParams, emptyLabel: string) => {
+  const makeConfig = (singleValueOperator: TSupportedOperators, isOperatorEnabled: boolean | undefined) =>
+    getMultiSelectConfig<IUserLite, string, IUserLite>(
+      {
+        items: members,
+        getId: (member) => member.id,
+        getLabel: (member) => member.display_name,
+        getValue: (member) => member.id,
+        getIconData: (member) => member,
+      },
+      {
+        singleValueOperator,
+        emptyOption: { value: FILTER_EMPTY_VALUE, label: emptyLabel },
+        isOperatorEnabled,
+      },
+      {
+        getOptionIcon: (memberDetails) =>
+          memberDetails ? (
+            <Avatar
+              name={memberDetails.display_name}
+              src={getFileURL(memberDetails.avatar_url)}
+              showTooltip={false}
+              size="sm"
+            />
+          ) : null,
+      }
+    );
+  return new Map([
+    createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
+      makeConfig(EQUALITY_OPERATOR.EXACT, updatedParams.isOperatorEnabled)
+    ),
+    createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      makeConfig(EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, updatedParams.isOperatorEnabled)
     ),
   ]);
+};
 
 export const useRequirementGridFiltersConfig = ({
   workspaceSlug,
@@ -199,7 +254,7 @@ export const useRequirementGridFiltersConfig = ({
   entityKind: "product" | "project_customer" | "library";
   /** 已按类型布局解析并按 entityKind 过滤的内置属性列（不含 title）。缺省回退现状顺序 */
   builtinColumns?: TResolvedBuiltinEntry[];
-  customFields: TRequirementField[];
+  customFields: TRequirementFilterFieldItem[];
   /** 库 / 产品的模块树：传了才提供「模块」筛选（首项「未归类」）；基线快照等不走后端模块过滤的场景不传 */
   modules?: TRequirementModule[];
 }) => {
@@ -216,22 +271,6 @@ export const useRequirementGridFiltersConfig = ({
         .map((memberId) => getUserDetails(memberId))
         .filter((member): member is IUserLite => Boolean(member)),
     [getUserDetails, workspaceMemberIds]
-  );
-
-  const emptyOptions = useMemo<TSelectOption[]>(
-    () => [
-      {
-        id: REQUIREMENT_EMPTY_FILTER_VALUE,
-        value: REQUIREMENT_EMPTY_FILTER_VALUE,
-        label: t("requirement_grid.filters.is_empty"),
-      },
-      {
-        id: REQUIREMENT_NOT_EMPTY_FILTER_VALUE,
-        value: REQUIREMENT_NOT_EMPTY_FILTER_VALUE,
-        label: t("requirement_grid.filters.is_not_empty"),
-      },
-    ],
-    [t]
   );
 
   const statusOptions = useMemo<TSelectOption[]>(
@@ -254,10 +293,10 @@ export const useRequirementGridFiltersConfig = ({
     [t]
   );
 
-  const booleanOptions = useMemo(
+  const booleanOptions = useMemo<TSelectOption[]>(
     () => [
-      { id: "true", label: t("requirement_grid.data.yes"), value: true },
-      { id: "false", label: t("requirement_grid.data.no"), value: false },
+      { id: "true", label: t("requirement_grid.data.yes"), value: "true" },
+      { id: "false", label: t("requirement_grid.data.no"), value: "false" },
     ],
     [t]
   );
@@ -299,7 +338,7 @@ export const useRequirementGridFiltersConfig = ({
             label,
             icon,
             isEnabled: true,
-            supportedOperatorConfigsMap: getExactSelectOperatorConfigs(statusOptions, operatorParams),
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(statusOptions, operatorParams, false),
           })
         );
         continue;
@@ -312,7 +351,7 @@ export const useRequirementGridFiltersConfig = ({
             label,
             icon,
             isEnabled: true,
-            supportedOperatorConfigsMap: getExactSelectOperatorConfigs(priorityOptions, operatorParams),
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(priorityOptions, operatorParams, false),
           })
         );
         continue;
@@ -324,32 +363,12 @@ export const useRequirementGridFiltersConfig = ({
             id: column.key,
             label,
             icon: MembersPropertyIcon,
-            isEnabled: members.length > 0,
-            supportedOperatorConfigsMap: new Map([
-              createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, operatorParams, (updatedParams) =>
-                getSingleSelectConfig<IUserLite, string, IUserLite>(
-                  {
-                    items: members,
-                    getId: (member) => member.id,
-                    getLabel: (member) => member.display_name,
-                    getValue: (member) => member.id,
-                    getIconData: (member) => member,
-                  },
-                  { isOperatorEnabled: updatedParams.isOperatorEnabled },
-                  {
-                    getOptionIcon: (memberDetails) =>
-                      memberDetails ? (
-                        <Avatar
-                          name={memberDetails.display_name}
-                          src={getFileURL(memberDetails.avatar_url)}
-                          showTooltip={false}
-                          size="sm"
-                        />
-                      ) : null,
-                  }
-                )
-              ),
-            ]),
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMemberOperatorConfigs(
+              members,
+              operatorParams,
+              FILTER_UNASSIGNED_OPTION_LABEL
+            ),
           })
         );
         continue;
@@ -361,7 +380,7 @@ export const useRequirementGridFiltersConfig = ({
           label,
           icon,
           isEnabled: true,
-          supportedOperatorConfigsMap: getTextOperatorConfigs(operatorParams, searchPlaceholder, emptyOptions),
+          supportedOperatorConfigsMap: getTextOperatorConfigs(operatorParams, searchPlaceholder),
         })
       );
     }
@@ -381,6 +400,12 @@ export const useRequirementGridFiltersConfig = ({
 
     for (const field of customFields) {
       const icon = CUSTOM_FIELD_ICONS[field.field_type] ?? Type;
+      const rightContent = field.parentFormName ? (
+        <span className="rounded bg-layer-2 px-1.5 py-0.5 text-10 font-medium text-tertiary">
+          {field.parentFormName}
+        </span>
+      ) : undefined;
+      const tooltipContent = field.parentFormName ? `${field.parentFormName} / ${field.name}` : undefined;
 
       if (field.field_type === "text" || field.field_type === "rich_text") {
         nextConfigs.push(
@@ -388,8 +413,10 @@ export const useRequirementGridFiltersConfig = ({
             id: field.id,
             label: field.name,
             icon,
+            rightContent,
+            tooltipContent,
             isEnabled: true,
-            supportedOperatorConfigsMap: getTextOperatorConfigs(operatorParams, searchPlaceholder, emptyOptions),
+            supportedOperatorConfigsMap: getTextOperatorConfigs(operatorParams, searchPlaceholder),
           })
         );
         continue;
@@ -401,16 +428,15 @@ export const useRequirementGridFiltersConfig = ({
           label: option.label,
           value: option.id,
         }));
-        const isMultiple = getRequirementSelectMode(field) === "multiple";
         nextConfigs.push(
           createFilterConfig<TRequirementGridFilterProperty>({
             id: field.id,
             label: field.name,
             icon,
-            isEnabled: options.length > 0,
-            supportedOperatorConfigsMap: isMultiple
-              ? getContainsSelectOperatorConfigs(options, operatorParams)
-              : getExactSelectOperatorConfigs(options, operatorParams),
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(options, operatorParams),
           })
         );
         continue;
@@ -422,32 +448,10 @@ export const useRequirementGridFiltersConfig = ({
             id: field.id,
             label: field.name,
             icon,
-            isEnabled: members.length > 0,
-            supportedOperatorConfigsMap: new Map([
-              createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, operatorParams, (updatedParams) =>
-                getSingleSelectConfig<IUserLite, string, IUserLite>(
-                  {
-                    items: members,
-                    getId: (member) => member.id,
-                    getLabel: (member) => member.display_name,
-                    getValue: (member) => member.id,
-                    getIconData: (member) => member,
-                  },
-                  { isOperatorEnabled: updatedParams.isOperatorEnabled },
-                  {
-                    getOptionIcon: (memberDetails) =>
-                      memberDetails ? (
-                        <Avatar
-                          name={memberDetails.display_name}
-                          src={getFileURL(memberDetails.avatar_url)}
-                          showTooltip={false}
-                          size="sm"
-                        />
-                      ) : null,
-                  }
-                )
-              ),
-            ]),
+            rightContent,
+            tooltipContent,
+            isEnabled: true,
+            supportedOperatorConfigsMap: getMemberOperatorConfigs(members, operatorParams, FILTER_EMPTY_OPTION_LABEL),
           })
         );
         continue;
@@ -459,20 +463,10 @@ export const useRequirementGridFiltersConfig = ({
             id: field.id,
             label: field.name,
             icon,
+            rightContent,
+            tooltipContent,
             isEnabled: true,
-            supportedOperatorConfigsMap: new Map([
-              createOperatorConfigEntry(EQUALITY_OPERATOR.EXACT, operatorParams, (updatedParams) =>
-                getSingleSelectConfig<(typeof booleanOptions)[number], boolean, undefined>(
-                  {
-                    items: booleanOptions,
-                    getId: (option) => option.id,
-                    getLabel: (option) => option.label,
-                    getValue: (option) => option.value,
-                  },
-                  { isOperatorEnabled: updatedParams.isOperatorEnabled }
-                )
-              ),
-            ]),
+            supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(booleanOptions, operatorParams),
           })
         );
         continue;
@@ -484,8 +478,10 @@ export const useRequirementGridFiltersConfig = ({
             id: field.id,
             label: field.name,
             icon,
+            rightContent,
+            tooltipContent,
             isEnabled: true,
-            supportedOperatorConfigsMap: getEmptyOperatorConfigs(emptyOptions, operatorParams),
+            supportedOperatorConfigsMap: getValuelessEmptyOperatorConfigs(operatorParams),
           })
         );
       }
@@ -496,7 +492,6 @@ export const useRequirementGridFiltersConfig = ({
     booleanOptions,
     builtinColumns,
     customFields,
-    emptyOptions,
     entityKind,
     members,
     moduleOptions,

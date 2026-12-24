@@ -31,6 +31,8 @@ from plane.db.models import TypeExtraField, TypeExtraFieldValue
 
 from .filter_backend import ComplexFilterBackend
 
+EMPTY_FILTER_TOKEN = "__empty__"
+
 # Operators that should negate the subquery (i.e. ~Q(pk__in=...))
 _NEGATED_OPS = frozenset({
     "not_exact",
@@ -107,11 +109,31 @@ class IssueComplexFilterBackend(ComplexFilterBackend):
     # Custom property Q-object builder                                     #
     # ------------------------------------------------------------------ #
 
+    def _non_empty_subquery(self, field: TypeExtraField):
+        """Return issue_ids that have a non-empty TypeExtraFieldValue for `field`."""
+        base = TypeExtraFieldValue.objects.filter(
+            extra_field_id=field.id,
+            deleted_at__isnull=True,
+        )
+        field_type = field.field_type
+        if field_type == "text":
+            return base.filter(value_text__isnull=False).exclude(value_text="").values("issue_id")
+        if field_type == "number":
+            return base.filter(value_number__isnull=False).values("issue_id")
+        if field_type == "date":
+            return base.filter(value_date__isnull=False).values("issue_id")
+        if field_type == "boolean":
+            return base.filter(Q(value=True) | Q(value=False)).values("issue_id")
+        if field_type in ("select", "user"):
+            return base.filter(value__isnull=False).exclude(value="").exclude(value=[]).values("issue_id")
+        return base.filter(value__isnull=False).values("issue_id")
+
     def _build_custom_property_q(self, key: str, value, view) -> Q:
         """Translate a customproperty_<field_id>__<op> condition to a Q-object.
 
-        Negated operators (not_*) produce ~Q(pk__in=subquery) so that work
-        items with no value for the field are also matched.
+        Supports is_empty / is_not_empty and __empty__ sentinel inside in / not_in / exact / not_exact
+        for select / user / boolean fields. Negated operators produce ~Q(...) so that
+        work items without any TypeExtraFieldValue row are properly accounted for.
         """
         # Parse key: customproperty_<field_id>__<op>
         without_prefix = key[len(self.CUSTOM_PROP_PREFIX):]
@@ -128,16 +150,18 @@ class IssueComplexFilterBackend(ComplexFilterBackend):
         op = without_prefix[double_underscore + 2:]
 
         project_id = view.kwargs.get("project_id")
+        slug = view.kwargs.get("slug")
 
-        field = (
-            TypeExtraField.objects.filter(
-                id=field_id,
-                scheme__projects=project_id,
-                is_active=True,
-                deleted_at__isnull=True,
-            )
-            .first()
+        field_qs = TypeExtraField.objects.filter(
+            id=field_id,
+            is_active=True,
+            deleted_at__isnull=True,
         )
+        if project_id:
+            field_qs = field_qs.filter(scheme__projects=project_id)
+        elif slug:
+            field_qs = field_qs.filter(workspace__slug=slug)
+        field = field_qs.first()
 
         if field is None:
             raise DRFValidationError(
@@ -147,8 +171,36 @@ class IssueComplexFilterBackend(ComplexFilterBackend):
                 }
             )
 
+        if op == "is_empty":
+            return ~Q(pk__in=self._non_empty_subquery(field))
+        if op == "is_not_empty":
+            return Q(pk__in=self._non_empty_subquery(field))
+
         is_negated = op in _NEGATED_OPS
         positive_op = _POSITIVE_OF.get(op, op)
+
+        # Select / user / boolean support mixing __empty__ token with regular values
+        if field.field_type in ("select", "user", "boolean") and positive_op in ("exact", "in"):
+            values = self._ensure_list(value)
+            has_empty = EMPTY_FILTER_TOKEN in values
+            real_values = [v for v in values if v != EMPTY_FILTER_TOKEN]
+            matched_q = Q()
+            if real_values:
+                lookup_q = self._build_field_lookup_q(
+                    field,
+                    "in" if len(real_values) > 1 or positive_op == "in" else "exact",
+                    real_values if (len(real_values) > 1 or positive_op == "in") else real_values[0],
+                )
+                subquery = TypeExtraFieldValue.objects.filter(
+                    extra_field_id=field_id,
+                    deleted_at__isnull=True,
+                ).filter(lookup_q).values("issue_id")
+                matched_q |= Q(pk__in=subquery)
+            if has_empty:
+                matched_q |= ~Q(pk__in=self._non_empty_subquery(field))
+            if not real_values and not has_empty:
+                return Q()
+            return ~matched_q if is_negated else matched_q
 
         lookup_q = self._build_field_lookup_q(field, positive_op, value)
         subquery = TypeExtraFieldValue.objects.filter(
@@ -243,12 +295,17 @@ class IssueComplexFilterBackend(ComplexFilterBackend):
         )
 
     def _boolean_q(self, op: str, value) -> Q:
-        if op != "exact":
-            raise DRFValidationError(
-                {"message": f"Operator '{op}' not supported for boolean fields", "code": "unsupported_operator"}
-            )
-        bool_value = self._to_bool(value)
-        return Q(value=bool_value)
+        if op == "exact":
+            return Q(value=self._to_bool(value))
+        if op == "in":
+            bools = [self._to_bool(v) for v in self._ensure_list(value)]
+            q = Q()
+            for b in bools:
+                q |= Q(value=b)
+            return q
+        raise DRFValidationError(
+            {"message": f"Operator '{op}' not supported for boolean fields", "code": "unsupported_operator"}
+        )
 
     def _json_value_q(self, op: str, value, field: TypeExtraField) -> Q:
         """Handle select / user fields stored as JSON."""

@@ -64,5 +64,8 @@ export const getPriorityFilterConfig =
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
           getPriorityMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
         ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getPriorityMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
+        ),
       ]),
     });

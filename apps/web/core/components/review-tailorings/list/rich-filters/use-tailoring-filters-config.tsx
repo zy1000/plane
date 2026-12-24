@@ -1,10 +1,18 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import { CircleDot, Scissors, Type } from "lucide-react";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { CalendarLayoutIcon, MembersPropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TFilterConfig, TReviewTailoring, TSupportedOperators } from "@plane/types";
-import { COLLECTION_OPERATOR, COMPARISON_OPERATOR, EQUALITY_OPERATOR, EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
+import {
+  COLLECTION_OPERATOR,
+  COMPARISON_OPERATOR,
+  EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "@plane/types";
 import { Avatar } from "@plane/ui";
 import {
   cn,
@@ -14,7 +22,9 @@ import {
   getDateRangePickerConfig,
   getFileURL,
   getMultiSelectConfig,
+  getNoValueConfig,
   getTextInputConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import { TAILORING_KIND_ORDER, TAILORING_STATUS_ORDER, TAILORING_STATUS_TONE } from "../filters";
@@ -27,8 +37,8 @@ export type TOption = { id: string; label: string; value: string; icon?: ReactNo
 
 export type TOperatorParams = { isEnabled: boolean; allowedOperators: Set<TSupportedOperators>; allowNegative: boolean };
 
-/** 多选类属性的算子表：只有「是 / 是其中之一」，一个值时显示成「是」 */
-export const multiSelect = (options: TOption[], params: TOperatorParams, operatorLabel: string) =>
+/** 多选类属性的算子表：支持「是/属于」与「不是/不属于」，可选置顶空值项 */
+export const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -39,7 +49,28 @@ export const multiSelect = (options: TOption[], params: TOperatorParams, operato
           getValue: (option) => option.value,
           getIconData: (option) => option,
         },
-        { singleValueOperator: EQUALITY_OPERATOR.EXACT, isOperatorEnabled: updated.isOperatorEnabled, operatorLabel },
+        {
+          singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updated.isOperatorEnabled,
+          emptyOption,
+        },
         { getOptionIcon: (option) => option.icon }
       )
     ),
@@ -100,10 +131,16 @@ export const useTailoringFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: new Map([
           createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.CONTAINS, params, (updated) =>
-            getTextInputConfig({
-              isOperatorEnabled: updated.isOperatorEnabled,
-              operatorLabel: t(`${I18N}.filters.operator_contains`),
-            })
+            getTextInputConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, params, (updated) =>
+            getTextInputConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, params, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, params, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
           ),
         ]),
       }),
@@ -119,8 +156,7 @@ export const useTailoringFiltersConfig = ({
             label: t(`${I18N}.status.${status}`),
             icon: <span className={cn("inline-block size-2 rounded-full bg-current", TAILORING_STATUS_TONE[status])} />,
           })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TTailoringFilterProperty>({
@@ -130,8 +166,7 @@ export const useTailoringFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: multiSelect(
           TAILORING_KIND_ORDER.map((kind) => ({ id: kind, value: kind, label: t(`${I18N}.kind.${kind}`) })),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TTailoringFilterProperty>({
@@ -147,7 +182,7 @@ export const useTailoringFiltersConfig = ({
             ...[...creators.values()].sort((a, b) => a.label.localeCompare(b.label)),
           ],
           params,
-          isLabel
+          { value: FILTER_EMPTY_VALUE, label: "未设置" }
         ),
       }),
       createFilterConfig<TTailoringFilterProperty>({

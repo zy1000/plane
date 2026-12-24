@@ -26,6 +26,7 @@ import type {
   TProjectRequirement,
   TRequirementBatchSavePayload,
   TRequirementBatchSaveResponse,
+  TRequirementFilter,
   TRequirementItemStatus,
   TRequirementTypeSchema,
 } from "@plane/types";
@@ -135,6 +136,8 @@ type TProps = {
   onPinnedIdsChange?: (columnIds: string[]) => void;
   /** 选中的需求类型：传了就换成该类型的字段视图 */
   activeRequirementType?: TRequirementTypeSchema | null;
+  /** 类型视图下的自定义字段 / 子表列筛选条件，用于按命中的子行裁剪展示 */
+  customFilters?: TRequirementFilter[];
   /** 类型视图里「所属产品」列只在跨产品浏览时出现 */
   showProductColumn?: boolean;
   /** 当前用户能改需求内容的产品；不在里面的行只读 */
@@ -183,6 +186,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     pinnedIds = [],
     onPinnedIdsChange,
     activeRequirementType = null,
+    customFilters,
     showProductColumn = true,
     editableProductIds = EMPTY_PRODUCT_IDS,
     onSaveRow,
@@ -745,6 +749,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             menuPortalEl={menuPortalEl}
             requirementType={activeRequirementType}
             requirements={requirements}
+            filters={customFilters}
             hiddenIds={typeColumns.hiddenIds}
             pinnedIds={typeColumns.pinnedIds}
             onPinnedIdsChange={typeColumns.setPinnedIds}

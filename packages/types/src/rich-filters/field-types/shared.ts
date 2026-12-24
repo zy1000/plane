@@ -41,4 +41,10 @@ export interface IFilterOption<V extends TFilterValue> {
   iconClassName?: string;
   disabled?: boolean;
   description?: string;
+  /** 在下拉菜单该项下方渲染分隔线（如置顶「空值」选项） */
+  dividerAfter?: boolean;
+  /** 标记为特殊空值选项（用于芯片主题色高亮与空值搜索匹配） */
+  isEmptyOption?: boolean;
+  /** 在筛选芯片里显示的简短名称（不传则复用 label） */
+  chipLabel?: string;
 }

@@ -1,5 +1,6 @@
 // plane imports
-import { COLLECTION_OPERATOR, EQUALITY_OPERATOR, type TFilterProperty } from "@plane/types";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
+import { COLLECTION_OPERATOR, EQUALITY_OPERATOR, type TFilterProperty, type TSupportedOperators } from "@plane/types";
 // local imports
 import {
   createFilterConfig,
@@ -38,7 +39,10 @@ export type TCreateIssueTypeFilterParams = TCreateFilterConfigParams &
  * @param params - The filter params
  * @returns The issue type multi select config
  */
-export const getIssueTypeMultiSelectConfig = (params: TCreateIssueTypeFilterParams) =>
+export const getIssueTypeMultiSelectConfig = (
+  params: TCreateIssueTypeFilterParams,
+  singleValueOperator: TSupportedOperators = EQUALITY_OPERATOR.EXACT
+) =>
   getMultiSelectConfig<IIssueType, string, IIssueType>(
     {
       items: params.issueTypes,
@@ -48,7 +52,8 @@ export const getIssueTypeMultiSelectConfig = (params: TCreateIssueTypeFilterPara
       getIconData: (issueType) => issueType,
     },
     {
-      singleValueOperator: EQUALITY_OPERATOR.EXACT,
+      singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -72,7 +77,10 @@ export const getIssueTypeFilterConfig =
       isEnabled: params.isEnabled,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getIssueTypeMultiSelectConfig(updatedParams)
+          getIssueTypeMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getIssueTypeMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

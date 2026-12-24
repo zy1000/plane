@@ -140,6 +140,7 @@ function CustomSearchSelectOptionList(props: TOptionListProps) {
                   </>
                 )}
               </div>
+              {option.dividerAfter && <div className="mt-1 border-b border-subtle-1" />}
             </div>
           );
         })}

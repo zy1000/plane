@@ -148,16 +148,28 @@ export type TRequirementListParams = {
   productId?: string;
   /** 按需求级状态筛选；逗号分隔多值 */
   status?: string;
+  statusNotIn?: string;
   title?: string;
+  titleNotContains?: string;
+  titleIsEmpty?: boolean;
+  titleIsNotEmpty?: boolean;
   approvalState?: string;
+  approvalStateNotIn?: string;
   priority?: string;
+  priorityNotIn?: string;
   assigneeId?: string;
+  assigneeIdNotIn?: string;
+  requirementTypeIdNotIn?: string;
   startDate?: string;
   startDateFrom?: string;
   startDateTo?: string;
+  startDateIsEmpty?: boolean;
+  startDateIsNotEmpty?: boolean;
   targetDate?: string;
   targetDateFrom?: string;
   targetDateTo?: string;
+  targetDateIsEmpty?: boolean;
+  targetDateIsNotEmpty?: boolean;
   ids?: string[];
   /** 关联选择器用：排除已关联到该迭代的行 */
   exclude_cycle_id?: string;
@@ -188,16 +200,28 @@ const buildRequirementListParams = (params: TRequirementListParams) => ({
   ...(params.requirementTypeId ? { requirement_type_id: params.requirementTypeId } : {}),
   ...(params.productId ? { product_id: params.productId } : {}),
   ...(params.status ? { status: params.status } : {}),
+  ...(params.statusNotIn ? { status__not_in: params.statusNotIn } : {}),
   ...(params.title ? { title: params.title } : {}),
+  ...(params.titleNotContains ? { title__not_contains: params.titleNotContains } : {}),
+  ...(params.titleIsEmpty ? { title__is_empty: "true" } : {}),
+  ...(params.titleIsNotEmpty ? { title__is_not_empty: "true" } : {}),
   ...(params.approvalState ? { approval_state: params.approvalState } : {}),
+  ...(params.approvalStateNotIn ? { approval_state__not_in: params.approvalStateNotIn } : {}),
   ...(params.priority ? { priority: params.priority } : {}),
+  ...(params.priorityNotIn ? { priority__not_in: params.priorityNotIn } : {}),
   ...(params.assigneeId ? { assignee_id: params.assigneeId } : {}),
+  ...(params.assigneeIdNotIn ? { assignee_id__not_in: params.assigneeIdNotIn } : {}),
+  ...(params.requirementTypeIdNotIn ? { requirement_type_id__not_in: params.requirementTypeIdNotIn } : {}),
   ...(params.startDate ? { start_date: params.startDate } : {}),
   ...(params.startDateFrom ? { start_date_from: params.startDateFrom } : {}),
   ...(params.startDateTo ? { start_date_to: params.startDateTo } : {}),
+  ...(params.startDateIsEmpty ? { start_date__is_empty: "true" } : {}),
+  ...(params.startDateIsNotEmpty ? { start_date__is_not_empty: "true" } : {}),
   ...(params.targetDate ? { target_date: params.targetDate } : {}),
   ...(params.targetDateFrom ? { target_date_from: params.targetDateFrom } : {}),
   ...(params.targetDateTo ? { target_date_to: params.targetDateTo } : {}),
+  ...(params.targetDateIsEmpty ? { target_date__is_empty: "true" } : {}),
+  ...(params.targetDateIsNotEmpty ? { target_date__is_not_empty: "true" } : {}),
   ...(params.ids?.length ? { ids: params.ids.join(",") } : {}),
   ...(params.exclude_cycle_id ? { exclude_cycle_id: params.exclude_cycle_id } : {}),
   ...(params.exclude_release_id ? { exclude_release_id: params.exclude_release_id } : {}),

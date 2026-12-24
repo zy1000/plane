@@ -11,7 +11,7 @@
  *    不在评审中、未关闭；写入打这一行所属产品的 bulk-save，父项候选、附件归属也按行取产品。
  * 2. 项目侧特有的列（所属产品、工作项、审批）照旧显示；所属产品只在跨产品浏览时出现。
  */
-import { type MouseEvent as ReactMouseEvent, useCallback, useMemo, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowUpToLine, FolderOpenDot, Hash, Lock, Maximize2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { useTranslation } from "@plane/i18n";
@@ -21,6 +21,7 @@ import type {
   TRequirementBatchSavePayload,
   TRequirementBatchSaveResponse,
   TRequirementField,
+  TRequirementFilter,
   TRequirementFormRow,
   TRequirementItemStatus,
   TRequirementTypeSchema,
@@ -80,6 +81,7 @@ import {
   RequirementStatusCell,
 } from "@/components/requirements/requirement-status-cell";
 import { SubformRowHandle } from "@/components/requirements/subform-row-handle";
+import { resolveRequirementSubformVisibility, SubformFilterSummaryCells } from "@/components/requirements/subform-filter";
 import { useProgressiveRows } from "@/components/requirements/use-progressive-rows";
 import { useRequirementAssetUploadByEntity } from "@/components/requirements/use-requirement-asset-upload";
 import { useRequirementRowAutosave } from "@/components/requirements/use-requirement-row-autosave";
@@ -103,6 +105,8 @@ type TProps = {
   menuPortalEl: HTMLElement | null;
   requirementType: TRequirementTypeSchema;
   requirements: TProjectRequirement[];
+  /** 自定义字段 / 子表列筛选条件，用于按命中的子行裁剪展示 */
+  filters?: TRequirementFilter[];
   /** 「显示」里关掉的列：内置列 key / 字段 UUID / product · issues · approval */
   hiddenIds: string[];
   /** 独立固定的列 ID 列表；空数组表示不固定 */
@@ -143,6 +147,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     menuPortalEl,
     requirementType,
     requirements,
+    filters,
     hiddenIds,
     pinnedIds,
     onPinnedIdsChange,
@@ -165,6 +170,22 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     formId: string;
     rowId: string;
   } | null>(null);
+  const [expandedSubforms, setExpandedSubforms] = useState<Set<string>>(() => new Set());
+  const [pinnedSubRowIds, setPinnedSubRowIds] = useState<Set<string>>(() => new Set());
+  const filtersSignature = useMemo(() => JSON.stringify(filters ?? []), [filters]);
+  useEffect(() => {
+    setExpandedSubforms(new Set());
+    setPinnedSubRowIds(new Set());
+  }, [filtersSignature]);
+  const toggleExpandSubform = useCallback((requirementId: string, formId: string) => {
+    const expandKey = `${requirementId}:${formId}`;
+    setExpandedSubforms((prev) => {
+      const next = new Set(prev);
+      if (next.has(expandKey)) next.delete(expandKey);
+      else next.add(expandKey);
+      return next;
+    });
+  }, []);
 
   const requirementsById = useMemo(
     () => new Map(requirements.map((requirement) => [requirement.id, requirement])),
@@ -406,21 +427,42 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
   const setRootValue = (requirementId: string, fieldId: string, value: TRequirementValue) =>
     autosave.updateData(requirementId, (data) => ({ ...data, [fieldId]: value }));
 
-  const setChildValue = (requirementId: string, formId: string, rowId: string, childId: string, value: TRequirementValue) =>
+  const setChildValue = (requirementId: string, formId: string, rowId: string, childId: string, value: TRequirementValue) => {
+    if (filters?.length) {
+      setPinnedSubRowIds((prev) => (prev.has(rowId) ? prev : new Set(prev).add(rowId)));
+    }
     autosave.updateData(requirementId, (data) => ({
       ...data,
       [formId]: getFormRows(data, formId).map((row) =>
         row.id === rowId ? Object.assign({}, row, { values: { ...row.values, [childId]: value } }) : row
       ),
     }));
+  };
 
-  const insertFormRow = (requirementId: string, form: TRequirementField, index?: number) =>
+  const insertFormRow = (
+    requirementId: string,
+    form: TRequirementField,
+    anchor?: { beforeRowId?: string; afterRowId?: string }
+  ) => {
+    const newRowId = uuidv4();
+    if (filters?.length) {
+      setPinnedSubRowIds((prev) => new Set(prev).add(newRowId));
+    }
     autosave.updateData(requirementId, (data) => {
       const rows = [...getFormRows(data, form.id)];
-      const row: TRequirementFormRow = { id: uuidv4(), values: createEmptyRequirementData(form.children) };
-      rows.splice(index ?? rows.length, 0, row);
+      const row: TRequirementFormRow = { id: newRowId, values: createEmptyRequirementData(form.children) };
+      let insertIndex = rows.length;
+      if (anchor?.beforeRowId) {
+        const idx = rows.findIndex((item) => item.id === anchor.beforeRowId);
+        if (idx >= 0) insertIndex = idx;
+      } else if (anchor?.afterRowId) {
+        const idx = rows.findIndex((item) => item.id === anchor.afterRowId);
+        if (idx >= 0) insertIndex = idx + 1;
+      }
+      rows.splice(insertIndex, 0, row);
       return { ...data, [form.id]: rows };
     });
+  };
 
   const confirmDeleteFormRow = () => {
     if (!childRowToDelete) return;
@@ -466,7 +508,18 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     const isSelected = selectedIds.includes(key);
     const parentScope = { workspaceSlug, productId };
     const uploadAsset = uploadFor(productId);
-    const totalRows = Math.max(1, getMaxFormRows(data, formFields));
+    const subformVisByForm = resolveRequirementSubformVisibility({
+      requirementId: key,
+      data,
+      formFields,
+      filters,
+      expandedFormKeys: expandedSubforms,
+      pinnedSubRowIds,
+    });
+    const totalRows = Math.max(
+      1,
+      ...formFields.map((form) => subformVisByForm.get(form.id)?.displayRowCount ?? 1)
+    );
     // 行底色同产品类型视图：评审中 > 已关闭 > 保存失败 > 选中 > 正常
     const rowStateClass = requirement.is_locked
       ? requirement.pending_change_type === "delete"
@@ -535,9 +588,21 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
       <tbody key={key} className="group/requirement">
         {Array.from({ length: totalRows }, (_, rowIndex) => {
           const isFirstRow = rowIndex === 0;
+          const renderKey = `${key}-${
+            formFields
+              .map((form) => {
+                const vis = subformVisByForm.get(form.id);
+                if (!vis) return "";
+                const summaryIdx = Math.max(1, vis.visibleRows.length);
+                if (vis.showSummaryBar && rowIndex === summaryIdx) return `${form.id}:summary`;
+                return vis.visibleRows[rowIndex]?.id ?? "";
+              })
+              .filter(Boolean)
+              .join("-") || `row-${rowIndex}`
+          }`;
           return (
             <tr
-              key={getRequirementRowKey(key, data, formFields, rowIndex)}
+              key={renderKey}
               className={cn("group transition-colors duration-150 motion-reduce:transition-none", rowStateClass)}
             >
               {isFirstRow && showFallbackLeadingColumn && (() => {
@@ -818,10 +883,33 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                     </td>,
                   ];
                 }
-                const formRows = getFormRows(data, form.id);
-                const row = formRows[rowIndex];
-                // 「新增子行」挂在本组末行的沟槽上。组是空的时候末行就是第 0 行
-                const isLastFormRow = rowIndex === Math.max(0, formRows.length - 1);
+                const formVis = subformVisByForm.get(form.id);
+                const visibleFormRows = formVis?.visibleRows ?? getFormRows(data, form.id);
+                const summaryRowIndex = Math.max(1, visibleFormRows.length);
+                if (formVis?.showSummaryBar && rowIndex === summaryRowIndex) {
+                  return [
+                    <SubformFilterSummaryCells
+                      key={`${form.id}-filter-summary`}
+                      form={form}
+                      showActionGutter={showActionGutter}
+                      pinning={pinning}
+                      pinnedRowTone={pinnedRowTone}
+                      totalCount={formVis.fullRows.length}
+                      matchedCount={formVis.matchedRowIds.size}
+                      hiddenCount={formVis.hiddenCount}
+                      isExpanded={formVis.isExpanded}
+                      onToggleExpand={() => toggleExpandSubform(key, form.id)}
+                    />,
+                  ];
+                }
+                const row = visibleFormRows[rowIndex];
+                const originalRowIndex = row ? (formVis?.originalIndexById.get(row.id) ?? rowIndex) : rowIndex;
+                const isUnmatchedSubRow = Boolean(
+                  row && formVis?.hasActiveFilter && formVis.isExpanded && !formVis.matchedRowIds.has(row.id)
+                );
+                const unmatchedCellClass = isUnmatchedSubRow ? "bg-layer-1/60 text-tertiary opacity-70" : "";
+                // 「新增子行」挂在本组可见数据末行的沟槽上。组是空的时候末行就是第 0 行
+                const isLastFormRow = rowIndex === Math.max(0, visibleFormRows.length - 1);
                 const isRowDraggable = Boolean(row) && isRowEditable;
                 const dragGroupId = `${key}:${form.id}`;
                 const dragRowKey = `${dragGroupId}:${row?.id ?? ""}`;
@@ -840,7 +928,9 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
                         childEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
+                        !childPin.isPinned && unmatchedCellClass,
                         getPinnedBodyClass(childPin, { tone: pinnedRowTone, editable: childEditable }),
+                        isUnmatchedSubRow && childPin.isPinned && "opacity-70",
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(childPin)}
@@ -881,15 +971,17 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                       "relative px-1 text-center tabular-nums",
                       isRowDraggable && "cursor-grab active:cursor-grabbing",
+                      !rowNumPin.isPinned && unmatchedCellClass,
                       groupCellClass,
                       getPinnedBodyClass(rowNumPin, { tone: pinnedRowTone }),
+                      isUnmatchedSubRow && rowNumPin.isPinned && "opacity-70",
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(rowNumPin)}
                   >
                     {row && (
                       <SubformRowHandle
-                        index={rowIndex + 1}
+                        index={originalRowIndex + 1}
                         label={t("requirement_grid.data.reorder_child")}
                         draggable={isRowDraggable}
                       />
@@ -904,8 +996,10 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                     className={cn(
                       REQUIREMENT_GRID_BODY_CELL_CLASS,
                       "px-0.5 text-center",
+                      !gutterPin.isPinned && unmatchedCellClass,
                       groupCellClass,
                       getPinnedBodyClass(gutterPin, { tone: pinnedRowTone }),
+                      isUnmatchedSubRow && gutterPin.isPinned && "opacity-70",
                       dragCellClass
                     )}
                     style={getPinnedCellStyle(gutterPin)}
@@ -940,10 +1034,14 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                             placement="bottom-end"
                             portalElement={menuPortalEl}
                           >
-                            <CustomMenu.MenuItem onClick={() => insertFormRow(key, form, rowIndex)}>
+                            <CustomMenu.MenuItem
+                              onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
+                            >
                               <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
                             </CustomMenu.MenuItem>
-                            <CustomMenu.MenuItem onClick={() => insertFormRow(key, form, rowIndex + 1)}>
+                            <CustomMenu.MenuItem
+                              onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
+                            >
                               <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
                             </CustomMenu.MenuItem>
                             <CustomMenu.MenuItem

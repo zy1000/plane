@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type {
   TFilterValue,
   TFilterConditionNodeForDisplay,
@@ -18,8 +19,9 @@ import {
   EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
   EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
 } from "@plane/types";
-import { toFilterArray } from "@plane/utils";
+import { isNoValueOperator, toFilterArray } from "@plane/utils";
 import type { TOverdueFilterProperty } from "./types";
 
 type TOverdueCondition = TFilterConditionNodeForDisplay<TOverdueFilterProperty, TFilterValue>;
@@ -64,13 +66,14 @@ const evaluateSingleValueOperator = (
   if (selectedValues.length === 0) return true;
 
   const selectedSet = new Set(selectedValues);
+  const effectiveCandidate = candidate || FILTER_EMPTY_VALUE;
   switch (operator) {
     case EQUALITY_OPERATOR.EXACT:
     case COLLECTION_OPERATOR.IN:
-      return candidate !== null ? selectedSet.has(candidate) : false;
+      return selectedSet.has(effectiveCandidate);
     case EXTENDED_EQUALITY_OPERATOR.NOT_EXACT:
     case EXTENDED_COLLECTION_OPERATOR.NOT_IN:
-      return candidate !== null ? !selectedSet.has(candidate) : true;
+      return !selectedSet.has(effectiveCandidate);
     default:
       return true;
   }
@@ -84,13 +87,14 @@ const evaluateAssigneeOperator = (
   if (selectedValues.length === 0) return true;
 
   const selectedSet = new Set(selectedValues);
+  const candidates = assigneeIds.length > 0 ? assigneeIds : [FILTER_EMPTY_VALUE];
   switch (operator) {
     case EQUALITY_OPERATOR.EXACT:
     case COLLECTION_OPERATOR.IN:
-      return assigneeIds.some((id) => selectedSet.has(id));
+      return candidates.some((id) => selectedSet.has(id));
     case EXTENDED_EQUALITY_OPERATOR.NOT_EXACT:
     case EXTENDED_COLLECTION_OPERATOR.NOT_IN:
-      return assigneeIds.every((id) => !selectedSet.has(id));
+      return candidates.every((id) => !selectedSet.has(id));
     default:
       return true;
   }
@@ -137,6 +141,8 @@ const evaluateDateOperator = (
   selectedValue: unknown
 ): boolean => {
   const candidate = normalizeDateString(rawValue);
+  if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) return !candidate;
+  if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) return Boolean(candidate);
   if (!candidate) return false;
 
   const { start, end } = getRangeBounds(selectedValue);
@@ -171,7 +177,7 @@ const evaluateDateOperator = (
 };
 
 const matchesCondition = (record: TOverdueRecord, condition: TOverdueCondition): boolean => {
-  if (!hasConditionValue(condition.value)) return true;
+  if (!isNoValueOperator(condition.operator) && !hasConditionValue(condition.value)) return true;
 
   switch (condition.property) {
     case "entity_type":

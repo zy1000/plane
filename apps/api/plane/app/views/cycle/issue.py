@@ -36,7 +36,7 @@ from plane.app.permissions import (
     PermissionKey,
 )
 from plane.utils.host import base_host
-from plane.utils.filters import ComplexFilterBackend
+from plane.utils.filters import IssueComplexFilterBackend
 from plane.utils.filters import IssueFilterSet
 from plane.utils.visibility import visible_projects_q
 
@@ -44,7 +44,7 @@ from plane.utils.visibility import visible_projects_q
 class CycleIssueViewSet(BaseViewSet):
     serializer_class = CycleIssueSerializer
     model = CycleIssue
-    filter_backends = (ComplexFilterBackend,)
+    filter_backends = (IssueComplexFilterBackend,)
     filterset_class = IssueFilterSet
 
     webhook_event = "cycle_issue"

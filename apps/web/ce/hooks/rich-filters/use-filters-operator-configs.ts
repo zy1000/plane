@@ -5,7 +5,12 @@
  */
 
 import type { TSupportedOperators } from "@plane/types";
-import { CORE_OPERATORS, EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
+import {
+  CORE_OPERATORS,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "@plane/types";
 
 export type TFiltersOperatorConfigs = {
   allowedOperators: Set<TSupportedOperators>;
@@ -17,7 +22,15 @@ export type TUseFiltersOperatorConfigsProps = {
 };
 
 const DEFAULT_FILTERS_OPERATOR_CONFIGS: TFiltersOperatorConfigs = {
-  allowedOperators: new Set([...Object.values(CORE_OPERATORS), EXTENDED_EQUALITY_OPERATOR.CONTAINS]),
+  allowedOperators: new Set([
+    ...Object.values(CORE_OPERATORS),
+    EXTENDED_EQUALITY_OPERATOR.CONTAINS,
+    EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS,
+    EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+    EXTENDED_COLLECTION_OPERATOR.NOT_IN,
+    EXTENDED_NULL_OPERATOR.IS_EMPTY,
+    EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
+  ]),
   allowNegative: false,
 };
 

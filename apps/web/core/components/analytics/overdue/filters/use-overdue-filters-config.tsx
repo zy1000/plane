@@ -6,6 +6,7 @@
 
 import { useMemo } from "react";
 import { Briefcase } from "lucide-react";
+import { FILTER_EMPTY_OPTION_LABEL, FILTER_EMPTY_VALUE, FILTER_UNASSIGNED_OPTION_LABEL } from "@plane/constants";
 import {
   CalendarLayoutIcon,
   DueDatePropertyIcon,
@@ -14,14 +15,23 @@ import {
   StartDatePropertyIcon,
 } from "@plane/propel/icons";
 import type { TFilterConfig, TOverdueRecord, TSupportedOperators } from "@plane/types";
-import { COLLECTION_OPERATOR, COMPARISON_OPERATOR, EQUALITY_OPERATOR } from "@plane/types";
+import {
+  COLLECTION_OPERATOR,
+  COMPARISON_OPERATOR,
+  EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+} from "@plane/types";
 import {
   createFilterConfig,
   createOperatorConfigEntry,
   getDatePickerConfig,
   getDateRangePickerConfig,
   getMultiSelectConfig,
+  getNoValueConfig,
   getNumberInputConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TOverdueFilterProperty } from "./types";
@@ -50,7 +60,8 @@ const getMultiSelectOperatorConfigs = (
     isEnabled: boolean;
     allowedOperators: Set<TSupportedOperators>;
     allowNegative: boolean;
-  }
+  },
+  emptyOption?: TEmptySelectOptionConfig
 ) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
@@ -64,6 +75,22 @@ const getMultiSelectOperatorConfigs = (
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
           isOperatorEnabled: updatedParams.isOperatorEnabled,
+          emptyOption,
+        }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      getMultiSelectConfig<TSelectOption, string, undefined>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: updatedParams.isOperatorEnabled,
+          emptyOption,
         }
       )
     ),
@@ -129,11 +156,15 @@ export const useOverdueFiltersConfig = ({ records, workspaceSlug }: TUseOverdueF
         label: "项目",
         icon: Briefcase,
         isEnabled: projectOptions.length > 0,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(projectOptions, {
-          isEnabled: projectOptions.length > 0,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(
+          projectOptions,
+          {
+            isEnabled: projectOptions.length > 0,
+            allowedOperators: operatorConfigs.allowedOperators,
+            allowNegative: operatorConfigs.allowNegative,
+          },
+          { value: FILTER_EMPTY_VALUE, label: FILTER_EMPTY_OPTION_LABEL }
+        ),
       }),
     [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, projectOptions]
   );
@@ -144,12 +175,16 @@ export const useOverdueFiltersConfig = ({ records, workspaceSlug }: TUseOverdueF
         id: "assignee_id",
         label: "负责人",
         icon: MembersPropertyIcon,
-        isEnabled: assigneeOptions.length > 0,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(assigneeOptions, {
-          isEnabled: assigneeOptions.length > 0,
-          allowedOperators: operatorConfigs.allowedOperators,
-          allowNegative: operatorConfigs.allowNegative,
-        }),
+        isEnabled: true,
+        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(
+          assigneeOptions,
+          {
+            isEnabled: true,
+            allowedOperators: operatorConfigs.allowedOperators,
+            allowNegative: operatorConfigs.allowNegative,
+          },
+          { value: FILTER_EMPTY_VALUE, label: FILTER_UNASSIGNED_OPTION_LABEL }
+        ),
       }),
     [assigneeOptions, operatorConfigs.allowNegative, operatorConfigs.allowedOperators]
   );
@@ -219,6 +254,24 @@ export const useOverdueFiltersConfig = ({ records, workspaceSlug }: TUseOverdueF
             },
             (updatedParams) => getDateRangePickerConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
           ),
+          createOperatorConfigEntry(
+            EXTENDED_NULL_OPERATOR.IS_EMPTY,
+            {
+              isEnabled: true,
+              allowedOperators: operatorConfigs.allowedOperators,
+              allowNegative: operatorConfigs.allowNegative,
+            },
+            (updatedParams) => getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(
+            EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
+            {
+              isEnabled: true,
+              allowedOperators: operatorConfigs.allowedOperators,
+              allowNegative: operatorConfigs.allowNegative,
+            },
+            (updatedParams) => getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
         ]),
       }),
     [operatorConfigs.allowNegative, operatorConfigs.allowedOperators]
@@ -249,6 +302,24 @@ export const useOverdueFiltersConfig = ({ records, workspaceSlug }: TUseOverdueF
               allowNegative: operatorConfigs.allowNegative,
             },
             (updatedParams) => getDateRangePickerConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(
+            EXTENDED_NULL_OPERATOR.IS_EMPTY,
+            {
+              isEnabled: true,
+              allowedOperators: operatorConfigs.allowedOperators,
+              allowNegative: operatorConfigs.allowNegative,
+            },
+            (updatedParams) => getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(
+            EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
+            {
+              isEnabled: true,
+              allowedOperators: operatorConfigs.allowedOperators,
+              allowNegative: operatorConfigs.allowNegative,
+            },
+            (updatedParams) => getNoValueConfig({ isOperatorEnabled: updatedParams.isOperatorEnabled })
           ),
         ]),
       }),

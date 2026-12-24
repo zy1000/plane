@@ -3,9 +3,20 @@ import { useMemo } from "react";
 import { CircleDot, MessageSquareReply, Tag, UserRound } from "lucide-react";
 import { MembersPropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TDataDictionary, TFilterConfig, TSupportedOperators } from "@plane/types";
-import { COLLECTION_OPERATOR, EQUALITY_OPERATOR } from "@plane/types";
+import {
+  COLLECTION_OPERATOR,
+  EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+} from "@plane/types";
 import { Avatar } from "@plane/ui";
-import { createFilterConfig, createOperatorConfigEntry, getFileURL, getMultiSelectConfig } from "@plane/utils";
+import {
+  createFilterConfig,
+  createOperatorConfigEntry,
+  getFileURL,
+  getMultiSelectConfig,
+  type TEmptySelectOptionConfig,
+} from "@plane/utils";
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
@@ -22,7 +33,7 @@ type TOperatorParams = {
   isOperatorEnabled?: boolean;
 };
 
-const multiSelect = (options: TOption[], params: TOperatorParams) =>
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
@@ -36,7 +47,24 @@ const multiSelect = (options: TOption[], params: TOperatorParams) =>
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
           isOperatorEnabled: Boolean(updated.isOperatorEnabled),
-          operatorLabel: "是",
+          emptyOption,
+        },
+        { getOptionIcon: (option) => option.icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
+      getMultiSelectConfig<TOption, string, TOption>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          isOperatorEnabled: Boolean(updated.isOperatorEnabled),
+          emptyOption,
         },
         { getOptionIcon: (option) => option.icon }
       )
@@ -47,7 +75,8 @@ const avatar = (user: Pick<IUserLite, "display_name" | "avatar_url">) => (
   <Avatar name={user.display_name} src={getFileURL(user.avatar_url ?? "")} showTooltip={false} size="sm" />
 );
 
-const NONE_OPTION: TOption = { id: CLARIFICATION_FILTER_NONE, value: CLARIFICATION_FILTER_NONE, label: "未设置" };
+const NONE_EMPTY_OPTION: TEmptySelectOptionConfig = { value: CLARIFICATION_FILTER_NONE, label: "未设置" };
+const UNASSIGNED_EMPTY_OPTION: TEmptySelectOptionConfig = { value: CLARIFICATION_FILTER_NONE, label: "未分配" };
 
 export const useClarificationFiltersConfig = ({
   workspaceSlug,
@@ -93,18 +122,15 @@ export const useClarificationFiltersConfig = ({
       });
     }
 
-    const categoryOptions: TOption[] = [
-      ...(productCategoryDictionary?.items ?? []).map((item) => {
-        const color = resolveDictionaryItemColor(item, productCategoryDictionary);
-        return {
-          id: item.id,
-          value: item.id,
-          label: item.label,
-          icon: color ? <DictionaryColorDot color={color} size="sm" /> : undefined,
-        };
-      }),
-      NONE_OPTION,
-    ];
+    const categoryOptions: TOption[] = (productCategoryDictionary?.items ?? []).map((item) => {
+      const color = resolveDictionaryItemColor(item, productCategoryDictionary);
+      return {
+        id: item.id,
+        value: item.id,
+        label: item.label,
+        icon: color ? <DictionaryColorDot color={color} size="sm" /> : undefined,
+      };
+    });
 
     const statusOptions: TOption[] = CLARIFICATION_STATUSES.map((status) => ({
       id: status,
@@ -136,21 +162,21 @@ export const useClarificationFiltersConfig = ({
         label: CLARIFICATION_FIELD_LABELS.assignee,
         icon: MembersPropertyIcon,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(memberOptions, params),
+        supportedOperatorConfigsMap: multiSelect(memberOptions, params, UNASSIGNED_EMPTY_OPTION),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "proposer_id",
         label: CLARIFICATION_FIELD_LABELS.proposer,
         icon: UserRound,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(memberOptions, params),
+        supportedOperatorConfigsMap: multiSelect(memberOptions, params, NONE_EMPTY_OPTION),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "product_category_id",
         label: CLARIFICATION_FIELD_LABELS.product_categories,
         icon: Tag,
         isEnabled: true,
-        supportedOperatorConfigsMap: multiSelect(categoryOptions, params),
+        supportedOperatorConfigsMap: multiSelect(categoryOptions, params, NONE_EMPTY_OPTION),
       }),
       createFilterConfig<TClarificationFilterProperty>({
         id: "answer_state",

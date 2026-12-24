@@ -1,5 +1,6 @@
 // plane imports
-import type { TProjectStage, TFilterProperty } from "@plane/types";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
+import type { TProjectStage, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
 import type { TCreateFilterConfigParams, IFilterIconConfig, TCreateFilterConfig } from "../../../rich-filters";
@@ -18,7 +19,10 @@ export const getStageFilterOptionLabel = ({ stage, depth }: TStageFilterOption) 
   depth > 0 ? `${"　".repeat(depth - 1)}└ ${stage.name}` : stage.name;
 
 /** 工作项「阶段」筛选：候选是项目阶段（父子都可选），照 product.ts。 */
-export const getStageMultiSelectConfig = (params: TCreateStageFilterParams) =>
+export const getStageMultiSelectConfig = (
+  params: TCreateStageFilterParams,
+  singleValueOperator: TSupportedOperators = EQUALITY_OPERATOR.EXACT
+) =>
   getMultiSelectConfig<TStageFilterOption, string, undefined>(
     {
       items: params.stages,
@@ -28,7 +32,8 @@ export const getStageMultiSelectConfig = (params: TCreateStageFilterParams) =>
       getIconData: () => undefined,
     },
     {
-      singleValueOperator: EQUALITY_OPERATOR.EXACT,
+      singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -46,7 +51,10 @@ export const getStageFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getStageMultiSelectConfig(updatedParams)
+          getStageMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getStageMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

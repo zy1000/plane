@@ -52,7 +52,7 @@ from plane.app.serializers.qa.plan import (
     PlanCaseReviewSerializer,
     PlanCaseReviewRecordSerializer,
 )
-from plane.app.views.qa.filters import TestPlanFilter, PlanCaseFilter
+from plane.app.views.qa.filters import TestCaseFilter, TestPlanFilter, PlanCaseFilter
 from plane.app.views.qa.utils import (
     build_case_activity_snapshot,
     build_module_filter_q,
@@ -2184,17 +2184,7 @@ class CaseAPIView(BaseAPIView):
         NumericSuffixCodeOrderingFilter,
     )
     search_fields = ["name", "code"]
-    filterset_fields = {
-        "name": ["exact", "icontains", "in"],
-        "code": ["exact", "icontains", "in"],
-        "labels__name": ["exact", "icontains"],
-        "repository_id": ["exact"],
-        "type": ["exact", "in"],
-        "priority": ["exact", "in"],
-        "assignee": ["exact", "in"],
-        "id": ["exact", "in"],
-        "plan_cases__plan__id": ["exact", "in"],
-    }
+    filterset_class = TestCaseFilter
     ordering_fields = ["updated_at", "created_at", "code", "priority"]
 
     def product_queryset(self, slug, product_id, base_queryset=None):
@@ -2227,6 +2217,9 @@ class CaseAPIView(BaseAPIView):
             module_q = build_module_filter_q(request.query_params.get(param))
             if module_q is not None:
                 queryset = queryset.filter(module_q)
+        module_not_q = build_module_filter_q(request.query_params.get("module_ids__not_in"))
+        if module_not_q is not None:
+            queryset = queryset.exclude(module_not_q)
 
         review_values: list[str] = []
         for raw in request.query_params.getlist("review__in"):
@@ -2237,7 +2230,16 @@ class CaseAPIView(BaseAPIView):
                 if value:
                     review_values.append(value)
 
-        if not only_ids or review_values:
+        review_not_values: list[str] = []
+        for raw in request.query_params.getlist("review__not_in"):
+            if raw is None:
+                continue
+            for part in str(raw).split(","):
+                value = part.strip()
+                if value:
+                    review_not_values.append(value)
+
+        if not only_ids or review_values or review_not_values:
             review_record_result_subquery = (
                 CaseReviewRecord.objects.filter(crt__case_id=OuterRef("pk"))
                 .order_by("-created_at")
@@ -2285,6 +2287,8 @@ class CaseAPIView(BaseAPIView):
 
         if review_values:
             queryset = queryset.filter(_review_result__in=list(dict.fromkeys(review_values)))
+        if review_not_values:
+            queryset = queryset.exclude(_review_result__in=list(dict.fromkeys(review_not_values)))
 
         cases = self.filter_queryset(queryset)
         # 「选择全部 N 条」：按当前模块与筛选返回全部 id，不分页

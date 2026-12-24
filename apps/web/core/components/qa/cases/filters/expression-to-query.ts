@@ -4,18 +4,46 @@
  * See the LICENSE file for details.
  */
 
-import { LOGICAL_OPERATOR } from "@plane/types";
+import {
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
+  LOGICAL_OPERATOR,
+} from "@plane/types";
 import type { TCaseFilterExpression, TCaseFilterExpressionData, TCaseFilterProperty } from "./types";
 
 export type TCasesFilterQueryParams = {
   assignee__in?: string;
+  assignee__not_in?: string;
+  labels__is_empty?: string;
+  labels__is_not_empty?: string;
   labels__name__icontains?: string;
+  labels__name__not_icontains?: string;
   /** 逗号分隔的模块 id，"none" = 未归类；后端递归包含子模块 */
   module_ids?: string;
+  module_ids__not_in?: string;
   priority__in?: string;
+  priority__not_in?: string;
   review__in?: string;
+  review__not_in?: string;
   type__in?: string;
+  type__not_in?: string;
 };
+
+type TCsvParamKey =
+  | "assignee__in"
+  | "assignee__not_in"
+  | "module_ids"
+  | "module_ids__not_in"
+  | "priority__in"
+  | "priority__not_in"
+  | "review__in"
+  | "review__not_in"
+  | "type__in"
+  | "type__not_in";
+
+const isNegatedSelect = (operator: string) =>
+  operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN || operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT;
 
 const toStringArray = (value: unknown): string[] => {
   if (value === null || value === undefined) return [];
@@ -32,11 +60,7 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item) => item.length > 0);
 };
 
-const mergeCsvValue = (
-  params: TCasesFilterQueryParams,
-  key: "assignee__in" | "module_ids" | "priority__in" | "review__in" | "type__in",
-  values: string[]
-) => {
+const mergeCsvValue = (params: TCasesFilterQueryParams, key: TCsvParamKey, values: string[]) => {
   if (values.length === 0) return;
   const currentValues = toStringArray(params[key]);
   const mergedValues = Array.from(new Set([...currentValues, ...values]));
@@ -45,27 +69,45 @@ const mergeCsvValue = (
   }
 };
 
-const applyCondition = (params: TCasesFilterQueryParams, property: TCaseFilterProperty, value: unknown) => {
+const applyCondition = (
+  params: TCasesFilterQueryParams,
+  property: TCaseFilterProperty,
+  operator: string,
+  value: unknown
+) => {
+  const negated = isNegatedSelect(operator);
   switch (property) {
     case "review":
-      mergeCsvValue(params, "review__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "review__not_in" : "review__in", toStringArray(value));
       break;
     case "type":
-      mergeCsvValue(params, "type__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "type__not_in" : "type__in", toStringArray(value));
       break;
     case "priority":
-      mergeCsvValue(params, "priority__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "priority__not_in" : "priority__in", toStringArray(value));
       break;
     case "assignee":
-      mergeCsvValue(params, "assignee__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "assignee__not_in" : "assignee__in", toStringArray(value));
       break;
     case "module":
-      mergeCsvValue(params, "module_ids", toStringArray(value));
+      mergeCsvValue(params, negated ? "module_ids__not_in" : "module_ids", toStringArray(value));
       break;
     case "labels": {
+      if (operator === EXTENDED_NULL_OPERATOR.IS_EMPTY) {
+        params.labels__is_empty = "true";
+        break;
+      }
+      if (operator === EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY) {
+        params.labels__is_not_empty = "true";
+        break;
+      }
       const textValue = String(value ?? "").trim();
       if (textValue) {
-        params.labels__name__icontains = textValue;
+        if (operator === EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS) {
+          params.labels__name__not_icontains = textValue;
+        } else {
+          params.labels__name__icontains = textValue;
+        }
       }
       break;
     }
@@ -90,7 +132,8 @@ const walkExpression = (node: TCaseFilterExpressionData, params: TCasesFilterQue
     if (splitIndex <= 0) return;
 
     const property = key.slice(0, splitIndex) as TCaseFilterProperty;
-    applyCondition(params, property, value);
+    const operator = key.slice(splitIndex + 2);
+    applyCondition(params, property, operator, value);
   });
 };
 

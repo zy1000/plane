@@ -387,7 +387,14 @@ export type TRequirementBatchSaveResponse = {
   deleted_ids: string[];
 };
 
-export type TRequirementFilterOperator = "contains" | "equals" | "is_empty" | "is_not_empty";
+export type TRequirementFilterOperator =
+  | "contains"
+  | "not_contains"
+  | "equals"
+  | "in"
+  | "not_in"
+  | "is_empty"
+  | "is_not_empty";
 
 export type TRequirementFilter = {
   field_id: string;

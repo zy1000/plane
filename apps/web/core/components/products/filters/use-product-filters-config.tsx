@@ -34,7 +34,10 @@ import {
   COMPARISON_OPERATOR,
   EProductDictionaryKey,
   EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
   EXTENDED_COMPARISON_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+  EXTENDED_NULL_OPERATOR,
   FILTER_FIELD_TYPE,
 } from "@plane/types";
 import { Avatar } from "@plane/ui";
@@ -44,6 +47,7 @@ import {
   getDatePickerConfig,
   getDateRangePickerConfig,
   getFileURL,
+  getNoValueConfig,
 } from "@plane/utils";
 import { DictionaryColorDot, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { useDataDictionaries } from "@/hooks/store/use-data-dictionaries";
@@ -54,7 +58,14 @@ import { PRODUCT_FILTER_ME, PRODUCT_FILTER_NONE } from "./types";
 const I18N = "workspace_products";
 const ZH_COLLATOR = new Intl.Collator("zh-CN");
 
-type TOption = { id: string; label: string; value: string; icon?: ReactNode };
+type TOption = {
+  id: string;
+  label: string;
+  value: string;
+  icon?: ReactNode;
+  isEmptyOption?: boolean;
+  dividerAfter?: boolean;
+};
 
 type TOperatorParams = {
   isEnabled: boolean;
@@ -78,32 +89,42 @@ const DICTIONARY_KEY_BY_FIELD: Record<TProductDictionaryField, EProductDictionar
   software_level: EProductDictionaryKey.SOFTWARE_LEVEL,
 };
 
-/** 日期字段额外放行「早于 / 晚于」：CE 的 useFiltersOperatorConfigs 只给 exact / in / range */
+/** 日期字段额外放行「早于 / 晚于 / 为空 / 不为空」 */
 const DATE_OPERATORS = new Set<TSupportedOperators>([
   EQUALITY_OPERATOR.EXACT,
   COMPARISON_OPERATOR.RANGE,
   EXTENDED_COMPARISON_OPERATOR.LT,
   EXTENDED_COMPARISON_OPERATOR.GT,
+  EXTENDED_NULL_OPERATOR.IS_EMPTY,
+  EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY,
 ]);
 
 /**
  * 惰性多选配置：仅当用户实际展开/渲染该筛选字段（调用 getOptions）时才遍历产品集合并创建选项与图标元素，
  * 避免进入「全部产品」页签首帧同步遍历数千产品及创建上千个 React 头像元素。
  */
-const lazyMultiSelect = (buildOptions: () => TOption[], params: TOperatorParams, operatorLabel: string) => {
+const lazyMultiSelect = (buildOptions: () => TOption[], params: TOperatorParams) => {
   let cached: TOption[] | null = null;
+  const getOptions = () => {
+    if (!cached) cached = buildOptions();
+    return cached;
+  };
   return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) => {
       const fieldConfig: TSupportedFilterFieldConfigs<string> = {
         type: FILTER_FIELD_TYPE.MULTI_SELECT,
-        // 只选一个值时也按 IN 显示，否则会落到 map 里没有的 EXACT、标签变成英文 "is"
-        singleValueOperator: COLLECTION_OPERATOR.IN,
+        singleValueOperator: EQUALITY_OPERATOR.EXACT,
         isOperatorEnabled: updated.isOperatorEnabled,
-        operatorLabel,
-        getOptions: () => {
-          if (!cached) cached = buildOptions();
-          return cached;
-        },
+        getOptions,
+      };
+      return fieldConfig;
+    }),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) => {
+      const fieldConfig: TSupportedFilterFieldConfigs<string> = {
+        type: FILTER_FIELD_TYPE.MULTI_SELECT,
+        singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+        isOperatorEnabled: updated.isOperatorEnabled,
+        getOptions,
       };
       return fieldConfig;
     }),
@@ -112,7 +133,8 @@ const lazyMultiSelect = (buildOptions: () => TOption[], params: TOperatorParams,
 
 const dateOperators = (
   params: TOperatorParams,
-  labels: { is: string; between: string; before: string; after: string }
+  labels: { is: string; between: string; before: string; after: string },
+  allowEmpty = true
 ) => {
   const dateParams: TOperatorParams = { ...params, allowedOperators: DATE_OPERATORS };
   return new Map([
@@ -128,6 +150,16 @@ const dateOperators = (
     createOperatorConfigEntry(COMPARISON_OPERATOR.RANGE, dateParams, (updated) =>
       getDateRangePickerConfig({ isOperatorEnabled: updated.isOperatorEnabled, operatorLabel: labels.between })
     ),
+    ...(allowEmpty
+      ? [
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_EMPTY, dateParams, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+          createOperatorConfigEntry(EXTENDED_NULL_OPERATOR.IS_NOT_EMPTY, dateParams, (updated) =>
+            getNoValueConfig({ isOperatorEnabled: updated.isOperatorEnabled })
+          ),
+        ]
+      : []),
   ]);
 };
 
@@ -176,6 +208,8 @@ export const useProductFiltersConfig = ({
       id: PRODUCT_FILTER_NONE,
       value: PRODUCT_FILTER_NONE,
       label: t(`${I18N}.fields.not_set`),
+      isEmptyOption: true,
+      dividerAfter: true,
     };
 
     const buildMeOption = (): TOption[] =>
@@ -199,6 +233,7 @@ export const useProductFiltersConfig = ({
         items = [...seen.values()].sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
       }
       return [
+        noneOption,
         ...items.map((item) => {
           const color = resolveDictionaryItemColor(item);
           return {
@@ -208,7 +243,6 @@ export const useProductFiltersConfig = ({
             icon: color ? <DictionaryColorDot color={color} size="sm" /> : undefined,
           };
         }),
-        noneOption,
       ];
     };
 
@@ -222,7 +256,7 @@ export const useProductFiltersConfig = ({
         if (value) values.add(value);
       }
       const options = [...values].map((value) => ({ id: value, value, label: value })).sort(byLabel);
-      return withNone ? [...options, noneOption] : options;
+      return withNone ? [noneOption, ...options] : options;
     };
 
     const buildPeopleOptions = (
@@ -239,7 +273,7 @@ export const useProductFiltersConfig = ({
         .map((user) => ({ id: user.id, value: user.id, label: user.display_name, icon: avatar(user) }))
         .sort(byLabel);
       const meOption = buildMeOption();
-      return withNone ? [...meOption, ...options, noneOption] : [...meOption, ...options];
+      return withNone ? [noneOption, ...meOption, ...options] : [...meOption, ...options];
     };
 
     const dictionaryConfig = (field: TProductDictionaryField, icon: TFilterConfig<TProductFilterProperty>["icon"]) =>
@@ -248,7 +282,7 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.${field}`),
         icon,
         isEnabled: true,
-        supportedOperatorConfigsMap: lazyMultiSelect(() => buildDictionaryOptions(field), params, isLabel),
+        supportedOperatorConfigsMap: lazyMultiSelect(() => buildDictionaryOptions(field), params),
       });
 
     const dateConfig = (
@@ -256,14 +290,15 @@ export const useProductFiltersConfig = ({
         TProductFilterProperty,
         "start_date" | "o_phase_close_date" | "v_phase_close_date" | "created_at" | "updated_at"
       >,
-      icon: TFilterConfig<TProductFilterProperty>["icon"]
+      icon: TFilterConfig<TProductFilterProperty>["icon"],
+      allowEmpty = true
     ) =>
       createFilterConfig<TProductFilterProperty>({
         id: field,
         label: t(`${I18N}.fields.${field}`),
         icon,
         isEnabled: true,
-        supportedOperatorConfigsMap: dateOperators(params, dateLabels),
+        supportedOperatorConfigsMap: dateOperators(params, dateLabels, allowEmpty),
       });
 
     return [
@@ -272,11 +307,7 @@ export const useProductFiltersConfig = ({
         label: t(`${I18N}.fields.code`),
         icon: Tag,
         isEnabled: true,
-        supportedOperatorConfigsMap: lazyMultiSelect(
-          () => buildTextOptions((product) => product.code, false),
-          params,
-          isLabel
-        ),
+        supportedOperatorConfigsMap: lazyMultiSelect(() => buildTextOptions((product) => product.code, true), params),
       }),
       dictionaryConfig("stage", Layers),
       dictionaryConfig("category", Shapes),
@@ -290,9 +321,8 @@ export const useProductFiltersConfig = ({
         icon: UserCheck,
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
-          () => buildPeopleOptions((product) => [product.owner_detail], false),
-          params,
-          isLabel
+          () => buildPeopleOptions((product) => [product.owner_detail], true),
+          params
         ),
       }),
       createFilterConfig<TProductFilterProperty>({
@@ -302,8 +332,7 @@ export const useProductFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
           () => buildPeopleOptions((product) => [product.project_lead_detail], true),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProductFilterProperty>({
@@ -313,8 +342,7 @@ export const useProductFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
           () => buildPeopleOptions((product) => [product.test_lead_detail], true),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProductFilterProperty>({
@@ -324,8 +352,7 @@ export const useProductFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
           () => buildPeopleOptions((product) => product.reviewer_details ?? [], true),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProductFilterProperty>({
@@ -335,8 +362,7 @@ export const useProductFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
           () => buildTextOptions((product) => product.model_number, true),
-          params,
-          isLabel
+          params
         ),
       }),
       createFilterConfig<TProductFilterProperty>({
@@ -346,15 +372,14 @@ export const useProductFiltersConfig = ({
         isEnabled: true,
         supportedOperatorConfigsMap: lazyMultiSelect(
           () => buildTextOptions((product) => product.external_model, true),
-          params,
-          isLabel
+          params
         ),
       }),
-      dateConfig("start_date", StartDatePropertyIcon),
-      dateConfig("o_phase_close_date", CalendarClock),
-      dateConfig("v_phase_close_date", CalendarClock),
-      dateConfig("created_at", Calendar),
-      dateConfig("updated_at", History),
+      dateConfig("start_date", StartDatePropertyIcon, true),
+      dateConfig("o_phase_close_date", CalendarClock, true),
+      dateConfig("v_phase_close_date", CalendarClock, true),
+      dateConfig("created_at", Calendar, false),
+      dateConfig("updated_at", History, false),
     ];
     // t 每次渲染都是新引用，放进依赖会让配置每帧重建、筛选行反复重注册；语言切换极少，忽略它
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -5,7 +5,8 @@
  */
 
 // plane imports
-import type { TFilterValue, TSupportedOperators, TBaseFilterFieldConfig } from "@plane/types";
+import { FILTER_EMPTY_OPTION_LABEL } from "@plane/constants";
+import type { IFilterOption, TFilterValue, TSupportedOperators, TBaseFilterFieldConfig } from "@plane/types";
 import { FILTER_FIELD_TYPE } from "@plane/types";
 // local imports
 import type { IFilterIconConfig } from "./shared";
@@ -60,11 +61,22 @@ export const getSingleSelectConfig = <
   });
 
 /**
+ * Optional empty-value option injected at the top of multi-select dropdowns
+ */
+export type TEmptySelectOptionConfig<TValue extends TFilterValue = string> = {
+  value: TValue;
+  label?: string;
+  chipLabel?: string;
+  icon?: React.ReactNode;
+};
+
+/**
  * Multi-select filter configuration
  */
 export type TMultiSelectConfig<TValue extends TFilterValue = string> = TBaseFilterFieldConfig & {
   defaultValue?: TValue[];
   singleValueOperator: TSupportedOperators;
+  emptyOption?: TEmptySelectOptionConfig<TValue>;
 };
 
 /**
@@ -82,19 +94,46 @@ export const getMultiSelectConfig = <
   transforms: TOptionTransforms<TItem, TValue, TIconData>,
   config: TMultiSelectConfig<TValue>,
   iconConfig?: IFilterIconConfig<TIconData>
-) =>
-  createFilterFieldConfig<typeof FILTER_FIELD_TYPE.MULTI_SELECT, TValue>({
+) => {
+  const { emptyOption, ...restConfig } = config;
+  return createFilterFieldConfig<typeof FILTER_FIELD_TYPE.MULTI_SELECT, TValue>({
     type: FILTER_FIELD_TYPE.MULTI_SELECT,
-    ...config,
-    operatorLabel: config?.operatorLabel,
-    getOptions: () =>
-      transforms.items.map((item) => ({
+    ...restConfig,
+    operatorLabel: restConfig?.operatorLabel,
+    getOptions: () => {
+      const mapped: IFilterOption<TValue>[] = transforms.items.map((item) => ({
         id: transforms.getId(item),
         label: transforms.getLabel(item),
         value: transforms.getValue(item),
         icon: iconConfig?.getOptionIcon?.(transforms.getIconData?.(item) as TIconData),
-      })),
+      }));
+      if (!emptyOption) return mapped;
+      const alreadyExists = mapped.some((opt) => opt.value === emptyOption.value);
+      if (alreadyExists) {
+        return mapped.map((opt) =>
+          opt.value === emptyOption.value
+            ? {
+                ...opt,
+                isEmptyOption: true,
+                dividerAfter: mapped.length > 1,
+                chipLabel: emptyOption.chipLabel ?? opt.chipLabel,
+              }
+            : opt
+        );
+      }
+      const emptyOpt: IFilterOption<TValue> = {
+        id: String(emptyOption.value),
+        label: emptyOption.label ?? FILTER_EMPTY_OPTION_LABEL,
+        chipLabel: emptyOption.chipLabel,
+        value: emptyOption.value,
+        icon: emptyOption.icon,
+        isEmptyOption: true,
+        dividerAfter: mapped.length > 0,
+      };
+      return [emptyOpt, ...mapped];
+    },
   });
+};
 
 // ------------ Text / Number filters ------------
 
@@ -171,5 +210,16 @@ export const getDatePickerConfig = (config: TDateConfig) =>
 export const getDateRangePickerConfig = (config: TDateRangeConfig) =>
   createFilterFieldConfig<typeof FILTER_FIELD_TYPE.DATE_RANGE, Date>({
     type: FILTER_FIELD_TYPE.DATE_RANGE,
+    ...config,
+  });
+
+// ------------ No-value (is_empty / is_not_empty) filters ------------
+
+/**
+ * Helper to get a valueless filter field config (hides value input in UI)
+ */
+export const getNoValueConfig = (config: TBaseFilterFieldConfig) =>
+  createFilterFieldConfig<typeof FILTER_FIELD_TYPE.NO_VALUE, string>({
+    type: FILTER_FIELD_TYPE.NO_VALUE,
     ...config,
   });

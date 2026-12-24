@@ -1,23 +1,27 @@
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type { TFilterExpression, TFilterValue, TRequirementFilter } from "@plane/types";
-import { COLLECTION_OPERATOR, EQUALITY_OPERATOR, EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
+import { COLLECTION_OPERATOR, EQUALITY_OPERATOR, EXTENDED_EQUALITY_OPERATOR, NULL_OPERATOR } from "@plane/types";
 import { createAndGroupNode, createConditionNode, extractConditions, hasValidValue } from "@plane/utils";
 import type { TRequirementGridFilterExpression, TRequirementGridFilterProperty } from "./types";
 
-/** 富过滤没有空/非空算子，用 EXACT + 哨兵值映射到后端 is_empty / is_not_empty */
-export const REQUIREMENT_EMPTY_FILTER_VALUE = "__empty__";
+/** 空值多选哨兵值（与全站 FILTER_EMPTY_VALUE 一致） */
+export const REQUIREMENT_EMPTY_FILTER_VALUE = FILTER_EMPTY_VALUE;
 export const REQUIREMENT_NOT_EMPTY_FILTER_VALUE = "__not_empty__";
 
 /**
  * 「模块」条件的 field_id（后端 MODULE_FILTER_FIELD_ID）。它不是行上的字段：多选、值为模块 id 或 "none"（未归类），
- * 以 { field_id, operator: "equals", value: string[] } 传给后端，由后端按子树展开 / 未挂靠取或
+ * 以 { field_id, operator: "in" | "not_in", value: string[] } 传给后端，由后端按子树展开 / 未挂靠取或
  */
 export const REQUIREMENT_MODULE_FILTER_FIELD = "module_id";
 
 const toScalarValue = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
 
+const toValueArray = (value: unknown): unknown[] =>
+  (Array.isArray(value) ? value : [value]).filter((item) => item !== null && item !== undefined && item !== "");
+
 const toStringValues = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : [value])
-    .map((item) => (item === null || item === undefined ? "" : String(item)))
+  toValueArray(value)
+    .map((item) => String(item))
     .filter((item) => item.length > 0);
 
 export const getRequirementFiltersFromExpression = (
@@ -31,18 +35,51 @@ export const internalExpressionToRequirementFilters = (
 
   const filters: TRequirementFilter[] = [];
   for (const condition of extractConditions(expression)) {
-    if (!hasValidValue(condition.value)) continue;
+    if (!hasValidValue(condition.value, condition.operator)) continue;
+
+    if (condition.operator === NULL_OPERATOR.IS_EMPTY) {
+      filters.push({ field_id: condition.property, operator: "is_empty" });
+      continue;
+    }
+    if (condition.operator === NULL_OPERATOR.IS_NOT_EMPTY) {
+      filters.push({ field_id: condition.property, operator: "is_not_empty" });
+      continue;
+    }
 
     if (condition.property === REQUIREMENT_MODULE_FILTER_FIELD) {
       const moduleValues = toStringValues(condition.value);
-      if (moduleValues.length > 0) filters.push({ field_id: condition.property, operator: "equals", value: moduleValues });
+      if (moduleValues.length > 0) {
+        filters.push({
+          field_id: condition.property,
+          operator: condition.operator === COLLECTION_OPERATOR.NOT_IN ? "not_in" : "in",
+          value: moduleValues,
+        });
+      }
+      continue;
+    }
+
+    if (condition.operator === COLLECTION_OPERATOR.IN || condition.operator === COLLECTION_OPERATOR.NOT_IN) {
+      const values = toValueArray(condition.value);
+      if (values.length === 0) continue;
+      filters.push({
+        field_id: condition.property,
+        operator: condition.operator === COLLECTION_OPERATOR.NOT_IN ? "not_in" : "in",
+        value: values,
+      });
       continue;
     }
 
     const value = toScalarValue(condition.value);
-    if (condition.operator === EXTENDED_EQUALITY_OPERATOR.CONTAINS) {
+    if (
+      condition.operator === EXTENDED_EQUALITY_OPERATOR.CONTAINS ||
+      condition.operator === EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS
+    ) {
       if (value === undefined || value === null || value === "") continue;
-      filters.push({ field_id: condition.property, operator: "contains", value });
+      filters.push({
+        field_id: condition.property,
+        operator: condition.operator === EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS ? "not_contains" : "contains",
+        value,
+      });
       continue;
     }
 
@@ -70,7 +107,7 @@ const requirementFilterToCondition = (filter: TRequirementFilter) => {
     if (moduleValues.length === 0) return null;
     return createConditionNode({
       property: filter.field_id,
-      operator: COLLECTION_OPERATOR.IN,
+      operator: filter.operator === "not_in" ? COLLECTION_OPERATOR.NOT_IN : COLLECTION_OPERATOR.IN,
       value: moduleValues,
     });
   }
@@ -78,33 +115,46 @@ const requirementFilterToCondition = (filter: TRequirementFilter) => {
   if (filter.operator === "is_empty") {
     return createConditionNode({
       property: filter.field_id,
-      operator: EQUALITY_OPERATOR.EXACT,
-      value: REQUIREMENT_EMPTY_FILTER_VALUE,
+      operator: NULL_OPERATOR.IS_EMPTY,
+      value: undefined,
     });
   }
   if (filter.operator === "is_not_empty") {
     return createConditionNode({
       property: filter.field_id,
-      operator: EQUALITY_OPERATOR.EXACT,
-      value: REQUIREMENT_NOT_EMPTY_FILTER_VALUE,
+      operator: NULL_OPERATOR.IS_NOT_EMPTY,
+      value: undefined,
+    });
+  }
+
+  if (filter.operator === "in" || filter.operator === "not_in") {
+    const values = toValueArray(filter.value) as TFilterValue[];
+    if (values.length === 0) return null;
+    return createConditionNode({
+      property: filter.field_id,
+      operator: filter.operator === "not_in" ? COLLECTION_OPERATOR.NOT_IN : COLLECTION_OPERATOR.IN,
+      value: values,
     });
   }
 
   const value = toScalarValue(filter.value) as TFilterValue;
   if (!hasValidValue(value)) return null;
 
-  if (filter.operator === "contains") {
+  if (filter.operator === "contains" || filter.operator === "not_contains") {
     return createConditionNode({
       property: filter.field_id,
-      operator: EXTENDED_EQUALITY_OPERATOR.CONTAINS,
+      operator:
+        filter.operator === "not_contains"
+          ? EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS
+          : EXTENDED_EQUALITY_OPERATOR.CONTAINS,
       value,
     });
   }
   if (filter.operator === "equals") {
     return createConditionNode({
       property: filter.field_id,
-      operator: EQUALITY_OPERATOR.EXACT,
-      value,
+      operator: COLLECTION_OPERATOR.IN,
+      value: [value],
     });
   }
   return null;

@@ -14,6 +14,7 @@ import type { TBaseFilterFieldConfig } from "./shared";
 export const EXTENDED_FILTER_FIELD_TYPE = {
   TEXT: "text",
   NUMBER: "number",
+  NO_VALUE: "no_value",
 } as const;
 
 // -------- TEXT FILTER CONFIGURATION --------
@@ -40,6 +41,15 @@ export type TNumberFilterFieldConfig<V extends TFilterValue> = TBaseFilterFieldC
   placeholder?: string;
 };
 
+// -------- NO-VALUE FILTER CONFIGURATION --------
+
+/**
+ * Valueless filter configuration - for operators such as is_empty / is_not_empty.
+ */
+export type TNoValueFilterFieldConfig = TBaseFilterFieldConfig & {
+  type: typeof EXTENDED_FILTER_FIELD_TYPE.NO_VALUE;
+};
+
 // -------- UNION TYPES --------
 
 /**
@@ -47,4 +57,5 @@ export type TNumberFilterFieldConfig<V extends TFilterValue> = TBaseFilterFieldC
  */
 export type TExtendedFilterFieldConfigs<V extends TFilterValue = TFilterValue> =
   | TTextFilterFieldConfig<V>
-  | TNumberFilterFieldConfig<V>;
+  | TNumberFilterFieldConfig<V>
+  | TNoValueFilterFieldConfig;

@@ -19,6 +19,13 @@ import {
 export const EMPTY_OPERATOR_LABEL = "--";
 
 /**
+ * Unified sentinel value & display labels for empty-value selection in multi-select rich filters
+ */
+export const FILTER_EMPTY_VALUE = "__empty__";
+export const FILTER_EMPTY_OPTION_LABEL = "空值";
+export const FILTER_UNASSIGNED_OPTION_LABEL = "未分配";
+
+/**
  * Complete operator labels mapping - combines core, extended, and negated labels
  */
 export const OPERATOR_LABELS_MAP: Record<TAllAvailableOperatorsForDisplay, string> = {

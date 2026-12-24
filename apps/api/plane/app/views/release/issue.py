@@ -43,7 +43,7 @@ from plane.utils.paginator import (
     SubGroupedOffsetPaginator,
     CustomPaginator,
 )
-from plane.utils.filters import ComplexFilterBackend
+from plane.utils.filters import IssueComplexFilterBackend
 from plane.utils.filters import IssueFilterSet
 from .. import BaseViewSet
 from plane.utils.host import base_host
@@ -54,7 +54,7 @@ class ReleaseIssueViewSet(BaseViewSet):
     model = ReleaseIssue
     webhook_event = "release_issue"
     bulk = True
-    filter_backends = (ComplexFilterBackend,)
+    filter_backends = (IssueComplexFilterBackend,)
     filterset_class = IssueFilterSet
 
     def apply_annotations(self, issues):

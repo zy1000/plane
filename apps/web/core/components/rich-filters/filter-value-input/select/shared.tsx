@@ -5,6 +5,7 @@
  */
 
 // plane imports
+import { CircleDashed } from "lucide-react";
 import type { TSupportedFilterFieldConfigs, IFilterOption, TFilterValue } from "@plane/types";
 import { cn } from "@plane/utils";
 // local imports
@@ -34,20 +35,24 @@ export const loadOptions = async <V extends TFilterValue>(props: TLoadOptionsPro
 };
 
 export const getFormattedOptions = <V extends TFilterValue>(options: IFilterOption<V>[]) =>
-  options.map((option) => ({
-    value: option.value,
-    content: (
-      <div className="flex items-center gap-2 transition-all duration-200 ease-in-out">
-        {option.icon && (
-          <span className={cn("transition-transform duration-200", option.iconClassName)}>{option.icon}</span>
-        )}
-        <span>{option.label}</span>
-      </div>
-    ),
-    query: option.label.toString().toLowerCase(),
-    disabled: option.disabled,
-    tooltip: option.description,
-  }));
+  options.map((option) => {
+    const icon = option.icon ?? (option.isEmptyOption ? <CircleDashed className="size-3.5 text-tertiary" /> : null);
+    return {
+      value: option.value,
+      content: (
+        <div className="flex items-center gap-2 transition-all duration-200 ease-in-out">
+          {icon && <span className={cn("transition-transform duration-200", option.iconClassName)}>{icon}</span>}
+          <span className={cn(option.isEmptyOption && "text-primary")}>{option.label}</span>
+        </div>
+      ),
+      query: option.isEmptyOption
+        ? `${option.label.toString().toLowerCase()} 空值 为空 未分配 empty null`
+        : option.label.toString().toLowerCase(),
+      disabled: option.disabled,
+      tooltip: option.description,
+      dividerAfter: option.dividerAfter,
+    };
+  });
 
 export const getCommonCustomSearchSelectProps = (isDisabled?: boolean) => ({
   customButtonClassName: cn(

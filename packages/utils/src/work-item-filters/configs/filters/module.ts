@@ -5,7 +5,8 @@
  */
 
 // plane imports
-import type { IModule, TFilterProperty } from "@plane/types";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
+import type { IModule, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
 import type { TCreateFilterConfigParams, IFilterIconConfig, TCreateFilterConfig } from "../../../rich-filters";
@@ -24,7 +25,10 @@ export type TCreateModuleFilterParams = TCreateFilterConfigParams &
  * @param params - The filter params
  * @returns The module multi select config
  */
-export const getModuleMultiSelectConfig = (params: TCreateModuleFilterParams) =>
+export const getModuleMultiSelectConfig = (
+  params: TCreateModuleFilterParams,
+  singleValueOperator: TSupportedOperators = EQUALITY_OPERATOR.EXACT
+) =>
   getMultiSelectConfig<IModule, string, undefined>(
     {
       items: params.modules,
@@ -34,7 +38,8 @@ export const getModuleMultiSelectConfig = (params: TCreateModuleFilterParams) =>
       getIconData: () => undefined,
     },
     {
-      singleValueOperator: EQUALITY_OPERATOR.EXACT,
+      singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -58,7 +63,10 @@ export const getModuleFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getModuleMultiSelectConfig(updatedParams)
+          getModuleMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getModuleMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

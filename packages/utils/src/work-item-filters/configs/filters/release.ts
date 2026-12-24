@@ -5,7 +5,8 @@
  */
 
 // plane imports
-import type { IRelease, TFilterProperty } from "@plane/types";
+import { FILTER_EMPTY_VALUE } from "@plane/constants";
+import type { IRelease, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { EQUALITY_OPERATOR, COLLECTION_OPERATOR } from "@plane/types";
 // local imports
 import type { TCreateFilterConfigParams, IFilterIconConfig, TCreateFilterConfig } from "../../../rich-filters";
@@ -16,7 +17,10 @@ export type TCreateReleaseFilterParams = TCreateFilterConfigParams &
     releases: IRelease[];
   };
 
-export const getReleaseMultiSelectConfig = (params: TCreateReleaseFilterParams) =>
+export const getReleaseMultiSelectConfig = (
+  params: TCreateReleaseFilterParams,
+  singleValueOperator: TSupportedOperators = EQUALITY_OPERATOR.EXACT
+) =>
   getMultiSelectConfig<IRelease, string, undefined>(
     {
       items: params.releases,
@@ -26,7 +30,8 @@ export const getReleaseMultiSelectConfig = (params: TCreateReleaseFilterParams) 
       getIconData: () => undefined,
     },
     {
-      singleValueOperator: EQUALITY_OPERATOR.EXACT,
+      singleValueOperator,
+      emptyOption: { value: FILTER_EMPTY_VALUE },
       ...params,
     },
     {
@@ -44,7 +49,10 @@ export const getReleaseFilterConfig =
       icon: params.filterIcon,
       supportedOperatorConfigsMap: new Map([
         createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
-          getReleaseMultiSelectConfig(updatedParams)
+          getReleaseMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
+        ),
+        createOperatorConfigEntry(COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+          getReleaseMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.NOT_EXACT)
         ),
       ]),
     });

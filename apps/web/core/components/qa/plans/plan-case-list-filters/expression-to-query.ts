@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { LOGICAL_OPERATOR } from "@plane/types";
+import { EXTENDED_COLLECTION_OPERATOR, EXTENDED_EQUALITY_OPERATOR, LOGICAL_OPERATOR } from "@plane/types";
 import type {
   TPlanCaseFilterExpression,
   TPlanCaseFilterExpressionData,
@@ -13,13 +13,23 @@ import type {
 
 export type TPlanCaseFilterQueryParams = {
   assignee_id__in?: string;
+  assignee_id__not_in?: string;
   case__module_id__in?: string;
+  case__module_id__not_in?: string;
   case__priority__in?: string;
+  case__priority__not_in?: string;
   case__repository_id__in?: string;
+  case__repository_id__not_in?: string;
   case__type__in?: string;
+  case__type__not_in?: string;
   result__in?: string;
+  result__not_in?: string;
   review_status__in?: string;
+  review_status__not_in?: string;
 };
+
+const isNegatedSelect = (operator: string) =>
+  operator === EXTENDED_COLLECTION_OPERATOR.NOT_IN || operator === EXTENDED_EQUALITY_OPERATOR.NOT_EXACT;
 
 const toStringArray = (value: unknown): string[] => {
   if (value === null || value === undefined) return [];
@@ -48,29 +58,35 @@ const mergeCsvValue = (params: TPlanCaseFilterQueryParams, key: keyof TPlanCaseF
 const applyCondition = (
   params: TPlanCaseFilterQueryParams,
   property: TPlanCaseFilterProperty,
+  operator: string,
   value: unknown
 ) => {
+  const negated = isNegatedSelect(operator);
   switch (property) {
     case "result":
-      mergeCsvValue(params, "result__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "result__not_in" : "result__in", toStringArray(value));
       break;
     case "review_status":
-      mergeCsvValue(params, "review_status__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "review_status__not_in" : "review_status__in", toStringArray(value));
       break;
     case "type":
-      mergeCsvValue(params, "case__type__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "case__type__not_in" : "case__type__in", toStringArray(value));
       break;
     case "priority":
-      mergeCsvValue(params, "case__priority__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "case__priority__not_in" : "case__priority__in", toStringArray(value));
       break;
     case "assignee":
-      mergeCsvValue(params, "assignee_id__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "assignee_id__not_in" : "assignee_id__in", toStringArray(value));
       break;
     case "repository":
-      mergeCsvValue(params, "case__repository_id__in", toStringArray(value));
+      mergeCsvValue(
+        params,
+        negated ? "case__repository_id__not_in" : "case__repository_id__in",
+        toStringArray(value)
+      );
       break;
     case "module":
-      mergeCsvValue(params, "case__module_id__in", toStringArray(value));
+      mergeCsvValue(params, negated ? "case__module_id__not_in" : "case__module_id__in", toStringArray(value));
       break;
     default:
       break;
@@ -93,7 +109,8 @@ const walkExpression = (node: TPlanCaseFilterExpressionData, params: TPlanCaseFi
     if (splitIndex <= 0) return;
 
     const property = key.slice(0, splitIndex) as TPlanCaseFilterProperty;
-    applyCondition(params, property, value);
+    const operator = key.slice(splitIndex + 2);
+    applyCondition(params, property, operator, value);
   });
 };
 

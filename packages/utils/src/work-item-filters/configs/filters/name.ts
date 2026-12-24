@@ -6,10 +6,15 @@
 
 // plane imports
 import type { TFilterProperty } from "@plane/types";
-import { EXTENDED_EQUALITY_OPERATOR } from "@plane/types";
+import { EXTENDED_EQUALITY_OPERATOR, NULL_OPERATOR } from "@plane/types";
 // local imports
 import type { IFilterIconConfig, TCreateFilterConfig, TCreateFilterConfigParams } from "../../../rich-filters";
-import { createFilterConfig, createOperatorConfigEntry, getTextInputConfig } from "../../../rich-filters";
+import {
+  createFilterConfig,
+  createOperatorConfigEntry,
+  getNoValueConfig,
+  getTextInputConfig,
+} from "../../../rich-filters";
 
 // ------------ Name filter ------------
 
@@ -35,6 +40,16 @@ export const getNameFilterConfig =
             ...updatedParams,
             placeholder: "搜索工作项名称...",
           })
+        ),
+        createOperatorConfigEntry(EXTENDED_EQUALITY_OPERATOR.NOT_CONTAINS, params, (updatedParams) =>
+          getTextInputConfig({
+            ...updatedParams,
+            placeholder: "搜索工作项名称...",
+          })
+        ),
+        createOperatorConfigEntry(NULL_OPERATOR.IS_EMPTY, params, (updatedParams) => getNoValueConfig(updatedParams)),
+        createOperatorConfigEntry(NULL_OPERATOR.IS_NOT_EMPTY, params, (updatedParams) =>
+          getNoValueConfig(updatedParams)
         ),
       ]),
     });

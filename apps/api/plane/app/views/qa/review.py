@@ -39,7 +39,7 @@ from plane.utils.qa import (
     update_review_status,
 )
 from plane.utils.response import list_response
-from plane.app.views.qa.filters import CaseReviewFilter
+from plane.app.views.qa.filters import CaseReviewFilter, apply_nullable_in_filter
 from plane.app.views.qa.plan import NumericSuffixCodeOrderingFilter
 from plane.app.views.qa.utils import build_module_filter_q
 from plane.app.views.qa.product_scope import allow_product_scope, product_repository_ids
@@ -482,26 +482,48 @@ class CaseReviewView(ActionOnlyViewSet):
         if repository_ids:
             query = query.filter(case__repository_id__in=repository_ids)
 
+        repository_not_ids = self._query_param_values(request, 'repository_ids__not_in')
+        if repository_not_ids:
+            query = apply_nullable_in_filter(query, 'case__repository_id', repository_not_ids, exclude=True, is_uuid=True)
+
         if name := request.query_params.get('name__icontains'):
             query = query.filter(Q(case__name__icontains=name) | Q(case__code__icontains=name))
 
         result_values = self._query_param_values(request, 'result__in')
         if result_values:
-            query = query.filter(result__in=result_values)
+            query = apply_nullable_in_filter(query, 'result', result_values)
+
+        result_not_values = self._query_param_values(request, 'result__not_in')
+        if result_not_values:
+            query = apply_nullable_in_filter(query, 'result', result_not_values, exclude=True)
 
         priority_values = self._query_param_values(request, 'priority__in')
         if priority_values:
-            query = query.filter(case__priority__in=priority_values)
+            query = apply_nullable_in_filter(query, 'case__priority', priority_values, is_int=True)
+
+        priority_not_values = self._query_param_values(request, 'priority__not_in')
+        if priority_not_values:
+            query = apply_nullable_in_filter(query, 'case__priority', priority_not_values, exclude=True, is_int=True)
 
         assignee_values = self._query_param_values(request, 'assignee__in')
         if assignee_values:
-            query = query.filter(assignees__id__in=assignee_values).distinct()
+            query = apply_nullable_in_filter(query, 'assignees__id', assignee_values, is_uuid=True, is_m2m=True)
 
-        # 树选中（module_id）与富筛选（module_ids）各自递归含子模块后取交集；"none" = 未归类（用例 module 为空）
+        assignee_not_values = self._query_param_values(request, 'assignee__not_in')
+        if assignee_not_values:
+            query = apply_nullable_in_filter(query, 'assignees__id', assignee_not_values, exclude=True, is_uuid=True, is_m2m=True)
+
+        # 树选中（module_id）与富筛选（module_ids）各自递归含子模块后取交集；"none"/"__empty__" = 未归类（用例 module 为空）
         for key in ('module_id', 'module_ids'):
             module_q = build_module_filter_q(self._query_param_values(request, key), field='case__module_id')
             if module_q is not None:
                 query = query.filter(module_q)
+
+        module_not_q = build_module_filter_q(
+            self._query_param_values(request, 'module_ids__not_in'), field='case__module_id'
+        )
+        if module_not_q is not None:
+            query = query.exclude(module_not_q)
 
         return NumericSuffixCodeOrderingFilter().filter_queryset(request, query, self)
 

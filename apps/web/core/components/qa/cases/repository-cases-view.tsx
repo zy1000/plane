@@ -629,14 +629,11 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     }
 
     // search + rich filters
-    if (filterParams.search) queryParams.search = filterParams.search;
-    if (filterParams.module_ids) queryParams.module_ids = filterParams.module_ids;
-    if (filterParams.review__in) queryParams.review__in = filterParams.review__in;
-    if (filterParams.type__in) queryParams.type__in = filterParams.type__in;
-    if (filterParams.priority__in) queryParams.priority__in = filterParams.priority__in;
-    if (filterParams.assignee__in) queryParams.assignee__in = filterParams.assignee__in;
-    if (filterParams.labels__name__icontains)
-      queryParams.labels__name__icontains = filterParams.labels__name__icontains;
+    for (const [key, val] of Object.entries(filterParams)) {
+      if (val !== undefined && val !== null && val !== "") {
+        queryParams[key] = val;
+      }
+    }
     return queryParams;
   };
 

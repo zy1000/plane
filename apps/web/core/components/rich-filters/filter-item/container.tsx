@@ -8,19 +8,20 @@ import { useEffect, useRef } from "react";
 // plane imports
 import { Tooltip } from "@plane/propel/tooltip";
 import { cn } from "@plane/propel/utils";
-import type { SingleOrArray, TFilterValue } from "@plane/types";
+import type { SingleOrArray, TFilterValue, TSupportedOperators } from "@plane/types";
 import { hasValidValue } from "@plane/utils";
 
 interface FilterItemContainerProps {
   children: React.ReactNode;
   conditionValue: SingleOrArray<TFilterValue>;
+  conditionOperator?: TSupportedOperators;
   showTransition: boolean;
   variant?: "default" | "error";
   tooltipContent?: React.ReactNode;
 }
 
 export function FilterItemContainer(props: FilterItemContainerProps) {
-  const { children, conditionValue, showTransition, variant = "default", tooltipContent } = props;
+  const { children, conditionValue, conditionOperator, showTransition, variant = "default", tooltipContent } = props;
   // refs
   const itemRef = useRef<HTMLDivElement>(null);
 
@@ -31,7 +32,7 @@ export function FilterItemContainer(props: FilterItemContainerProps) {
     const element = itemRef.current;
     if (!element) return;
 
-    if (hasValidValue(conditionValue)) return;
+    if (hasValidValue(conditionValue, conditionOperator)) return;
 
     const applyInitialStyles = () => {
       element.style.opacity = "0";

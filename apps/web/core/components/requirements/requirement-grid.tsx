@@ -108,6 +108,7 @@ import {
 import { EXPANDABLE_CELL_INPUT_CLASS } from "./expandable-cell";
 import { RequirementCodeInput } from "./requirement-code-input";
 import { RequirementIdentifier } from "./requirement-identifier";
+import { resolveRequirementSubformVisibility, SubformFilterSummaryCells } from "./subform-filter";
 import {
   canEditRequirementContent,
   CUSTOMER_REQUIREMENT_STATUSES,
@@ -532,9 +533,22 @@ export const RequirementGrid = observer(
     });
 
     const { clearSubRowSelection } = bulkEdit;
+    const [expandedSubforms, setExpandedSubforms] = useState<Set<string>>(() => new Set());
+    const [pinnedSubRowIds, setPinnedSubRowIds] = useState<Set<string>>(() => new Set());
+    const toggleExpandSubform = useCallback((requirementId: string, formId: string) => {
+      const expandKey = `${requirementId}:${formId}`;
+      setExpandedSubforms((prev) => {
+        const next = new Set(prev);
+        if (next.has(expandKey)) next.delete(expandKey);
+        else next.add(expandKey);
+        return next;
+      });
+    }, []);
     useEffect(() => {
       setSelectedIds([]);
       clearSubRowSelection();
+      setExpandedSubforms(new Set());
+      setPinnedSubRowIds(new Set());
     }, [search, filtersSignature, selectionResetKey, clearSubRowSelection]);
 
     // Preserve configured root-field order; only filter visibility / inactive children.
@@ -600,23 +614,33 @@ export const RequirementGrid = observer(
         return hasVisibleRoot ? next : current;
       });
     const formFields = visibleRootFields.filter((field) => field.field_type === "form");
-    /** 当前页每个子表单下所有可编辑子记录的有序选择键（供表头全选与 Shift 区间连选用） */
+    /** 当前页每个子表单下所有可编辑子记录的有序选择键（仅收集当前可见子行，避免批量操作误伤筛选隐藏行） */
     const selectableSubRowKeysByForm = useMemo(() => {
       const map: Record<string, string[]> = {};
       if (readOnly) return map;
       for (const form of formFields) {
-        const keys: string[] = [];
-        for (const req of requirements) {
-          if (!canEditRequirementContent(req, true)) continue;
-          const localData = autosave.getRow(req.id)?.data ?? req.data ?? {};
-          for (const sr of getFormRows(localData, form.id)) {
-            keys.push(buildSubRowSelectionKey(req.id, sr.id));
+        map[form.id] = [];
+      }
+      for (const req of requirements) {
+        if (!canEditRequirementContent(req, true)) continue;
+        const localData = autosave.getRow(req.id)?.data ?? req.data ?? {};
+        const subformVis = resolveRequirementSubformVisibility({
+          requirementId: req.id,
+          data: localData,
+          formFields,
+          filters,
+          expandedFormKeys: expandedSubforms,
+          pinnedSubRowIds,
+        });
+        for (const form of formFields) {
+          const vis = subformVis.get(form.id);
+          for (const sr of vis?.visibleRows ?? []) {
+            map[form.id].push(buildSubRowSelectionKey(req.id, sr.id));
           }
         }
-        map[form.id] = keys;
       }
       return map;
-    }, [autosave, formFields, readOnly, requirements]);
+    }, [autosave, expandedSubforms, filters, formFields, pinnedSubRowIds, readOnly, requirements]);
     // 子表单每组末尾的操作沟槽：只读视图里没有可点的东西，收起来
     const showActionGutter = !readOnly;
 
@@ -880,6 +904,9 @@ export const RequirementGrid = observer(
       childId: string,
       value: TRequirementValue
     ) => {
+      if (filters.length > 0) {
+        setPinnedSubRowIds((prev) => (prev.has(rowId) ? prev : new Set(prev).add(rowId)));
+      }
       autosave.updateData(requirementId, (data) => {
         const rows = getFormRows(data, formId).map((row) =>
           row.id === rowId ? Object.assign({}, row, { values: { ...row.values, [childId]: value } }) : row
@@ -888,14 +915,30 @@ export const RequirementGrid = observer(
       });
     };
 
-    const insertFormRow = (requirementId: string, form: TRequirementField, index?: number) => {
+    const insertFormRow = (
+      requirementId: string,
+      form: TRequirementField,
+      anchor?: { beforeRowId?: string; afterRowId?: string }
+    ) => {
+      const newRowId = uuidv4();
+      if (filters.length > 0) {
+        setPinnedSubRowIds((prev) => new Set(prev).add(newRowId));
+      }
       autosave.updateData(requirementId, (data) => {
         const rows = [...getFormRows(data, form.id)];
         const row: TRequirementFormRow = {
-          id: uuidv4(),
+          id: newRowId,
           values: createEmptyRequirementData(form.children),
         };
-        rows.splice(index ?? rows.length, 0, row);
+        let insertIndex = rows.length;
+        if (anchor?.beforeRowId) {
+          const idx = rows.findIndex((item) => item.id === anchor.beforeRowId);
+          if (idx >= 0) insertIndex = idx;
+        } else if (anchor?.afterRowId) {
+          const idx = rows.findIndex((item) => item.id === anchor.afterRowId);
+          if (idx >= 0) insertIndex = idx + 1;
+        }
+        rows.splice(insertIndex, 0, row);
         return { ...data, [form.id]: rows };
       });
     };
@@ -1074,15 +1117,21 @@ export const RequirementGrid = observer(
        * pending_change_request_id 反推会漏掉权限这一维；closed 由 canEditRequirementContent 合流。
        */
       const isRowEditable = canEditRequirementContent(requirement, !readOnly);
-      const rawRowCount = getMaxFormRows(data, formFields);
+      const subformVisByForm = resolveRequirementSubformVisibility({
+        requirementId: key,
+        data,
+        formFields,
+        filters,
+        expandedFormKeys: expandedSubforms,
+        pinnedSubRowIds,
+      });
       /*
-       * 一条需求占多少行，只由子表单的数据行数决定。
-       *
-       * 「新增子行」原先独占一整行，于是每条有子表单的需求恒定多出 44px —— 一条需求
-       * 3 行子数据就是 4×44=176px，前面所有列被 rowSpan 一起拉高，三条需求三种高度，
-       * 表格失去等距。按钮已经挪进末行的操作沟槽（见下方 gutterCell）。
+       * 一条需求占多少行，由各子表单当前可见数据行 + 可选的「已隐藏 N 条 / 展开全部」提示行决定。
        */
-      const totalRows = Math.max(1, rawRowCount);
+      const totalRows = Math.max(
+        1,
+        ...formFields.map((form) => subformVisByForm.get(form.id)?.displayRowCount ?? 1)
+      );
       /*
        * 行底色：评审中（锁定）、已关闭（灰化）、保存失败、正常。锁色优先于关闭灰化 ——
        * 评审中是更强的「不可动」信号。原先还有「已改动 / 已删除」两种暂存态的着色 ——
@@ -1162,7 +1211,18 @@ export const RequirementGrid = observer(
         <tbody key={key} className="group/requirement">
           {Array.from({ length: totalRows }, (_, rowIndex) => {
             const isFirstRow = rowIndex === 0;
-            const renderKey = getRequirementRowKey(key, data, formFields, rowIndex);
+            const renderKey = `${key}-${
+              formFields
+                .map((form) => {
+                  const vis = subformVisByForm.get(form.id);
+                  if (!vis) return "";
+                  const summaryIdx = Math.max(1, vis.visibleRows.length);
+                  if (vis.showSummaryBar && rowIndex === summaryIdx) return `${form.id}:summary`;
+                  return vis.visibleRows[rowIndex]?.id ?? "";
+                })
+                .filter(Boolean)
+                .join("-") || `row-${rowIndex}`
+            }`;
             return (
               <tr
                 key={renderKey}
@@ -1547,13 +1607,39 @@ export const RequirementGrid = observer(
                       </td>,
                     ];
                   }
-                  const formRows = getFormRows(data, form.id);
-                  const row = formRows[rowIndex];
+                  const formVis = subformVisByForm.get(form.id);
+                  const visibleFormRows = formVis?.visibleRows ?? getFormRows(data, form.id);
+                  const summaryRowIndex = Math.max(1, visibleFormRows.length);
+                  if (formVis?.showSummaryBar && rowIndex === summaryRowIndex) {
+                    return [
+                      <SubformFilterSummaryCells
+                        key={`${form.id}-filter-summary`}
+                        form={form}
+                        showActionGutter={showActionGutter}
+                        pinning={pinning}
+                        pinnedRowTone={pinnedRowTone}
+                        totalCount={formVis.fullRows.length}
+                        matchedCount={formVis.matchedRowIds.size}
+                        hiddenCount={formVis.hiddenCount}
+                        isExpanded={formVis.isExpanded}
+                        onToggleExpand={() => toggleExpandSubform(key, form.id)}
+                      />,
+                    ];
+                  }
+                  const row = visibleFormRows[rowIndex];
+                  const originalRowIndex = row ? (formVis?.originalIndexById.get(row.id) ?? rowIndex) : rowIndex;
+                  const isUnmatchedSubRow = Boolean(
+                    row && formVis?.hasActiveFilter && formVis.isExpanded && !formVis.matchedRowIds.has(row.id)
+                  );
                   const isSubRowChecked = Boolean(row && bulkEdit.isSubRowSelected(form.id, key, row.id));
-                  const subRowSelectedTintClass = isSubRowChecked ? "bg-accent-primary/[0.06]" : "";
+                  const subRowSelectedTintClass = isSubRowChecked
+                    ? "bg-accent-primary/[0.06]"
+                    : isUnmatchedSubRow
+                      ? "bg-layer-1/60 text-tertiary opacity-70"
+                      : "";
                   const subRowPinnedTone: TPinnedBodyTone = isSubRowChecked ? "selected" : pinnedRowTone;
-                  // 「新增子行」挂在本组末行的沟槽上。组是空的时候末行就是第 0 行
-                  const isLastFormRow = rowIndex === Math.max(0, formRows.length - 1);
+                  // 「新增子行」挂在本组可见数据末行的沟槽上。组是空的时候末行就是第 0 行
+                  const isLastFormRow = rowIndex === Math.max(0, visibleFormRows.length - 1);
                   const isRowDraggable = Boolean(row) && isRowEditable && showActionGutter;
                   const dragGroupId = `${key}:${form.id}`;
                   const dragRowKey = `${dragGroupId}:${row?.id ?? ""}`;
@@ -1582,6 +1668,7 @@ export const RequirementGrid = observer(
                           childEditable && REQUIREMENT_GRID_CELL_EDITABLE_CLASS,
                           !childPin.isPinned && subRowSelectedTintClass,
                           getPinnedBodyClass(childPin, { tone: subRowPinnedTone, editable: childEditable }),
+                          isUnmatchedSubRow && childPin.isPinned && "opacity-70",
                           isChildFlashed && "!bg-success-subtle",
                           dragCellClass
                         )}
@@ -1631,13 +1718,14 @@ export const RequirementGrid = observer(
                         !rowNumPin.isPinned && subRowSelectedTintClass,
                         groupCellClass,
                         getPinnedBodyClass(rowNumPin, { tone: subRowPinnedTone }),
+                        isUnmatchedSubRow && rowNumPin.isPinned && "opacity-70",
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(rowNumPin)}
                     >
                       {row && (
                         <SubformRowHandle
-                          index={rowIndex + 1}
+                          index={originalRowIndex + 1}
                           label={t("requirement_grid.data.reorder_child")}
                           draggable={isRowDraggable}
                           selectable={!readOnly}
@@ -1668,6 +1756,7 @@ export const RequirementGrid = observer(
                         !gutterPin.isPinned && subRowSelectedTintClass,
                         groupCellClass,
                         getPinnedBodyClass(gutterPin, { tone: subRowPinnedTone }),
+                        isUnmatchedSubRow && gutterPin.isPinned && "opacity-70",
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(gutterPin)}
@@ -1702,10 +1791,14 @@ export const RequirementGrid = observer(
                               placement="bottom-end"
                               portalElement={menuPortalEl}
                             >
-                              <CustomMenu.MenuItem onClick={() => insertFormRow(key, form, rowIndex)}>
+                              <CustomMenu.MenuItem
+                                onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
+                              >
                                 <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
                               </CustomMenu.MenuItem>
-                              <CustomMenu.MenuItem onClick={() => insertFormRow(key, form, rowIndex + 1)}>
+                              <CustomMenu.MenuItem
+                                onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
+                              >
                                 <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
                               </CustomMenu.MenuItem>
                               <CustomMenu.MenuItem

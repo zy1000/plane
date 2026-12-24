@@ -17,7 +17,7 @@ import type {
   TAllAvailableOperatorsForDisplay,
 } from "@plane/types";
 import { CustomSearchSelect } from "@plane/ui";
-import { cn, getOperatorForPayload } from "@plane/utils";
+import { cn, getOperatorForPayload, isNoValueOperator } from "@plane/utils";
 // local imports
 import { FilterValueInput } from "../filter-value-input/root";
 import { COMMON_FILTER_ITEM_BORDER_CLASSNAME } from "../shared";
@@ -40,13 +40,19 @@ export const FilterItem = observer(function FilterItem<P extends TFilterProperty
   const { condition, filter, isDisabled = false, showTransition = true } = props;
   // derived values
   const filterConfig = condition?.property ? filter.configManager.getConfigByProperty(condition.property) : undefined;
-  const operatorOptions = filterConfig
-    ?.getAllDisplayOperatorOptionsByValue(condition.value as TFilterValue)
-    .map((option) => ({
+  const rawOperatorOptions = filterConfig?.getAllDisplayOperatorOptionsByValue(condition.value as TFilterValue) ?? [];
+  const operatorOptions = rawOperatorOptions.map((option, index) => {
+    const nextOption = rawOperatorOptions[index + 1];
+    const isBoundaryBeforeValueless =
+      !isNoValueOperator(option.value) && Boolean(nextOption && isNoValueOperator(nextOption.value));
+    return {
       value: option.value,
       content: option.label,
       query: option.label.toLowerCase(),
-    }));
+      dividerAfter: isBoundaryBeforeValueless,
+    };
+  });
+  const isValueless = isNoValueOperator(condition.operator);
   const selectedOperatorFieldConfig = filterConfig?.getOperatorConfig(condition.operator);
   const selectedOperatorOption = filterConfig?.getDisplayOperatorByValue(
     condition.operator,
@@ -84,7 +90,11 @@ export const FilterItem = observer(function FilterItem<P extends TFilterProperty
   }
 
   return (
-    <FilterItemContainer conditionValue={condition.value} showTransition={showTransition}>
+    <FilterItemContainer
+      conditionValue={condition.value}
+      conditionOperator={condition.operator}
+      showTransition={showTransition}
+    >
       {/* Property section */}
       <FilterItemProperty
         conditionId={condition.id}
@@ -100,12 +110,13 @@ export const FilterItem = observer(function FilterItem<P extends TFilterProperty
         value={condition.operator}
         onChange={handleOperatorChange}
         options={operatorOptions}
-        className={COMMON_FILTER_ITEM_BORDER_CLASSNAME}
+        className={cn(!(isValueless && isDisabled) && COMMON_FILTER_ITEM_BORDER_CLASSNAME)}
         customButtonClassName={cn(
           "h-full px-2 text-13 font-regular",
-          isOperatorSelectionDisabled && "hover:bg-layer-2-hover"
+          isValueless && "bg-accent-subtle text-accent-primary font-medium hover:bg-accent-subtle",
+          isOperatorSelectionDisabled && !isValueless && "hover:bg-layer-2-hover"
         )}
-        optionsClassName="w-48"
+        optionsClassName="w-40"
         maxHeight="2xl"
         searchPlaceholder="搜索"
         noResultsMessage="没有匹配项"
@@ -117,8 +128,8 @@ export const FilterItem = observer(function FilterItem<P extends TFilterProperty
         }
       />
 
-      {/* Value section */}
-      {selectedOperatorFieldConfig && (
+      {/* Value section (hidden for valueless operators such as is_empty / is_not_empty) */}
+      {!isValueless && selectedOperatorFieldConfig && (
         <FilterValueInput
           filterFieldConfig={selectedOperatorFieldConfig}
           condition={condition}

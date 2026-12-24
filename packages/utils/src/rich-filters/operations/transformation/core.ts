@@ -138,7 +138,7 @@ export const removeNodeFromExpression = <P extends TFilterProperty>(
   const result = transformExpressionTree(expression, (node) => {
     // If this node matches the target ID, remove it
     if (node.id === targetId) {
-      const shouldNotify = isConditionNode(node) ? hasValidValue(node.value) : true;
+      const shouldNotify = isConditionNode(node) ? hasValidValue(node.value, node.operator) : true;
       return {
         expression: null,
         shouldNotify,
@@ -172,7 +172,7 @@ export const sanitizeAndStabilizeExpression = <P extends TFilterProperty>(
     // Only transform condition nodes - check if they have valid values
     if (isConditionNode(node)) {
       return {
-        expression: hasValidValue(node.value) ? node : null,
+        expression: hasValidValue(node.value, node.operator) ? node : null,
         shouldNotify: false,
       };
     }

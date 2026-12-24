@@ -6,9 +6,15 @@
 
 import { useMemo } from "react";
 import type { ReactElement } from "react";
+import { FILTER_EMPTY_VALUE, FILTER_UNASSIGNED_OPTION_LABEL } from "@plane/constants";
 import { LayersIcon, MembersPropertyIcon, PriorityPropertyIcon, StatePropertyIcon } from "@plane/propel/icons";
 import type { IUserLite, TFilterConfig, TSupportedOperators } from "@plane/types";
-import { COLLECTION_OPERATOR, EQUALITY_OPERATOR } from "@plane/types";
+import {
+  COLLECTION_OPERATOR,
+  EQUALITY_OPERATOR,
+  EXTENDED_COLLECTION_OPERATOR,
+  EXTENDED_EQUALITY_OPERATOR,
+} from "@plane/types";
 import { Avatar } from "@plane/ui";
 import {
   createFilterConfig,
@@ -16,7 +22,9 @@ import {
   getFileURL,
   getMemberMultiSelectConfig,
   getMultiSelectConfig,
+  type TEmptySelectOptionConfig,
 } from "@plane/utils";
+import { UNASSIGNED_MODULE_KEY } from "@/components/qa/module-tree";
 import { useMember } from "@/hooks/store/use-member";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TReviewCaseFilterProperty } from "./types";
@@ -46,7 +54,8 @@ const getMultiSelectOperatorConfigs = (
     allowNegative: boolean;
     allowedOperators: Set<TSupportedOperators>;
     isEnabled: boolean;
-  }
+  },
+  emptyOption?: TEmptySelectOptionConfig
 ) =>
   new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updatedParams) =>
@@ -60,6 +69,24 @@ const getMultiSelectOperatorConfigs = (
         },
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
+          emptyOption,
+          ...updatedParams,
+        },
+        { getOptionIcon: (icon) => icon }
+      )
+    ),
+    createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updatedParams) =>
+      getMultiSelectConfig<TReviewCaseFilterSelectOption, string, ReactElement | undefined>(
+        {
+          items: options,
+          getId: (option) => option.id,
+          getLabel: (option) => option.label,
+          getValue: (option) => option.value,
+          getIconData: (option) => option.icon,
+        },
+        {
+          singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
+          emptyOption,
           ...updatedParams,
         },
         { getOptionIcon: (icon) => icon }
@@ -135,36 +162,40 @@ export const useReviewCaseFiltersConfig = ({
     [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, priorityOptions]
   );
 
-  const assigneeFilterConfig = useMemo<TFilterConfig<TReviewCaseFilterProperty>>(
-    () =>
-      createFilterConfig<TReviewCaseFilterProperty>({
-        id: "assignee",
-        label: "评审人",
-        icon: MembersPropertyIcon,
-        isEnabled: members.length > 0,
-        supportedOperatorConfigsMap: new Map([
-          createOperatorConfigEntry(
-            COLLECTION_OPERATOR.IN,
-            {
-              isEnabled: members.length > 0,
-              members,
-              filterIcon: MembersPropertyIcon,
-              getOptionIcon: (memberDetails: IUserLite) => (
-                <Avatar
-                  name={memberDetails.display_name}
-                  src={getFileURL(memberDetails.avatar_url)}
-                  showTooltip={false}
-                  size="sm"
-                />
-              ),
-              ...operatorConfigs,
-            },
-            (updatedParams) => getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT)
-          ),
-        ]),
-      }),
-    [members, operatorConfigs]
-  );
+  const assigneeFilterConfig = useMemo<TFilterConfig<TReviewCaseFilterProperty>>(() => {
+    const memberParams = {
+      isEnabled: true,
+      members,
+      filterIcon: MembersPropertyIcon,
+      getOptionIcon: (memberDetails: IUserLite) => (
+        <Avatar
+          name={memberDetails.display_name}
+          src={getFileURL(memberDetails.avatar_url)}
+          showTooltip={false}
+          size="sm"
+        />
+      ),
+      ...operatorConfigs,
+    };
+    const emptyOption: TEmptySelectOptionConfig = {
+      value: FILTER_EMPTY_VALUE,
+      label: FILTER_UNASSIGNED_OPTION_LABEL,
+    };
+    return createFilterConfig<TReviewCaseFilterProperty>({
+      id: "assignee",
+      label: "评审人",
+      icon: MembersPropertyIcon,
+      isEnabled: true,
+      supportedOperatorConfigsMap: new Map([
+        createOperatorConfigEntry(COLLECTION_OPERATOR.IN, memberParams, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EQUALITY_OPERATOR.EXACT, emptyOption)
+        ),
+        createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, memberParams, (updatedParams) =>
+          getMemberMultiSelectConfig(updatedParams, EXTENDED_EQUALITY_OPERATOR.NOT_EXACT, emptyOption)
+        ),
+      ]),
+    });
+  }, [members, operatorConfigs]);
 
   const repositoryFilterConfig = useMemo<TFilterConfig<TReviewCaseFilterProperty>>(
     () =>
@@ -182,21 +213,34 @@ export const useReviewCaseFiltersConfig = ({
     [operatorConfigs.allowNegative, operatorConfigs.allowedOperators, repositoryOptions]
   );
 
-  const moduleFilterConfig = useMemo<TFilterConfig<TReviewCaseFilterProperty>>(
-    () =>
-      createFilterConfig<TReviewCaseFilterProperty>({
-        id: "module",
-        label: "模块",
-        icon: LayersIcon,
-        isEnabled: moduleOptions.length > 0,
-        supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(moduleOptions, {
+  const moduleFilterConfig = useMemo<TFilterConfig<TReviewCaseFilterProperty>>(() => {
+    const unassignedOption = moduleOptions.find((option) => option.value === UNASSIGNED_MODULE_KEY);
+    const regularModuleOptions = unassignedOption
+      ? moduleOptions.filter((option) => option.value !== UNASSIGNED_MODULE_KEY)
+      : moduleOptions;
+    const emptyOption: TEmptySelectOptionConfig | undefined = unassignedOption
+      ? {
+          value: unassignedOption.value,
+          label: unassignedOption.label,
+          icon: unassignedOption.icon,
+        }
+      : undefined;
+    return createFilterConfig<TReviewCaseFilterProperty>({
+      id: "module",
+      label: "模块",
+      icon: LayersIcon,
+      isEnabled: moduleOptions.length > 0,
+      supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(
+        regularModuleOptions,
+        {
           isEnabled: moduleOptions.length > 0,
           allowedOperators: operatorConfigs.allowedOperators,
           allowNegative: operatorConfigs.allowNegative,
-        }),
-      }),
-    [moduleOptions, operatorConfigs.allowNegative, operatorConfigs.allowedOperators]
-  );
+        },
+        emptyOption
+      ),
+    });
+  }, [moduleOptions, operatorConfigs.allowNegative, operatorConfigs.allowedOperators]);
 
   return {
     areAllConfigsInitialized: true,

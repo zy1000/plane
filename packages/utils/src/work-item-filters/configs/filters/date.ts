@@ -27,7 +27,7 @@ export const getStartDateFilterConfig =
       ...params,
       icon: params.filterIcon,
       allowMultipleFilters: true,
-      supportedOperatorConfigsMap: getSupportedDateOperators(params),
+      supportedOperatorConfigsMap: getSupportedDateOperators(params, { allowEmpty: true }),
     });
 
 /**
@@ -45,7 +45,7 @@ export const getTargetDateFilterConfig =
       ...params,
       icon: params.filterIcon,
       allowMultipleFilters: true,
-      supportedOperatorConfigsMap: getSupportedDateOperators(params),
+      supportedOperatorConfigsMap: getSupportedDateOperators(params, { allowEmpty: true }),
     });
 
 /**

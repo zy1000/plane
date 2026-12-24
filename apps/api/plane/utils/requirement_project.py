@@ -108,8 +108,16 @@ def apply_project_requirement_list_filters(queryset, query_params):
     """项目需求 list 的专用 SQL 筛选。成功返回 (queryset, None)，失败返回 (None, error_dict)。
 
     多值参数用逗号分隔；单个旧值（?status=in_progress）仍然有效。
+    支持 __not_in 取反、__empty__ 空值哨兵与文本/日期 __is_empty / __is_not_empty。
     approval_state 依赖 annotate_pending 的 pending_change_type。
     """
+    EMPTY_TOKEN = "__empty__"
+
+    def _split_empty(values):
+        has_empty = EMPTY_TOKEN in values
+        real = [v for v in values if v != EMPTY_TOKEN]
+        return real, has_empty
+
     statuses, error = _choice_csv(
         query_params.get("status"), RequirementItemStatus.values, "status"
     )
@@ -118,6 +126,14 @@ def apply_project_requirement_list_filters(queryset, query_params):
     if statuses:
         queryset = queryset.filter(status__in=statuses)
 
+    not_statuses, error = _choice_csv(
+        query_params.get("status__not_in"), RequirementItemStatus.values, "status__not_in"
+    )
+    if error:
+        return None, error
+    if not_statuses:
+        queryset = queryset.exclude(status__in=not_statuses)
+
     priorities, error = _choice_csv(
         query_params.get("priority"), RequirementPriority.values, "priority"
     )
@@ -125,6 +141,16 @@ def apply_project_requirement_list_filters(queryset, query_params):
         return None, error
     if priorities:
         queryset = queryset.filter(priority__in=priorities)
+
+    not_priorities, error = _choice_csv(
+        query_params.get("priority__not_in"),
+        RequirementPriority.values,
+        "priority__not_in",
+    )
+    if error:
+        return None, error
+    if not_priorities:
+        queryset = queryset.exclude(priority__in=not_priorities)
 
     approval_states, error = _choice_csv(
         query_params.get("approval_state"),
@@ -136,13 +162,56 @@ def apply_project_requirement_list_filters(queryset, query_params):
     if approval_states:
         queryset = queryset.filter(approval_state_q(approval_states))
 
+    not_approval_states, error = _choice_csv(
+        query_params.get("approval_state__not_in"),
+        RequirementApprovalState.values,
+        "approval_state__not_in",
+    )
+    if error:
+        return None, error
+    if not_approval_states:
+        queryset = queryset.exclude(approval_state_q(not_approval_states))
+
     title = (query_params.get("title") or "").strip()
     if title:
         queryset = queryset.filter(title__icontains=title)
+    title_not = (query_params.get("title__not_contains") or "").strip()
+    if title_not:
+        queryset = queryset.exclude(title__icontains=title_not)
+    if query_params.get("title__is_empty") in ("true", "1"):
+        queryset = queryset.filter(Q(title__isnull=True) | Q(title=""))
+    if query_params.get("title__is_not_empty") in ("true", "1"):
+        queryset = queryset.exclude(Q(title__isnull=True) | Q(title=""))
 
     assignee_ids = split_query_csv(query_params.get("assignee_id"))
     if assignee_ids:
-        queryset = queryset.filter(assignee_id__in=assignee_ids)
+        real_a, has_empty_a = _split_empty(assignee_ids)
+        q_a = Q()
+        if real_a:
+            q_a |= Q(assignee_id__in=real_a)
+        if has_empty_a:
+            q_a |= Q(assignee_id__isnull=True)
+        queryset = queryset.filter(q_a)
+
+    not_assignee_ids = split_query_csv(query_params.get("assignee_id__not_in"))
+    if not_assignee_ids:
+        real_na, has_empty_na = _split_empty(not_assignee_ids)
+        q_na = Q()
+        if real_na:
+            q_na |= Q(assignee_id__in=real_na)
+        if has_empty_na:
+            q_na |= Q(assignee_id__isnull=True)
+        queryset = queryset.exclude(q_na)
+
+    not_type_ids = split_query_csv(query_params.get("requirement_type_id__not_in"))
+    if not_type_ids:
+        real_nt, has_empty_nt = _split_empty(not_type_ids)
+        q_nt = Q()
+        if real_nt:
+            q_nt |= Q(requirement_type_id__in=real_nt)
+        if has_empty_nt:
+            q_nt |= Q(requirement_type_id__isnull=True)
+        queryset = queryset.exclude(q_nt)
 
     start_date, error = _parse_iso_date(query_params.get("start_date"), "start_date")
     if error:
@@ -155,7 +224,11 @@ def apply_project_requirement_list_filters(queryset, query_params):
     start_to, error = _parse_iso_date(query_params.get("start_date_to"), "start_date_to")
     if error:
         return None, error
-    if start_date:
+    if query_params.get("start_date__is_empty") in ("true", "1"):
+        queryset = queryset.filter(start_date__isnull=True)
+    elif query_params.get("start_date__is_not_empty") in ("true", "1"):
+        queryset = queryset.filter(start_date__isnull=False)
+    elif start_date:
         queryset = queryset.filter(start_date=start_date)
     else:
         if start_from:
@@ -176,7 +249,11 @@ def apply_project_requirement_list_filters(queryset, query_params):
     )
     if error:
         return None, error
-    if target_date:
+    if query_params.get("target_date__is_empty") in ("true", "1"):
+        queryset = queryset.filter(target_date__isnull=True)
+    elif query_params.get("target_date__is_not_empty") in ("true", "1"):
+        queryset = queryset.filter(target_date__isnull=False)
+    elif target_date:
         queryset = queryset.filter(target_date=target_date)
     else:
         if target_from:
