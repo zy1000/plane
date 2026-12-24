@@ -73,7 +73,10 @@ export function ProjectGroupsList({
   }
 
   return (
-    <Table className="min-w-[760px] table-auto overflow-hidden whitespace-nowrap">
+    <Table
+      className="min-w-[760px] table-auto overflow-hidden whitespace-nowrap"
+      wrapperClassName="horizontal-scrollbar scrollbar-sm"
+    >
       <TableHeader className="border-y-0 border-b border-subtle bg-transparent py-0">
         <TableRow className="divide-x-0 text-13 text-primary hover:bg-transparent">
           <TableHead className="h-auto px-2.5 py-2 font-medium text-placeholder">团队</TableHead>

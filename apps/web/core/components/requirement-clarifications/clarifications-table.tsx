@@ -109,6 +109,12 @@ export function ClarificationsTable(props: Props) {
   );
 
   const showSelection = canEdit || canDelete;
+  const tableMinWidth = useMemo(() => {
+    const selectionWidth = showSelection ? 40 : 0;
+    const actionsWidth = canEdit || canDelete ? 108 : 0;
+    const colsWidth = visibleColumns.reduce((sum, col) => sum + widthOf(col.key), 0);
+    return selectionWidth + widthOf("code") + colsWidth + actionsWidth;
+  }, [showSelection, canEdit, canDelete, visibleColumns, widthOf]);
   const allPageSelected = pagedItems.length > 0 && pagedItems.every((row) => selectedIds.includes(row.id));
 
   const toggleAllOnPage = () => {
@@ -253,8 +259,23 @@ export function ClarificationsTable(props: Props) {
           <p className="mt-1.5 text-13 text-tertiary">{emptyDescription}</p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <Table className="w-max min-w-full table-fixed border-separate border-spacing-0">
+        <div className="horizontal-scrollbar vertical-scrollbar scrollbar-lg min-h-0 min-w-0 flex-1 overflow-auto">
+          <Table
+            className="w-full table-fixed border-separate border-spacing-0"
+            style={{ minWidth: tableMinWidth }}
+            wrapperClassName="overflow-visible"
+          >
+            <colgroup>
+              {showSelection && <col style={{ width: 40 }} />}
+              <col style={visibleColumns.length > 0 ? { width: widthOf("code") } : undefined} />
+              {visibleColumns.map((col, idx) => (
+                <col
+                  key={col.key}
+                  style={idx === visibleColumns.length - 1 ? undefined : { width: widthOf(col.key) }}
+                />
+              ))}
+              {(canEdit || canDelete) && <col style={{ width: 108 }} />}
+            </colgroup>
             <TableHeader className="sticky top-0 z-10 bg-layer-1">
               <TableRow className="border-0 bg-layer-1 hover:bg-layer-1">
                 {showSelection && (
@@ -265,22 +286,25 @@ export function ClarificationsTable(props: Props) {
                   </th>
                 )}
                 <ResizableTableHead
-                  style={{ width: widthOf("code"), left: showSelection ? 40 : 0 }}
+                  style={{ left: showSelection ? 40 : 0 }}
                   onResize={(w) => setWidth("code", w)}
                   minWidth={96}
                   className="sticky z-20 h-10 bg-layer-1"
                 >
-                  {CLARIFICATION_FIELD_LABELS.code}
+                  <span className="block truncate" title={CLARIFICATION_FIELD_LABELS.code}>
+                    {CLARIFICATION_FIELD_LABELS.code}
+                  </span>
                 </ResizableTableHead>
                 {visibleColumns.map((col) => (
                   <ResizableTableHead
                     key={col.key}
-                    style={{ width: widthOf(col.key) }}
                     onResize={(w) => setWidth(col.key, w)}
                     minWidth={88}
                     className="h-10 bg-layer-1"
                   >
-                    {col.label}
+                    <span className="block truncate" title={col.label}>
+                      {col.label}
+                    </span>
                   </ResizableTableHead>
                 ))}
                 {(canEdit || canDelete) && (
@@ -316,16 +340,18 @@ export function ClarificationsTable(props: Props) {
                     <TableCell
                       style={{ left: showSelection ? 40 : 0 }}
                       className={cn(
-                        "sticky z-10 border-r border-b border-subtle px-3 py-0",
+                        "sticky z-10 overflow-hidden border-r border-b border-subtle px-3 py-0",
                         rowBg
                       )}
                     >
-                      <span className="font-mono text-13 font-medium text-accent-primary">{row.code}</span>
+                      <span className="block truncate font-mono text-13 font-medium text-accent-primary" title={row.code}>
+                        {row.code}
+                      </span>
                     </TableCell>
                     {visibleColumns.map((col) => (
                       <TableCell
                         key={col.key}
-                        className={cn("border-r border-b border-subtle px-3 py-0 text-13", rowBg)}
+                        className={cn("overflow-hidden border-r border-b border-subtle px-3 py-0 text-13", rowBg)}
                       >
                         {renderCell(row, col.key)}
                       </TableCell>

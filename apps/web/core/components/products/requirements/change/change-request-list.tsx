@@ -234,7 +234,7 @@ export function ChangeRequestList(props: TProps) {
   } else {
     body = (
       <>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="horizontal-scrollbar vertical-scrollbar scrollbar-lg min-h-0 min-w-0 flex-1 overflow-auto">
           <table
             className="w-full table-fixed border-collapse text-left"
             style={{ minWidth: Math.max(1120, tableMinWidth) }}

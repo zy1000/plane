@@ -41,7 +41,7 @@ const COLUMN_COUNT = 8;
 
 const HEAD_CLASS =
   "group/header relative h-12 border-r border-b border-subtle px-4 py-0 align-middle text-13 font-medium whitespace-nowrap text-secondary";
-const CELL_CLASS = "h-12 border-r border-b border-subtle px-4 py-0";
+const CELL_CLASS = "h-12 overflow-hidden border-r border-b border-subtle px-4 py-0";
 
 const Head = ({
   children,
@@ -137,17 +137,9 @@ export const ReportListTable = ({
     workspaceSlug ? `qa-report-list-widths:v1:${String(workspaceSlug)}` : undefined
   );
 
-  const getWidthStyle = (key: string): CSSProperties | undefined => {
-    if ((key === "name" || key === "plan_names") && !hasWidth(key)) {
-      return { minWidth: 135 };
-    }
-    const w = widthOf(key);
-    return { width: w, minWidth: w };
-  };
   const headProps = (key: string, minWidth = 80) => ({
     colKey: key,
     minWidth,
-    style: getWidthStyle(key),
     onResizeStart: lockPrecedingColumns,
     onResize: (w: number) => setWidth(key, w),
   });
@@ -164,13 +156,20 @@ export const ReportListTable = ({
 
   return (
     <Table
-      className={cn(
-        "table-fixed border-separate border-spacing-0 border-t border-l border-subtle",
-        bothFlexLocked ? "w-max min-w-full" : "w-full"
-      )}
+      className="w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
       style={{ minWidth: Math.max(1090, tableMinWidth) }}
-      wrapperClassName="h-full overflow-auto"
+      wrapperClassName="h-full overflow-auto horizontal-scrollbar vertical-scrollbar scrollbar-lg"
     >
+      <colgroup>
+        <col style={hasWidth("name") ? { width: widthOf("name") } : undefined} />
+        <col style={{ width: widthOf("report_type") }} />
+        <col style={{ width: widthOf("module_name") }} />
+        <col style={hasWidth("plan_names") ? { width: widthOf("plan_names") } : undefined} />
+        <col style={{ width: widthOf("pass_rate") }} />
+        <col style={{ width: widthOf("created_by") }} />
+        <col style={bothFlexLocked ? undefined : { width: widthOf("created_at") }} />
+        <col style={{ width: widthOf("actions") }} />
+      </colgroup>
       <TableHeader className="sticky top-0 z-[2] bg-layer-1">
         <TableRow>
           <Head {...headProps("name", 135)}>报告名称</Head>
@@ -180,9 +179,7 @@ export const ReportListTable = ({
           <Head {...headProps("pass_rate", 130)}>通过率</Head>
           <Head {...headProps("created_by", 96)}>创建人</Head>
           <Head {...headProps("created_at", 130)}>创建时间</Head>
-          <Head className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
-            操作
-          </Head>
+          <Head className="sticky right-0 z-[3] border-l bg-layer-1">操作</Head>
         </TableRow>
       </TableHeader>
 
@@ -205,7 +202,7 @@ export const ReportListTable = ({
           const creator = record.created_by_detail;
           return (
             <TableRow key={record.id} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
-              <TableCell className={CELL_CLASS} style={getWidthStyle("name")}>
+              <TableCell className={CELL_CLASS}>
                 <button
                   type="button"
                   className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
@@ -215,15 +212,15 @@ export const ReportListTable = ({
                   {record.name || "-"}
                 </button>
               </TableCell>
-              <TableCell className={CELL_CLASS} style={getWidthStyle("report_type")}>
+              <TableCell className={CELL_CLASS}>
                 <Tag color={REPORT_TYPE_COLOR[record.report_type] || "default"}>{record.report_type || "-"}</Tag>
               </TableCell>
-              <TableCell className={CELL_CLASS} style={getWidthStyle("module_name")}>
+              <TableCell className={CELL_CLASS}>
                 <span className="block truncate text-secondary" title={record.module_name || ""}>
                   {record.module_name || ""}
                 </span>
               </TableCell>
-              <TableCell className={CELL_CLASS} style={getWidthStyle("plan_names")}>
+              <TableCell className={CELL_CLASS}>
                 {planNames ? (
                   <span className="block truncate text-secondary" title={planNames}>
                     {planNames}
@@ -232,10 +229,10 @@ export const ReportListTable = ({
                   <span className="text-placeholder">-</span>
                 )}
               </TableCell>
-              <TableCell className={CELL_CLASS} style={getWidthStyle("pass_rate")}>
+              <TableCell className={CELL_CLASS}>
                 <PassRateCell passRate={record.pass_rate} />
               </TableCell>
-              <TableCell className={CELL_CLASS} style={getWidthStyle("created_by")}>
+              <TableCell className={CELL_CLASS}>
                 {creator?.id ? (
                   <MemberDropdown
                     multiple
@@ -254,13 +251,10 @@ export const ReportListTable = ({
                   <span className="text-placeholder">-</span>
                 )}
               </TableCell>
-              <TableCell className={cn(CELL_CLASS, "text-secondary")} style={getWidthStyle("created_at")}>
-                {formatCNDateTime(record.created_at)}
+              <TableCell className={cn(CELL_CLASS, "text-secondary")}>
+                <span className="block truncate">{formatCNDateTime(record.created_at)}</span>
               </TableCell>
-              <TableCell
-                className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-4 py-0 group-hover:bg-surface-2"
-                style={getWidthStyle("actions")}
-              >
+              <TableCell className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-4 py-0 group-hover:bg-surface-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

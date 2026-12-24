@@ -218,7 +218,7 @@ export const ReleasenoteAdminPage = ({ workspaceSlug }: Props) => {
             <Loader.Item height="200px" />
           </Loader>
         ) : (
-          <div className="overflow-x-auto rounded border border-subtle">
+          <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto rounded border border-subtle">
             <table
               className="w-full table-fixed divide-y divide-subtle whitespace-nowrap"
               style={titleLocked ? { minWidth: tableMinWidth } : { minWidth: 760 }}

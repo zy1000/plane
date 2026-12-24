@@ -720,7 +720,7 @@ export function DocumentListHome(props: Props) {
             </p>
           </div>
         ) : layout === "table" ? (
-          <div className="overflow-x-auto">
+          <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
           <table
             className="w-full table-fixed border-collapse"
             style={docNameLocked ? { minWidth: docTableMinWidth } : undefined}

@@ -30,7 +30,7 @@ const COLUMN_COUNT = 8;
 
 const HEAD_CLASS =
   "group/header relative h-10 border-b border-subtle px-4 py-0 align-middle text-12 font-medium text-secondary";
-const CELL_CLASS = "h-11 border-b border-subtle px-4 py-0";
+const CELL_CLASS = "h-11 overflow-hidden border-b border-subtle px-4 py-0";
 
 const Head = ({
   children,
@@ -50,7 +50,7 @@ const Head = ({
   style?: CSSProperties;
 }) => (
   <TableHead data-col-key={colKey} className={cn(HEAD_CLASS, className)} style={style}>
-    {children}
+    <span className="block truncate">{children}</span>
     {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
@@ -104,21 +104,22 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
     COLUMN_WIDTHS,
     workspaceSlug ? `qa-report-case-widths:v1:${String(workspaceSlug)}` : undefined
   );
-  const getWidthStyle = (key: string): CSSProperties | undefined => {
-    if ((key === "name" || key === "plan_name") && !hasWidth(key)) {
-      return { minWidth: 160 };
-    }
-    const w = widthOf(key);
-    return { width: w, minWidth: w };
-  };
   const headProps = (key: string, minWidth = 72) => ({
     colKey: key,
     minWidth,
-    style: getWidthStyle(key),
     onResizeStart: lockPrecedingColumns,
     onResize: (w: number) => setWidth(key, w),
   });
   const bothFlexLocked = hasWidth("name") && hasWidth("plan_name");
+  const tableMinWidth =
+    widthOf("code") +
+    (hasWidth("name") ? widthOf("name") : 160) +
+    widthOf("priority") +
+    widthOf("result") +
+    widthOf("module") +
+    widthOf("assignee") +
+    widthOf("defect") +
+    (hasWidth("plan_name") ? widthOf("plan_name") : 160);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -208,12 +209,20 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
       </div>
 
       <Table
-        className={cn(
-          "table-fixed border-separate border-spacing-0",
-          bothFlexLocked ? "w-max min-w-full" : "min-w-[max(100%,1040px)]"
-        )}
-        wrapperClassName="overflow-auto"
+        className="w-full table-fixed border-separate border-spacing-0"
+        style={{ minWidth: Math.max(1040, tableMinWidth) }}
+        wrapperClassName="overflow-auto horizontal-scrollbar scrollbar-lg"
       >
+        <colgroup>
+          <col style={{ width: widthOf("code") }} />
+          <col style={hasWidth("name") ? { width: widthOf("name") } : undefined} />
+          <col style={{ width: widthOf("priority") }} />
+          <col style={{ width: widthOf("result") }} />
+          <col style={{ width: widthOf("module") }} />
+          <col style={{ width: widthOf("assignee") }} />
+          <col style={{ width: widthOf("defect") }} />
+          <col style={!bothFlexLocked && hasWidth("plan_name") ? { width: widthOf("plan_name") } : undefined} />
+        </colgroup>
         <TableHeader className="bg-layer-1">
           <TableRow>
             <Head className="pl-5" {...headProps("code", 96)}>
@@ -247,31 +256,28 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
             rows.map((r) => {
               return (
                 <TableRow key={r.id} className="h-11 bg-surface-1 transition-colors hover:bg-surface-2">
-                  <TableCell
-                    className={cn(CELL_CLASS, "pl-5 font-mono text-13 tracking-wide text-secondary")}
-                    style={getWidthStyle("code")}
-                  >
+                  <TableCell className={cn(CELL_CLASS, "pl-5 font-mono text-13 tracking-wide text-secondary")}>
                     <span className="block truncate" title={r.code || ""}>
                       {r.code || "-"}
                     </span>
                   </TableCell>
-                  <TableCell className={CELL_CLASS} style={getWidthStyle("name")}>
+                  <TableCell className={CELL_CLASS}>
                     <span className="block truncate text-primary" title={r.name || ""}>
                       {r.name || "-"}
                     </span>
                   </TableCell>
-                  <TableCell className={CELL_CLASS} style={getWidthStyle("priority")}>
+                  <TableCell className={CELL_CLASS}>
                     <CasePriorityBadge value={r.priority} />
                   </TableCell>
-                  <TableCell className={CELL_CLASS} style={getWidthStyle("result")}>
+                  <TableCell className={CELL_CLASS}>
                     <ResultPill result={r.result} />
                   </TableCell>
-                  <TableCell className={cn(CELL_CLASS, "text-secondary")} style={getWidthStyle("module")}>
+                  <TableCell className={cn(CELL_CLASS, "text-secondary")}>
                     <span className="block truncate" title={r.module || ""}>
                       {r.module || "-"}
                     </span>
                   </TableCell>
-                  <TableCell className={CELL_CLASS} style={getWidthStyle("assignee")}>
+                  <TableCell className={CELL_CLASS}>
                     <AssigneeCell id={r.assignee_id} name={r.assignee_name} />
                   </TableCell>
                   <TableCell
@@ -280,11 +286,10 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
                       "text-right tabular-nums",
                       r.defect_count ? "font-semibold text-danger-primary" : "text-tertiary"
                     )}
-                    style={getWidthStyle("defect")}
                   >
                     {r.defect_count || 0}
                   </TableCell>
-                  <TableCell className={cn(CELL_CLASS, "text-secondary")} style={getWidthStyle("plan_name")}>
+                  <TableCell className={cn(CELL_CLASS, "text-secondary")}>
                     <span className="block truncate" title={r.plan_name || ""}>
                       {r.plan_name || "-"}
                     </span>

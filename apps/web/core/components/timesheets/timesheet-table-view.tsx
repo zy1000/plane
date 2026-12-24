@@ -159,7 +159,7 @@ export const TimesheetTableView = observer(function TimesheetTableView({
 
   return (
     <div className="flex flex-col h-full w-full">
-      <div className="overflow-x-auto">
+      <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
         <table
           className="w-full table-fixed border-collapse"
           style={{ minWidth: Math.max(720, tableMinWidth) }}

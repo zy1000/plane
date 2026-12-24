@@ -742,7 +742,7 @@ export const TimesheetReport = observer(function TimesheetReport({
         )}
 
         <table
-          className="w-max min-w-full table-fixed bg-surface-1 text-13 text-secondary"
+          className="w-full table-fixed bg-surface-1 text-13 text-secondary"
           style={{ minWidth: totalWidth }}
         >
           <colgroup>
@@ -750,7 +750,7 @@ export const TimesheetReport = observer(function TimesheetReport({
             {visibleColumnDefs.map((c, idx) => (
               <col
                 key={c.key}
-                style={idx === visibleColumnDefs.length - 1 ? { minWidth: widthOf(c.key) } : { width: widthOf(c.key) }}
+                style={idx === visibleColumnDefs.length - 1 ? undefined : { width: widthOf(c.key) }}
               />
             ))}
           </colgroup>
@@ -809,7 +809,7 @@ export const TimesheetReport = observer(function TimesheetReport({
                     <td
                       key={col.key}
                       className={cn(
-                        "h-11 px-3 align-middle",
+                        "h-11 overflow-hidden px-3 align-middle",
                         idx < visibleColumnDefs.length - 1 && "border-r border-subtle"
                       )}
                       title={String(col.render(row) ?? "")}

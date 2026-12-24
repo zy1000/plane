@@ -150,7 +150,7 @@ export function SchemaDiffList({ items, requirementTypes }: TSchemaDiffListProps
   };
 
   const renderTable = (rows: TRequirementChangeItem[]) => (
-    <div className="overflow-x-auto rounded-md border border-subtle">
+    <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto rounded-md border border-subtle">
       <table className="w-full min-w-[680px] table-fixed border-collapse text-left">
         <colgroup>
           <col className="w-[10%]" />

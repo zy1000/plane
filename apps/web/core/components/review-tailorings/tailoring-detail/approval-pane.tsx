@@ -314,7 +314,7 @@ export const ReviewTailoringApprovalPane = observer(function ReviewTailoringAppr
             />
           }
         />
-        <div className="overflow-x-auto">
+        <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
         <table className={cn(PLAIN_TABLE, "table-fixed border-t border-subtle")}>
           <colgroup>
             <col style={{ width: itemWidthOf("stage") }} />
@@ -409,7 +409,7 @@ export const ReviewTailoringApprovalPane = observer(function ReviewTailoringAppr
         </div>
 
         <SectionTitle title={t(`${I18N}.approvers`)} />
-        <div className="overflow-x-auto">
+        <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
         <table className={cn(PLAIN_TABLE, "table-fixed border-t border-subtle")}>
           <colgroup>
             <col style={{ width: approverWidthOf("approver") }} />

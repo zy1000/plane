@@ -48,7 +48,7 @@ export function ProductOverviewProjectsCard({ workspaceSlug, links, isLoading, p
           )}
         </ProductOverviewCardEmpty>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
           <table className="w-full min-w-[740px] border-collapse text-13">
             <thead>
               <tr className="border-b border-subtle text-left text-12 text-tertiary">

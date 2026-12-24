@@ -47,6 +47,17 @@ type THeadProps = {
   style?: CSSProperties;
 };
 
+const REVIEW_CASE_DATA_COLUMNS: (keyof TReviewCaseDisplayProperties)[] = [
+  "code",
+  "name",
+  "repository",
+  "module",
+  "priority",
+  "assignees",
+  "result",
+  "created_by",
+];
+
 const COLUMN_WIDTHS: Record<string, number> = {
   code: 150,
   name: 260,
@@ -77,7 +88,7 @@ const ReviewCaseTableHead = ({
     )}
     style={style}
   >
-    {children}
+    <span className="block truncate">{children}</span>
     {onResize && <ColumnResizeHandle minWidth={minWidth} onResize={onResize} onResizeStart={onResizeStart} />}
   </TableHead>
 );
@@ -132,26 +143,31 @@ export const ReviewCaseDetailTable = ({
     COLUMN_WIDTHS,
     workspaceSlug ? `qa-review-case-detail-widths:v1:${String(workspaceSlug)}` : undefined
   );
-  const getWidthStyle = (key: string): CSSProperties => {
-    if (key === "name" && !hasWidth("name")) {
-      return { minWidth: COLUMN_WIDTHS.name };
-    }
-    const w = widthOf(key);
-    return { width: w, minWidth: w };
-  };
+  const visibleDataKeys = REVIEW_CASE_DATA_COLUMNS.filter((key) => isColumnVisible(key));
+  const flexColKey =
+    isColumnVisible("name") && !hasWidth("name") ? "name" : visibleDataKeys[visibleDataKeys.length - 1];
+  const tableMinWidth = 40 + visibleDataKeys.reduce((sum, key) => sum + widthOf(key), 0) + widthOf("actions");
+
   const headProps = (key: string, minWidth = 80) => ({
     colKey: key,
     minWidth,
-    style: getWidthStyle(key),
     onResizeStart: lockPrecedingColumns,
     onResize: (w: number) => setWidth(key, w),
   });
 
   return (
     <Table
-      className="w-max min-w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
-      wrapperClassName="h-full overflow-auto testhub-review-detail-table-scroll hide-vertical-scrollbar"
+      className="w-full table-fixed border-separate border-spacing-0 border-t border-l border-subtle"
+      style={{ minWidth: tableMinWidth }}
+      wrapperClassName="h-full overflow-auto horizontal-scrollbar scrollbar-lg testhub-review-detail-table-scroll hide-vertical-scrollbar"
     >
+      <colgroup>
+        <col style={{ width: 40 }} />
+        {visibleDataKeys.map((key) => (
+          <col key={key} style={key === flexColKey ? undefined : { width: widthOf(key) }} />
+        ))}
+        <col style={{ width: widthOf("actions") }} />
+      </colgroup>
       <TableHeader className="sticky top-0 z-[2] bg-layer-1">
         <TableRow>
           <TableHead className="h-12 w-10 min-w-10 border-r border-b border-subtle px-0 py-0">
@@ -182,9 +198,7 @@ export const ReviewCaseDetailTable = ({
           {isColumnVisible("created_by") && (
             <ReviewCaseTableHead {...headProps("created_by", 100)}>创建人</ReviewCaseTableHead>
           )}
-          <ReviewCaseTableHead className="sticky right-0 z-[3] border-l bg-layer-1" style={getWidthStyle("actions")}>
-            操作
-          </ReviewCaseTableHead>
+          <ReviewCaseTableHead className="sticky right-0 z-[3] border-l bg-layer-1">操作</ReviewCaseTableHead>
         </TableRow>
       </TableHeader>
 
@@ -217,10 +231,7 @@ export const ReviewCaseDetailTable = ({
                 </TableCell>
 
                 {isColumnVisible("code") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("code")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <button
                       type="button"
                       className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
@@ -233,10 +244,7 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("name") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("name")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <button
                       type="button"
                       className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
@@ -249,10 +257,7 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("repository") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("repository")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <span className="block truncate" title={record.repository || ""}>
                       {record.repository || "-"}
                     </span>
@@ -260,10 +265,7 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("module") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("module")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <span className="block truncate" title={record.module || ""}>
                       {record.module || "-"}
                     </span>
@@ -271,19 +273,13 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("priority") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("priority")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <CasePriorityBadge value={record.priority} />
                   </TableCell>
                 )}
 
                 {isColumnVisible("assignees") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("assignees")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     <MemberDropdown
                       multiple
                       value={Array.isArray(record.assignees) ? record.assignees : []}
@@ -302,19 +298,13 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("result") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("result")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     {renderReviewTag(record.result, reviewEnums)}
                   </TableCell>
                 )}
 
                 {isColumnVisible("created_by") && (
-                  <TableCell
-                    className="h-12 border-r border-b border-subtle px-page-x py-0"
-                    style={getWidthStyle("created_by")}
-                  >
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
                     {record.created_by ? (
                       <MemberDropdown
                         multiple={false}
@@ -335,10 +325,7 @@ export const ReviewCaseDetailTable = ({
                   </TableCell>
                 )}
 
-                <TableCell
-                  className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
-                  style={getWidthStyle("actions")}
-                >
+                <TableCell className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"

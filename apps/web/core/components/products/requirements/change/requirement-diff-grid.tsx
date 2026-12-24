@@ -651,69 +651,89 @@ export function RequirementDiffGrid(props: TProps) {
           {t("workspace_products.requirements.change.grid.empty")}
         </p>
       ) : (
-        <div className="overflow-auto">
-          <table
-            className={cn(
-              "w-max min-w-full table-fixed border-collapse text-left",
-              isComfortable && "text-14 [&_thead_th]:py-3"
-            )}
-          >
-            <colgroup>
-              <col style={{ width: getWidth("change_type", 80) }} />
-              {orderedColumns.flatMap((orderedColumn) => {
-                if (orderedColumn.kind === "builtin") {
-                  const key = orderedColumn.column.key;
-                  const defWidth = key === "title" ? 260 : getRequirementColumnWidth(key);
-                  return [<col key={key} style={{ width: getWidth(key, defWidth) }} />];
-                }
-                const field = orderedColumn.field;
-                return field.field_type !== "form" || !field.children.length
-                  ? [<col key={field.id} style={{ width: getWidth(field.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />]
-                  : [
-                      ...field.children.map((child) => (
-                        <col key={child.id} style={{ width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />
-                      )),
-                      <col key={`${field.id}-gutter`} style={{ width: FORM_GUTTER_COLUMN_WIDTH }} />,
-                    ];
-              })}
-            </colgroup>
-            <RequirementGridHeader
-              rootFields={rootFields}
-              showActionGutter
-              leadingHeader={{
-                className: cn(REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS, "px-2 text-center"),
-                style: { width: getWidth("change_type", 80) },
-                onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
-                  startResize("change_type", columnSnapshot, event),
-                content: (
-                  <span className="text-13 font-medium text-secondary">
-                    {t("workspace_products.requirements.change.grid.change")}
-                  </span>
-                ),
-              }}
-              orderedColumns={orderedColumns.map((orderedColumn) =>
-                orderedColumn.kind === "builtin"
-                  ? {
-                      kind: "builtin" as const,
-                      header: {
-                        key: orderedColumn.column.key,
-                        content: (
-                          <RequirementGridHeaderLabel
-                            icon={orderedColumn.column.icon}
-                            label={t(orderedColumn.column.labelKey)}
-                          />
-                        ),
-                        onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
-                          startResize(orderedColumn.column.key, columnSnapshot, event),
-                      },
-                    }
-                  : orderedColumn
-              )}
-              onFieldResize={(fieldId, event) => startResize(fieldId, columnSnapshot, event)}
-            />
-            {items.map(renderChangeItem)}
-          </table>
-        </div>
+        (() => {
+          const dataCols: { key: string; width: number; isGutter?: boolean }[] = orderedColumns.flatMap(
+            (orderedColumn) => {
+              if (orderedColumn.kind === "builtin") {
+                const key = orderedColumn.column.key;
+                const defWidth = key === "title" ? 260 : getRequirementColumnWidth(key);
+                return [{ key, width: getWidth(key, defWidth) }];
+              }
+              const field = orderedColumn.field;
+              return field.field_type !== "form" || !field.children.length
+                ? [{ key: field.id, width: getWidth(field.id, REQUIREMENT_GRID_COLUMN_WIDTH) }]
+                : [
+                    ...field.children.map((child) => ({
+                      key: child.id,
+                      width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
+                    })),
+                    { key: `${field.id}-gutter`, width: FORM_GUTTER_COLUMN_WIDTH, isGutter: true },
+                  ];
+            }
+          );
+          const changeTypeWidth = getWidth("change_type", 80);
+          const tableMinWidth = changeTypeWidth + dataCols.reduce((sum, col) => sum + col.width, 0);
+          let flexColIndex = -1;
+          for (let i = dataCols.length - 1; i >= 0; i -= 1) {
+            if (!dataCols[i].isGutter) {
+              flexColIndex = i;
+              break;
+            }
+          }
+          return (
+            <div className="horizontal-scrollbar vertical-scrollbar scrollbar-lg overflow-auto">
+              <table
+                className={cn(
+                  "w-full table-fixed border-collapse text-left",
+                  isComfortable && "text-14 [&_thead_th]:py-3"
+                )}
+                style={{ minWidth: tableMinWidth }}
+              >
+                <colgroup>
+                  <col style={{ width: changeTypeWidth }} />
+                  {dataCols.map((col, idx) => (
+                    <col key={col.key} style={idx === flexColIndex ? undefined : { width: col.width }} />
+                  ))}
+                </colgroup>
+                <RequirementGridHeader
+                  rootFields={rootFields}
+                  showActionGutter
+                  leadingHeader={{
+                    className: cn(REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS, "px-2 text-center"),
+                    style: { width: changeTypeWidth },
+                    onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                      startResize("change_type", columnSnapshot, event),
+                    content: (
+                      <span className="text-13 font-medium text-secondary">
+                        {t("workspace_products.requirements.change.grid.change")}
+                      </span>
+                    ),
+                  }}
+                  orderedColumns={orderedColumns.map((orderedColumn) =>
+                    orderedColumn.kind === "builtin"
+                      ? {
+                          kind: "builtin" as const,
+                          header: {
+                            key: orderedColumn.column.key,
+                            content: (
+                              <RequirementGridHeaderLabel
+                                icon={orderedColumn.column.icon}
+                                label={t(orderedColumn.column.labelKey)}
+                              />
+                            ),
+                            onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                              startResize(orderedColumn.column.key, columnSnapshot, event),
+                          },
+                        }
+                      : orderedColumn
+                  )}
+                  onFieldResize={(fieldId, event) => startResize(fieldId, columnSnapshot, event)}
+                />
+                {items.map(renderChangeItem)}
+              </table>
+            </div>
+          );
+        })()
       )}
 
       <div

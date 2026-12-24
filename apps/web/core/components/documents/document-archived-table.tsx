@@ -167,7 +167,7 @@ export function DocumentArchivedTable(props: Props) {
       </header>
 
       <div className="vertical-scrollbar scrollbar-sm flex-1 overflow-auto px-6 py-5">
-        <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
+        <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto rounded-xl border border-subtle bg-surface-1">
           <table
             className="w-full table-fixed border-collapse text-left text-[13.5px]"
             style={bothFlexLocked ? { minWidth: archivedMinWidth } : undefined}

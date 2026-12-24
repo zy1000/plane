@@ -120,13 +120,16 @@ export function DataTable<TData, TValue>({
   );
 
   const firstColumnId = table.getHeaderGroups()?.[0]?.headers?.[0]?.id;
-  const leafHeaders = table.getHeaderGroups()?.[0]?.headers ?? [];
-  const columnsSignature = leafHeaders.map((h) => h.id).join("_");
+  const visibleLeafColumns = table.getVisibleLeafColumns();
+  const columnsSignature = visibleLeafColumns.map((c) => c.id).join("_");
   const { widths, hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
     {},
     columnsSignature ? `analytics-data-table-widths:v1:${columnsSignature}` : undefined
   );
   const hasCustomWidths = Object.keys(widths).length > 0;
+  const customTableMinWidth = hasCustomWidths
+    ? visibleLeafColumns.reduce((sum, col) => sum + (hasWidth(col.id) ? widthOf(col.id) : 120), 0)
+    : undefined;
 
   const handleSearchOpen = React.useCallback(() => {
     setIsSearchOpen(true);
@@ -250,29 +253,47 @@ export function DataTable<TData, TValue>({
       {fillHeight && filtersRow ? <div className="flex-shrink-0">{filtersRow}</div> : filtersRow}
 
       <div className={cn(!fillHeight && "rounded-md", fillHeight && "flex min-h-0 flex-1 flex-col overflow-hidden")}>
-        <div className={cn(fillHeight ? "min-h-0 flex-1 overflow-auto" : "overflow-x-auto")}>
+        <div
+          className={cn(
+            fillHeight
+              ? "horizontal-scrollbar vertical-scrollbar scrollbar-lg min-h-0 min-w-0 flex-1 overflow-auto"
+              : "horizontal-scrollbar scrollbar-sm overflow-x-auto"
+          )}
+        >
           <Table
-            className={cn(hasCustomWidths && "w-max min-w-full table-fixed")}
-            wrapperClassName={fillHeight ? "h-full" : undefined}
+            className={cn(hasCustomWidths && "w-full table-fixed")}
+            style={customTableMinWidth ? { minWidth: customTableMinWidth } : undefined}
+            wrapperClassName="overflow-visible"
           >
+            {hasCustomWidths && (
+              <colgroup>
+                {visibleLeafColumns.map((col, idx) => (
+                  <col
+                    key={col.id}
+                    style={
+                      idx === visibleLeafColumns.length - 1 || !hasWidth(col.id)
+                        ? undefined
+                        : { width: widthOf(col.id) }
+                    }
+                  />
+                ))}
+              </colgroup>
+            )}
             <TableHeader className={fillHeight ? "sticky top-0 z-[2] border-t-0 bg-layer-1" : undefined}>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
                   {headerGroup.headers.map((header, idx) => {
                     const isLast = idx === headerGroup.headers.length - 1;
-                    const w = hasWidth(header.id) ? widthOf(header.id) : undefined;
-                    const sizeStyle: React.CSSProperties | undefined = w
-                      ? isLast
-                        ? { minWidth: w }
-                        : { width: w, minWidth: w }
-                      : undefined;
                     return (
                       <TableHead
                         key={header.id}
                         data-col-key={header.id}
                         colSpan={header.colSpan}
-                        style={sizeStyle}
-                        className={cn("whitespace-nowrap", !isLast && "group/header relative")}
+                        className={cn(
+                          "whitespace-nowrap",
+                          hasCustomWidths && "overflow-hidden text-ellipsis",
+                          !isLast && "group/header relative"
+                        )}
                       >
                         {header.isPlaceholder
                           ? null
@@ -296,24 +317,11 @@ export function DataTable<TData, TValue>({
                   const visibleCells = row.getVisibleCells();
                   return (
                     <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                      {visibleCells.map((cell, idx) => {
-                        const isLast = idx === visibleCells.length - 1;
-                        const w = hasWidth(cell.column.id) ? widthOf(cell.column.id) : undefined;
-                        const sizeStyle: React.CSSProperties | undefined = w
-                          ? isLast
-                            ? { minWidth: w }
-                            : { width: w, minWidth: w, maxWidth: w }
-                          : undefined;
-                        return (
-                          <TableCell
-                            key={cell.id}
-                            style={sizeStyle}
-                            className={cn(w && !isLast && "overflow-hidden")}
-                          >
-                            {flexRender(cell.column.columnDef.cell, cell.getContext()) as any}
-                          </TableCell>
-                        );
-                      })}
+                      {visibleCells.map((cell) => (
+                        <TableCell key={cell.id} className={cn(hasCustomWidths && "overflow-hidden")}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext()) as any}
+                        </TableCell>
+                      ))}
                     </TableRow>
                   );
                 })

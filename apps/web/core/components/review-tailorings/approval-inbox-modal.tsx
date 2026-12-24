@@ -132,7 +132,7 @@ export const ReviewTailoringApprovalInbox = observer(function ReviewTailoringApp
             ))}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="horizontal-scrollbar vertical-scrollbar scrollbar-sm min-h-0 min-w-0 flex-1 overflow-auto">
             <table className={cn(PLAIN_TABLE, "table-fixed")} style={{ minWidth: inboxMinWidth }}>
               <colgroup>
                 <col style={titleLocked ? { width: widthOf("title") } : undefined} />

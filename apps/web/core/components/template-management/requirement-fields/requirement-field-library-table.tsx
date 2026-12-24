@@ -88,7 +88,7 @@ export function RequirementFieldLibraryTable({ visibleFields, canManage, onEdit,
   const headers = ["字段名称", "类型", "选项 / 子字段", "使用的类型"];
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-subtle">
+    <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto rounded-lg border border-subtle">
       <table className="w-full min-w-[960px] table-fixed border-collapse text-left text-13" aria-label="需求通用字段">
         <colgroup>
           <col style={{ width: "24%" }} />

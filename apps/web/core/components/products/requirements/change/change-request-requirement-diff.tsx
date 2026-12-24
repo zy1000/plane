@@ -418,6 +418,12 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
         if (!changedRows.length && !showAll) return null;
         const children = form.children.filter((child) => child.is_active);
         const shown = showAll ? aligned : changedRows;
+        const subTableMinWidth =
+          subColWidthOf(`${form.id}::state`, 64) +
+          children.reduce((sum, child) => {
+            const colKey = `${form.id}::${child.id}`;
+            return sum + (hasSubColWidth(colKey) ? subColWidthOf(colKey, 160) : 128);
+          }, 0);
         return (
           <div key={form.id} className="overflow-hidden rounded-md border border-subtle">
             <div className="flex items-center gap-2 bg-layer-1 px-3 py-1.5 text-13 font-medium text-primary">
@@ -429,8 +435,11 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
                 })}
               </span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-max min-w-full table-fixed border-collapse text-left text-13">
+            <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
+              <table
+                className="w-full table-fixed border-collapse text-left text-13"
+                style={{ minWidth: subTableMinWidth }}
+              >
                 <colgroup>
                   <col style={{ width: subColWidthOf(`${form.id}::state`, 64) }} />
                   {children.map((child, idx) => {
@@ -441,10 +450,10 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
                         key={child.id}
                         style={
                           isLast && children.slice(0, -1).every((c) => hasSubColWidth(`${form.id}::${c.id}`))
-                            ? { minWidth: subColWidthOf(colKey, 160) }
+                            ? undefined
                             : hasSubColWidth(colKey)
                               ? { width: subColWidthOf(colKey, 160) }
-                              : { minWidth: 128 }
+                              : undefined
                         }
                       />
                     );

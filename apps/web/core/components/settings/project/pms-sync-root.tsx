@@ -247,7 +247,7 @@ export function ProjectPmsSyncSettingsRoot(props: Props) {
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-left text-caption-md-regular">
               <thead>
                 <tr className="border-b border-subtle bg-layer-1">
