@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { FolderPlus, Search, X } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { IconButton } from "@plane/propel/icon-button";
+import type { TListDisplay } from "@/components/products/use-list-display-properties";
 import type { TAssetExplorerPermissions } from "../types";
+import { FilestoreDisplayDropdown } from "./display-dropdown";
+import type { TFilestoreDisplayPropertyKey } from "./display-dropdown";
 
 type TToolbarProps = {
   permissions: TAssetExplorerPermissions;
+  display: TListDisplay<TFilestoreDisplayPropertyKey>;
   keyword: string;
   onKeywordChange: (value: string) => void;
   onSearch: () => void;
@@ -14,6 +18,7 @@ type TToolbarProps = {
 
 export const Toolbar = ({
   permissions,
+  display,
   keyword,
   onKeywordChange,
   onSearch,
@@ -65,7 +70,7 @@ export const Toolbar = ({
           onBlur={() => {
             if (!keyword.trim()) setIsSearchOpen(false);
           }}
-          placeholder="Search Objects"
+          placeholder="搜索文件或文件夹"
           className="w-full border-none bg-transparent text-[13px] text-primary placeholder:text-placeholder focus:outline-none"
         />
         <button
@@ -80,6 +85,8 @@ export const Toolbar = ({
           <X className="size-3" />
         </button>
       </div>
+
+      <FilestoreDisplayDropdown display={display} />
 
       <Button
         type="button"

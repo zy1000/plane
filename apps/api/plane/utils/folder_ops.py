@@ -236,6 +236,7 @@ def rename_user_folder(
     storage,
     workspace_id: str,
     project_id: str,
+    updated_by_id=None,
 ) -> FilePath:
     if folder.entity_type != USER_FOLDER_ENTITY_TYPE:
         raise ValueError("Only user folder can be renamed")
@@ -293,7 +294,11 @@ def rename_user_folder(
                 deleted_at=now,
                 is_current=False,
             )
-            record_latest_object_version(asset=asset, storage=storage)
+            record_latest_object_version(
+                asset=asset,
+                storage=storage,
+                created_by_id=updated_by_id or asset.updated_by_id or asset.created_by_id,
+            )
     return folder
 
 
@@ -383,7 +388,11 @@ def rename_asset_file(
             asset.filename = cleaned_name
             attrs["name"] = cleaned_name
             asset.attributes = attrs
-            asset.save(update_fields=["filename", "attributes", "updated_at"])
+            update_fields = ["filename", "attributes", "updated_at"]
+            if updated_by_id is not None:
+                asset.updated_by_id = updated_by_id
+                update_fields.append("updated_by")
+            asset.save(update_fields=update_fields, disable_auto_set_user=True)
         return asset
 
     if FileAsset.objects.filter(
@@ -432,7 +441,11 @@ def rename_asset_file(
     asset.filename = cleaned_name
     asset.attributes = attrs
     try:
-        asset.save(update_fields=["filename", "attributes", "updated_at"])
+        update_fields = ["filename", "attributes", "updated_at"]
+        if updated_by_id is not None:
+            asset.updated_by_id = updated_by_id
+            update_fields.append("updated_by")
+        asset.save(update_fields=update_fields, disable_auto_set_user=True)
     except IntegrityError as exc:
         asset.filename = old_filename
         asset.path = old_path
@@ -458,6 +471,7 @@ def move_assets(
     workspace_id: str,
     project_id: str,
     on_conflict: str = "rename",
+    updated_by_id=None,
 ) -> dict:
     _assert_filestore_scope(target_folder, workspace_id=workspace_id, project_id=project_id)
 
@@ -550,7 +564,11 @@ def move_assets(
             deleted_at=timezone.now(),
             is_current=False,
         )
-        record_latest_object_version(asset=asset, storage=storage)
+        record_latest_object_version(
+            asset=asset,
+            storage=storage,
+            created_by_id=updated_by_id or asset.updated_by_id or asset.created_by_id,
+        )
         moved_ids.append(str(asset.id))
 
     return {"moved_ids": moved_ids, "conflicts": conflicts}

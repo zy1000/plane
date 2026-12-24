@@ -35,6 +35,108 @@ def version_alias_for_asset(asset: FileAsset) -> str:
     return attrs.get("name") or asset.filename or "文件版本"
 
 
+def resolve_custom_version_alias(
+    alias: Optional[str],
+    *,
+    version_filename: Optional[str] = None,
+    asset_name: Optional[str] = None,
+) -> Optional[str]:
+    """返回用户自定义的版本别名；若为空或等于系统默认文件名/占位文本则返回 None。"""
+    cleaned = str(alias or "").strip()
+    if not cleaned or cleaned == "文件版本":
+        return None
+    v_name = str(version_filename or "").strip()
+    a_name = str(asset_name or "").strip()
+    if (v_name and cleaned == v_name) or (a_name and cleaned == a_name):
+        return None
+    return cleaned
+
+
+def format_version_label(version_number: int, custom_alias: Optional[str] = None) -> str:
+    if custom_alias:
+        return custom_alias
+    seq = max(int(version_number or 1), 1)
+    return f"V{seq}"
+
+
+def get_version_number_for_asset(asset: FileAsset, version: FileAssetVersion) -> int:
+    ids = list(
+        asset.versions.filter(deleted_at__isnull=True)
+        .order_by("created_at", "id")
+        .values_list("id", flat=True)
+    )
+    try:
+        return ids.index(version.id) + 1
+    except ValueError:
+        return max(len(ids), 1)
+
+
+def summarize_assets_version_and_modifier(assets) -> dict[str, dict]:
+    """批量汇总一批文件的当前版本序号、自定义别名、展示文案以及最后修改人（含存量三级回退）。"""
+    asset_list = list(assets or [])
+    if not asset_list:
+        return {}
+
+    asset_ids = [item.id for item in asset_list]
+    versions_by_asset: dict[str, list[FileAssetVersion]] = {}
+    version_qs = (
+        FileAssetVersion.objects.filter(
+            asset_id__in=asset_ids,
+            deleted_at__isnull=True,
+        )
+        .select_related("created_by")
+        .order_by("asset_id", "created_at", "id")
+    )
+    for ver in version_qs:
+        versions_by_asset.setdefault(str(ver.asset_id), []).append(ver)
+
+    summaries: dict[str, dict] = {}
+    for asset in asset_list:
+        key = str(asset.id)
+        vers = versions_by_asset.get(key, [])
+        current_ver: Optional[FileAssetVersion] = None
+        version_number = 1
+
+        if vers:
+            target_vid = normalize_version_id(asset.version_id)
+            chosen_idx = len(vers) - 1
+            for idx, item in enumerate(vers):
+                if item.is_current:
+                    chosen_idx = idx
+                    break
+            else:
+                for idx, item in enumerate(vers):
+                    if normalize_version_id(item.version_id) == target_vid:
+                        chosen_idx = idx
+                        break
+            current_ver = vers[chosen_idx]
+            version_number = chosen_idx + 1
+
+        attrs = asset.attributes if isinstance(asset.attributes, dict) else {}
+        asset_name = asset.filename or attrs.get("name") or ""
+        custom_alias = (
+            resolve_custom_version_alias(
+                current_ver.alias,
+                version_filename=current_ver.filename,
+                asset_name=asset_name,
+            )
+            if current_ver is not None
+            else None
+        )
+        modifier = (
+            getattr(asset, "updated_by", None)
+            or (getattr(current_ver, "created_by", None) if current_ver is not None else None)
+            or getattr(asset, "created_by", None)
+        )
+        summaries[key] = {
+            "version_number": version_number,
+            "current_version_alias": custom_alias,
+            "current_version_label": format_version_label(version_number, custom_alias),
+            "updated_by": modifier,
+        }
+    return summaries
+
+
 def metadata_for_version(storage, object_name: str, version_id: Optional[str] = None) -> dict:
     metadata = storage.get_object_metadata(object_name=object_name, version_id=version_id) or {}
     return {
@@ -113,6 +215,7 @@ def set_current_asset_version(
     storage_metadata: Optional[dict] = None,
     created_by_id=None,
     object_name: Optional[str] = None,
+    update_asset_modifier: bool = True,
 ) -> FileAssetVersion:
     version_id = normalize_version_id(version_id)
     FileAssetVersion.objects.filter(asset=asset, is_current=True, deleted_at__isnull=True).update(is_current=False)
@@ -140,7 +243,11 @@ def set_current_asset_version(
             asset.attributes["size"] = int(asset.size)
     if storage_metadata is not None:
         asset.storage_metadata = storage_metadata
-    asset.save(update_fields=["version_id", "size", "storage_metadata", "attributes", "updated_at"])
+    update_fields = ["version_id", "size", "storage_metadata", "attributes", "updated_at"]
+    if update_asset_modifier and created_by_id is not None:
+        asset.updated_by_id = created_by_id
+        update_fields.append("updated_by")
+    asset.save(update_fields=update_fields, disable_auto_set_user=True)
     return version
 
 
@@ -180,6 +287,7 @@ def ensure_current_asset_version(asset: FileAsset, storage=None) -> Optional[Fil
         or (asset.storage_metadata.get("ETag") if isinstance(asset.storage_metadata, dict) else None),
         storage_metadata=version_meta.get("storage_metadata") if version_meta else asset.storage_metadata or {},
         created_by_id=asset.created_by_id,
+        update_asset_modifier=False,
     )
 
 
@@ -199,7 +307,7 @@ def record_latest_object_version(*, asset: FileAsset, storage, created_by_id=Non
     )
 
 
-def record_latest_object_checkpoint(*, asset: FileAsset, storage) -> dict:
+def record_latest_object_checkpoint(*, asset: FileAsset, storage, updated_by_id=None) -> dict:
     """Point the asset at the newest object version without adding history."""
     meta = metadata_for_version(storage, asset.storage_key)
     asset.version_id = meta["version_id"]
@@ -207,7 +315,11 @@ def record_latest_object_checkpoint(*, asset: FileAsset, storage) -> dict:
     if isinstance(asset.attributes, dict):
         asset.attributes["size"] = int(asset.size)
     asset.storage_metadata = meta.get("storage_metadata") or asset.storage_metadata or {}
-    asset.save(update_fields=["version_id", "size", "storage_metadata", "attributes", "updated_at"])
+    update_fields = ["version_id", "size", "storage_metadata", "attributes", "updated_at"]
+    if updated_by_id is not None:
+        asset.updated_by_id = updated_by_id
+        update_fields.append("updated_by")
+    asset.save(update_fields=update_fields, disable_auto_set_user=True)
     return meta
 
 
@@ -250,7 +362,13 @@ def mark_asset_physically_deleted(asset: FileAsset, storage) -> bool:
 
 
 @transaction.atomic
-def restore_asset_to_version(*, asset: FileAsset, target_version: FileAssetVersion, storage) -> list[str]:
+def restore_asset_to_version(
+    *,
+    asset: FileAsset,
+    target_version: FileAssetVersion,
+    storage,
+    restored_by_id=None,
+) -> list[str]:
     versions_to_delete = list(
         asset.versions.filter(
             deleted_at__isnull=True,
@@ -289,7 +407,7 @@ def restore_asset_to_version(*, asset: FileAsset, target_version: FileAssetVersi
         record_latest_object_version(
             asset=asset,
             storage=storage,
-            created_by_id=target_version.created_by_id,
+            created_by_id=restored_by_id or target_version.created_by_id,
             alias=target_version.alias or version_alias_for_asset(asset),
         )
         return deleted_ids
@@ -309,5 +427,9 @@ def restore_asset_to_version(*, asset: FileAsset, target_version: FileAssetVersi
     if isinstance(asset.attributes, dict):
         asset.attributes["size"] = int(asset.size)
     asset.storage_metadata = meta.get("storage_metadata") or target_version.storage_metadata or asset.storage_metadata
-    asset.save(update_fields=["version_id", "size", "attributes", "storage_metadata", "updated_at"])
+    update_fields = ["version_id", "size", "attributes", "storage_metadata", "updated_at"]
+    if restored_by_id is not None:
+        asset.updated_by_id = restored_by_id
+        update_fields.append("updated_by")
+    asset.save(update_fields=update_fields, disable_auto_set_user=True)
     return deleted_ids

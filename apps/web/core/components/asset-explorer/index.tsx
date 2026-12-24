@@ -10,6 +10,7 @@ import { BucketHeader } from "./components/bucket-header";
 import { ConflictModal } from "./components/conflict-modal";
 import { CreateFolderModal } from "./components/create-folder-modal";
 import { DetailsPanel } from "./components/details-panel";
+import { useFilestoreDisplayProperties } from "./components/display-dropdown";
 import { DropOverlay } from "./components/drop-overlay";
 import { EmptyState } from "./components/empty-state";
 import { FolderPickerModal } from "./components/folder-picker-modal";
@@ -22,6 +23,7 @@ import type { TAssetExplorerProps } from "./types";
 
 export const AssetExplorer = (props: TAssetExplorerProps) => {
   const explorer = useAssetExplorer(props);
+  const display = useFilestoreDisplayProperties(props.workspaceSlug);
   const { onEdit, onPreview } = props;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -266,6 +268,7 @@ export const AssetExplorer = (props: TAssetExplorerProps) => {
         secondaryActions={
           <Toolbar
             permissions={props.permissions}
+            display={display}
             keyword={explorer.keyword}
             onKeywordChange={explorer.setKeyword}
             onSearch={() => void handleSearch()}
@@ -305,6 +308,7 @@ export const AssetExplorer = (props: TAssetExplorerProps) => {
               rows={explorer.rows}
               loading={explorer.loading}
               permissions={props.permissions}
+              displayProperties={display.displayProperties}
               activeFileId={activeFile?.id ?? null}
               isRowSelected={explorer.isRowSelected}
               onToggleRow={explorer.toggleRow}
@@ -398,7 +402,7 @@ export const AssetExplorer = (props: TAssetExplorerProps) => {
         >
           {[10, 20, 50, 100].map((n) => (
             <option key={n} value={n}>
-              {n} / page
+              {n} / 页
             </option>
           ))}
         </select>

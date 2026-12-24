@@ -557,7 +557,18 @@ def _get_filestore_asset(pk, slug, project_id):
     )
 
 
-def _serialize_file_version(version: FileAssetVersion) -> dict:
+def _serialize_file_version(
+    version: FileAssetVersion,
+    *,
+    version_number: int | None = None,
+    asset_name: str | None = None,
+) -> dict:
+    from plane.utils.asset_versions import (
+        format_version_label,
+        get_version_number_for_asset,
+        resolve_custom_version_alias,
+    )
+
     created_by = version.created_by
     created_by_name = None
     if created_by:
@@ -566,10 +577,29 @@ def _serialize_file_version(version: FileAssetVersion) -> dict:
             or getattr(created_by, "email", None)
             or str(version.created_by_id)
         )
+    seq = version_number
+    if seq is None and getattr(version, "asset_id", None):
+        seq = get_version_number_for_asset(version.asset, version)
+    seq = max(int(seq or 1), 1)
+
+    resolved_asset_name = asset_name
+    if resolved_asset_name is None and getattr(version, "asset_id", None):
+        asset_obj = version.asset
+        attrs = asset_obj.attributes if isinstance(asset_obj.attributes, dict) else {}
+        resolved_asset_name = asset_obj.filename or attrs.get("name") or ""
+
+    custom_alias = resolve_custom_version_alias(
+        version.alias,
+        version_filename=version.filename,
+        asset_name=resolved_asset_name,
+    )
     return {
         "id": str(version.id),
         "version_id": version.version_id,
+        "version_number": seq,
         "alias": version.alias or "",
+        "is_custom_alias": bool(custom_alias),
+        "display_version": format_version_label(seq, custom_alias),
         "filename": version.filename or "",
         "content_type": version.content_type or "",
         "size": int(version.size or 0),
@@ -805,17 +835,27 @@ class FilestoreAssetVersionListAPIView(BaseAPIView):
         asset = _get_filestore_asset(pk, slug, project_id)
         storage = S3Storage(request=request)
         ensure_current_asset_version(asset, storage=storage)
-        versions = (
+        versions = list(
             asset.versions.filter(deleted_at__isnull=True)
             .select_related("created_by")
-            .order_by("-created_at")
+            .order_by("-created_at", "-id")
         )
+        total = len(versions)
+        attrs = asset.attributes if isinstance(asset.attributes, dict) else {}
+        asset_name = asset.filename or attrs.get("name") or ""
         can_download = can_download_asset(request, asset)
         return Response(
             {
                 "versions": [
-                    {**_serialize_file_version(item), "can_download": can_download}
-                    for item in versions
+                    {
+                        **_serialize_file_version(
+                            item,
+                            version_number=total - idx,
+                            asset_name=asset_name,
+                        ),
+                        "can_download": can_download,
+                    }
+                    for idx, item in enumerate(versions)
                 ]
             },
             status=status.HTTP_200_OK,
@@ -986,6 +1026,7 @@ class FilestoreAssetVersionRestoreAPIView(BaseAPIView):
                 asset=asset,
                 target_version=target_version,
                 storage=storage,
+                restored_by_id=request.user.id,
             )
             current_version = (
                 asset.versions.filter(is_current=True, deleted_at__isnull=True)
@@ -1938,9 +1979,16 @@ class FilestoreAssetOnlyOfficeCallbackAPIView(BaseAPIView):
                             )
 
                         if status_code == 6:
+                            created_by_id = _onlyoffice_created_by_id(
+                                payload,
+                                asset=asset,
+                                doc_key=doc_key,
+                                trusted_editor_user_id=trusted_editor_user_id,
+                            )
                             checkpoint = record_latest_object_checkpoint(
                                 asset=asset,
                                 storage=storage,
+                                updated_by_id=created_by_id,
                             )
                             checkpoint_version_id_next = str(
                                 checkpoint.get("version_id") or ""
@@ -2163,13 +2211,25 @@ class FilestoreAssetOnlyOfficeVersionsAPIView(BaseAPIView):
         )
         storage = S3Storage(request=request)
         ensure_current_asset_version(asset, storage=storage)
-        versions = (
+        versions = list(
             asset.versions.filter(deleted_at__isnull=True)
             .select_related("created_by")
-            .order_by("-created_at")
+            .order_by("-created_at", "-id")
         )
+        total = len(versions)
+        attrs = asset.attributes if isinstance(asset.attributes, dict) else {}
+        asset_name = asset.filename or attrs.get("name") or ""
         return Response(
-            {"versions": [_serialize_file_version(version) for version in versions]},
+            {
+                "versions": [
+                    _serialize_file_version(
+                        version,
+                        version_number=total - idx,
+                        asset_name=asset_name,
+                    )
+                    for idx, version in enumerate(versions)
+                ]
+            },
             status=status.HTTP_200_OK,
         )
 

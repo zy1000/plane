@@ -3,6 +3,7 @@ import { Download, History, Pencil, RotateCcw, X } from "lucide-react";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import type { TAssetExplorerFile, TAssetFileVersion } from "@/services/asset-explorer.service";
 import { formatBytes, formatMinIODate } from "../utils/format";
+import { resolveVersionItemDisplay } from "./display-dropdown";
 
 type TVersionHistoryModalProps = {
   open: boolean;
@@ -15,8 +16,6 @@ type TVersionHistoryModalProps = {
   onRenameVersion: (version: TAssetFileVersion) => void;
   onRestoreVersion: (file: TAssetExplorerFile, version: TAssetFileVersion) => void | Promise<void>;
 };
-
-const getVersionLabel = (version: TAssetFileVersion) => version.alias || version.filename || version.version_id;
 
 export const VersionHistoryModal = ({
   open,
@@ -64,8 +63,11 @@ export const VersionHistoryModal = ({
 
         {versions.length > 0 && (
           <div className="h-full overflow-y-auto">
-            {versions.map((version) => {
-              const label = getVersionLabel(version);
+            {versions.map((version, idx) => {
+              const verInfo = resolveVersionItemDisplay(version, {
+                fallbackSeq: versions.length - idx,
+                assetName: file?.name || file?.filename,
+              });
               // 大网 / 小网隔离：历史版本每项带 can_download，叠加在整体 canDownload 之上
               const versionDownloadable = canDownloadFile(version);
               return (
@@ -75,9 +77,12 @@ export const VersionHistoryModal = ({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-primary" title={label}>
-                        {label}
+                      <span className="truncate text-[13px] font-medium text-primary" title={verInfo.text}>
+                        {verInfo.text}
                       </span>
+                      {verInfo.hasAlias && (
+                        <span className="shrink-0 font-mono text-[11.5px] text-tertiary">{`V${verInfo.seq}`}</span>
+                      )}
                       {version.is_current && (
                         <span className="shrink-0 rounded border border-accent-primary/30 px-1.5 py-0.5 text-[10px] font-medium text-accent-primary">
                           当前

@@ -51,8 +51,8 @@ const HeaderButton = ({
 
 const MetaPiece = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <span className="flex items-baseline gap-1.5 whitespace-nowrap">
-    <span className="text-[11px] uppercase tracking-[0.08em] text-tertiary">{label}:</span>
-    <span className="text-[12.5px] font-medium text-secondary">{value}</span>
+    <span className="text-[11.5px] text-tertiary">{label}:</span>
+    <span className="text-[12.5px] font-medium tabular-nums text-secondary">{value}</span>
   </span>
 );
 
@@ -78,10 +78,7 @@ export const BucketHeader = ({
 }: TBucketHeaderProps) => {
   const directTotal =
     (Number(directFolderCount ?? 0) || 0) + (Number(directFileCount ?? 0) || 0);
-  const objectLabel =
-    directTotal === 0
-      ? "0 Objects"
-      : `${directTotal} ${directTotal === 1 ? "Object" : "Objects"}`;
+  const objectLabel = `${directTotal} 项`;
 
   return (
     <div className="flex flex-wrap items-start justify-between gap-4 border-b border-subtle px-5 py-4">
@@ -98,9 +95,9 @@ export const BucketHeader = ({
               {title}
             </h1>
           )}
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12.5px] text-secondary">
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12.5px] text-secondary">
             <MetaPiece
-              label="Size"
+              label="大小"
               value={
                 <StatsValue
                   loading={statsLoading}
@@ -110,7 +107,7 @@ export const BucketHeader = ({
             />
             <span className="text-tertiary/60" aria-hidden>·</span>
             <MetaPiece
-              label="Objects"
+              label="项目"
               value={<StatsValue loading={statsLoading} value={objectLabel} />}
             />
           </div>

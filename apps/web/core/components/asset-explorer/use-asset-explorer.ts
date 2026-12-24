@@ -454,6 +454,21 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
         const updated = res?.version;
         if (updated) {
           setAssetVersions((prev) => prev.map((item) => (item.version_id === updated.version_id ? updated : item)));
+          if (updated.is_current) {
+            const customAlias = updated.is_custom_alias ? (updated.alias || "").trim() || null : null;
+            setFiles((prev) =>
+              prev.map((item) => {
+                if (item.id !== file.id) return item;
+                const seq = updated.version_number ?? item.version_number ?? 1;
+                return {
+                  ...item,
+                  version_number: seq,
+                  current_version_alias: customAlias,
+                  current_version_label: updated.display_version || customAlias || `V${seq}`,
+                };
+              })
+            );
+          }
         }
         message.success("版本名称已更新");
       } catch (error: any) {

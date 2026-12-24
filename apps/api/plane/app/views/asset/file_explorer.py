@@ -39,6 +39,7 @@ from plane.utils.asset_versions import (
     mark_asset_physically_deleted,
     mark_asset_temporarily_deleted,
     record_latest_object_version,
+    summarize_assets_version_and_modifier,
 )
 from plane.utils.folder_ops import (
     FILESTORE_ENTITY_TYPE,
@@ -57,10 +58,26 @@ from plane.utils.onlyoffice_sessions import has_active_session
 from plane.utils.paginator import CustomPaginator
 
 
-def _serialize_asset(asset: FileAsset, request=None) -> dict:
+def _user_display_name(user) -> str | None:
+    if not user:
+        return None
+    return getattr(user, "display_name", None) or getattr(user, "email", None)
+
+
+def _serialize_asset(
+    asset: FileAsset,
+    request=None,
+    summary: dict | None = None,
+) -> dict:
     """``request`` 传了才算 can_download（列表 / 搜索用）；单个响应默认 True。"""
     attrs = asset.attributes or {}
+    if summary is None:
+        summary = summarize_assets_version_and_modifier([asset]).get(str(asset.id)) or {}
     created_by = asset.created_by
+    updated_by = summary.get("updated_by") or getattr(asset, "updated_by", None) or created_by
+    version_number = int(summary.get("version_number") or 1)
+    current_version_alias = summary.get("current_version_alias")
+    current_version_label = summary.get("current_version_label") or f"V{version_number}"
     return {
         "can_download": can_download_asset(request, asset) if request is not None else True,
         "id": str(asset.id),
@@ -71,11 +88,17 @@ def _serialize_asset(asset: FileAsset, request=None) -> dict:
         "attributes": attrs,
         "is_uploaded": bool(asset.is_uploaded),
         "version_id": asset.version_id,
+        "version_number": version_number,
+        "current_version_alias": current_version_alias,
+        "current_version_label": current_version_label,
         "created_at": asset.created_at,
         "updated_at": asset.updated_at,
         "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
-        "created_by_name": created_by.display_name if created_by else None,
+        "created_by_name": _user_display_name(created_by),
         "created_by_avatar": created_by.avatar_url if created_by else None,
+        "updated_by_id": str(updated_by.id) if updated_by else None,
+        "updated_by_name": _user_display_name(updated_by),
+        "updated_by_avatar": updated_by.avatar_url if updated_by else None,
         "parent_folder_id": asset.path_id,
     }
 
@@ -322,13 +345,14 @@ class FilestoreExplorerViewSet(BaseViewSet):
             path=folder,
             is_deleted=False,
             is_uploaded=True,
-        ).select_related("created_by", "path")
+        ).select_related("created_by", "updated_by", "path")
         if name_filter:
             file_assets = file_assets.filter(attributes__name__icontains=name_filter)
         file_assets = file_assets.order_by("-created_at")
 
         paginator = self.pagination_class()
-        paginated = paginator.paginate_queryset(file_assets, request)
+        paginated = list(paginator.paginate_queryset(file_assets, request) or [])
+        summaries = summarize_assets_version_and_modifier(paginated)
 
         return Response(
             {
@@ -336,7 +360,10 @@ class FilestoreExplorerViewSet(BaseViewSet):
                 "folders": [_serialize_folder(item) for item in folders],
                 "files": {
                     "count": file_assets.count(),
-                    "data": [_serialize_asset(item, request) for item in (paginated or [])],
+                    "data": [
+                        _serialize_asset(item, request, summary=summaries.get(str(item.id)))
+                        for item in paginated
+                    ],
                 },
             },
             status=status.HTTP_200_OK,
@@ -509,6 +536,7 @@ class FilestoreExplorerViewSet(BaseViewSet):
                 storage=storage,
                 workspace_id=str(project.workspace_id),
                 project_id=str(project.id),
+                updated_by_id=request.user.id,
             )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -677,7 +705,7 @@ class FilestoreExplorerViewSet(BaseViewSet):
                 is_deleted=False,
                 is_uploaded=True,
             )
-            .select_related("path", "created_by")
+            .select_related("path", "created_by", "updated_by")
             .first()
         )
         if asset is None:
@@ -706,6 +734,7 @@ class FilestoreExplorerViewSet(BaseViewSet):
                 project_id=str(project.id),
                 updated_by_id=request.user.id,
             )
+            asset.updated_by = request.user
         except FileExistsError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
         except ValueError as exc:
@@ -870,6 +899,7 @@ class FilestoreExplorerViewSet(BaseViewSet):
             workspace_id=str(project.workspace_id),
             project_id=str(project.id),
             on_conflict=on_conflict,
+            updated_by_id=request.user.id,
         )
         if result.get("conflicts") and on_conflict == "cancel":
             return Response(result, status=status.HTTP_409_CONFLICT)
@@ -1036,23 +1066,36 @@ class FilestoreExplorerViewSet(BaseViewSet):
             is_deleted=False,
             is_uploaded=True,
             path_id__in=descendant_ids,
-        ).select_related("created_by", "path")
+        ).select_related("created_by", "updated_by", "path")
         if name_filter:
             file_assets = file_assets.filter(attributes__name__icontains=name_filter)
         file_assets = file_assets.order_by("-created_at")
 
-        combined: list[dict] = []
-        for folder in folder_items:
-            payload = _serialize_folder(folder)
-            payload["kind"] = "folder"
-            payload["path"] = _build_relative_path(folder.parent_id, node_map)
-            combined.append(payload)
-        for asset in file_assets:
-            payload = _serialize_asset(asset, request)
-            payload["kind"] = "file"
-            payload["path"] = _build_relative_path(asset.path_id, node_map)
-            combined.append(payload)
+        raw_combined: list[tuple[str, object]] = [
+            *(("folder", folder) for folder in folder_items),
+            *(("file", asset) for asset in file_assets),
+        ]
 
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(combined, request)
+        raw_page = list(paginator.paginate_queryset(raw_combined, request) or [])
+        page_assets = [item for kind, item in raw_page if kind == "file"]
+        summaries = summarize_assets_version_and_modifier(page_assets)
+
+        page: list[dict] = []
+        for kind, item in raw_page:
+            if kind == "folder":
+                payload = _serialize_folder(item)
+                payload["kind"] = "folder"
+                payload["path"] = _build_relative_path(item.parent_id, node_map)
+                page.append(payload)
+            else:
+                payload = _serialize_asset(
+                    item,
+                    request,
+                    summary=summaries.get(str(item.id)),
+                )
+                payload["kind"] = "file"
+                payload["path"] = _build_relative_path(item.path_id, node_map)
+                page.append(payload)
+
         return paginator.get_paginated_response(page)

@@ -6,6 +6,7 @@ import type { TAssetExplorerFile, TAssetFileVersion } from "@/services/asset-exp
 import { isImageSupported } from "@/utils/onlyoffice";
 import type { TAssetExplorerPermissions } from "../types";
 import { confirmDeleteFiles } from "./confirm-delete";
+import { resolveFileCurrentVersion, resolveVersionItemDisplay } from "./display-dropdown";
 import { FileTypeIcon } from "./file-icon";
 import { formatBytes, formatMinIODate, getFileExtension } from "../utils/format";
 import { VersionAliasModal } from "./version-alias-modal";
@@ -79,8 +80,6 @@ const InfoRow = ({ label, value, mono }: { label: string; value: React.ReactNode
   </div>
 );
 
-const getVersionLabel = (version: TAssetFileVersion) => version.alias || version.filename || version.version_id;
-
 export const DetailsPanel = ({
   file,
   permissions,
@@ -109,7 +108,19 @@ export const DetailsPanel = ({
   const displayName = file ? file.name || file.filename || "未命名" : "";
   const ext = file ? getFileExtension(file.name || file.filename) : "";
   const mime = file?.type || "—";
-  const currentVersion = versions.find((version) => version.is_current) ?? versions[0] ?? null;
+  const currentVersionIndex = versions.findIndex((version) => version.is_current);
+  const currentVersion =
+    (currentVersionIndex >= 0 ? versions[currentVersionIndex] : versions[0]) ?? null;
+  const currentVersionFallbackSeq =
+    currentVersionIndex >= 0 ? versions.length - currentVersionIndex : Math.max(versions.length, 1);
+  const currentVersionDisplay = currentVersion
+    ? resolveVersionItemDisplay(currentVersion, {
+        fallbackSeq: currentVersionFallbackSeq,
+        assetName: displayName,
+      })
+    : file
+      ? resolveFileCurrentVersion(file, null)
+      : null;
   // 大网 / 小网隔离：按文件的 can_download 叠加在整体 permissions.canDownload 之上；图片仍可预览，非图片连在线预览也不行
   const fileDownloadable = canDownloadFile(file);
   const previewBlocked = !fileDownloadable && !isImageSupported(file?.name || file?.filename);
@@ -238,23 +249,32 @@ export const DetailsPanel = ({
                 版本
               </h4>
               <div className="rounded-md border border-subtle bg-layer-1 px-3 py-2.5">
-                {!currentVersion && <div className="text-[12px] text-tertiary">暂无版本信息</div>}
-                {currentVersion && (
+                {!currentVersion && !currentVersionDisplay && (
+                  <div className="text-[12px] text-tertiary">暂无版本信息</div>
+                )}
+                {currentVersionDisplay && (
                   <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         className="truncate text-[12.5px] font-medium text-primary"
-                        title={getVersionLabel(currentVersion)}
+                        title={currentVersionDisplay.text}
                       >
-                        {getVersionLabel(currentVersion)}
+                        {currentVersionDisplay.text}
                       </span>
-                      <span className="shrink-0 rounded border border-accent-primary/30 px-1.5 py-0.5 text-[10px] font-medium text-accent-primary">
+                      {currentVersionDisplay.hasAlias && (
+                        <span className="shrink-0 font-mono text-[11px] text-tertiary">
+                          {`V${currentVersionDisplay.seq}`}
+                        </span>
+                      )}
+                      <span className="ml-auto shrink-0 rounded border border-accent-primary/30 px-1.5 py-0.5 text-[10px] font-medium text-accent-primary">
                         当前
                       </span>
                     </div>
-                    <div className="font-mono text-[11px] text-tertiary">
-                      {formatBytes(currentVersion.size)} · {formatMinIODate(currentVersion.created_at)}
-                    </div>
+                    {currentVersion && (
+                      <div className="font-mono text-[11px] text-tertiary">
+                        {formatBytes(currentVersion.size)} · {formatMinIODate(currentVersion.created_at)}
+                      </div>
+                    )}
                   </div>
                 )}
                 {(currentVersion || versions.length > 0) && (
@@ -278,10 +298,12 @@ export const DetailsPanel = ({
               </h4>
               <div className="divide-y divide-subtle/60">
                 <InfoRow label="名称" value={displayName} />
-                <InfoRow label="上传者" value={file.created_by_name || "—"} />
+                <InfoRow label="当前版本" value={currentVersionDisplay?.text || "V1"} />
+                <InfoRow label="创建者" value={file.created_by_name || "—"} />
+                <InfoRow label="最后修改人" value={file.updated_by_name || file.created_by_name || "—"} />
                 <InfoRow label="类型" value={mime} mono />
                 <InfoRow label="大小" value={formatBytes(file.size)} mono />
-                <InfoRow label="最后修改" value={formatMinIODate(file.updated_at || file.created_at)} mono />
+                <InfoRow label="最后修改时间" value={formatMinIODate(file.updated_at || file.created_at)} mono />
               </div>
             </section>
           </div>
@@ -290,6 +312,7 @@ export const DetailsPanel = ({
       <VersionAliasModal
         open={Boolean(file && aliasEditingVersion)}
         version={aliasEditingVersion}
+        assetName={displayName}
         loading={aliasSaving}
         onCancel={() => setAliasEditingVersion(null)}
         onSubmit={async (alias) => {

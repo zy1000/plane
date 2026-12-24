@@ -23,6 +23,9 @@ export type TAssetExplorerFile = {
   size: number;
   type: string;
   version_id?: string | null;
+  version_number?: number;
+  current_version_alias?: string | null;
+  current_version_label?: string;
   attributes?: {
     name?: string;
     type?: string;
@@ -34,6 +37,9 @@ export type TAssetExplorerFile = {
   created_by_id?: string | null;
   created_by_name?: string | null;
   created_by_avatar?: string | null;
+  updated_by_id?: string | null;
+  updated_by_name?: string | null;
+  updated_by_avatar?: string | null;
   is_uploaded?: boolean;
   parent_folder_id?: number;
   // 搜索结果中携带：相对 filestore 的所在目录路径，形如 "A/B"
@@ -45,7 +51,10 @@ export type TAssetExplorerFile = {
 export type TAssetFileVersion = {
   id: string;
   version_id: string;
+  version_number?: number;
   alias: string;
+  is_custom_alias?: boolean;
+  display_version?: string;
   filename: string;
   content_type: string;
   size: number;
