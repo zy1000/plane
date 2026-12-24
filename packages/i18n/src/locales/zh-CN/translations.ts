@@ -2148,15 +2148,11 @@ export default {
     sort: {
       asc: "升序",
       desc: "降序",
-      clear: "清除排序",
-      freeze_to_column: "冻结至此列",
+      freeze_column: "冻结列",
       unfreeze: "取消冻结",
-      status_asc: "按「{column}」升序",
-      status_desc: "按「{column}」降序",
-      pinned_status: "已冻结至「{column}」",
+      column_actions: "列操作",
       ascending_tooltip: "当前升序",
       descending_tooltip: "当前降序",
-      frozen_tooltip: "已冻结至此列",
     },
     toast: {
       failed: "操作未能完成。",

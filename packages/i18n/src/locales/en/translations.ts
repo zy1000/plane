@@ -1953,15 +1953,11 @@ export default {
     sort: {
       asc: "Sort ascending",
       desc: "Sort descending",
-      clear: "Clear sorting",
-      freeze_to_column: "Freeze up to this column",
+      freeze_column: "Freeze column",
       unfreeze: "Unfreeze",
-      status_asc: "Sorted by {column} (asc)",
-      status_desc: "Sorted by {column} (desc)",
-      pinned_status: "Frozen up to {column}",
+      column_actions: "Column options",
       ascending_tooltip: "Sorted ascending",
       descending_tooltip: "Sorted descending",
-      frozen_tooltip: "Frozen up to this column",
     },
     toast: {
       failed: "The action could not be completed.",

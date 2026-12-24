@@ -135,10 +135,7 @@ import {
   useRequirementBulkEdit,
 } from "@/components/requirements/bulk-edit";
 import { RequirementDataToolbar } from "@/components/requirements/requirement-data-toolbar";
-import {
-  RequirementGridStatusBadges,
-  type TRequirementSort,
-} from "@/components/requirements/requirement-column-header-menu";
+import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import { useRequirementColumnPinning, type TPinningLeafColumn } from "@/components/requirements/use-requirement-column-pinning";
 import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
@@ -865,6 +862,13 @@ export const RequirementGrid = observer(
       onPinnedIdsChange: setPinnedIds,
       containerWidth,
     });
+
+    // 若用户隐藏了正在排序的列，自动清除排序，避免列表在无表头提示的情况下隐形排序
+    useEffect(() => {
+      if (!sort || !onSortChange || !leafColumns.length) return;
+      const isSortColVisible = leafColumns.some((col) => col.id === sort.field);
+      if (!isSortColVisible) onSortChange(null);
+    }, [leafColumns, onSortChange, sort]);
 
     // Column count for the trailing "add record" affordance row; mirrors the header's column math.
     const totalColumnCount = useMemo(
@@ -2389,21 +2393,6 @@ export const RequirementGrid = observer(
             totalCount={totalCount}
             perPage={perPage}
             pageIndex={currentPageOffset}
-            statusSlot={(() => {
-              const allLabelById = new Map(displayColumns.map((column) => [column.id, column.name]));
-              const pinnedLabelById = new Map(pinning.pinnableOptions.map((option) => [option.id, option.label]));
-              const sortLabel = sort ? (allLabelById.get(sort.field) ?? pinnedLabelById.get(sort.field) ?? null) : null;
-              const pinnedEdgeLabel = pinning.pinnedEdgeId ? pinnedLabelById.get(pinning.pinnedEdgeId) ?? null : null;
-              return (
-                <RequirementGridStatusBadges
-                  sortLabel={sortLabel}
-                  sortOrder={sort?.order}
-                  onClearSort={onSortChange ? () => onSortChange(null) : undefined}
-                  pinnedEdgeLabel={pinnedEdgeLabel}
-                  onClearPinned={pinning.clearPinnedColumns}
-                />
-              );
-            })()}
             onPageChange={(pageIndex) => onCursorChange(pageIndex <= 0 ? undefined : `${perPage}:${pageIndex}:0`)}
             onPerPageChange={onPerPageChange}
           />

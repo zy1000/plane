@@ -36,7 +36,6 @@ import {
 import { RequirementDataToolbar } from "@/components/requirements/requirement-data-toolbar";
 import {
   RequirementColumnHeaderMenu,
-  RequirementGridStatusBadges,
   type TRequirementSort,
 } from "@/components/requirements/requirement-column-header-menu";
 import {
@@ -541,6 +540,13 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     onPinnedIdsChange: setPinnedIds,
     containerWidth,
   });
+
+  // 若用户隐藏了正在排序的列，自动清除排序，避免列表在无表头提示的情况下隐形排序
+  useEffect(() => {
+    if (!sort || !onSortChange || !leafColumns.length) return;
+    const isSortColVisible = leafColumns.some((col) => col.id === sort.field);
+    if (!isSortColVisible) onSortChange(null);
+  }, [leafColumns, onSortChange, sort]);
   // 父项列存的是 UUID，页内命中不发请求，跨页父项攒成一次批量取
   const parentTitles = useRequirementTitles({
     workspaceSlug,
@@ -1520,21 +1526,6 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
           perPage={perPage}
           pageIndex={currentPageOffset}
           isLoading={isLoading}
-          statusSlot={(() => {
-            const allLabelById = new Map(displayColumns.map((column) => [column.id, column.name]));
-            const pinnedLabelById = new Map(pinning.pinnableOptions.map((option) => [option.id, option.label]));
-            const sortLabel = sort ? (allLabelById.get(sort.field) ?? pinnedLabelById.get(sort.field) ?? null) : null;
-            const pinnedEdgeLabel = pinning.pinnedEdgeId ? pinnedLabelById.get(pinning.pinnedEdgeId) ?? null : null;
-            return (
-              <RequirementGridStatusBadges
-                sortLabel={sortLabel}
-                sortOrder={sort?.order}
-                onClearSort={onSortChange ? () => onSortChange(null) : undefined}
-                pinnedEdgeLabel={pinnedEdgeLabel}
-                onClearPinned={pinning.clearPinnedColumns}
-              />
-            );
-          })()}
           onPageChange={(pageIndex) => onCursorChange(`${perPage}:${pageIndex}:0`)}
           onPerPageChange={onPerPageChange}
         />

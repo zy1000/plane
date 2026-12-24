@@ -806,7 +806,7 @@ export const REQUIREMENT_GRID_STICKY_BODY_CLASS = "left-0 z-10 bg-surface-1 md:s
 export const REQUIREMENT_GRID_PINNED_HEADER_CLASS = "bg-layer-1 md:sticky md:z-[15]";
 export const REQUIREMENT_GRID_PINNED_BODY_CLASS = "bg-surface-1 md:sticky md:z-10";
 export const REQUIREMENT_GRID_PINNED_EDGE_CLASS =
-  "[[data-grid-scrolled='true']_&]:md:shadow-[4px_0_4px_0_rgba(0,0,0,0.06)]";
+  "border-r border-r-strong [[data-grid-scrolled='true']_&]:md:shadow-[6px_0_12px_-4px_rgba(15,23,42,0.12)]";
 
 /**
  * 固定列的行态叠层：外层 td 恒为实心 bg-surface-1 防止横滚透底，

@@ -42,7 +42,6 @@ import { resolveBuiltinColumns } from "@/components/requirements/requirement-bui
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
 import {
   RequirementColumnHeaderMenu,
-  RequirementGridStatusBadges,
   type TRequirementSort,
 } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
@@ -461,6 +460,15 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     canManage,
     editableProductIds: effectiveEditableProductIds,
   });
+
+  // 若用户隐藏了正在排序的列（或选中单产品后自动隐藏「所属产品」列），自动清除排序
+  useEffect(() => {
+    if (!sort || !onSortChange) return;
+    const activePinning = activeRequirementType ? typeColumnLayout.pinning : allPinning;
+    if (!activePinning.pinnableOptions.length) return;
+    const isSortColVisible = activePinning.pinnableOptions.some((option) => option.id === sort.field);
+    if (!isSortColVisible) onSortChange(null);
+  }, [activeRequirementType, allPinning, onSortChange, sort, typeColumnLayout.pinning]);
 
   /**
    * 父项标题只从**本页已有的行**里解析，不额外发请求。
@@ -1193,31 +1201,6 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             perPage={perPage}
             pageIndex={currentPageOffset}
             isLoading={isLoading}
-            statusSlot={(() => {
-              const activePinning = activeRequirementType ? typeColumnLayout.pinning : allPinning;
-              const allLabelById = new Map<string, string>(
-                TOGGLEABLE_COLUMNS.map((key) => [key, columnLabel(key)])
-              );
-              if (activeRequirementType) {
-                typeDisplayColumns.forEach((column) => allLabelById.set(column.id, column.name));
-              }
-              const pinnedLabelById = new Map(activePinning.pinnableOptions.map((option) => [option.id, option.label]));
-              const sortLabel = sort
-                ? (allLabelById.get(sort.field) ?? pinnedLabelById.get(sort.field) ?? null)
-                : null;
-              const pinnedEdgeLabel = activePinning.pinnedEdgeId
-                ? pinnedLabelById.get(activePinning.pinnedEdgeId) ?? null
-                : null;
-              return (
-                <RequirementGridStatusBadges
-                  sortLabel={sortLabel}
-                  sortOrder={sort?.order}
-                  onClearSort={onSortChange ? () => onSortChange(null) : undefined}
-                  pinnedEdgeLabel={pinnedEdgeLabel}
-                  onClearPinned={activePinning.clearPinnedColumns}
-                />
-              );
-            })()}
             onPageChange={(pageIndex) => onCursorChange(pageIndex <= 0 ? undefined : `${perPage}:${pageIndex}:0`)}
             onPerPageChange={onPerPageChange}
           />
