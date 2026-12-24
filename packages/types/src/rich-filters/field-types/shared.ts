@@ -47,4 +47,10 @@ export interface IFilterOption<V extends TFilterValue> {
   isEmptyOption?: boolean;
   /** 在筛选芯片里显示的简短名称（不传则复用 label） */
   chipLabel?: string;
+  /** 额外参与下拉搜索匹配的文本（如产品开发编号、产品简称等） */
+  searchText?: string;
+  /** 自定义悬停提示内容（如产品完整信息卡）；不传时在文字截断时自动展示完整 label */
+  tooltipContent?: React.ReactNode;
+  /** 自定义悬停提示浮层样式类名 */
+  tooltipClassName?: string;
 }

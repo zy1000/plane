@@ -67,6 +67,8 @@ import {
   isProjectFeatureEnabled,
 } from "@plane/utils";
 import * as LucideIcons from "lucide-react";
+// components
+import { PRODUCT_TOOLTIP_CLASSNAME, ProductTooltipContent } from "@/components/products/product-display";
 // store hooks
 import { useCycle } from "@/hooks/store/use-cycle";
 import { useLabel } from "@/hooks/store/use-label";
@@ -350,6 +352,19 @@ export const useWorkItemFiltersConfig = (props: TUseWorkItemFiltersConfigProps):
           ) : (
             <Package className="h-3.5 w-3.5 flex-shrink-0" />
           ),
+        getOptionTooltip: (product) => (
+          <ProductTooltipContent
+            products={{
+              id: product.id,
+              name: product.name,
+              shortName: product.short_name,
+              identifier: product.identifier,
+              isSet: product.is_set,
+              logoProps: product.logo_props,
+            }}
+          />
+        ),
+        optionTooltipClassName: PRODUCT_TOOLTIP_CLASSNAME,
         ...operatorConfigs,
       }),
     [isFilterEnabled, products, operatorConfigs]

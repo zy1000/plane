@@ -23,7 +23,35 @@ export interface TOptionTransforms<TItem, TValue extends TFilterValue = string, 
   getLabel: (item: TItem) => string;
   getValue: (item: TItem) => TValue;
   getIconData?: (item: TItem) => TIconData;
+  getChipLabel?: (item: TItem) => string | undefined;
+  getSearchText?: (item: TItem) => string | undefined;
+  getTooltipContent?: (item: TItem) => React.ReactNode | undefined;
+  tooltipClassName?: string;
 }
+
+const mapTransformedOption = <
+  TItem,
+  TValue extends TFilterValue,
+  TIconData extends string | number | boolean | object | undefined,
+>(
+  item: TItem,
+  transforms: TOptionTransforms<TItem, TValue, TIconData>,
+  iconConfig?: IFilterIconConfig<TIconData>
+): IFilterOption<TValue> => {
+  const chipLabel = transforms.getChipLabel?.(item);
+  const searchText = transforms.getSearchText?.(item);
+  const tooltipContent = transforms.getTooltipContent?.(item);
+  return {
+    id: transforms.getId(item),
+    label: transforms.getLabel(item),
+    value: transforms.getValue(item),
+    icon: iconConfig?.getOptionIcon?.(transforms.getIconData?.(item) as TIconData),
+    ...(chipLabel !== undefined ? { chipLabel } : {}),
+    ...(searchText !== undefined ? { searchText } : {}),
+    ...(tooltipContent !== undefined ? { tooltipContent } : {}),
+    ...(transforms.tooltipClassName !== undefined ? { tooltipClassName: transforms.tooltipClassName } : {}),
+  };
+};
 
 /**
  * Single-select filter configuration
@@ -51,13 +79,7 @@ export const getSingleSelectConfig = <
   createFilterFieldConfig<typeof FILTER_FIELD_TYPE.SINGLE_SELECT, TValue>({
     type: FILTER_FIELD_TYPE.SINGLE_SELECT,
     ...config,
-    getOptions: () =>
-      transforms.items.map((item) => ({
-        id: transforms.getId(item),
-        label: transforms.getLabel(item),
-        value: transforms.getValue(item),
-        icon: iconConfig?.getOptionIcon?.(transforms.getIconData?.(item) as TIconData),
-      })),
+    getOptions: () => transforms.items.map((item) => mapTransformedOption(item, transforms, iconConfig)),
   });
 
 /**
@@ -101,12 +123,9 @@ export const getMultiSelectConfig = <
     ...restConfig,
     operatorLabel: restConfig?.operatorLabel,
     getOptions: () => {
-      const mapped: IFilterOption<TValue>[] = transforms.items.map((item) => ({
-        id: transforms.getId(item),
-        label: transforms.getLabel(item),
-        value: transforms.getValue(item),
-        icon: iconConfig?.getOptionIcon?.(transforms.getIconData?.(item) as TIconData),
-      }));
+      const mapped: IFilterOption<TValue>[] = transforms.items.map((item) =>
+        mapTransformedOption(item, transforms, iconConfig)
+      );
       if (!emptyOption) return mapped;
       const alreadyExists = mapped.some((opt) => opt.value === emptyOption.value);
       if (alreadyExists) {

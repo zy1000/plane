@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { createElement, useEffect, useMemo } from "react";
 import { CircleCheck, ClipboardCheck, Layers, MessageSquareText, Package, Shapes } from "lucide-react";
 import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
@@ -6,6 +6,7 @@ import { FilterInstance } from "@plane/shared-state";
 import type { TFilterConfig, TReviewTailoringItem, TReviewTailoringProduct, TReviewTailoringRow } from "@plane/types";
 import { EStageReviewKind } from "@plane/types";
 import { createFilterConfig } from "@plane/utils";
+import { PRODUCT_TOOLTIP_CLASSNAME, ProductTooltipContent } from "@/components/products/product-display";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import { createTailoringFiltersAdapter } from "../../list/rich-filters/adapter";
 import type { TOperatorParams, TOption } from "../../list/rich-filters/use-tailoring-filters-config";
@@ -108,9 +109,26 @@ export const useDetailFilter = ({
         label: t(`${I18N}.actions.add_axes_col_product`),
         icon: Package,
         isEnabled: true,
-        // 与矩阵列头同一口径：写开发编号，产品名太长
+        // 芯片沿用开发编号与矩阵列头口径一致，下拉展示完整编号+名称并支持按编号/简称搜索与悬停查看详情
         supportedOperatorConfigsMap: multiSelect(
-          products.map((product) => option(product.id, product.identifier || product.name)),
+          products.map((product) => ({
+            id: product.id,
+            value: product.id,
+            label: product.identifier ? `${product.identifier} ${product.name}` : product.name,
+            chipLabel: product.identifier || product.name,
+            searchText:
+              [product.identifier, product.short_name, product.code, product.name].filter(Boolean).join(" ") ||
+              undefined,
+            tooltipContent: createElement(ProductTooltipContent, {
+              products: {
+                id: product.id,
+                name: product.name,
+                shortName: product.short_name,
+                identifier: product.identifier,
+              },
+            }),
+            tooltipClassName: PRODUCT_TOOLTIP_CLASSNAME,
+          })),
           params
         ),
       }),

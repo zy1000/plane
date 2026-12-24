@@ -12,6 +12,8 @@ import type { IFilterInstance } from "@plane/shared-state";
 import type { TExternalFilter, TFilterProperty, TSupportedOperators } from "@plane/types";
 import { CustomSearchSelect } from "@plane/ui";
 import { getOperatorForPayload } from "@plane/utils";
+// helpers
+import { getAdaptiveFilterWidthClass } from "@/helpers/filter-dropdown.helper";
 
 export type TAddFilterDropdownProps<P extends TFilterProperty, E extends TExternalFilter> = {
   customButton: React.ReactNode;
@@ -31,21 +33,30 @@ export const AddFilterDropdown = observer(function AddFilterDropdown<
   const { filter, customButton, buttonConfig } = props;
   const { className, defaultOpen = false, isDisabled = false } = buttonConfig || {};
 
+  const availableConfigs = filter.configManager.allAvailableConfigs;
+  const hasRightContent = availableConfigs.some((config) => Boolean(config.rightContent));
+  const optionsClassName = getAdaptiveFilterWidthClass(
+    availableConfigs.map((config) => config.label),
+    { extraWeight: hasRightContent ? 8 : 0 }
+  );
+
   // Transform available filter configs to CustomSearchSelect options format
-  const filterOptions = filter.configManager.allAvailableConfigs.map((config) => ({
+  const filterOptions = availableConfigs.map((config) => ({
     value: config.id,
     content: (
-      <div className="flex items-center justify-between gap-2 text-secondary transition-all duration-200 ease-in-out">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center justify-between gap-2 text-secondary transition-all duration-200 ease-in-out">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {config.icon && (
-            <config.icon className="size-4 text-tertiary transition-transform duration-200 ease-in-out" />
+            <config.icon className="size-4 shrink-0 text-tertiary transition-transform duration-200 ease-in-out" />
           )}
-          <span>{config.label}</span>
+          <span className="min-w-0 truncate">{config.label}</span>
         </div>
-        {config.rightContent}
+        {config.rightContent && <span className="shrink-0">{config.rightContent}</span>}
       </div>
     ),
     query: config.label.toLowerCase(),
+    rowTooltip: config.tooltipContent ?? config.label,
+    rowTooltipMode: config.tooltipContent ? ("always" as const) : ("truncated" as const),
   }));
   // If all filters are applied, show disabled options
   const allFiltersApplied = filterOptions.length === 0;
@@ -81,7 +92,7 @@ export const AddFilterDropdown = observer(function AddFilterDropdown<
         value={""}
         onChange={handleFilterSelect}
         options={displayOptions}
-        optionsClassName="w-56"
+        optionsClassName={optionsClassName}
         maxHeight="2xl"
         placement="bottom-start"
         disabled={isDisabled}

@@ -33,22 +33,37 @@ import { TAILORING_FILTER_ME } from "./types";
 
 const I18N = "review_tailoring";
 
-export type TOption = { id: string; label: string; value: string; icon?: ReactNode };
+export type TOption = {
+  id: string;
+  label: string;
+  value: string;
+  icon?: ReactNode;
+  chipLabel?: string;
+  searchText?: string;
+  tooltipContent?: ReactNode;
+  tooltipClassName?: string;
+};
 
 export type TOperatorParams = { isEnabled: boolean; allowedOperators: Set<TSupportedOperators>; allowNegative: boolean };
 
 /** 多选类属性的算子表：支持「是/属于」与「不是/不属于」，可选置顶空值项 */
-export const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
-  new Map([
+export const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) => {
+  const tooltipClassName = options.find((option) => option.tooltipClassName)?.tooltipClassName;
+  const transforms = {
+    items: options,
+    getId: (option: TOption) => option.id,
+    getLabel: (option: TOption) => option.label,
+    getValue: (option: TOption) => option.value,
+    getIconData: (option: TOption) => option,
+    getChipLabel: (option: TOption) => option.chipLabel,
+    getSearchText: (option: TOption) => option.searchText,
+    getTooltipContent: (option: TOption) => option.tooltipContent,
+    tooltipClassName,
+  };
+  return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option,
-        },
+        transforms,
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
           isOperatorEnabled: updated.isOperatorEnabled,
@@ -59,13 +74,7 @@ export const multiSelect = (options: TOption[], params: TOperatorParams, emptyOp
     ),
     createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option,
-        },
+        transforms,
         {
           singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
           isOperatorEnabled: updated.isOperatorEnabled,
@@ -75,6 +84,7 @@ export const multiSelect = (options: TOption[], params: TOperatorParams, emptyOp
       )
     ),
   ]);
+};
 
 const dateOperators = (params: TOperatorParams, labels: { is: string; between: string }) =>
   new Map([

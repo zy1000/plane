@@ -17,6 +17,7 @@ import type {
 import { CustomSearchSelect } from "@plane/ui";
 import { toFilterArray, getFilterValueLength } from "@plane/utils";
 // helpers
+import { getAdaptiveFilterWidthClass } from "@/helpers/filter-dropdown.helper";
 import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
 // local imports
 import { SelectedOptionsDisplay } from "./selected-options-display";
@@ -38,6 +39,10 @@ export const MultiSelectFilterValueInput = observer(function MultiSelectFilterVa
   const [loading, setLoading] = useState<boolean>(false);
   // derived values
   const formattedOptions = useMemo(() => getFormattedOptions<string>(options), [options]);
+  const optionsClassName = useMemo(
+    () => getAdaptiveFilterWidthClass(options.map((opt) => opt.label.toString())),
+    [options]
+  );
 
   useEffect(() => {
     loadOptions({ config, setOptions, setLoading });
@@ -49,7 +54,7 @@ export const MultiSelectFilterValueInput = observer(function MultiSelectFilterVa
 
   return (
     <CustomSearchSelect
-      {...getCommonCustomSearchSelectProps(isDisabled)}
+      {...getCommonCustomSearchSelectProps(isDisabled, optionsClassName)}
       value={toFilterArray(condition.value)}
       onChange={handleSelectChange}
       options={formattedOptions}

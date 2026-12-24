@@ -37,30 +37,36 @@ export const loadOptions = async <V extends TFilterValue>(props: TLoadOptionsPro
 export const getFormattedOptions = <V extends TFilterValue>(options: IFilterOption<V>[]) =>
   options.map((option) => {
     const icon = option.icon ?? (option.isEmptyOption ? <CircleDashed className="size-3.5 text-tertiary" /> : null);
+    const labelText = option.label.toString();
+    const extraSearch = option.searchText?.trim();
+    const baseQuery = extraSearch ? `${labelText} ${extraSearch}`.toLowerCase() : labelText.toLowerCase();
     return {
       value: option.value,
       content: (
-        <div className="flex items-center gap-2 transition-all duration-200 ease-in-out">
-          {icon && <span className={cn("transition-transform duration-200", option.iconClassName)}>{icon}</span>}
-          <span className={cn(option.isEmptyOption && "text-primary")}>{option.label}</span>
+        <div className="flex min-w-0 items-center gap-2 transition-all duration-200 ease-in-out">
+          {icon && (
+            <span className={cn("shrink-0 transition-transform duration-200", option.iconClassName)}>{icon}</span>
+          )}
+          <span className={cn("min-w-0 flex-1 truncate", option.isEmptyOption && "text-primary")}>{option.label}</span>
         </div>
       ),
-      query: option.isEmptyOption
-        ? `${option.label.toString().toLowerCase()} 空值 为空 未分配 empty null`
-        : option.label.toString().toLowerCase(),
+      query: option.isEmptyOption ? `${baseQuery} 空值 为空 未分配 empty null` : baseQuery,
       disabled: option.disabled,
       tooltip: option.description,
+      rowTooltip: option.tooltipContent ?? labelText,
+      rowTooltipMode: option.tooltipContent ? ("always" as const) : ("truncated" as const),
+      rowTooltipClassName: option.tooltipClassName,
       dividerAfter: option.dividerAfter,
     };
   });
 
-export const getCommonCustomSearchSelectProps = (isDisabled?: boolean) => ({
+export const getCommonCustomSearchSelectProps = (isDisabled?: boolean, optionsClassName = "w-56") => ({
   customButtonClassName: cn(
     "h-full w-full px-2 text-13 font-regular transition-all duration-300 ease-in-out",
     !isDisabled && COMMON_FILTER_ITEM_BORDER_CLASSNAME,
     isDisabled && "hover:bg-surface-1"
   ),
-  optionsClassName: "w-56",
+  optionsClassName,
   maxHeight: "md" as const,
   searchPlaceholder: "搜索",
   noResultsMessage: "没有匹配项",

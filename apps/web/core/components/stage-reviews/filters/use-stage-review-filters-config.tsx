@@ -27,6 +27,7 @@ import {
   getTextInputConfig,
   type TEmptySelectOptionConfig,
 } from "@plane/utils";
+import { PRODUCT_TOOLTIP_CLASSNAME, ProductTooltipContent } from "@/components/products/product-display";
 import { useFiltersOperatorConfigs } from "@/plane-web/hooks/rich-filters/use-filters-operator-configs";
 import type { TStageReviewScopeKind } from "../scope";
 import { StageReviewStatusIcon } from "../status-icon";
@@ -35,21 +36,34 @@ import { STAGE_REVIEW_FILTER_ME, STAGE_REVIEW_FILTER_NONE } from "./types";
 
 const I18N = "stage_review";
 
-type TOption = { id: string; label: string; value: string; icon?: ReactNode };
+type TOption = {
+  id: string;
+  label: string;
+  value: string;
+  icon?: ReactNode;
+  searchText?: string;
+  tooltipContent?: ReactNode;
+  tooltipClassName?: string;
+};
 
 type TOperatorParams = { isEnabled: boolean; allowedOperators: Set<TSupportedOperators>; allowNegative: boolean };
 
-const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) =>
-  new Map([
+const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: TEmptySelectOptionConfig) => {
+  const tooltipClassName = options.find((option) => option.tooltipClassName)?.tooltipClassName;
+  const transforms = {
+    items: options,
+    getId: (option: TOption) => option.id,
+    getLabel: (option: TOption) => option.label,
+    getValue: (option: TOption) => option.value,
+    getIconData: (option: TOption) => option,
+    getSearchText: (option: TOption) => option.searchText,
+    getTooltipContent: (option: TOption) => option.tooltipContent,
+    tooltipClassName,
+  };
+  return new Map([
     createOperatorConfigEntry(COLLECTION_OPERATOR.IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option,
-        },
+        transforms,
         {
           singleValueOperator: EQUALITY_OPERATOR.EXACT,
           isOperatorEnabled: updated.isOperatorEnabled,
@@ -60,13 +74,7 @@ const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: 
     ),
     createOperatorConfigEntry(EXTENDED_COLLECTION_OPERATOR.NOT_IN, params, (updated) =>
       getMultiSelectConfig<TOption, string, TOption>(
-        {
-          items: options,
-          getId: (option) => option.id,
-          getLabel: (option) => option.label,
-          getValue: (option) => option.value,
-          getIconData: (option) => option,
-        },
+        transforms,
         {
           singleValueOperator: EXTENDED_EQUALITY_OPERATOR.NOT_EXACT,
           isOperatorEnabled: updated.isOperatorEnabled,
@@ -76,6 +84,7 @@ const multiSelect = (options: TOption[], params: TOperatorParams, emptyOption?: 
       )
     ),
   ]);
+};
 
 const dateOperators = (params: TOperatorParams, labels: { is: string; between: string }) =>
   new Map([
@@ -150,10 +159,23 @@ export const useStageReviewFiltersConfig = ({
     const products = new Map<string, TOption>();
     for (const review of reviews) {
       if (review.product_detail && !products.has(review.product_id)) {
+        const product = review.product_detail;
         products.set(review.product_id, {
           id: review.product_id,
           value: review.product_id,
-          label: review.product_detail.name,
+          label: product.name,
+          searchText: [product.identifier, product.short_name, product.code].filter(Boolean).join(" ") || undefined,
+          tooltipContent: (
+            <ProductTooltipContent
+              products={{
+                id: product.id,
+                name: product.name,
+                shortName: product.short_name,
+                identifier: product.identifier,
+              }}
+            />
+          ),
+          tooltipClassName: PRODUCT_TOOLTIP_CLASSNAME,
         });
       }
     }

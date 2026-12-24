@@ -47,6 +47,134 @@ const findEnabledIndex = (options: ICustomSearchSelectOption[], from: number, st
   return null;
 };
 
+/** 检查节点及其内部 .truncate 文本节点是否发生水平截断（容差 1px 避开非整数缩放误差） */
+const isElementTruncated = (root: HTMLElement | null): boolean => {
+  if (!root) return false;
+  if (root.scrollWidth - root.clientWidth > 1) return true;
+  const truncatedNodes = root.querySelectorAll<HTMLElement>(".truncate");
+  for (const node of truncatedNodes) {
+    if (node.scrollWidth - node.clientWidth > 1) return true;
+  }
+  return false;
+};
+
+type TOptionRowProps = {
+  option: ICustomSearchSelectOption;
+  selected: boolean;
+  isActive: boolean;
+  wrapOptions: boolean;
+  optionsClassName: string;
+};
+
+function CustomSearchSelectOptionRow(props: TOptionRowProps) {
+  const { option, selected, isActive, wrapOptions, optionsClassName } = props;
+  const contentRef = useRef<HTMLSpanElement | null>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const hasRowTooltip = option.rowTooltip !== undefined && option.rowTooltip !== null && option.rowTooltip !== "";
+  const isAlwaysTooltip = hasRowTooltip && option.rowTooltipMode === "always";
+  const needsTruncateCheck = hasRowTooltip && !isAlwaysTooltip && !wrapOptions;
+
+  useLayoutEffect(() => {
+    if (!needsTruncateCheck) {
+      setIsTruncated(false);
+      return;
+    }
+    setIsTruncated(isElementTruncated(contentRef.current));
+  }, [needsTruncateCheck, option.content, option.value, option.rowTooltip, selected, optionsClassName]);
+
+  const handleMouseEnter = () => {
+    if (!needsTruncateCheck) return;
+    const truncated = isElementTruncated(contentRef.current);
+    if (truncated !== isTruncated) setIsTruncated(truncated);
+  };
+
+  const shouldShowRowTooltip = isAlwaysTooltip || (needsTruncateCheck && isTruncated);
+  const tooltipClassName = cn("pointer-events-none z-[1300] max-w-sm", option.rowTooltipClassName);
+
+  const contentSpan = (
+    <span ref={contentRef} className={cn("min-w-0 flex-grow", wrapOptions ? "whitespace-normal" : "truncate")}>
+      {option.content}
+    </span>
+  );
+
+  // 若行尾已带 Info 图标 Tooltip，行级 Tooltip 只包住文字区，避免嵌套 Tooltip
+  if (option.tooltip) {
+    return (
+      <div
+        className={cn(
+          "flex w-full cursor-pointer justify-between gap-2 rounded-sm px-1.5 py-1.5 select-none",
+          wrapOptions ? "items-start" : "items-center truncate",
+          {
+            "bg-layer-transparent-hover": isActive,
+            "cursor-not-allowed text-placeholder opacity-60": option.disabled,
+          }
+        )}
+        onMouseEnter={handleMouseEnter}
+      >
+        {hasRowTooltip ? (
+          <Tooltip
+            tooltipContent={option.rowTooltip}
+            position="right"
+            sideOffset={14}
+            openDelay={250}
+            disabled={!shouldShowRowTooltip}
+            className={tooltipClassName}
+          >
+            <span className="flex min-w-0 flex-grow">{contentSpan}</span>
+          </Tooltip>
+        ) : (
+          contentSpan
+        )}
+        {selected && (
+          <CheckIcon className={cn("h-3.5 w-3.5 flex-shrink-0", wrapOptions && "mt-0.5 text-accent-primary")} />
+        )}
+        {typeof option.tooltip === "string" ? (
+          <Tooltip tooltipContent={option.tooltip}>
+            <Info className="h-3.5 w-3.5 flex-shrink-0 cursor-pointer text-secondary" />
+          </Tooltip>
+        ) : (
+          option.tooltip
+        )}
+      </div>
+    );
+  }
+
+  const rowContent = (
+    <div
+      className={cn(
+        "flex w-full cursor-pointer justify-between gap-2 rounded-sm px-1.5 py-1.5 select-none",
+        wrapOptions ? "items-start" : "items-center truncate",
+        {
+          "bg-layer-transparent-hover": isActive,
+          "cursor-not-allowed text-placeholder opacity-60": option.disabled,
+        }
+      )}
+      onMouseEnter={handleMouseEnter}
+    >
+      {contentSpan}
+      {selected && (
+        <CheckIcon className={cn("h-3.5 w-3.5 flex-shrink-0", wrapOptions && "mt-0.5 text-accent-primary")} />
+      )}
+    </div>
+  );
+
+  if (!hasRowTooltip) return rowContent;
+
+  return (
+    <Tooltip
+      tooltipContent={option.rowTooltip}
+      position="right"
+      sideOffset={14}
+      openDelay={250}
+      disabled={!shouldShowRowTooltip}
+      className={tooltipClassName}
+    >
+      {rowContent}
+    </Tooltip>
+  );
+}
+
 type TOptionListProps = {
   listboxId: string;
   options: ICustomSearchSelectOption[];
@@ -56,11 +184,22 @@ type TOptionListProps = {
   onSelect: (optionValue: unknown) => void;
   maxHeight: NonNullable<ICustomSearchSelectProps["maxHeight"]>;
   wrapOptions?: boolean;
+  optionsClassName?: string;
 };
 
 /** 只挂载可视区附近的选项，同时挂载的只有几十条 */
 function CustomSearchSelectOptionList(props: TOptionListProps) {
-  const { listboxId, options, active, onActivate, isSelected, onSelect, maxHeight, wrapOptions = false } = props;
+  const {
+    listboxId,
+    options,
+    active,
+    onActivate,
+    isSelected,
+    onSelect,
+    maxHeight,
+    wrapOptions = false,
+    optionsClassName = "",
+  } = props;
   const listRef = useRef<HTMLDivElement | null>(null);
   const initialActiveIndexRef = useRef(active.index);
 
@@ -114,32 +253,13 @@ function CustomSearchSelectOptionList(props: TOptionListProps) {
                 if (!option.disabled) onSelect(option.value);
               }}
             >
-              <div
-                className={cn(
-                  "flex w-full cursor-pointer justify-between gap-2 rounded-sm px-1.5 py-1.5 select-none",
-                  wrapOptions ? "items-start" : "items-center truncate",
-                  {
-                    "bg-layer-transparent-hover": isActive,
-                    "cursor-not-allowed text-placeholder opacity-60": option.disabled,
-                  }
-                )}
-              >
-                <span className={cn("min-w-0 flex-grow", wrapOptions ? "whitespace-normal" : "truncate")}>
-                  {option.content}
-                </span>
-                {selected && <CheckIcon className={cn("h-3.5 w-3.5 flex-shrink-0", wrapOptions && "mt-0.5 text-accent-primary")} />}
-                {option.tooltip && (
-                  <>
-                    {typeof option.tooltip === "string" ? (
-                      <Tooltip tooltipContent={option.tooltip}>
-                        <Info className="h-3.5 w-3.5 flex-shrink-0 cursor-pointer text-secondary" />
-                      </Tooltip>
-                    ) : (
-                      option.tooltip
-                    )}
-                  </>
-                )}
-              </div>
+              <CustomSearchSelectOptionRow
+                option={option}
+                selected={selected}
+                isActive={isActive}
+                wrapOptions={wrapOptions}
+                optionsClassName={optionsClassName}
+              />
               {option.dividerAfter && <div className="mt-1 border-b border-subtle-1" />}
             </div>
           );
@@ -391,6 +511,7 @@ export function CustomSearchSelect(props: ICustomSearchSelectProps) {
                   onSelect={selectOption}
                   maxHeight={maxHeight}
                   wrapOptions={wrapOptions}
+                  optionsClassName={optionsClassName}
                 />
               ) : (
                 <p className="mt-2 px-3.5 py-1 text-placeholder italic">{noResultsMessage}</p>

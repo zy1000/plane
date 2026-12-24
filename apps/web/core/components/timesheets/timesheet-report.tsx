@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import {
   Checkbox,
@@ -33,9 +33,11 @@ import {
   User,
 } from "lucide-react";
 import { PERMISSION_KEYS } from "@plane/constants";
+import { getAdaptiveFilterWidthPx, isElementTruncated } from "@/helpers/filter-dropdown.helper";
 import { matchesMemberSearch } from "@/helpers/member-search.helper";
 import { Button as PropelButton, getButtonStyling } from "@plane/propel/button";
 import { FilterIcon, FilterAppliedIcon, CloseIcon } from "@plane/propel/icons";
+import { Tooltip } from "@plane/propel/tooltip";
 import { cn } from "@plane/utils";
 import { EHeaderVariant, Header } from "@plane/ui";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
@@ -389,6 +391,14 @@ export const TimesheetReport = observer(function TimesheetReport({
     return `${labels[0]} +${labels.length - 1}`;
   };
 
+  const formatMultiValueLabels = (
+    ids: string[] | undefined,
+    options: { value: string; label: string }[]
+  ): string[] => {
+    if (!ids || ids.length === 0) return [];
+    return ids.map((id) => options.find((o) => o.value === id)?.label ?? id);
+  };
+
   const availableProperties = PROPERTY_CONFIGS.filter(
     (p) => (canViewAllTimesheets || p.key !== "member") && !activeKeys.includes(p.key)
   );
@@ -559,26 +569,17 @@ export const TimesheetReport = observer(function TimesheetReport({
                       key={key}
                       config={cfg}
                       valueLabel={formatMultiValueLabel(filters.projectIds, projectOptions)}
+                      selectedLabels={formatMultiValueLabels(filters.projectIds, projectOptions)}
                       onRemove={() => removeChip(key)}
                       valuePopover={
-                        <div className="p-2">
-                          <Select
-                            autoFocus
-                            defaultOpen
-                            mode="multiple"
-                            showSearch
-                            allowClear
-                            maxTagCount="responsive"
-                            style={{ width: 260 }}
-                            optionFilterProp="label"
-                            placeholder="选择项目"
-                            value={filters.projectIds ?? []}
-                            onChange={(value: string[]) =>
-                              patchFilters({ projectIds: value.length > 0 ? value : undefined })
-                            }
-                            options={projectOptions}
-                          />
-                        </div>
+                        <TimesheetFilterSelect
+                          placeholder="选择项目"
+                          value={filters.projectIds ?? []}
+                          options={projectOptions}
+                          onChange={(value) =>
+                            patchFilters({ projectIds: value.length > 0 ? value : undefined })
+                          }
+                        />
                       }
                     />
                   );
@@ -589,26 +590,17 @@ export const TimesheetReport = observer(function TimesheetReport({
                       key={key}
                       config={cfg}
                       valueLabel={formatMultiValueLabel(filters.rdProjectNos, rdProjectNoOptions)}
+                      selectedLabels={formatMultiValueLabels(filters.rdProjectNos, rdProjectNoOptions)}
                       onRemove={() => removeChip(key)}
                       valuePopover={
-                        <div className="p-2">
-                          <Select
-                            autoFocus
-                            defaultOpen
-                            mode="multiple"
-                            showSearch
-                            allowClear
-                            maxTagCount="responsive"
-                            style={{ width: 260 }}
-                            optionFilterProp="label"
-                            placeholder="选择项目编号"
-                            value={filters.rdProjectNos ?? []}
-                            onChange={(value: string[]) =>
-                              patchFilters({ rdProjectNos: value.length > 0 ? value : undefined })
-                            }
-                            options={rdProjectNoOptions}
-                          />
-                        </div>
+                        <TimesheetFilterSelect
+                          placeholder="选择项目编号"
+                          value={filters.rdProjectNos ?? []}
+                          options={rdProjectNoOptions}
+                          onChange={(value) =>
+                            patchFilters({ rdProjectNos: value.length > 0 ? value : undefined })
+                          }
+                        />
                       }
                     />
                   );
@@ -649,29 +641,20 @@ export const TimesheetReport = observer(function TimesheetReport({
                       key={key}
                       config={cfg}
                       valueLabel={formatMultiValueLabel(filters.memberIds, memberOptions)}
+                      selectedLabels={formatMultiValueLabels(filters.memberIds, memberOptions)}
                       onRemove={() => removeChip(key)}
                       valuePopover={
-                        <div className="p-2">
-                          <Select
-                            autoFocus
-                            defaultOpen
-                            mode="multiple"
-                            showSearch
-                            allowClear
-                            maxTagCount="responsive"
-                            style={{ width: 260 }}
-                            optionFilterProp="label"
-                            filterOption={(input, option) =>
-                              matchesMemberSearch(typeof option?.label === "string" ? option.label : "", input)
-                            }
-                            placeholder="选择成员"
-                            value={filters.memberIds ?? []}
-                            onChange={(value: string[]) =>
-                              patchFilters({ memberIds: value.length > 0 ? value : undefined })
-                            }
-                            options={memberOptions}
-                          />
-                        </div>
+                        <TimesheetFilterSelect
+                          placeholder="选择成员"
+                          value={filters.memberIds ?? []}
+                          options={memberOptions}
+                          filterOption={(input, option) =>
+                            matchesMemberSearch(typeof option?.label === "string" ? option.label : "", input)
+                          }
+                          onChange={(value) =>
+                            patchFilters({ memberIds: value.length > 0 ? value : undefined })
+                          }
+                        />
                       }
                     />
                   );
@@ -682,26 +665,17 @@ export const TimesheetReport = observer(function TimesheetReport({
                     key={key}
                     config={cfg}
                     valueLabel={formatMultiValueLabel(filters.categoryKeys, categoryOptions)}
+                    selectedLabels={formatMultiValueLabels(filters.categoryKeys, categoryOptions)}
                     onRemove={() => removeChip(key)}
                     valuePopover={
-                      <div className="p-2">
-                        <Select
-                          autoFocus
-                          defaultOpen
-                          mode="multiple"
-                          showSearch
-                          allowClear
-                          maxTagCount="responsive"
-                          style={{ width: 260 }}
-                          optionFilterProp="label"
-                          placeholder="选择类别"
-                          value={filters.categoryKeys ?? []}
-                          onChange={(value: string[]) =>
-                            patchFilters({ categoryKeys: value.length > 0 ? value : undefined })
-                          }
-                          options={categoryOptions}
-                        />
-                      </div>
+                      <TimesheetFilterSelect
+                        placeholder="选择类别"
+                        value={filters.categoryKeys ?? []}
+                        options={categoryOptions}
+                        onChange={(value) =>
+                          patchFilters({ categoryKeys: value.length > 0 ? value : undefined })
+                        }
+                      />
                     }
                   />
                 );
@@ -890,19 +864,130 @@ function FilterToggleButton({ hasAnyConditions, isVisible, onToggle }: TFilterTo
 }
 
 // ======================================================================
+// 子组件：工时报表多选下拉（自适应宽度 + 截断时自动悬停完整名称）
+// ======================================================================
+
+function TimesheetSelectOption({ label }: { label: string }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  useLayoutEffect(() => {
+    setIsTruncated(isElementTruncated(ref.current));
+  }, [label]);
+
+  return (
+    <Tooltip
+      tooltipContent={label}
+      position="right"
+      sideOffset={12}
+      openDelay={250}
+      disabled={!isTruncated}
+      className="pointer-events-none z-[1300] max-w-sm"
+    >
+      <span
+        ref={ref}
+        className="block min-w-0 truncate"
+        onMouseEnter={() => {
+          const truncated = isElementTruncated(ref.current);
+          if (truncated !== isTruncated) setIsTruncated(truncated);
+        }}
+      >
+        {label}
+      </span>
+    </Tooltip>
+  );
+}
+
+function TimesheetFilterSelect({
+  placeholder,
+  value,
+  options,
+  onChange,
+  filterOption,
+}: {
+  placeholder: string;
+  value: string[];
+  options: { value: string; label: string }[];
+  onChange: (value: string[]) => void;
+  filterOption?: (input: string, option?: { value: string; label: string }) => boolean;
+}) {
+  const adaptiveWidth = useMemo(
+    () => getAdaptiveFilterWidthPx(options.map((o) => o.label), 280, 424),
+    [options]
+  );
+
+  return (
+    <div className="p-2">
+      <Select
+        autoFocus
+        defaultOpen
+        mode="multiple"
+        showSearch
+        allowClear
+        maxTagCount="responsive"
+        style={{ width: Math.min(adaptiveWidth, 320) }}
+        popupMatchSelectWidth={false}
+        dropdownStyle={{ minWidth: adaptiveWidth, maxWidth: "min(424px, calc(100vw - 32px))" }}
+        optionFilterProp="label"
+        filterOption={filterOption}
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        options={options}
+        optionRender={(option) => <TimesheetSelectOption label={String(option.label ?? "")} />}
+      />
+    </div>
+  );
+}
+
+// ======================================================================
 // 子组件：筛选条件 Chip —— 复刻 FilterItemContainer / FilterItem 的三段式视觉
 // ======================================================================
 
 type TFilterChipProps = {
   config: TPropertyConfig;
   valueLabel?: string;
+  selectedLabels?: string[];
   valuePopover: React.ReactNode;
   onRemove: () => void;
 };
 
-function FilterChip({ config, valueLabel, valuePopover, onRemove }: TFilterChipProps) {
+function FilterChip({ config, valueLabel, selectedLabels, valuePopover, onRemove }: TFilterChipProps) {
   const Icon = config.icon;
   const [valueOpen, setValueOpen] = useState(!valueLabel); // 首次未选值时自动打开
+  const valueRef = useRef<HTMLSpanElement | null>(null);
+  const [isValueTruncated, setIsValueTruncated] = useState(false);
+
+  const labels = selectedLabels ?? [];
+  const hasMultipleSelected = labels.length > 1;
+  const needsTruncateCheck = Boolean(valueLabel) && !hasMultipleSelected;
+
+  useLayoutEffect(() => {
+    if (!needsTruncateCheck) {
+      setIsValueTruncated(false);
+      return;
+    }
+    setIsValueTruncated(isElementTruncated(valueRef.current));
+  }, [needsTruncateCheck, valueLabel]);
+
+  const shouldShowTooltip = !valueOpen && Boolean(valueLabel) && (hasMultipleSelected || isValueTruncated);
+  const tooltipContent =
+    labels.length > 1 ? (
+      <span className="flex flex-col gap-1 text-left whitespace-normal">
+        {labels.slice(0, 12).map((text, idx) => (
+          <span key={`${text}-${idx}`} className="block break-words">
+            {text}
+          </span>
+        ))}
+        {labels.length > 12 && (
+          <span className="mt-0.5 block border-t border-subtle pt-1 text-11 text-tertiary">
+            等共 {labels.length} 项
+          </span>
+        )}
+      </span>
+    ) : (
+      labels[0] ?? valueLabel
+    );
 
   return (
     <div className="flex h-7 items-stretch overflow-hidden rounded-sm border border-subtle bg-surface-1 transition-all duration-200">
@@ -928,8 +1013,28 @@ function FilterChip({ config, valueLabel, valuePopover, onRemove }: TFilterChipP
         <button
           type="button"
           className="flex h-full min-w-[64px] items-center border-r border-subtle-1 px-2 text-13 transition-all duration-300 ease-in-out hover:bg-layer-2-hover"
+          onMouseEnter={() => {
+            if (!needsTruncateCheck) return;
+            const truncated = isElementTruncated(valueRef.current);
+            if (truncated !== isValueTruncated) setIsValueTruncated(truncated);
+          }}
         >
-          <span className={cn("truncate", valueLabel ? "text-secondary" : "text-placeholder")}>{valueLabel || "--"}</span>
+          <Tooltip
+            tooltipContent={tooltipContent}
+            position="top"
+            openDelay={250}
+            disabled={!shouldShowTooltip}
+            className="pointer-events-none z-[1300] max-w-sm"
+          >
+            <span className="flex h-full min-w-0 items-center">
+              <span
+                ref={valueRef}
+                className={cn("max-w-44 truncate", valueLabel ? "text-secondary" : "text-placeholder")}
+              >
+                {valueLabel || "--"}
+              </span>
+            </span>
+          </Tooltip>
         </button>
       </Popover>
       {/* Close */}

@@ -9,6 +9,8 @@ import { createFilterConfig, getMultiSelectConfig, createOperatorConfigEntry } f
 export type TCreateProductFilterParams = TCreateFilterConfigParams &
   IFilterIconConfig<TProductOption> & {
     products: TProductOption[];
+    getOptionTooltip?: (product: TProductOption) => React.ReactNode;
+    optionTooltipClassName?: string;
   };
 
 /**
@@ -26,6 +28,10 @@ export const getProductMultiSelectConfig = (
       getLabel: (product) => product.name,
       getValue: (product) => product.id,
       getIconData: (product) => product,
+      getSearchText: (product) =>
+        [product.identifier, product.short_name, product.code].filter(Boolean).join(" ") || undefined,
+      getTooltipContent: params.getOptionTooltip,
+      tooltipClassName: params.optionTooltipClassName,
     },
     {
       singleValueOperator,

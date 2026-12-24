@@ -23,8 +23,10 @@ import {
   WorkItemPickerSortMenu,
 } from "@/components/core/modals/add-work-items-modal";
 import { ProductChip } from "@/components/products/product-chip";
+import { PRODUCT_TOOLTIP_CLASSNAME, ProductTooltipContent } from "@/components/products/product-display";
 import { RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
 import { useMember } from "@/hooks/store/use-member";
+import { useProjectProduct } from "@/hooks/store/use-project-product";
 import type {
   TRequirementPicker,
   TRequirementPickerExclude,
@@ -162,15 +164,34 @@ const RequirementPickerToolbar = observer(function RequirementPickerToolbar(prop
     getUserDetails,
     project: { getProjectMemberIds },
   } = useMember();
+  const { getProductById } = useProjectProduct();
   const memberIds = getProjectMemberIds(projectId, false) ?? [];
 
   const productOptions = useMemo(
     (): TMultiFilterOption[] =>
-      picker.products.map((product) => ({
-        id: product.product_id,
-        label: product.identifier ? `${product.identifier} ${product.name}` : product.name,
-      })),
-    [picker.products]
+      picker.products.map((product) => {
+        const detail = getProductById(product.product_id);
+        return {
+          id: product.product_id,
+          label: product.identifier ? `${product.identifier} ${product.name}` : product.name,
+          searchText:
+            [product.identifier, detail?.short_name, detail?.code].filter(Boolean).join(" ") || undefined,
+          tooltipContent: (
+            <ProductTooltipContent
+              products={{
+                id: product.product_id,
+                name: product.name,
+                shortName: detail?.short_name,
+                identifier: product.identifier,
+                isSet: detail?.is_set,
+                logoProps: detail?.logo_props,
+              }}
+            />
+          ),
+          tooltipClassName: PRODUCT_TOOLTIP_CLASSNAME,
+        };
+      }),
+    [picker.products, getProductById]
   );
   const statusOptions: TMultiFilterOption[] = REQUIREMENT_STATUSES.filter((status) => status !== "closed").map(
     (status) => ({ id: status, label: t(`requirement_fields.statuses.${status}`) })
@@ -221,7 +242,6 @@ const RequirementPickerToolbar = observer(function RequirementPickerToolbar(prop
         options={productOptions}
         value={picker.filters.productIds}
         onChange={(value) => picker.setFilter("productIds", value)}
-        searchable={productOptions.length > 8}
       />
       <MultiSelectFilterChip
         icon={CircleDot}

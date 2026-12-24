@@ -4,12 +4,15 @@
  * See the LICENSE file for details.
  */
 
+import { useLayoutEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { Tooltip } from "@plane/propel/tooltip";
 import { cn } from "@plane/propel/utils";
 import type { IFilterInstance } from "@plane/shared-state";
 import type { TExternalFilter, TFilterProperty, TSupportedOperators } from "@plane/types";
+// helpers
+import { isElementTruncated } from "@/helpers/filter-dropdown.helper";
 // local imports
 import { AddFilterDropdown } from "../add-filters/dropdown";
 import { COMMON_FILTER_ITEM_BORDER_CLASSNAME } from "../shared";
@@ -52,22 +55,47 @@ type TPropertyButtonProps<P extends TFilterProperty, E extends TExternalFilter> 
 
 function PropertyButton<P extends TFilterProperty, E extends TExternalFilter>(props: TPropertyButtonProps<P, E>) {
   const { icon: Icon, label, tooltipContent, className } = props;
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const needsTruncateCheck = !tooltipContent;
+  useLayoutEffect(() => {
+    if (!needsTruncateCheck) {
+      setIsTruncated(false);
+      return;
+    }
+    setIsTruncated(isElementTruncated(labelRef.current));
+  }, [needsTruncateCheck, label]);
+
+  const effectiveTooltip = tooltipContent ?? (isTruncated ? label : undefined);
 
   return (
-    <Tooltip tooltipContent={tooltipContent} position="bottom-start" disabled={!tooltipContent}>
+    <Tooltip
+      tooltipContent={effectiveTooltip}
+      position="bottom-start"
+      disabled={!effectiveTooltip}
+      className="pointer-events-none z-[1300] max-w-sm"
+    >
       <div
         className={cn(
           "flex h-full min-w-0 items-center gap-1 px-2 py-[5px] text-11 text-tertiary",
           COMMON_FILTER_ITEM_BORDER_CLASSNAME,
           className
         )}
+        onMouseEnter={() => {
+          if (!needsTruncateCheck) return;
+          const truncated = isElementTruncated(labelRef.current);
+          if (truncated !== isTruncated) setIsTruncated(truncated);
+        }}
       >
         {Icon && (
           <div className="flex-shrink-0 transition-transform duration-200 ease-in-out">
             <Icon className="size-3.5" />
           </div>
         )}
-        <span className="truncate">{label}</span>
+        <span ref={labelRef} className="truncate">
+          {label}
+        </span>
       </div>
     </Tooltip>
   );

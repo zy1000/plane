@@ -39,5 +39,11 @@ export type ICustomSearchSelectOption = {
   content: React.ReactNode;
   disabled?: boolean;
   tooltip?: string | React.ReactNode;
+  /** 悬停选项行时展示的提示内容（如超长名称完整文本或产品信息卡） */
+  rowTooltip?: string | React.ReactNode;
+  /** 行级悬停提示触发模式：默认 truncated（仅内容截断时触发），always 表示始终触发 */
+  rowTooltipMode?: "truncated" | "always";
+  /** 行级悬停提示浮层自定义类名 */
+  rowTooltipClassName?: string;
   dividerAfter?: boolean;
 };
