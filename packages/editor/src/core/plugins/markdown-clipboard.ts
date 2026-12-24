@@ -9,6 +9,8 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 // plane imports
 import { convertHTMLToMarkdown } from "@plane/utils";
 import type { TCustomComponentsMetaData } from "@plane/utils";
+// helpers
+import { inlineStylesForExternalClipboard } from "@/helpers/clipboard-html";
 
 type TArgs = {
   editor: Editor;
@@ -23,6 +25,7 @@ export const MarkdownClipboardPlugin = (args: TArgs): Plugin => {
     props: {
       handleDOMEvents: {
         copy: (view, event) => {
+          if (view.state.selection.empty) return false;
           try {
             event.preventDefault();
             event.clipboardData?.clearData();
@@ -31,13 +34,17 @@ export const MarkdownClipboardPlugin = (args: TArgs): Plugin => {
             const metaData = getEditorMetaData(editorHTML);
             // meta data from selection
             const clipboardHTML = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML;
+            const externalHTML = inlineStylesForExternalClipboard(clipboardHTML, {
+              referenceElement: view.dom,
+              metaData,
+            });
             // convert to markdown
             const markdown = convertHTMLToMarkdown({
               description_html: clipboardHTML,
               metaData,
             });
             event.clipboardData?.setData("text/plain", markdown);
-            event.clipboardData?.setData("text/html", clipboardHTML);
+            event.clipboardData?.setData("text/html", externalHTML);
             event.clipboardData?.setData("text/plane-editor-html", clipboardHTML);
             return true;
           } catch (error) {

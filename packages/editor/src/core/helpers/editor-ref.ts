@@ -18,6 +18,7 @@ import { CORE_EDITOR_META } from "@/constants/meta";
 // types
 import type { EditorRefApi, IEditorProps, TEditorCommands } from "@/types";
 // local imports
+import { inlineStylesForExternalClipboard } from "./clipboard-html";
 import { getParagraphCount } from "./common";
 import { insertContentAtSavedSelection } from "./insert-content-at-cursor-position";
 import { scrollSummary, scrollToNodeViaDOMCoordinates } from "./scroll-to-node";
@@ -107,8 +108,12 @@ export const getEditorRefHelpers = (args: TArgs): EditorRefApi => {
 
       const copyHandler = (event: ClipboardEvent) => {
         event.preventDefault();
+        const externalHtml = inlineStylesForExternalClipboard(html, {
+          referenceElement: editor.view?.dom,
+          metaData,
+        });
         event.clipboardData?.setData("text/plain", markdown);
-        event.clipboardData?.setData("text/html", html);
+        event.clipboardData?.setData("text/html", externalHtml);
         event.clipboardData?.setData("text/plane-editor-html", html);
         document.removeEventListener("copy", copyHandler);
       };
