@@ -31,7 +31,6 @@ import { useRequirementModules } from "@/hooks/store/use-requirement-modules";
 import { useRequirementBaselines } from "@/hooks/store/use-requirement-baselines";
 import { useRequirementApprovalInbox, useRequirementChangeRequests } from "@/hooks/store/use-requirement-changes";
 import { useProductsContext } from "../context";
-import { useSetProductTemplateAction } from "../use-set-product-template-action";
 import { useProductMemberCandidates } from "../use-product-member-candidates";
 import { RequirementBaselinesTab } from "./baseline/requirement-baselines-tab";
 import { RequirementChangesTab } from "./change/requirement-changes-tab";
@@ -102,13 +101,9 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
    */
   const { products, sets } = useProductsContext();
   const product = products.find((item) => item.id === productId);
-  // 产品模板：需求模块树第一层由它统一维护（受控根带 locked），导入时只列同模板的标准库；
+  // 产品模板：需求模块树第一层由它统一维护（受控根带 locked）；
   // 模板还没有需求一级模块时第一层不锁，产品照常自己建（后端同口径）
-  const { template: productTemplate, isLoading: isProductTemplateLoading } = useProductTemplate(
-    workspaceSlug,
-    product?.product_template_id
-  );
-  const openSetProductTemplate = useSetProductTemplateAction(workspaceSlug, productId);
+  const { template: productTemplate } = useProductTemplate(workspaceSlug, product?.product_template_id);
   const isProductSet = Boolean(product?.is_set);
   const parentSet = isProductSet ? null : (product?.product_set_detail ?? null);
   const setMembers = useMemo<TProductSet["products"]>(
@@ -879,12 +874,10 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
         shouldPrefetch={shouldPrefetchImport}
         workspaceSlug={workspaceSlug ?? ""}
         productId={productId ?? ""}
-        productTemplate={productTemplate}
-        isTemplateLoading={!product || isProductTemplateLoading}
+        productTemplateId={product?.product_template_id ?? null}
         targetModules={moduleStore.modules}
         targetModuleId={assignableModuleId}
         targetModulePath={assignableModulePath}
-        onSetTemplate={openSetProductTemplate}
         isMutating={store.isMutating}
         onClose={() => setIsImportOpen(false)}
         onImport={async (payloads) => {

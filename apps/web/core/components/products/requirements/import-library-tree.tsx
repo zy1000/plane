@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TRequirementImportableItem, TRequirementLibrary, TRequirementModule } from "@plane/types";
@@ -10,17 +10,12 @@ import { ModuleFolderIcon } from "@/components/qa/module-tree";
 import { getSelectionState, type useLibraryImportSelection } from "./use-library-import-selection";
 
 /**
- * 导入弹窗左侧的「需求类型 → 标准库 → 模块」树。需求类型只是分组小标题（不可勾、不可收起），
- * 可勾选的是库与模块两层。
+ * 导入弹窗左侧的「产品大类分组 → 标准库 → 模块」树。
  *
- * 三层其实是同一批可导条目的三种切法，所以这里只负责把 id 归堆并渲染，勾选状态一律
- * 上交给 useLibraryImportSelection（它按 `库 -> 条目 id 集合` 存，不认识树）。
- *
- * 计数口径只有一个：**可导入**（本产品还没导过的）。模块树接口自带的 count 是库内
- * 全量、不排除已导入的，所以模块级数字只能靠 useImportableLibraryItems 返回的
- * module_id 现算 —— 树接口只用来提供层级与模块名。
- *
- * 模块树按需拉：展开哪个库才拉哪个库（ensureModules 自带去重与缓存）。
+ * - 与当前产品相同的产品大类分组排在最上面，其他产品大类与未指定大类分组排在下面；
+ * - 产品大类只做分组小标题（始终展开、不收缩），标准库本身可展开/收缩（初始仅展开当前选中的库，其余库默认收缩）；
+ * - 勾选状态一律上交给 useLibraryImportSelection；计数口径只有一个：**可导入**（本产品还没导过的）；
+ * - 模块树按需拉：展开哪个库才拉哪个库（ensureModules 自带去重与缓存）。
  */
 
 /** 未挂靠模块的条目归到这个键下；同时也是列表接口 module_id 的取值 */
@@ -47,14 +42,29 @@ type TLibraryNode = {
   modules: TModuleNode[];
 };
 
-type TTypeGroup = {
-  typeId: string;
+type TCategoryGroup = {
+  categoryId: string;
   name: string;
+  isCurrentProductCategory: boolean;
   libraries: TLibraryNode[];
 };
 
+const UNASSIGNED_CATEGORY_ID = "__unassigned_category__";
 const libraryKey = (id: string) => `lib:${id}`;
 const moduleKey = (libraryId: string, moduleId: string) => `mod:${libraryId}:${moduleId}`;
+
+/** 按「当前产品同大类 → 其他大类 → 未指定大类」排列标准库，供左侧树、默认选中与已选核对共用 */
+export const orderLibrariesByProductCategory = (
+  libraries: TRequirementLibrary[],
+  currentProductCategoryId: string | null | undefined
+): TRequirementLibrary[] => {
+  const rankOf = (library: TRequirementLibrary) => {
+    if (currentProductCategoryId && library.product_category_id === currentProductCategoryId) return 0;
+    if (library.product_category_id) return 1;
+    return 2;
+  };
+  return [...libraries].sort((a, b) => rankOf(a) - rankOf(b));
+};
 
 /** 可导条目按模块归堆，保持库内顺序 */
 const groupItemsByModule = (items: TRequirementImportableItem[]) => {
@@ -188,6 +198,8 @@ export const groupSelectionSources = ({
 
 type TProps = {
   libraries: TRequirementLibrary[];
+  /** 当前产品的产品大类 id：对应分组排在最上面并默认展开，其余大类分组默认收缩 */
+  currentProductCategoryId?: string | null;
   itemsByLibrary: Map<string, TRequirementImportableItem[]>;
   treesByLibrary: Map<string, TRequirementModule[]>;
   ensureModules: (libraryId: string) => void;
@@ -201,6 +213,7 @@ type TProps = {
 
 export const RequirementImportLibraryTree = ({
   libraries,
+  currentProductCategoryId = null,
   itemsByLibrary,
   treesByLibrary,
   ensureModules,
@@ -214,8 +227,16 @@ export const RequirementImportLibraryTree = ({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const keyword = search.trim().toLowerCase();
 
-  const groups = useMemo<TTypeGroup[]>(() => {
-    const byType = new Map<string, TTypeGroup>();
+  // 用 ref 保存回调，避免父组件重渲染导致 ensureModules 引用变化时错误触发自动展开 effect
+  const ensureModulesRef = useRef(ensureModules);
+  ensureModulesRef.current = ensureModules;
+
+  const initializedKeyRef = useRef<string | null>(null);
+  const prevActiveLibraryIdRef = useRef<string | null>(null);
+  const userTouchedRef = useRef(false);
+
+  const groups = useMemo<TCategoryGroup[]>(() => {
+    const byCategory = new Map<string, TCategoryGroup>();
     for (const library of libraries) {
       const items = itemsByLibrary.get(library.id) ?? [];
       const byModule = groupItemsByModule(items);
@@ -231,25 +252,32 @@ export const RequirementImportLibraryTree = ({
           children: [],
         });
       }
-      const typeId = library.requirement_type_id;
-      const group = byType.get(typeId) ?? {
-        typeId,
-        name: library.requirement_type_detail?.name ?? "",
+      const catId = library.product_category_id ?? UNASSIGNED_CATEGORY_ID;
+      const isCurrent = Boolean(currentProductCategoryId && library.product_category_id === currentProductCategoryId);
+      const group = byCategory.get(catId) ?? {
+        categoryId: catId,
+        name: library.product_category_detail?.name ?? "未指定大类",
+        isCurrentProductCategory: isCurrent,
         libraries: [],
       };
       group.libraries.push({ library, itemIds: items.map((item) => item.id), modules });
-      byType.set(typeId, group);
+      byCategory.set(catId, group);
     }
-    return [...byType.values()];
-  }, [itemsByLibrary, libraries, t, treesByLibrary]);
+    return [...byCategory.values()].sort((a, b) => {
+      const rank = (g: TCategoryGroup) =>
+        g.isCurrentProductCategory ? 0 : g.categoryId === UNASSIGNED_CATEGORY_ID ? 2 : 1;
+      return rank(a) - rank(b);
+    });
+  }, [currentProductCategoryId, itemsByLibrary, libraries, t, treesByLibrary]);
 
-  const visibleGroups = useMemo<TTypeGroup[]>(() => {
+  const visibleGroups = useMemo<TCategoryGroup[]>(() => {
     if (!keyword) return groups;
-    return groups.reduce<TTypeGroup[]>((kept, group) => {
-      const typeMatches = group.name.toLowerCase().includes(keyword);
+    return groups.reduce<TCategoryGroup[]>((kept, group) => {
+      const categoryMatches = group.name.toLowerCase().includes(keyword);
       const libraryNodes = group.libraries.reduce<TLibraryNode[]>((acc, node) => {
-        // 库名或需求类型命中就整库保留，否则只留命中的模块分支
-        if (typeMatches || node.library.name.toLowerCase().includes(keyword)) {
+        const typeMatches = (node.library.requirement_type_detail?.name ?? "").toLowerCase().includes(keyword);
+        // 大类名、需求类型或库名命中就整库保留，否则只留命中的模块分支
+        if (categoryMatches || typeMatches || node.library.name.toLowerCase().includes(keyword)) {
           acc.push(node);
           return acc;
         }
@@ -263,21 +291,43 @@ export const RequirementImportLibraryTree = ({
   }, [groups, keyword]);
 
   /*
-   * 重新打开弹窗时模块树缓存被清空了（库里的模块可能已经改过），展开状态全部收回 ——
-   * 否则那些还展开着的库会挂着一棵已经不存在的树，且没有触发重拉的时机。
-   * 紧接着的 effect 会把当前这个库重新展开并拉一次。
+   * 重新打开弹窗（revision 递增）时回到初始展开态：
+   * - 产品大类分组始终展示不收缩；
+   * - 仅默认展开当前选中的首个库（优先同大类），其余标准库保持收缩状态。
    */
   useEffect(() => {
+    initializedKeyRef.current = null;
+    prevActiveLibraryIdRef.current = null;
+    userTouchedRef.current = false;
     setExpandedKeys(new Set());
   }, [revision]);
 
-  /* 当前正在看的库展开并把模块树备好 —— 打开弹窗时自动选中的那个库直接见到模块 */
   useEffect(() => {
-    const id = activeNode?.libraryId;
-    if (!id) return;
-    ensureModules(id);
+    if (!groups.length) return;
+    const activeLibId = activeNode?.libraryId ?? null;
+    if (!activeLibId) return;
+    const initKey = `${revision}:${currentProductCategoryId ?? ""}`;
+    if (initializedKeyRef.current === initKey) return;
+    // 用户已经手动展开/收缩过树时，不再因为外部属性迟到覆盖用户的操作
+    if (userTouchedRef.current && initializedKeyRef.current !== null) return;
+
+    initializedKeyRef.current = initKey;
+    prevActiveLibraryIdRef.current = activeLibId;
+    ensureModulesRef.current(activeLibId);
+    setExpandedKeys(new Set([libraryKey(activeLibId)]));
+  }, [activeNode?.libraryId, currentProductCategoryId, groups, revision]);
+
+  /*
+   * 仅当 activeNode.libraryId 真正切换到另一个库时，才展开新库并拉取模块树；
+   * 不会因为其他库展开/父组件重渲染而把用户已经手动收缩的当前库重新弹开。
+   */
+  useEffect(() => {
+    const id = activeNode?.libraryId ?? null;
+    if (!id || prevActiveLibraryIdRef.current === id) return;
+    prevActiveLibraryIdRef.current = id;
+    ensureModulesRef.current(id);
     setExpandedKeys((current) => (current.has(libraryKey(id)) ? current : new Set(current).add(libraryKey(id))));
-  }, [activeNode?.libraryId, ensureModules, revision]);
+  }, [activeNode?.libraryId]);
 
   /*
    * 搜索要能命中模块名，但模块树是按需拉的：没展开过的库手上根本没有树，模块名就永远
@@ -287,14 +337,15 @@ export const RequirementImportLibraryTree = ({
   useEffect(() => {
     if (!keyword) return;
     libraries.forEach((library) => {
-      if ((itemsByLibrary.get(library.id)?.length ?? 0) > 0) ensureModules(library.id);
+      if ((itemsByLibrary.get(library.id)?.length ?? 0) > 0) ensureModulesRef.current(library.id);
     });
-  }, [ensureModules, itemsByLibrary, keyword, libraries]);
+  }, [itemsByLibrary, keyword, libraries]);
 
   // 搜索期间一律展开：命中的模块可能埋在好几层里，还要用户手点就没意义了
   const isExpanded = (key: string) => Boolean(keyword) || expandedKeys.has(key);
 
   const toggleExpanded = (key: string) => {
+    userTouchedRef.current = true;
     setExpandedKeys((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
@@ -332,7 +383,10 @@ export const RequirementImportLibraryTree = ({
           name={node.name}
           pickedCount={picked}
           availableCount={node.itemIds.length}
-          onSelect={() => onSelectNode({ libraryId, moduleId: node.moduleId })}
+          onSelect={() => {
+            userTouchedRef.current = true;
+            onSelectNode({ libraryId, moduleId: node.moduleId });
+          }}
           selectLabel={t("workspace_products.requirements.import_modal.select_all_module", { module: node.name })}
         />
         {expanded && node.children.length > 0 && (
@@ -343,59 +397,95 @@ export const RequirementImportLibraryTree = ({
   };
 
   return (
-    <div>
-      {visibleGroups.map((group) => (
-        <section key={group.typeId}>
-          {/* 需求类型只做分组小标题：类型下的库通常不多，收起/整组勾选的收益抵不上多一层缩进 */}
-          <p className="mt-3.5 mb-1 truncate px-2 text-12 font-semibold tracking-wide text-tertiary">{group.name}</p>
-          <ul>
-            {group.libraries.map((node) => {
-              const key = libraryKey(node.library.id);
-              const libraryExpanded = isExpanded(key);
-              const pickedInLibrary = selection.pickedCountOf(node.library.id);
-              const libraryAvailable = node.itemIds.length;
-              return (
-                <li key={key}>
-                  <TreeRow
-                    depth={0}
-                    isLibrary
-                    isActive={activeNode?.libraryId === node.library.id && activeNode.moduleId === null}
-                    hasChildren={libraryAvailable > 0}
-                    isExpanded={libraryExpanded}
-                    onToggleExpand={() => {
-                      ensureModules(node.library.id);
-                      toggleExpanded(key);
-                    }}
-                    state={getSelectionState(pickedInLibrary, libraryAvailable)}
-                    isCheckDisabled={libraryAvailable === 0}
-                    onToggleCheck={() => selection.toggleLibrary(node.library.id)}
-                    name={node.library.name}
-                    pickedCount={pickedInLibrary}
-                    availableCount={libraryAvailable}
-                    /* 「本来就是空库」和「都导进来了」是两回事，别用同一句话打发 */
-                    emptyHint={
-                      libraryAvailable > 0
-                        ? undefined
-                        : t(
-                            node.library.item_count === 0
-                              ? "workspace_products.requirements.import_modal.library_tag_empty"
-                              : "workspace_products.requirements.import_modal.library_tag_drained"
-                          )
-                    }
-                    onSelect={() => onSelectNode({ libraryId: node.library.id, moduleId: null })}
-                    selectLabel={t("workspace_products.requirements.import_modal.select_all_library", {
-                      library: node.library.name,
-                    })}
-                  />
-                  {libraryExpanded && node.modules.length > 0 && (
-                    <ul>{node.modules.map((module) => renderModule(node.library.id, module, 1))}</ul>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+    <div className="space-y-1">
+      {visibleGroups.map((group, groupIndex) => {
+        const pickedInGroup = group.libraries.reduce(
+          (total, node) => total + selection.pickedCountOf(node.library.id),
+          0
+        );
+        const showDividerAbove = groupIndex > 0 && visibleGroups[groupIndex - 1].isCurrentProductCategory;
+        return (
+          <section
+            key={group.categoryId}
+            className={cn(showDividerAbove ? "mt-2.5 border-t border-subtle pt-2.5" : groupIndex > 0 && "mt-3")}
+          >
+            <div className="mb-1 flex items-center gap-1.5 px-2 pt-0.5">
+              <span
+                className={cn(
+                  "min-w-0 truncate text-12 font-semibold tracking-wide",
+                  group.isCurrentProductCategory ? "text-primary" : "text-tertiary"
+                )}
+                title={group.name}
+              >
+                {group.name}
+              </span>
+              {group.isCurrentProductCategory && (
+                <span className="inline-flex h-[18px] shrink-0 items-center rounded bg-accent-subtle px-1.5 text-11 font-medium text-accent-primary">
+                  同大类
+                </span>
+              )}
+              {pickedInGroup > 0 ? (
+                <span className="ml-auto shrink-0 text-12 font-semibold whitespace-nowrap text-accent-primary tabular-nums">
+                  {t("workspace_products.requirements.import_modal.selected_count", { count: pickedInGroup })}
+                </span>
+              ) : (
+                <span className="ml-auto shrink-0 text-12 whitespace-nowrap text-placeholder tabular-nums">
+                  {t("workspace_products.requirements.import_modal.library_count", { count: group.libraries.length })}
+                </span>
+              )}
+            </div>
+            <ul>
+              {group.libraries.map((node) => {
+                const key = libraryKey(node.library.id);
+                const libraryExpanded = isExpanded(key);
+                const pickedInLibrary = selection.pickedCountOf(node.library.id);
+                const libraryAvailable = node.itemIds.length;
+                return (
+                  <li key={key}>
+                    <TreeRow
+                      depth={0}
+                      isLibrary
+                      isActive={activeNode?.libraryId === node.library.id && activeNode.moduleId === null}
+                      hasChildren={libraryAvailable > 0}
+                      isExpanded={libraryExpanded}
+                      onToggleExpand={() => {
+                        if (!libraryExpanded) ensureModulesRef.current(node.library.id);
+                        toggleExpanded(key);
+                      }}
+                      state={getSelectionState(pickedInLibrary, libraryAvailable)}
+                      isCheckDisabled={libraryAvailable === 0}
+                      onToggleCheck={() => selection.toggleLibrary(node.library.id)}
+                      name={node.library.name}
+                      pickedCount={pickedInLibrary}
+                      availableCount={libraryAvailable}
+                      /* 「本来就是空库」和「都导进来了」是两回事，别用同一句话打发 */
+                      emptyHint={
+                        libraryAvailable > 0
+                          ? undefined
+                          : t(
+                              node.library.item_count === 0
+                                ? "workspace_products.requirements.import_modal.library_tag_empty"
+                                : "workspace_products.requirements.import_modal.library_tag_drained"
+                            )
+                      }
+                      onSelect={() => {
+                        userTouchedRef.current = true;
+                        onSelectNode({ libraryId: node.library.id, moduleId: null });
+                      }}
+                      selectLabel={t("workspace_products.requirements.import_modal.select_all_library", {
+                        library: node.library.name,
+                      })}
+                    />
+                    {libraryExpanded && node.modules.length > 0 && (
+                      <ul>{node.modules.map((module) => renderModule(node.library.id, module, 1))}</ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 };

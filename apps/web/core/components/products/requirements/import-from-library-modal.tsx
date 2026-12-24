@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import type { TProductCategory, TRequirementImportPayload, TRequirementModule } from "@plane/types";
+import type { TRequirementImportPayload, TRequirementModule } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import {
@@ -24,12 +24,12 @@ import { useImportableLibraryItems } from "@/hooks/store/use-importable-library-
 import { useLibraryItems } from "@/hooks/store/use-library-items";
 import { useLibraryModuleTrees } from "@/hooks/store/use-library-module-trees";
 import { useRequirementLibraries } from "@/hooks/store/use-requirement-libraries";
-import { ProductTemplateEmptyState } from "../product-template-empty-state";
 import { RequirementImportAssigneeField } from "./import-assignee-field";
 import {
   collectModuleIds,
   findModuleNamePath,
   groupSelectionSources,
+  orderLibrariesByProductCategory,
   RequirementImportLibraryTree,
   UNASSIGNED_MODULE_ID,
   type TImportTreeNode,
@@ -41,7 +41,7 @@ import { getSelectionState, useLibraryImportSelection } from "./use-library-impo
 /**
  * 从标准库导入条目到产品需求（同屏三栏：左源库模块树 + 中条目表/已选核对 + 右目标模块与目录结构预览）。
  *
- * - 只列与本产品产品大类（产品模板）相同的标准库；
+ * - 支持导入工作区内全部标准需求库（不限产品大类）；
  * - 默认将源库完整目录结构挂载到目标模块下（同名模块直接复用，缺失则自动创建），也支持切换为平铺；
  * - 打开弹窗时若页面左侧停在「全部 / 未归类」（targetModuleId 为 null），右侧目标模块保持待选必选态，
  *   用户可选择任意目标模块，或显式选择「未归类（平铺导入）」。
@@ -51,17 +51,16 @@ type TProps = {
   isOpen: boolean;
   workspaceSlug: string;
   productId: string;
+  /** 当前产品的产品大类 id，用于左树将同大类分组置顶并默认展开，其他大类分组默认收缩 */
+  productTemplateId?: string | null;
   isMutating: boolean;
   shouldPrefetch?: boolean;
-  productTemplate: TProductCategory | null;
-  isTemplateLoading?: boolean;
   /** 本产品的需求模块树，供右栏选择目标模块与匹配「已有 / 新建」子目录 */
   targetModules?: TRequirementModule[];
   /** 页面左侧当前选中的产品模块；null = 停在全部 / 未归类 / 引用模块 */
   targetModuleId: string | null;
   /** 目标模块从根到自身的名称路径；空数组 = 未选中具体模块 */
   targetModulePath: string[];
-  onSetTemplate?: () => void;
   onClose: () => void;
   onImport: (payloads: TRequirementImportPayload[]) => Promise<unknown>;
 };
@@ -70,14 +69,12 @@ export const RequirementImportFromLibraryModal = ({
   isOpen,
   workspaceSlug,
   productId,
+  productTemplateId = null,
   isMutating,
   shouldPrefetch = false,
-  productTemplate,
-  isTemplateLoading = false,
   targetModules = [],
   targetModuleId,
   targetModulePath,
-  onSetTemplate,
   onClose,
   onImport,
 }: TProps) => {
@@ -100,13 +97,11 @@ export const RequirementImportFromLibraryModal = ({
   const listRef = useRef<HTMLDivElement>(null);
   const libraryId = activeNode?.libraryId ?? null;
 
-  const { libraries: allLibraries, isLoading: isAllLibrariesLoading } = useRequirementLibraries(workspaceSlug);
-  const templateId = productTemplate?.id ?? null;
+  const { libraries: rawLibraries, isLoading: isLibrariesLoading } = useRequirementLibraries(workspaceSlug);
   const libraries = useMemo(
-    () => (templateId ? allLibraries.filter((library) => library.product_category_id === templateId) : []),
-    [allLibraries, templateId]
+    () => orderLibrariesByProductCategory(rawLibraries, productTemplateId),
+    [productTemplateId, rawLibraries]
   );
-  const isLibrariesLoading = isAllLibrariesLoading || isTemplateLoading;
   const {
     itemsByLibrary,
     itemIdsByLibrary,
@@ -127,6 +122,10 @@ export const RequirementImportFromLibraryModal = ({
 
   useEffect(() => {
     if (isOpen) return;
+    setActiveNode(null);
+    itemsStore.setModuleId(null);
+    if (itemsStore.search) itemsStore.setSearch("");
+    itemsStore.setCursor(undefined);
     setTreeSearch("");
     selection.clear();
     setError(null);
@@ -158,12 +157,17 @@ export const RequirementImportFromLibraryModal = ({
 
   useEffect(() => {
     if (!(isOpen || shouldPrefetch) || libraryId || !libraries.length) return;
+    const sameCategoryLibraries = productTemplateId
+      ? libraries.filter((library) => library.product_category_id === productTemplateId)
+      : [];
+    const preferredPool = sameCategoryLibraries.length ? sameCategoryLibraries : libraries;
+    const initialLibrary =
+      preferredPool.find((library) => (itemIdsByLibrary.get(library.id)?.length ?? 0) > 0) ?? preferredPool[0];
     setActiveNode({
-      libraryId: (libraries.find((library) => (itemIdsByLibrary.get(library.id)?.length ?? 0) > 0) ?? libraries[0])
-        .id,
+      libraryId: initialLibrary.id,
       moduleId: null,
     });
-  }, [isOpen, shouldPrefetch, libraries, libraryId, itemIdsByLibrary]);
+  }, [isOpen, shouldPrefetch, libraries, libraryId, itemIdsByLibrary, productTemplateId]);
 
   const isBootstrapping = isLibrariesLoading || (!libraryId && libraries.length > 0);
 
@@ -332,48 +336,6 @@ export const RequirementImportFromLibraryModal = ({
     ? [activeLibrary?.name ?? "", ...activeModulePath.slice(0, -1)].join(" / ")
     : (activeLibrary?.requirement_type_detail?.name ?? "");
 
-  if (!isLibrariesLoading && !libraries.length) {
-    const noTemplate = !productTemplate;
-    return (
-      <ModalCore isOpen={isOpen} handleClose={onClose} position={EModalPosition.CENTER} width={EModalWidth.XXL}>
-        <div className="flex h-[54px] shrink-0 items-center gap-3 border-b border-subtle pr-5 pl-6">
-          <h2 className="min-w-0 flex-1 truncate text-16 font-semibold text-primary">
-            {t("workspace_products.requirements.import_modal.title")}
-          </h2>
-          <button
-            type="button"
-            className="grid size-8 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
-            onClick={onClose}
-            aria-label={t("close")}
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        {noTemplate ? (
-          <ProductTemplateEmptyState
-            title={t("workspace_products.requirements.import_modal.no_template_title")}
-            description={t("workspace_products.requirements.import_modal.no_template_description")}
-            actionLabel={onSetTemplate ? t("workspace_products.requirements.import_modal.set_template") : undefined}
-            onAction={
-              onSetTemplate
-                ? () => {
-                    onClose();
-                    onSetTemplate();
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          <ProductTemplateEmptyState
-            title={t("workspace_products.requirements.import_modal.no_template_libraries", {
-              name: productTemplate.name,
-            })}
-          />
-        )}
-      </ModalCore>
-    );
-  }
-
   const activeLibraryPathMap = libraryId ? sourceModulePathByLibrary.get(libraryId) : undefined;
 
   return (
@@ -387,16 +349,9 @@ export const RequirementImportFromLibraryModal = ({
       <div className="flex h-[730px] max-h-[90vh] flex-col">
         {/* Header：简洁无副标题 */}
         <div className="flex h-[54px] shrink-0 items-center justify-between gap-3 border-b border-subtle px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h2 className="truncate text-16 font-semibold text-primary">
-              {t("workspace_products.requirements.import_modal.title")}
-            </h2>
-            {productTemplate && (
-              <span className="inline-flex h-[22px] shrink-0 items-center rounded bg-accent-subtle px-2 text-12 font-medium text-accent-primary">
-                {t("workspace_products.requirements.import_modal.product_template")} · {productTemplate.name}
-              </span>
-            )}
-          </div>
+          <h2 className="min-w-0 truncate text-16 font-semibold text-primary">
+            {t("workspace_products.requirements.import_modal.title")}
+          </h2>
           <button
             type="button"
             className="grid size-8 shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
@@ -460,9 +415,10 @@ export const RequirementImportFromLibraryModal = ({
                   ) : (
                     <RequirementImportLibraryTree
                       libraries={libraries}
+                      currentProductCategoryId={productTemplateId}
                       itemsByLibrary={itemsByLibrary}
                       treesByLibrary={moduleTrees.treesByLibrary}
-                      ensureModules={(id) => void moduleTrees.ensureModules(id)}
+                      ensureModules={moduleTrees.ensureModules}
                       search={treeSearch}
                       selection={selection}
                       activeNode={activeNode}
