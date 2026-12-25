@@ -101,6 +101,10 @@ ALLOWED_EXTENSIONS = (".xlsx",)
 SEQUENCE_COLUMN_KEY = "__sequence__"
 SEQUENCE_COLUMN_LABEL = "编号"
 
+#: 标准库编号列（仅产品需求出列）：只读溯源标识，导入时用于核验新增留空与修改一致。
+SOURCE_SEQUENCE_COLUMN_KEY = "__source_sequence__"
+SOURCE_SEQUENCE_COLUMN_LABEL = "标准库编号"
+
 #: 模块列。值是模块的名称路径（见模块头注释第 4 条），列名与前端 requirement_modules.column 一致。
 MODULE_COLUMN_KEY = "__module__"
 MODULE_COLUMN_LABEL = "模块"
@@ -290,7 +294,7 @@ class ExcelColumn:
     """一个叶子列（真正占据 Excel 一列的东西）。"""
 
     key: str
-    #: sequence | module | builtin | field
+    #: sequence | source_sequence | module | builtin | field
     kind: str
     label: str
     spec: Optional[Any] = None
@@ -333,6 +337,10 @@ class SheetSpec:
         return 2 if self.has_forms else 1
 
     @property
+    def has_source_code(self):
+        return any(column.kind == "source_sequence" for column in self.columns)
+
+    @property
     def builtin_keys(self):
         return [c.key for c in self.columns if c.kind == "builtin"]
 
@@ -363,22 +371,40 @@ def build_sheet_spec(
     sheet_name,
     builtin_layout=None,
     include_close_reason=False,
+    include_source_code=False,
 ):
     """把一个需求类型的字段定义摊成 Excel 的列清单。
 
-    列序与前端网格同一套规则：编号、标题、模块锁定最前，随后内置列与自定义根字段按
-    builtin_field_layout 的 sort_order 归并（相等时内置在前 —— 旧客户端保存过的
-    自定义 sort_order 可能与内置撞值）。builtin_layout 不传即缺省布局（内置在前）。
+    列序与前端网格同一套规则：编号、（产品需求的）标准库编号、标题、模块锁定最前，
+    随后内置列与自定义根字段按 builtin_field_layout 的 sort_order 归并（相等时内置在前
+    —— 旧客户端保存过的自定义 sort_order 可能与内置撞值）。builtin_layout 不传即缺省
+    布局（内置在前）。
     """
     columns = [
         ExcelColumn(
             key=SEQUENCE_COLUMN_KEY, kind="sequence", label=SEQUENCE_COLUMN_LABEL
         ),
-        # 标题与编号一样锁定在最前，不参与归并
-        ExcelColumn(key="title", kind="builtin", label=_BUILTIN_LABELS.get("title", "title")),
-        # 模块不是内置内容列（不在 builtin_field_layout 里），库 / 产品两侧都出
-        ExcelColumn(key=MODULE_COLUMN_KEY, kind="module", label=MODULE_COLUMN_LABEL),
     ]
+    if include_source_code and not is_library:
+        columns.append(
+            ExcelColumn(
+                key=SOURCE_SEQUENCE_COLUMN_KEY,
+                kind="source_sequence",
+                label=SOURCE_SEQUENCE_COLUMN_LABEL,
+            )
+        )
+    columns.extend(
+        [
+            # 标题与编号一样锁定在最前，不参与归并
+            ExcelColumn(
+                key="title", kind="builtin", label=_BUILTIN_LABELS.get("title", "title")
+            ),
+            # 模块不是内置内容列（不在 builtin_field_layout 里），库 / 产品两侧都出
+            ExcelColumn(
+                key=MODULE_COLUMN_KEY, kind="module", label=MODULE_COLUMN_LABEL
+            ),
+        ]
+    )
 
     builtin_entries = [
         entry
@@ -490,6 +516,7 @@ def build_sheet_specs(
     is_library,
     builtin_layout_by_type=None,
     include_close_reason=False,
+    include_source_code=False,
 ):
     """requirement_types 是 [(id, name)]，顺序即 Sheet 顺序。
 
@@ -519,6 +546,7 @@ def build_sheet_specs(
                     str(requirement_type_id)
                 ),
                 include_close_reason=include_close_reason,
+                include_source_code=include_source_code,
             )
         )
     return specs
@@ -543,6 +571,8 @@ class ExportContext:
     is_library: bool = False
     #: requirement_id(str) -> code，库作用域的父项列用它
     code_by_id: dict = dataclass_field(default_factory=dict)
+    #: requirement_id(str) -> 来源标准库条目编号（仅产品需求有，手工录入为空）
+    source_display_by_id: dict = dataclass_field(default_factory=dict)
     #: module_id(str) -> 名称路径文本。行查询没有 select_related("module")（要给
     #: select_for_update 让路），所以必须一次建好索引，不能逐行取 requirement.module
     module_path_by_id: dict = dataclass_field(default_factory=dict)
@@ -575,6 +605,9 @@ class ExportContext:
         if self.is_library:
             return requirement.code or ""
         return self.display_id(requirement.sequence_id, getattr(requirement, "product_id", None))
+
+    def row_source_display_id(self, requirement):
+        return self.source_display_by_id.get(str(requirement.id), "") or ""
 
     def display_id_of(self, requirement_id):
         if not requirement_id:
@@ -801,6 +834,8 @@ def _write_requirement(worksheet, sheet_spec, requirement, ctx, start_row):
             continue
         if column.kind == "sequence":
             value = ctx.row_display_id(requirement)
+        elif column.kind == "source_sequence":
+            value = ctx.row_source_display_id(requirement)
         elif column.kind == "module":
             value = ctx.module_text(requirement.module_id)
         elif column.kind == "close_reason":
@@ -928,7 +963,17 @@ def _template_hint(column, sheet_spec, *, has_dropdown):
     if column.kind == "sequence":
         if sheet_spec.is_library:
             return "必填。库内唯一的条目编号，手工填写。\n编号已存在则更新该条目，不存在则新增。"
+        if sheet_spec.has_source_code:
+            return (
+                "新增请留空（标准库编号也须留空），由系统自动编号。\n"
+                "填写已有编号表示更新该条需求，且标准库编号须与系统内一致。"
+            )
         return "新增请留空，由系统自动编号。\n填写已有编号表示更新该条需求。"
+    if column.kind == "source_sequence":
+        return (
+            "新增请留空。\n"
+            "修改已有需求时，须与系统内该需求的标准库编号保持一致（原本为空则留空），否则拒绝导入。"
+        )
     if column.kind == "module":
         hint = (
             f"填模块的名称路径，层级之间用 {MODULE_PATH_SEPARATOR} 分隔，如「A{MODULE_PATH_SEPARATOR}B」。\n"
@@ -989,7 +1034,13 @@ def _is_text_column(column):
     4.1、`0012` 存成 12 —— 导入端拿到的是改写后的值，而且它们仍是合法文本，校验拦不住。
     日期列反而要留常规格式（存成真日期最稳）；描述 / 富文本是成段的话，不会被改写。
     """
-    if column.kind in ("sequence", "module", "close_reason", "close_reason_note"):
+    if column.kind in (
+        "sequence",
+        "source_sequence",
+        "module",
+        "close_reason",
+        "close_reason_note",
+    ):
         return True
     if column.kind == "builtin":
         return column.key in ("title", "parent_id")
@@ -1331,10 +1382,13 @@ def parse_workbook(file_obj, sheet_specs):
 
 def _parse_sheet_rows(worksheet, layout):
     sequence_index = None
+    source_sequence_index = None
     title_index = None
     for index, column in layout.column_by_index.items():
         if column.kind == "sequence":
             sequence_index = index
+        elif column.kind == "source_sequence":
+            source_sequence_index = index
         elif column.key == "title":
             title_index = index
     child_indexes = layout.index_by_column_key
@@ -1368,8 +1422,13 @@ def _parse_sheet_rows(worksheet, layout):
             # 不该让它改变分组语义
             continue
 
-        starts_group = not _is_blank(cells.get(sequence_index)) or not _is_blank(
-            cells.get(title_index)
+        starts_group = (
+            not _is_blank(cells.get(sequence_index))
+            or (
+                source_sequence_index is not None
+                and not _is_blank(cells.get(source_sequence_index))
+            )
+            or not _is_blank(cells.get(title_index))
         )
         if starts_group or current is None:
             current = ParsedGroup(layout=layout, row_number=row_index)
@@ -1800,6 +1859,8 @@ class RequirementImportResolver:
         existing_rows,
         members,
         is_library,
+        include_source_code=False,
+        source_display_by_id=None,
         module_index=None,
         locked_root_names=None,
         locked_category_name="",
@@ -1810,6 +1871,7 @@ class RequirementImportResolver:
     ):
         self.scope_identifier = scope_identifier or ""
         self.is_library = is_library
+        self.include_source_code = include_source_code and not is_library
         self.forbid_released = forbid_released
         self.forbid_close_in_review = forbid_close_in_review
         self.require_close_reason = require_close_reason
@@ -1871,6 +1933,7 @@ class RequirementImportResolver:
             },
             is_library=is_library,
             code_by_id={str(row.id): row.code or "" for row in existing_rows},
+            source_display_by_id=dict(source_display_by_id or {}),
             module_path_by_id={
                 module_id: format_module_path(path)
                 for module_id, path in self.module_path_by_id.items()
@@ -2511,7 +2574,14 @@ class RequirementImportResolver:
         if error:
             result.add_error(error, field=SEQUENCE_COLUMN_LABEL, col_key=SEQUENCE_COLUMN_KEY)
             return None
+        source_text = _cell_text(group.builtin_raw.get(SOURCE_SEQUENCE_COLUMN_KEY))
         if sequence_id is None:
+            if self.include_source_code and source_text:
+                result.add_error(
+                    "新增时必须为空，如需从标准库引入请使用「导入标准需求」。",
+                    field=SOURCE_SEQUENCE_COLUMN_LABEL,
+                    col_key=SOURCE_SEQUENCE_COLUMN_KEY,
+                )
             return None
 
         result.display_id = self.display_id(sequence_id)
@@ -2536,6 +2606,23 @@ class RequirementImportResolver:
                 field=SEQUENCE_COLUMN_LABEL,
                 col_key=SEQUENCE_COLUMN_KEY,
             )
+        if self.include_source_code:
+            expected_source = self.export_ctx.row_source_display_id(existing).strip()
+            if source_text != expected_source:
+                if expected_source and not source_text:
+                    msg = f"与系统内不一致：系统内为「{expected_source}」，表格中为空，不允许导入修改。"
+                elif not expected_source and source_text:
+                    msg = f"与系统内不一致：系统内为空，表格中为「{source_text}」，不允许导入修改。"
+                else:
+                    msg = (
+                        f"与系统内不一致：系统内为「{expected_source}」，"
+                        f"表格中为「{source_text}」，不允许导入修改。"
+                    )
+                result.add_error(
+                    msg,
+                    field=SOURCE_SEQUENCE_COLUMN_LABEL,
+                    col_key=SOURCE_SEQUENCE_COLUMN_KEY,
+                )
         return existing
 
     def _resolve_library_target(self, group, result):
@@ -3603,6 +3690,13 @@ def _narrow_sheet_spec_for_report(sheet_spec, type_results):
         return sheet_spec
 
     keep_keys = set(present_keys)
+    # 若存在「标准库编号」报错（例如上传的旧表缺该列），把只读校验列补入报告方便修正重传
+    if any(
+        item.get("col_key") == SOURCE_SEQUENCE_COLUMN_KEY
+        for result in type_results
+        for item in result.error_details
+    ):
+        keep_keys.add(SOURCE_SEQUENCE_COLUMN_KEY)
     if all(result.action == "create" for result in type_results):
         if "title" not in keep_keys:
             keep_keys.add("title")

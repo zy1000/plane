@@ -140,8 +140,8 @@ export function RequirementFillStepPreview({
       </div>
 
       {/* 预览表格 */}
-      <div className="overflow-hidden rounded-lg border border-subtle-1 bg-surface-1">
-        <div className="max-h-[450px] overflow-y-auto">
+      <div className="flex h-[min(54vh,460px)] flex-col overflow-hidden rounded-lg border border-subtle-1 bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <table className="w-full border-collapse text-13">
             <thead>
               {previewTab === "updatable" ? (
@@ -378,18 +378,16 @@ export function RequirementFillStepPreview({
           </table>
         </div>
 
-        {filteredRows.length > perPage && (
-          <RequirementGridPagination
-            totalCount={filteredRows.length}
-            perPage={perPage}
-            pageIndex={pageIndex}
-            onPageChange={setPageIndex}
-            onPerPageChange={(nextSize) => {
-              setPerPage(nextSize);
-              setPageIndex(0);
-            }}
-          />
-        )}
+        <RequirementGridPagination
+          totalCount={filteredRows.length}
+          perPage={perPage}
+          pageIndex={pageIndex}
+          onPageChange={setPageIndex}
+          onPerPageChange={(nextSize) => {
+            setPerPage(nextSize);
+            setPageIndex(0);
+          }}
+        />
       </div>
     </div>
   );

@@ -2236,6 +2236,8 @@ export default {
       rule_label_skipped: "Skipped",
       rule_sequence:
         "Leave blank to create a new requirement. With an ID it updates that row, and the ID must belong to the current scope.",
+      rule_sequence_product:
+        "To create a requirement, both ID and Library ID must be blank. To update one, provide an existing ID in the current scope and keep Library ID identical to the system value (blank if empty), otherwise the row is rejected.",
       rule_member:
         "Use the member's display name (that is what export writes). If two members share a name, use their email instead. The same applies to custom member fields.",
       rule_parent:

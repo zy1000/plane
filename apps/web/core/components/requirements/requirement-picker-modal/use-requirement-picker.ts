@@ -34,6 +34,7 @@ export const useRequirementPicker = (args: {
   const [sort, setSort] = useState<TRequirementPickerSort>({ orderBy: "priority", order: "desc" });
   /** 页码记在「哪组条件」下，条件一变自动回到第 1 页 */
   const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [pageSize, setPageSizeState] = useState(REQUIREMENT_PICKER_PAGE_SIZE);
 
   const [rows, setRows] = useState<TProjectRequirement[]>([]);
   const [total, setTotal] = useState(0);
@@ -64,6 +65,13 @@ export const useRequirementPicker = (args: {
   const queryKey = useMemo(() => JSON.stringify(baseParams), [baseParams]);
   const page = pageState.key === queryKey ? pageState.page : 1;
   const setPage = useCallback((next: number) => setPageState({ key: queryKey, page: next }), [queryKey]);
+  const setPageSize = useCallback(
+    (nextSize: number) => {
+      setPageSizeState(nextSize);
+      setPageState({ key: queryKey, page: 1 });
+    },
+    [queryKey]
+  );
 
   useEffect(() => {
     const seq = ++requestSeq.current;
@@ -72,8 +80,8 @@ export const useRequirementPicker = (args: {
     requirementService
       .listProjectRequirements(workspaceSlug, projectId, {
         ...baseParams,
-        perPage: REQUIREMENT_PICKER_PAGE_SIZE,
-        cursor: `${REQUIREMENT_PICKER_PAGE_SIZE}:${page - 1}:0`,
+        perPage: pageSize,
+        cursor: `${pageSize}:${page - 1}:0`,
       })
       .then((response) => {
         if (seq !== requestSeq.current) return;
@@ -92,7 +100,7 @@ export const useRequirementPicker = (args: {
       .finally(() => {
         if (seq === requestSeq.current) setIsLoading(false);
       });
-  }, [baseParams, page, projectId, workspaceSlug]);
+  }, [baseParams, page, pageSize, projectId, workspaceSlug]);
 
   const isSelected = useCallback((id: string) => selected.has(id), [selected]);
 
@@ -152,6 +160,8 @@ export const useRequirementPicker = (args: {
     toggleSortColumn,
     page,
     setPage,
+    pageSize,
+    setPageSize,
     rows,
     total,
     products,

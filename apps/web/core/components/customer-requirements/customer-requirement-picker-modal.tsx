@@ -26,12 +26,12 @@ import { Avatar, Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from
 import { cn, getFileURL } from "@plane/utils";
 import type { TMultiFilterOption } from "@/components/common/multi-select-filter-chip";
 import { MultiSelectFilterChip } from "@/components/common/multi-select-filter-chip";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerAssignees,
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
   WorkItemPickerSortMenu,
 } from "@/components/core/modals/add-work-items-modal";
 import { RequirementListPriority } from "@/components/requirements/requirement-list-cells";
@@ -49,7 +49,7 @@ import type {
   TCustomerRequirementPickerOrderBy,
   TCustomerRequirementPickerSort,
 } from "./use-customer-requirement-picker";
-import { CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE, useCustomerRequirementPicker } from "./use-customer-requirement-picker";
+import { useCustomerRequirementPicker } from "./use-customer-requirement-picker";
 
 const SORT_FIELDS: TCustomerRequirementPickerOrderBy[] = ["created_at", "sequence_id", "updated_at"];
 const GRID = "grid-cols-[1rem_7rem_minmax(0,1fr)_9rem_5.5rem_4.75rem_5rem_8rem]";
@@ -413,17 +413,18 @@ const CustomerRequirementPickerContent = observer(function CustomerRequirementPi
 
       <div className="vertical-scrollbar scrollbar-md min-h-0 flex-1 overflow-auto">{body}</div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={picker.page}
+          pageSize={picker.pageSize}
+          total={picker.total}
+          onPageChange={picker.setPage}
+          onPageSizeChange={picker.setPageSize}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" && picker.total > 0 ? (
-            <WorkItemPickerPager
-              page={picker.page}
-              pageSize={CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE}
-              total={picker.total}
-              onChange={picker.setPage}
-            />
-          ) : null
-        }
         selectedCount={picker.selectedCount}
         isSubmitting={isSubmitting}
         submitLabel={(count) => (count > 0 ? `关联 ${count} 项` : "关联")}

@@ -3,8 +3,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Pagination } from "antd";
 import { Search } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
@@ -168,13 +168,10 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
     emit({ page: p, pageSize: nextSize });
   };
 
-  const from = count === 0 ? 0 : (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, count);
-
   return (
-    <div className="flex flex-col">
+    <div className="flex h-[min(60vh,560px)] flex-col overflow-hidden">
       {/* 工具条：结果筛选 + 搜索 */}
-      <div className="flex flex-wrap items-center gap-2.5 px-5 py-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-subtle px-5 py-3">
         <div className="flex gap-0.5 rounded-[7px] bg-layer-1 p-[3px]">
           <SegmentButton active={result === ""} onClick={() => handleResult("")}>
             全部 <b className="text-12 font-medium text-tertiary">{totalAll}</b>
@@ -208,11 +205,12 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
         </label>
       </div>
 
-      <Table
-        className="w-full table-fixed border-separate border-spacing-0"
-        style={{ minWidth: Math.max(1040, tableMinWidth) }}
-        wrapperClassName="overflow-auto horizontal-scrollbar scrollbar-lg"
-      >
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <Table
+          className="w-full table-fixed border-separate border-spacing-0"
+          style={{ minWidth: Math.max(1040, tableMinWidth) }}
+          wrapperClassName="h-full overflow-auto horizontal-scrollbar scrollbar-lg"
+        >
         <colgroup>
           <col style={{ width: widthOf("code") }} />
           <col style={hasWidth("name") ? { width: widthOf("name") } : undefined} />
@@ -223,7 +221,7 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
           <col style={{ width: widthOf("defect") }} />
           <col style={!bothFlexLocked && hasWidth("plan_name") ? { width: widthOf("plan_name") } : undefined} />
         </colgroup>
-        <TableHeader className="bg-layer-1">
+        <TableHeader className="sticky top-0 z-[1] bg-layer-1">
           <TableRow>
             <Head className="pl-5" {...headProps("code", 96)}>
               编号
@@ -299,25 +297,10 @@ export const ReportCaseTable = ({ rows, count, loading, passRate, onQueryChange 
             })
           )}
         </TableBody>
-      </Table>
-
-      <div className="flex h-12 items-center gap-3 px-5 text-13 text-tertiary">
-        <span>
-          第 {from}–{to} 条，共 {count} 条
-        </span>
-        <div className="flex-1" />
-        <Pagination
-          current={page}
-          pageSize={pageSize}
-          total={count}
-          showSizeChanger
-          pageSizeOptions={["10", "20", "50", "100"]}
-          size="small"
-          locale={{ items_per_page: "条 / 页" }}
-          // 改每页条数时 rc-pagination 会先 onShowSizeChange（旧页码）再 onChange（钳过的页码），只接后者
-          onChange={handlePagination}
-        />
+        </Table>
       </div>
+
+      <PaginationBar current={page} pageSize={pageSize} total={count} onChange={handlePagination} />
     </div>
   );
 };

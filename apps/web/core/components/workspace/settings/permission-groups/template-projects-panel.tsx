@@ -11,9 +11,10 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TTemplateProjectRef } from "@plane/types";
 import { AlertModalCore, Avatar, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useMember } from "@/hooks/store/use-member";
 import { getPermissionGroupErrorMessage } from "./helpers";
-import { PermissionGroupPager, PermissionGroupSearch, PermissionGroupSegmented } from "./ui";
+import { PermissionGroupSearch, PermissionGroupSegmented } from "./ui";
 
 type Props = {
   workspaceSlug: string;
@@ -26,7 +27,7 @@ type Props = {
 
 type TFilter = "referencing" | "excluded";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const GRID = "grid grid-cols-[minmax(0,1fr)_180px_150px_110px_56px] items-center gap-x-4 px-5";
 const OP_BUTTON = "text-14 hover:underline disabled:cursor-not-allowed disabled:text-placeholder disabled:no-underline";
 
@@ -41,6 +42,7 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
   const [filter, setFilter] = useState<TFilter>("referencing");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingExclude, setPendingExclude] = useState<TTemplateProjectRef | null>(null);
 
@@ -60,8 +62,8 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
       }),
     [projects, filter, keyword]
   );
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
 
   // 换页签 / 搜索回到第一页；移除后当前页空了往前退
   useEffect(() => setPage(1), [filter, keyword]);
@@ -100,9 +102,10 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
         <PermissionGroupSearch value={query} onChange={setQuery} placeholder="搜索项目名称或代号" className="w-72" />
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[780px]">
-          <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+      <div className="flex h-[min(58vh,520px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[780px]">
+            <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>项目</span>
             <span>研发项目编号</span>
             <span>负责人</span>
@@ -179,10 +182,18 @@ export const TemplateProjectsPanel = observer(function TemplateProjectsPanel(pro
               );
             })
           )}
+          </div>
         </div>
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={rows.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+        />
       </div>
-
-      <PermissionGroupPager total={rows.length} page={page} pageCount={pageCount} onPageChange={setPage} />
 
       <AlertModalCore
         isOpen={Boolean(pendingExclude)}

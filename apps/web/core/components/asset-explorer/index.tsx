@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, message } from "antd";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { copyUrlToClipboard } from "@plane/utils";
 import { FileUploadProgressList } from "@/components/common/file-upload-progress-item";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { filestorePreviewPath } from "@/components/filestore/filestore-preview-link";
 import type { TAssetExplorerFile } from "@/services/asset-explorer.service";
 import { BreadcrumbBar } from "./components/breadcrumb-bar";
@@ -215,7 +215,6 @@ export const AssetExplorer = (props: TAssetExplorerProps) => {
     [explorer]
   );
 
-  const totalPages = Math.max(1, Math.ceil(explorer.total / explorer.pageSize));
   const isEmpty = !explorer.loading && explorer.rows.length === 0;
   const searching = explorer.keyword.trim().length > 0;
 
@@ -372,41 +371,14 @@ export const AssetExplorer = (props: TAssetExplorerProps) => {
         />
       </div>
 
-      {/* Footer: pagination only — overall counts now live in BucketHeader */}
-      <div className="flex h-10 items-center justify-end gap-1 border-t border-subtle px-5 text-[12px] text-tertiary">
-        <button
-          type="button"
-          disabled={explorer.currentPage <= 1 || explorer.loading}
-          onClick={() => handlePageChange(explorer.currentPage - 1)}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-tertiary transition hover:bg-layer-1-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <ChevronLeft className="size-3.5" />
-        </button>
-        <span className="px-2 text-[12px] tabular-nums text-secondary">
-          <span className="font-medium text-primary">{explorer.currentPage}</span>
-          <span className="mx-1 text-tertiary">/</span>
-          {totalPages}
-        </span>
-        <button
-          type="button"
-          disabled={explorer.currentPage >= totalPages || explorer.loading}
-          onClick={() => handlePageChange(explorer.currentPage + 1)}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-tertiary transition hover:bg-layer-1-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <ChevronRight className="size-3.5" />
-        </button>
-        <select
-          value={explorer.pageSize}
-          onChange={(e) => handlePageChange(1, Number(e.target.value))}
-          className="ml-2 h-7 cursor-pointer rounded-md border border-subtle bg-layer-1 px-1.5 text-[12px] text-secondary transition hover:border-strong focus:outline-none"
-        >
-          {[10, 20, 50, 100].map((n) => (
-            <option key={n} value={n}>
-              {n} / 页
-            </option>
-          ))}
-        </select>
-      </div>
+      {/* Footer: unified pagination bar */}
+      <PaginationBar
+        current={explorer.currentPage}
+        pageSize={explorer.pageSize}
+        total={explorer.total}
+        disabled={explorer.loading}
+        onChange={(page, size) => handlePageChange(page, size)}
+      />
 
       {/* Modals */}
       <CreateFolderModal

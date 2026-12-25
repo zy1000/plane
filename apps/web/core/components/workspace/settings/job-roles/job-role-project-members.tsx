@@ -10,15 +10,16 @@ import { Link } from "react-router";
 import { Button } from "@plane/propel/button";
 import { Avatar, AvatarGroup, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { getMemberDisplayName } from "@/components/workspace/settings/permission-groups/member-identity-cell";
-import { PermissionGroupPager, PermissionGroupSearch } from "@/components/workspace/settings/permission-groups/ui";
+import { PermissionGroupSearch } from "@/components/workspace/settings/permission-groups/ui";
 import { useMember } from "@/hooks/store/use-member";
 import { useJobRoleProjectMembers } from "@/hooks/store/use-workspace-job-roles";
 
 const GRID =
   "grid grid-cols-[minmax(180px,1.2fr)_minmax(150px,0.9fr)_minmax(200px,1.5fr)_72px_56px] items-center gap-x-4 px-5";
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 /** 角色详情「项目成员」页签：各项目里挂了这个角色的成员（在项目设置 › 成员里维护） */
 export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(props: {
@@ -30,6 +31,7 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
   const { data, isLoading, error, reload } = useJobRoleProjectMembers(workspaceSlug, roleId, true);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const terms = parseMemberSearchTerms(query);
   const rows = data
@@ -39,9 +41,9 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
       const { name, rd_project_no, code, identifier } = entry.project;
       return matchesAnySearchTerm([name, rd_project_no, code, identifier, ...entry.names], terms);
     });
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="flex flex-col gap-3">
@@ -54,9 +56,10 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
         placeholder="搜索项目、成员"
         className="w-72"
       />
-      <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[840px]">
-          <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+      <div className="flex h-[min(58vh,520px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[840px]">
+            <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>项目</span>
             <span>研发项目编号</span>
             <span>成员</span>
@@ -124,9 +127,18 @@ export const JobRoleProjectMembers = observer(function JobRoleProjectMembers(pro
               </div>
             ))
           )}
+          </div>
         </div>
+        <PaginationBar
+          current={currentPage}
+          pageSize={pageSize}
+          total={rows.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+        />
       </div>
-      <PermissionGroupPager total={rows.length} page={currentPage} pageCount={pageCount} onPageChange={setPage} unit="个项目" />
     </div>
   );
 });

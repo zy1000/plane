@@ -73,6 +73,7 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
   const [sort, setSort] = useState<TPickerSort>({ orderBy: "priority", order: "desc" });
   /** 页码记在「哪组条件」下，条件一变自动回到第 1 页，不用再多发一次请求 */
   const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [pageSize, setPageSizeState] = useState(PICKER_PAGE_SIZE);
 
   const [rows, setRows] = useState<TWorkItemPickerRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -114,6 +115,13 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
   const queryKey = useMemo(() => JSON.stringify(baseParams), [baseParams]);
   const page = pageState.key === queryKey ? pageState.page : 1;
   const setPage = useCallback((next: number) => setPageState({ key: queryKey, page: next }), [queryKey]);
+  const setPageSize = useCallback(
+    (nextSize: number) => {
+      setPageSizeState(nextSize);
+      setPageState({ key: queryKey, page: 1 });
+    },
+    [queryKey]
+  );
 
   useEffect(() => {
     const seq = ++requestSeq.current;
@@ -122,8 +130,8 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
     projectService
       .workItemPickerSearch(workspaceSlug, projectId, {
         ...baseParams,
-        limit: PICKER_PAGE_SIZE,
-        offset: (page - 1) * PICKER_PAGE_SIZE,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       })
       .then((response) => {
         if (seq !== requestSeq.current) return;
@@ -139,7 +147,7 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
       .finally(() => {
         if (seq === requestSeq.current) setIsLoading(false);
       });
-  }, [baseParams, page, projectId, workspaceSlug]);
+  }, [baseParams, page, pageSize, projectId, workspaceSlug]);
 
   // ---------- 选择 ----------
   const isSelected = useCallback((id: string) => selected.has(id), [selected]);
@@ -256,6 +264,8 @@ export const useWorkItemPicker = ({ workspaceSlug, projectId, kind, targetId }: 
     toggleSortColumn,
     page,
     setPage,
+    pageSize,
+    setPageSize,
     // 数据
     rows,
     total,

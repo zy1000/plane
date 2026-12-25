@@ -168,10 +168,10 @@ export function MyNotifySubscriptions({ workspaceSlug, onBack }: Props) {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-        <div className="overflow-x-auto">
+      <div className="flex h-[min(56vh,500px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
           <div className="min-w-[700px]">
-            <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+            <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
               <span>名称</span>
               <span>类型</span>
               <span>所属项目</span>

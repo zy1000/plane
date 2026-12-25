@@ -265,6 +265,7 @@ export const WorkspaceOverviewProjectsTable = ({
           searchToolbarMount={searchToolbarMount}
           enablePagination
           pageSize={12}
+          fixedHeightClassName="h-[min(60vh,540px)]"
         />
       )}
     </section>

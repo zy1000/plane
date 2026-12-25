@@ -6,7 +6,7 @@
 
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import type { TPermissionGroupKind } from "@plane/types";
 import { Avatar, AvatarGroup } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
@@ -212,81 +212,3 @@ export const MemberAvatarStack = observer(function MemberAvatarStack(props: {
     </span>
   );
 });
-
-const ELLIPSIS = "…";
-
-/** 首尾各一页 + 当前页前后各一页，中间省略；页数不多时全部列出 */
-const buildPages = (page: number, pageCount: number): (number | typeof ELLIPSIS)[] => {
-  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index + 1);
-  const ordered = [...new Set([1, pageCount, page - 1, page, page + 1])]
-    .filter((value) => value >= 1 && value <= pageCount)
-    .sort((a, b) => a - b);
-  const result: (number | typeof ELLIPSIS)[] = [];
-  ordered.forEach((value, index) => {
-    if (index > 0 && value - (ordered[index - 1] as number) > 1) result.push(ELLIPSIS);
-    result.push(value);
-  });
-  return result;
-};
-
-const PAGE_BUTTON =
-  "grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-14 tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40";
-
-/** 表格下方的分页：左边总数，右边页码 */
-export function PermissionGroupPager(props: {
-  total: number;
-  page: number;
-  pageCount: number;
-  onPageChange: (page: number) => void;
-  unit?: string;
-}) {
-  const { total, page, pageCount, onPageChange, unit = "个" } = props;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 text-13 text-tertiary">
-      <span className="tabular-nums">
-        共 {total} {unit}
-      </span>
-      {pageCount > 1 && (
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className={cn(PAGE_BUTTON, "text-secondary hover:bg-layer-1-hover")}
-            disabled={page <= 1}
-            aria-label="上一页"
-            onClick={() => onPageChange(page - 1)}
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-          {buildPages(page, pageCount).map((value, index) =>
-            value === ELLIPSIS ? (
-              <span key={`gap-${index}`} className="px-1 text-placeholder">
-                {ELLIPSIS}
-              </span>
-            ) : (
-              <button
-                key={value}
-                type="button"
-                className={cn(
-                  PAGE_BUTTON,
-                  value === page ? "bg-accent-subtle font-semibold text-accent-primary" : "text-secondary hover:bg-layer-1-hover"
-                )}
-                onClick={() => onPageChange(value)}
-              >
-                {value}
-              </button>
-            )
-          )}
-          <button
-            type="button"
-            className={cn(PAGE_BUTTON, "text-secondary hover:bg-layer-1-hover")}
-            disabled={page >= pageCount}
-            aria-label="下一页"
-            onClick={() => onPageChange(page + 1)}
-          >
-            <ChevronRight className="size-4" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}

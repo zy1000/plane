@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { Modal, Space, Button, Input, Table, Tag, message, Select } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TableProps } from "antd";
 import {
   MODULE_TREE_ROOT_KEY,
@@ -426,8 +427,8 @@ export default function IssueCaseSelectionModal({
             </div>
             <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
           </div>
-          <div className={`${styles.rightPane} min-w-0`}>
-            <div className="flex items-center justify-between mb-2">
+          <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="mb-2 flex shrink-0 items-center justify-between">
               <Input
                 placeholder="按名称搜索"
                 allowClear
@@ -436,29 +437,25 @@ export default function IssueCaseSelectionModal({
                 className="w-64"
               />
             </div>
-            <Table<TTestCase>
-              size="small"
-              rowKey="id"
-              loading={loadingCases}
-              dataSource={orderedCases}
-              columns={caseColumns as any}
-              pagination={{
-                current: currentPage,
-                pageSize,
-                total,
-                showSizeChanger: true,
-                pageSizeOptions: ["10", "20", "50", "100"],
-                onChange: (page, size) => {
-                  setCurrentPage(page);
-                  if (typeof size === "number" && size !== pageSize) setPageSize(size);
-                },
-                onShowSizeChange: (_current, size) => {
-                  setCurrentPage(1);
-                  setPageSize(size);
-                },
-                showTotal: (t, r) => `第 ${r[0]}-${r[1]} 条，共 ${t} 条`,
+            <div className="min-h-0 flex-1 overflow-auto">
+              <Table<TTestCase>
+                size="small"
+                rowKey="id"
+                loading={loadingCases}
+                dataSource={orderedCases}
+                columns={caseColumns as any}
+                pagination={false}
+                rowSelection={rowSelection}
+              />
+            </div>
+            <PaginationBar
+              current={currentPage}
+              pageSize={pageSize}
+              total={total}
+              onChange={(page, size) => {
+                setCurrentPage(page);
+                if (size !== pageSize) setPageSize(size);
               }}
-              rowSelection={rowSelection}
             />
           </div>
         </div>

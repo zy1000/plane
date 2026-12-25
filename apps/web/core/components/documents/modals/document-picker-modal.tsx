@@ -13,11 +13,11 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TPage } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
 } from "@/components/core/modals/add-work-items-modal";
 import { buildAncestorChain } from "@/hooks/documents/use-project-documents";
 import { useMember } from "@/hooks/store/use-member";
@@ -25,7 +25,7 @@ import { ProjectPageService } from "@/services/page";
 import { formatDocDateTimeFull } from "../document-ui.helper";
 import { translatePageError } from "../page-errors";
 
-const PAGE_SIZE = 50;
+const DEFAULT_PAGE_SIZE = 50;
 const GRID = "grid-cols-[1rem_minmax(0,1fr)_13rem_5.5rem_6.5rem_9.5rem]";
 const pageService = new ProjectPageService();
 
@@ -91,6 +91,7 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
   const [search, setSearch] = useState("");
   const [accessFilter, setAccessFilter] = useState<TAccessFilter>("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Map<string, TDocRow>>(() => new Map());
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -166,9 +167,9 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
 
   const pageRows = useMemo(() => {
     if (tab === "selected") return Array.from(selected.values());
-    const start = (page - 1) * PAGE_SIZE;
-    return filteredDocs.slice(start, start + PAGE_SIZE);
-  }, [filteredDocs, page, selected, tab]);
+    const start = (page - 1) * pageSize;
+    return filteredDocs.slice(start, start + pageSize);
+  }, [filteredDocs, page, pageSize, selected, tab]);
 
   const allPageSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
   const somePageSelected = !allPageSelected && pageRows.some((r) => selected.has(r.id));
@@ -413,17 +414,20 @@ const DocumentPickerModalContent = observer(function DocumentPickerModalContent(
         )}
       </div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={filteredDocs.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" && filteredDocs.length > PAGE_SIZE ? (
-            <WorkItemPickerPager
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={filteredDocs.length}
-              onChange={setPage}
-            />
-          ) : null
-        }
         selectedCount={selected.size}
         isSubmitting={isSubmitting}
         submitLabel={(count) => (count > 0 ? `关联 ${count} 篇` : "关联")}

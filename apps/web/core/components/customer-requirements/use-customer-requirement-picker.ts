@@ -50,6 +50,7 @@ export const useCustomerRequirementPicker = (args: {
   const [filters, setFilters] = useState<TCustomerRequirementPickerFilters>(EMPTY_FILTERS);
   const [sort, setSort] = useState<TCustomerRequirementPickerSort>({ orderBy: "created_at", order: "desc" });
   const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [pageSize, setPageSizeState] = useState(CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE);
   const [selected, setSelected] = useState<Map<string, TCustomerRequirement>>(() => new Map());
   const debouncedSearch: string = useDebounce(search.trim(), 250);
 
@@ -103,10 +104,16 @@ export const useCustomerRequirementPicker = (args: {
   const queryKey = JSON.stringify([debouncedSearch, filters, sort]);
   const page = pageState.key === queryKey ? pageState.page : 1;
   const setPage = useCallback((next: number) => setPageState({ key: queryKey, page: next }), [queryKey]);
+  const setPageSize = useCallback(
+    (nextSize: number) => {
+      setPageSizeState(nextSize);
+      setPageState({ key: queryKey, page: 1 });
+    },
+    [queryKey]
+  );
   const rows = useMemo(
-    () =>
-      matching.slice((page - 1) * CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE, page * CUSTOMER_REQUIREMENT_PICKER_PAGE_SIZE),
-    [matching, page]
+    () => matching.slice((page - 1) * pageSize, page * pageSize),
+    [matching, page, pageSize]
   );
 
   const isSelected = useCallback((id: string) => selected.has(id), [selected]);
@@ -160,6 +167,8 @@ export const useCustomerRequirementPicker = (args: {
     toggleSortColumn,
     page,
     setPage,
+    pageSize,
+    setPageSize,
     rows,
     total: matching.length,
     modules,

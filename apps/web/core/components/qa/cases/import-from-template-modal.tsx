@@ -6,7 +6,8 @@
 // - 右栏：目标产品/目标用例库（项目入口下可切）、目标模块选择、目录结构方式（带入完整目录 / 平铺到目标模块）及实时目录预览树。
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Empty, Input, Modal, Pagination, Select, Spin, Table, Tooltip, Tree, message } from "antd";
+import { Empty, Input, Modal, Select, Spin, Table, Tooltip, Tree, message } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TableProps, TreeProps } from "antd";
 import { Layers, Search, X } from "lucide-react";
 import {
@@ -800,26 +801,13 @@ export const ImportFromTemplateModal: React.FC<Props> = ({
             }}
           />
         </div>
-        <div className="modal-pagination-bar flex-shrink-0 border-t border-subtle bg-surface-1 px-4 py-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-tertiary">
-              {casesTotal > 0
-                ? `第 ${(page - 1) * pageSize + 1}-${Math.min(page * pageSize, casesTotal)} 条，共 ${casesTotal} 条`
-                : ""}
-            </span>
-            <Pagination
-              simple
-              size="small"
-              current={page}
-              pageSize={pageSize}
-              total={casesTotal}
-              showSizeChanger
-              pageSizeOptions={["10", "20", "50", "100"]}
-              onChange={handlePaginationChange}
-              onShowSizeChange={handlePaginationChange}
-            />
-          </div>
-        </div>
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={casesTotal}
+          onChange={handlePaginationChange}
+          className="modal-pagination-bar"
+        />
       </>
     );
   };

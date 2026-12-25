@@ -11,11 +11,11 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProjectRequirement } from "@plane/types";
 import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
 } from "@/components/core/modals/add-work-items-modal";
 import { CustomerRequirementStatusBadge } from "@/components/customer-requirements/constants";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";
@@ -26,7 +26,7 @@ import { CustomerRequirementService } from "@/services/customer-requirement.serv
 import { RequirementService } from "@/services/requirement.service";
 import type { TCustomerRequirement } from "@/types/customer-requirement";
 
-const PAGE_SIZE = 50;
+const DEFAULT_PAGE_SIZE = 50;
 const GRID = "grid-cols-[1rem_7.5rem_minmax(0,1fr)_6.5rem_7rem]";
 const requirementService = new RequirementService();
 const customerRequirementService = new CustomerRequirementService();
@@ -93,6 +93,7 @@ const DocumentRequirementPickerContent = observer(function DocumentRequirementPi
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search.trim(), 300);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [devRows, setDevRows] = useState<TProjectRequirement[]>([]);
   const [devTotal, setDevTotal] = useState(0);
@@ -121,8 +122,8 @@ const DocumentRequirementPickerContent = observer(function DocumentRequirementPi
           search: debouncedSearch || undefined,
           searchIn: "id_title",
           excludeClosed: false,
-          perPage: PAGE_SIZE,
-          cursor: `${PAGE_SIZE}:${page - 1}:0`,
+          perPage: pageSize,
+          cursor: `${pageSize}:${page - 1}:0`,
         })
         .then((res) => {
           if (cancelled) return;
@@ -158,7 +159,7 @@ const DocumentRequirementPickerContent = observer(function DocumentRequirementPi
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, kind, page, projectId, workspaceSlug]);
+  }, [debouncedSearch, kind, page, pageSize, projectId, workspaceSlug]);
 
   const visibleDevRows = useMemo(
     () => devRows.filter((row) => !excludeReqSet.has(row.id)),
@@ -175,9 +176,9 @@ const DocumentRequirementPickerContent = observer(function DocumentRequirementPi
   }, [crRows, debouncedSearch, excludeCrSet]);
 
   const pagedCrRows = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return visibleCrRows.slice(start, start + PAGE_SIZE);
-  }, [page, visibleCrRows]);
+    const start = (page - 1) * pageSize;
+    return visibleCrRows.slice(start, start + pageSize);
+  }, [page, pageSize, visibleCrRows]);
 
   const availableCount = kind === "requirement" ? Math.max(0, devTotal - excludeReqSet.size) : visibleCrRows.length;
 
@@ -443,18 +444,20 @@ const DocumentRequirementPickerContent = observer(function DocumentRequirementPi
         )}
       </div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={kind === "requirement" ? devTotal : visibleCrRows.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" &&
-          (kind === "requirement" ? devTotal > PAGE_SIZE : visibleCrRows.length > PAGE_SIZE) ? (
-            <WorkItemPickerPager
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={kind === "requirement" ? devTotal : visibleCrRows.length}
-              onChange={setPage}
-            />
-          ) : null
-        }
         selectedCount={selected.size}
         isSubmitting={isSubmitting}
         submitLabel={submitLabel ?? ((count) => (count > 0 ? `关联 ${count} 项` : "关联"))}

@@ -183,6 +183,7 @@ export function RequirementExcelImportModal({
               onDownloadTemplate={() => void handleDownloadTemplate()}
               onPickFile={pickFile}
               error={error}
+              scope={scope}
             />
           ) : (
             <RequirementExcelStepValidate

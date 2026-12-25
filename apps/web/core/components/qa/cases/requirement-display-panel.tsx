@@ -17,6 +17,8 @@ import { useParams } from "next/navigation";
 import { Unlink } from "lucide-react";
 import type { ColumnsType } from "antd/es/table";
 import type { TTestCaseRequirementLink } from "@plane/types";
+import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { CaseService } from "../../../services/qa/case.service";
 
 const REQUIREMENT_STATUS_LABELS: Record<string, string> = {
@@ -151,27 +153,40 @@ export const RequirementDisplayPanel: React.FC<RequirementDisplayPanelProps> = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, workspaceSlug, productId, caseId]);
 
+  const safePage = Math.min(currentPage, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const pagedRows = React.useMemo(
+    () => rows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [rows, safePage, pageSize]
+  );
+
   return (
-    <div className={className}>
-      <Spin spinning={loading} delay={200}>
-        <Table<TTestCaseRequirementLink>
-          size="small"
-          rowKey="requirement_id"
-          loading={loading}
-          dataSource={rows}
-          columns={columns as any}
-          pagination={{
-            current: currentPage,
-            pageSize,
-            total: rows.length,
-            showSizeChanger: true,
-            showQuickJumper: true,
-            onChange: (page) => setCurrentPage(page),
-            onShowSizeChange: (_current, size) => setPageSize(size),
-            showTotal: (total, range) => `第 ${range[0]}-${range[1]} 条，共 ${total} 条`,
-          }}
-        />
-      </Spin>
+    <div
+      className={cn(
+        "mt-2 flex h-[min(52vh,460px)] flex-col overflow-hidden rounded border border-subtle bg-surface-1",
+        className
+      )}
+    >
+      <div className="min-h-0 flex-1 overflow-auto">
+        <Spin spinning={loading} delay={200}>
+          <Table<TTestCaseRequirementLink>
+            size="small"
+            rowKey="requirement_id"
+            loading={loading}
+            dataSource={pagedRows}
+            columns={columns as any}
+            pagination={false}
+          />
+        </Spin>
+      </div>
+      <PaginationBar
+        current={safePage}
+        pageSize={pageSize}
+        total={rows.length}
+        onChange={(page, size) => {
+          setCurrentPage(page);
+          if (size !== pageSize) setPageSize(size);
+        }}
+      />
     </div>
   );
 };

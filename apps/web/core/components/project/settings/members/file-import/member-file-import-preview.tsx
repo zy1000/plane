@@ -9,13 +9,14 @@ import { CircleAlert, Info } from "lucide-react";
 import type { TDataDictionaryItem, TProjectPermissionGroup } from "@plane/types";
 import { Avatar, Checkbox } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { getJobRoleGroups, jobRoleSourceText } from "@/components/project/settings/members/helpers";
-import { JobRoleTags, PermissionGroupPager } from "@/components/workspace/settings/permission-groups";
+import { JobRoleTags } from "@/components/workspace/settings/permission-groups";
 import type { TProjectMemberImportRow, TProjectMemberImportValidation } from "@/services/project/project-member.service";
 
 type TFilterTab = "all" | "valid" | "skip" | "error";
 
-const PAGE_SIZE = 50;
+const DEFAULT_PAGE_SIZE = 50;
 
 type TProps = {
   validation: TProjectMemberImportValidation;
@@ -59,6 +60,7 @@ export function MemberFileImportPreview({
 }: TProps) {
   const [tab, setTab] = useState<TFilterTab>("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const validRows = useMemo(
     () => validation.rows.filter((row) => row.status === "valid" && Boolean(row.member?.id)),
@@ -71,11 +73,11 @@ export function MemberFileImportPreview({
     return validation.rows;
   }, [tab, validRows, validation.rows]);
 
-  const pageCount = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pageRows = useMemo(
-    () => visibleRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [safePage, visibleRows]
+    () => visibleRows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [pageSize, safePage, visibleRows]
   );
 
   useEffect(() => {
@@ -146,8 +148,8 @@ export function MemberFileImportPreview({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-[10px] border border-subtle bg-surface-1">
-        <div className="vertical-scrollbar scrollbar-sm max-h-[28rem] overflow-y-auto">
+      <div className="flex h-[min(52vh,460px)] flex-col overflow-hidden rounded-[10px] border border-subtle bg-surface-1">
+        <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto">
           <table className="w-full table-fixed text-13">
             <thead className="sticky top-0 z-[1] bg-surface-2 text-left text-12 text-tertiary">
               <tr className="border-b border-subtle">
@@ -302,17 +304,16 @@ export function MemberFileImportPreview({
             </tbody>
           </table>
         </div>
-      </div>
-
-      {visibleRows.length > PAGE_SIZE && (
-        <PermissionGroupPager
+        <PaginationBar
+          current={safePage}
+          pageSize={pageSize}
           total={visibleRows.length}
-          page={safePage}
-          pageCount={pageCount}
-          onPageChange={setPage}
-          unit="行"
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
         />
-      )}
+      </div>
     </div>
   );
 }

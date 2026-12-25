@@ -305,6 +305,11 @@ export const useRequirementBaselineCompare = ({
     void fetchComparison().catch(() => undefined);
   }, [fetchComparison]);
 
+  const updatePerPage = useCallback((value: number) => {
+    setCursor(undefined);
+    setPerPage(value);
+  }, []);
+
   useEffect(() => setCursor(undefined), [baselineId, toBaselineId]);
 
   return {
@@ -314,6 +319,6 @@ export const useRequirementBaselineCompare = ({
     cursor,
     perPage,
     setCursor,
-    setPerPage,
+    setPerPage: updatePerPage,
   };
 };

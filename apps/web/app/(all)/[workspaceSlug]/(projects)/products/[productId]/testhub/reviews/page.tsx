@@ -17,7 +17,8 @@ import {
 } from "@plane/constants";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { FolderPlus, ListPlus, Pencil, Trash2 } from "lucide-react";
 import styles from "./reviews.module.css";
 import { CaseService } from "@/services/qa/review.service";
@@ -551,11 +552,6 @@ export default function ReviewsPage() {
     if (page !== currentPage) setCurrentPage(page);
   };
 
-  const handlePageSizeChange = (_current: number, size: number) => {
-    if (size !== pageSize) setPageSize(size);
-    if (currentPage !== 1) setCurrentPage(1);
-  };
-
   // 列表与模块树就绪时预热共享元信息缓存，进入详情页时首帧即可渲染文件夹面包屑
   useEffect(() => {
     if (!reviews.length) return;
@@ -692,29 +688,12 @@ export default function ReviewsPage() {
                       reviews={reviews as TReviewTableRecord[]}
                     />
                   </div>
-                  <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-                    <div className="flex items-center gap-4 text-sm">
-                      <span className="text-secondary">
-                        {totalForCurrent > 0
-                          ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(
-                              currentPage * pageSize,
-                              totalForCurrent
-                            )} 条，共 ${totalForCurrent} 条`
-                          : ""}
-                      </span>
-                    </div>
-                    <Pagination
-                      simple
-                      current={currentPage}
-                      pageSize={pageSize}
-                      total={totalForCurrent}
-                      showSizeChanger
-                      pageSizeOptions={["10", "20", "50", "100"]}
-                      onChange={handlePaginationChange}
-                      onShowSizeChange={handlePageSizeChange}
-                      size="small"
-                    />
-                  </div>
+                  <PaginationBar
+                    current={currentPage}
+                    pageSize={pageSize}
+                    total={totalForCurrent}
+                    onChange={handlePaginationChange}
+                  />
                 </div>
               )}
             </div>

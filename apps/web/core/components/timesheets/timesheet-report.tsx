@@ -10,12 +10,12 @@ import {
   Checkbox,
   DatePicker,
   Dropdown,
-  Pagination,
   Popover,
   Select,
   Spin,
   message,
 } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { Transition } from "@headlessui/react";
 import dayjs, { type Dayjs } from "dayjs";
 import {
@@ -799,33 +799,23 @@ export const TimesheetReport = observer(function TimesheetReport({
       </div>
 
       {/* —— 底部：分页 —— */}
-      <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-2">
-        <div className="flex items-center gap-2 text-11 text-tertiary">
-          {selectedIds.length > 0 ? (
-            <span>
-              已选 <span className="text-primary">{selectedIds.length}</span> / {total}
+      <PaginationBar
+        current={page}
+        pageSize={pageSize}
+        total={total}
+        pageSizeOptions={[20, 50, 100, 200]}
+        leftExtra={
+          selectedIds.length > 0 ? (
+            <span className="text-secondary">
+              已选 <span className="font-medium text-primary">{selectedIds.length}</span> / {total}
             </span>
-          ) : (
-            <span>共 {total} 条</span>
-          )}
-        </div>
-        <Pagination
-          size="small"
-          current={page}
-          pageSize={pageSize}
-          total={total}
-          showSizeChanger
-          pageSizeOptions={[20, 50, 100, 200]}
-          onChange={(nextPage, nextPageSize) => {
-            if (nextPageSize !== pageSize) {
-              setPageSize(nextPageSize);
-              setPage(1);
-            } else {
-              setPage(nextPage);
-            }
-          }}
-        />
-      </div>
+          ) : undefined
+        }
+        onChange={(nextPage, nextPageSize) => {
+          setPage(nextPage);
+          if (nextPageSize !== pageSize) setPageSize(nextPageSize);
+        }}
+      />
     </div>
   );
 });

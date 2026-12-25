@@ -10,6 +10,7 @@
 全部沿用现成的。导入只负责「把 Excel 变成那个载荷」。
 """
 
+from types import SimpleNamespace
 import json
 
 from django.core.exceptions import ValidationError
@@ -37,6 +38,7 @@ from plane.utils.requirement import (
     RequirementBatchConflict,
     field_specs_for_requirement_types,
     remap_imported_parents,
+    source_display_id_map,
 )
 from plane.utils.requirement_module import (
     make_module_path_ensurer,
@@ -96,6 +98,8 @@ class RequirementExcelMixin:
     excel_type_scope = RequirementTypeScope.DEV
     #: 导出与导入是否包含「关闭原因」「关闭原因说明」两列（项目客户需求为 True）
     excel_include_close_reason = False
+    #: 导出与导入是否包含并校验「标准库编号」列（仅产品需求为 True）
+    excel_include_source_code = False
 
     # --- 子类可覆盖的钩子 -------------------------------------------------
 
@@ -173,6 +177,7 @@ class RequirementExcelMixin:
             is_library=self.excel_is_library,
             builtin_layout_by_type={item_id: layout for item_id, _, layout in rows},
             include_close_reason=self.excel_include_close_reason,
+            include_source_code=self.excel_include_source_code,
         )
 
     def _excel_module_index(self, owner):
@@ -184,7 +189,33 @@ class RequirementExcelMixin:
         # 库作用域编号是行上手填的 code，一次 values_list 连它一起取
         # 产品需求要连同从产品集引用的行一起（父项可能是引用行）
         base_queryset = self.list_base_queryset(owner, layer)
-        rows = list(base_queryset.values_list("id", "sequence_id", "code"))
+        rows = list(
+            base_queryset.values_list(
+                "id", "sequence_id", "code", "source_library_id", "source_sequence_id"
+            )
+        )
+        source_display_by_id = {}
+        if self.excel_include_source_code:
+            source_rows = [
+                SimpleNamespace(
+                    id=row_id,
+                    source_library_id=src_lib_id,
+                    source_sequence_id=src_seq_id,
+                )
+                for row_id, _, _, src_lib_id, src_seq_id in rows
+                if src_lib_id
+            ]
+            if source_rows:
+                source_map = source_display_id_map(source_rows)
+                source_display_by_id = {
+                    str(item.id): (
+                        source_map.get(
+                            f"{item.source_library_id}:{item.source_sequence_id}"
+                        )
+                        or ""
+                    )
+                    for item in source_rows
+                }
         identifier_by_product = {
             str(product_id): identifier
             for product_id, identifier in (self.row_scope_identifiers(owner) or {}).items()
@@ -206,10 +237,11 @@ class RequirementExcelMixin:
                 )
             },
             sequence_by_id={
-                str(row_id): sequence_id for row_id, sequence_id, _ in rows
+                str(row_id): sequence_id for row_id, sequence_id, _, _, _ in rows
             },
             is_library=self.excel_is_library,
-            code_by_id={str(row_id): code or "" for row_id, _, code in rows},
+            code_by_id={str(row_id): code or "" for row_id, _, code, _, _ in rows},
+            source_display_by_id=source_display_by_id,
             module_path_by_id={
                 module_id: xl.format_module_path(path)
                 for module_id, path in module_path_by_id.items()
@@ -351,11 +383,24 @@ class RequirementExcelMixin:
                 locked_name = f"研发模式「{dev_mode.name}」"
 
         is_project_customer = bool(getattr(owner, "project_id", None))
+        source_display_by_id = {}
+        if self.excel_include_source_code:
+            source_map = source_display_id_map(existing_rows)
+            source_display_by_id = {
+                str(row.id): (
+                    source_map.get(f"{row.source_library_id}:{row.source_sequence_id}")
+                    or ""
+                )
+                for row in existing_rows
+                if row.source_library_id
+            }
         resolver = xl.RequirementImportResolver(
             scope_identifier=layer.serializer_context.get("scope_identifier"),
             existing_rows=existing_rows,
             members=xl.workspace_member_rows(owner.workspace_id),
             is_library=self.excel_is_library,
+            include_source_code=self.excel_include_source_code,
+            source_display_by_id=source_display_by_id,
             module_index=self._excel_module_index(owner),
             locked_root_names=locked_roots,
             locked_category_name=locked_name,

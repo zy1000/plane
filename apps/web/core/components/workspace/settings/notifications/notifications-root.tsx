@@ -13,7 +13,7 @@ import { cn } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { PageHead } from "@/components/core/page-title";
-import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
+import { SettingsFullBleedContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsPageHeader } from "@/components/settings/page-header";
 import { WORKSPACE_SETTINGS_ICONS } from "@/components/settings/workspace/sidebar/item-icon";
 import { PermissionGroupIdentity } from "@/components/workspace/settings/permission-groups/ui";
@@ -80,12 +80,14 @@ export const NotificationsSettingsRoot = observer(function NotificationsSettings
   );
 
   return (
-    <SettingsContentWrapper header={header} hugging>
+    <SettingsFullBleedContentWrapper header={header}>
       <PageHead title="通知" />
-      <div className="flex flex-col gap-5">
-        <PermissionGroupIdentity name="通知" />
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-5 overflow-hidden px-page-x pt-9 lg:px-12">
+        <div className="shrink-0">
+          <PermissionGroupIdentity name="通知" />
+        </div>
 
-        <div className="-mt-1 flex gap-7 border-b border-subtle" role="tablist">
+        <div className="-mt-1 flex shrink-0 gap-7 border-b border-subtle" role="tablist">
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -114,9 +116,11 @@ export const NotificationsSettingsRoot = observer(function NotificationsSettings
           // 重发之后失败数会变，让页签角标跟着刷新
           <NotifyMailLogTab workspaceSlug={workspaceSlug} onChanged={() => void mutate()} />
         ) : (
-          <NotifyRulesTab data={data} onSave={handleSaveRule} />
+          <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto pb-9">
+            <NotifyRulesTab data={data} onSave={handleSaveRule} />
+          </div>
         )}
       </div>
-    </SettingsContentWrapper>
+    </SettingsFullBleedContentWrapper>
   );
 });

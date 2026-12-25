@@ -19,7 +19,7 @@ export type TVisibleRow = { person: TProjectVisiblePerson; section: TVisibleSect
 
 export const ALL_CHANNELS = "__all__";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 /**
  * 可访问人员表的筛选：范围（全部 / 项目成员 / 非项目成员）、授权来源标签、搜索（姓名 / 工号 / 部门），
@@ -65,10 +65,15 @@ export const useVisiblePeopleFilter = (
 
   // 换了筛选条件就回到第一页
   const signature = `${scope}|${activeChannelKey}|${keyword}`;
+  const [pageSize, setPageSizeState] = useState(DEFAULT_PAGE_SIZE);
   const [pageState, setPageState] = useState({ signature, page: 1 });
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = pageState.signature === signature ? Math.min(pageState.page, pageCount) : 1;
   const setPage = (next: number) => setPageState({ signature, page: next });
+  const setPageSize = (nextSize: number) => {
+    setPageSizeState(nextSize);
+    setPageState({ signature, page: 1 });
+  };
 
   return {
     scope,
@@ -82,9 +87,11 @@ export const useVisiblePeopleFilter = (
     counts: { all: data.people.length, member: memberCount, outside: outsideCount },
     sectionCounts,
     total: rows.length,
-    pageRows: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    pageRows: rows.slice((page - 1) * pageSize, page * pageSize),
     page,
+    pageSize,
     pageCount,
     setPage,
+    setPageSize,
   };
 };

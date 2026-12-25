@@ -9,8 +9,8 @@ import { Tooltip } from "@plane/propel/tooltip";
 import type { TProjectVisibleMembers, TProjectVisiblePerson } from "@plane/types";
 import { Avatar } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
-  PermissionGroupPager,
   PermissionGroupSearch,
   PermissionGroupSegmented,
 } from "@/components/workspace/settings/permission-groups";
@@ -194,44 +194,44 @@ export const VisiblePeopleTable = observer(function VisiblePeopleTable({ data, c
         ))}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[800px]">
-          <div className={cn(GRID, "h-11 bg-layer-1 text-13 font-medium text-tertiary")}>
-            <span>人员</span>
-            <span>部门</span>
-            <span>授权来源</span>
-            <span>项目权限</span>
-          </div>
-          {filter.total === 0 ? (
-            <p className="border-t border-subtle py-14 text-center text-14 text-placeholder">没有匹配的人员</p>
-          ) : (
-            filter.pageRows.map((row, index) => {
-              // 本页里某一段的第一行之前画分段行（翻页后段名仍在，人数是整段的）
-              const startsSection = index === 0 || filter.pageRows[index - 1]?.section !== row.section;
-              return (
-                <div key={row.person.id}>
-                  {startsSection && (
-                    <SectionRow
-                      section={row.section}
-                      count={filter.sectionCounts[row.section]}
-                      hint={sectionHints[row.section]}
-                    />
-                  )}
-                  <PersonRow person={row.person} total={data.total_permission_count} />
-                </div>
-              );
-            })
-          )}
-          <div className="border-t border-subtle px-6 py-2.5">
-            <PermissionGroupPager
-              total={filter.total}
-              page={filter.page}
-              pageCount={filter.pageCount}
-              onPageChange={filter.setPage}
-              unit="人"
-            />
+      <div className="flex h-[min(58vh,520px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[800px]">
+            <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+              <span>人员</span>
+              <span>部门</span>
+              <span>授权来源</span>
+              <span>项目权限</span>
+            </div>
+            {filter.total === 0 ? (
+              <p className="py-14 text-center text-14 text-placeholder">没有匹配的人员</p>
+            ) : (
+              filter.pageRows.map((row, index) => {
+                // 本页里某一段的第一行之前画分段行（翻页后段名仍在，人数是整段的）
+                const startsSection = index === 0 || filter.pageRows[index - 1]?.section !== row.section;
+                return (
+                  <div key={row.person.id}>
+                    {startsSection && (
+                      <SectionRow
+                        section={row.section}
+                        count={filter.sectionCounts[row.section]}
+                        hint={sectionHints[row.section]}
+                      />
+                    )}
+                    <PersonRow person={row.person} total={data.total_permission_count} />
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
+        <PaginationBar
+          current={filter.page}
+          pageSize={filter.pageSize}
+          total={filter.total}
+          onPageChange={filter.setPage}
+          onPageSizeChange={filter.setPageSize}
+        />
       </div>
     </section>
   );

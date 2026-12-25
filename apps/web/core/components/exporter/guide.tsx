@@ -20,19 +20,28 @@ export const ExportGuide = observer(function ExportGuide() {
   const searchParams = useSearchParams();
   const provider = searchParams.get("provider");
   // state
-  const per_page = 10;
+  const [perPage, setPerPage] = useState(10);
   const [cursor, setCursor] = useState<string | undefined>(`10:0:0`);
 
   return (
-    <>
-      <div className="flex size-full flex-col gap-y-13">
+    <div className="flex min-h-0 flex-1 flex-col gap-y-8 overflow-hidden">
+      <div className="shrink-0">
         <ExportForm
           workspaceSlug={workspaceSlug}
           provider={provider}
-          mutateServices={() => mutate(EXPORT_SERVICES_LIST(workspaceSlug, `${cursor}`, `${per_page}`))}
+          mutateServices={() => mutate(EXPORT_SERVICES_LIST(workspaceSlug, `${cursor}`, `${perPage}`))}
         />
-        <PrevExports workspaceSlug={workspaceSlug} cursor={cursor} per_page={per_page} setCursor={setCursor} />
       </div>
-    </>
+      <PrevExports
+        workspaceSlug={workspaceSlug}
+        cursor={cursor}
+        per_page={perPage}
+        setCursor={setCursor}
+        onPerPageChange={(nextSize) => {
+          setPerPage(nextSize);
+          setCursor(`${nextSize}:0:0`);
+        }}
+      />
+    </div>
   );
 });

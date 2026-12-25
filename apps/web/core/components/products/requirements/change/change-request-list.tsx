@@ -359,7 +359,7 @@ export function ChangeRequestList(props: TProps) {
           </table>
         </div>
         <BaselinePagination
-          label={t("workspace_products.requirements.change.total", { count: totalCount })}
+          totalCount={totalCount}
           perPage={perPage}
           nextCursor={nextCursor}
           prevCursor={prevCursor}

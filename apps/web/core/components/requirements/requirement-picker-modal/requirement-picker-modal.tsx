@@ -14,12 +14,12 @@ import { Avatar, Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from
 import { cn, getFileURL } from "@plane/utils";
 import type { TMultiFilterOption } from "@/components/common/multi-select-filter-chip";
 import { MultiSelectFilterChip } from "@/components/common/multi-select-filter-chip";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerAssignees,
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
   WorkItemPickerSortMenu,
 } from "@/components/core/modals/add-work-items-modal";
 import { ProductChip } from "@/components/products/product-chip";
@@ -33,7 +33,7 @@ import type {
   TRequirementPickerOrderBy,
   TRequirementPickerSort,
 } from "./use-requirement-picker";
-import { REQUIREMENT_PICKER_PAGE_SIZE, useRequirementPicker } from "./use-requirement-picker";
+import { useRequirementPicker } from "./use-requirement-picker";
 
 const PICKER_I18N = "work_item_picker";
 const PRIORITY_KEYS: TIssuePriorities[] = ["urgent", "high", "medium", "low", "none"];
@@ -415,17 +415,18 @@ const RequirementPickerContent = observer(function RequirementPickerContent(
 
       <div className="vertical-scrollbar scrollbar-md min-h-0 flex-1 overflow-auto">{body}</div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={picker.page}
+          pageSize={picker.pageSize}
+          total={picker.total}
+          onPageChange={picker.setPage}
+          onPageSizeChange={picker.setPageSize}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" && picker.total > 0 ? (
-            <WorkItemPickerPager
-              page={picker.page}
-              pageSize={REQUIREMENT_PICKER_PAGE_SIZE}
-              total={picker.total}
-              onChange={picker.setPage}
-            />
-          ) : null
-        }
         selectedCount={picker.selectedCount}
         isSubmitting={isSubmitting}
         submitLabel={(count) => (count > 0 ? `关联 ${count} 项` : "关联")}

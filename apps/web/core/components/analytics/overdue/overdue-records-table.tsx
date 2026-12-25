@@ -205,7 +205,6 @@ export const OverdueRecordsTable = observer(({ records, isLoading = false, onOpe
           searchTriggerPosition="actions-left"
           enablePagination
           pageSize={20}
-          showPaginationSummary={false}
           fillHeight
           filtersRow={<FiltersRow filter={filter} />}
           actions={() => (

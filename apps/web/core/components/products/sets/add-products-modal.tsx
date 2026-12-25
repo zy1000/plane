@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Pagination } from "antd";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { CloseIcon } from "@plane/propel/icons";
@@ -17,7 +17,7 @@ const I18N = "workspace_product_sets.members";
 const ROW_GRID =
   "grid grid-cols-[20px_minmax(14rem,1.6fr)_136px_112px] sm:grid-cols-[20px_minmax(16rem,1.8fr)_minmax(8rem,0.9fr)_112px_136px] items-center gap-3 px-6";
 /** 工作区的产品可能有几千个，候选分页列出，靠搜索缩小范围 */
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 type TProps = {
   isOpen: boolean;
@@ -88,6 +88,7 @@ export function AddProductsModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const setCode = productSetCode.trim();
   const [codeFilter, setCodeFilter] = useState<string | null>(setCode || null);
 
@@ -208,7 +209,7 @@ export function AddProductsModal({
       else next.add(id);
       return next;
     });
-  const pageRows = candidates.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = candidates.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const selectableOnScreen = useMemo(() => [...inThisSetUnlinked, ...pageRows], [inThisSetUnlinked, pageRows]);
 
   const toggle = (productId: string) =>
@@ -546,23 +547,21 @@ export function AddProductsModal({
           )}
           </div>
         </div>
+        <PaginationBar
+          current={currentPage}
+          pageSize={pageSize}
+          total={candidates.length}
+          onChange={(page, size) => {
+            setCurrentPage(page);
+            if (size !== pageSize) setPageSize(size);
+          }}
+          className="px-6"
+        />
         <div className="flex shrink-0 items-center gap-2.5 border-t border-subtle px-6 py-4">
           <span className="shrink-0 text-13 font-medium text-primary">
             {t(`${I18N}.selected`, { count: selectedIds.length })}
           </span>
           {isOnlyExistingInSet && existingSetFooterNote ? existingSetFooterNote : footerNote}
-          {/* 一页放得下就不出分页器 */}
-          {candidates.length > PAGE_SIZE && (
-            <Pagination
-              simple
-              current={currentPage}
-              pageSize={PAGE_SIZE}
-              total={candidates.length}
-              showSizeChanger={false}
-              onChange={setCurrentPage}
-              size="small"
-            />
-          )}
           <span className="flex-1" />
           <Button variant="secondary" size="lg" type="button" onClick={handleClose} disabled={isSubmitting}>
             {t("cancel")}

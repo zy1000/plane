@@ -7,10 +7,10 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { Loader } from "@plane/ui";
 // components
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import RepositoryModal from "@/components/qa/repository-modal";
-import { DictionaryItemsPagination } from "@/components/workspace/settings/data-dictionaries/dictionary-items-pagination";
 // hooks
 import {
   useTemplateCaseRepositories,
@@ -82,7 +82,6 @@ export const TemplateCaseRepositoryList = observer(function TemplateCaseReposito
 
   const findRepository = (id: string) => repositories.find((repo) => repo.id === id);
   const isEmpty = !isLoading && !error && repositories.length === 0 && !search;
-  const pageCount = Math.max(1, Math.ceil(count / pageSize));
 
   const renderBody = () => {
     if (error) {
@@ -127,56 +126,43 @@ export const TemplateCaseRepositoryList = observer(function TemplateCaseReposito
       return <div className="py-16 text-center text-13 text-tertiary">没有匹配的用例库</div>;
     }
     return (
-      <>
-        <TemplateLibraryTable
-          rows={repositories.map((repo) => ({
-            id: repo.id,
-            name: repo.name,
-            description: repo.description ?? "",
-            href: `/${workspaceSlug}/templates/test-cases/${repo.id}`,
-            tag: repo.product_category_detail ? <ProductCategoryTag name={repo.product_category_detail.name} /> : null,
-            counts: [repo.case_count ?? 0, repo.module_count ?? 0],
-            updatedAt: repo.updated_at,
-          }))}
-          columnLabels={{ tag: "产品模板", counts: ["用例数", "模块数"] }}
-          onEdit={
-            canManageCaseTemplates
-              ? (id) => {
-                  setEditing(findRepository(id) ?? null);
-                  setModalOpen(true);
-                }
-              : undefined
-          }
-          onDelete={
-            canManageCaseTemplates
-              ? (id) => {
-                  const repo = findRepository(id);
-                  if (repo) confirmDelete(repo);
-                }
-              : undefined
-          }
-        />
-        {count > PAGE_SIZE_OPTIONS[0] && (
-          <div className="mt-3 overflow-hidden rounded-lg border border-subtle [&>footer]:border-t-0">
-            <DictionaryItemsPagination
-              total={count}
-              page={page}
-              pageCount={pageCount}
-              pageSize={pageSize}
-              pageSizeOptions={PAGE_SIZE_OPTIONS}
-              onPageChange={(nextPage) => void fetchPage({ page: nextPage }).catch(() => undefined)}
-              onPageSizeChange={(nextSize) => void fetchPage({ page: 1, pageSize: nextSize }).catch(() => undefined)}
-            />
-          </div>
-        )}
-      </>
+      <TemplateLibraryTable
+        rows={repositories.map((repo) => ({
+          id: repo.id,
+          name: repo.name,
+          description: repo.description ?? "",
+          href: `/${workspaceSlug}/templates/test-cases/${repo.id}`,
+          tag: repo.product_category_detail ? <ProductCategoryTag name={repo.product_category_detail.name} /> : null,
+          counts: [repo.case_count ?? 0, repo.module_count ?? 0],
+          updatedAt: repo.updated_at,
+        }))}
+        columnLabels={{ tag: "产品模板", counts: ["用例数", "模块数"] }}
+        onEdit={
+          canManageCaseTemplates
+            ? (id) => {
+                setEditing(findRepository(id) ?? null);
+                setModalOpen(true);
+              }
+            : undefined
+        }
+        onDelete={
+          canManageCaseTemplates
+            ? (id) => {
+                const repo = findRepository(id);
+                if (repo) confirmDelete(repo);
+              }
+            : undefined
+        }
+      />
     );
   };
+
+  const showPagination = !error && !isEmpty && !(isLoading && repositories.length === 0);
 
   return (
     <>
       <PageHead title={`${t("workspace_templates.test_cases.title")} - ${t("workspace_templates.title")}`} />
-      <ContentWrapper className="flex min-h-0 flex-col bg-surface-1">
+      <ContentWrapper className="flex min-h-0 flex-col overflow-hidden bg-surface-1">
         <TemplatePageHeader
           title={t("workspace_templates.test_cases.title")}
           count={isLoading && repositories.length === 0 ? undefined : count}
@@ -188,7 +174,17 @@ export const TemplateCaseRepositoryList = observer(function TemplateCaseReposito
             </Button>
           )}
         </TemplatePageHeader>
-        <div className="px-7 py-6">{renderBody()}</div>
+        <div className="min-h-0 flex-1 overflow-auto px-7 py-6">{renderBody()}</div>
+        {showPagination && (
+          <PaginationBar
+            current={page}
+            pageSize={pageSize}
+            total={count}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            onPageChange={(nextPage) => void fetchPage({ page: nextPage }).catch(() => undefined)}
+            onPageSizeChange={(nextSize) => void fetchPage({ page: 1, pageSize: nextSize }).catch(() => undefined)}
+          />
+        )}
       </ContentWrapper>
       <RepositoryModal
         open={modalOpen}

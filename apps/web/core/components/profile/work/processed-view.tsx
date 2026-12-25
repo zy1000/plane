@@ -9,10 +9,10 @@ import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "@plane/i18n";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { EIssuesStoreType } from "@plane/types";
 // components
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { IssuePeekOverview } from "@/components/issues/peek-overview";
 // hooks
 import { useSaveUserWorkPreferences, useUserWorkProcessed, useUserWorkSummary } from "@/hooks/use-user-work";
@@ -31,7 +31,7 @@ import { WorkGroupByMenu, WorkMultiSelectMenu, WorkSearch, WorkTimeRangeMenu, Wo
 import { WORK_TYPE_ALL, WorkTypeRail } from "./work-type-rail";
 import { sortTypes } from "./work-types";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const isWorkType = (value: string | null): value is TUserWorkType =>
   !!value && (USER_WORK_TYPES as readonly string[]).includes(value);
 
@@ -59,6 +59,7 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
   const [owners, setOwners] = useState<string[]>([]);
   const [groupBy, setGroupBy] = useState<TWorkGroupBy | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const effectiveDays = days ?? config?.processed.days ?? 30;
@@ -74,7 +75,7 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
           owners,
           days: effectiveDays,
           page,
-          page_size: PAGE_SIZE,
+          page_size: pageSize,
         }
       : {}
   );
@@ -95,9 +96,6 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
       : enabledTypes
   );
   const total = data?.total ?? 0;
-  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const end = Math.min(page * PAGE_SIZE, total);
-  const pageCount = Math.max(Math.ceil(total / PAGE_SIZE), 1);
   const groupOptions: TWorkGroupBy[] =
     selectedType === WORK_TYPE_ALL ? ["date", "type", "owner", "none"] : ["date", "owner", "none"];
 
@@ -145,20 +143,15 @@ export const ProfileProcessedView = observer(function ProfileProcessedView() {
             isLoading={isLoading && !data}
             emptyText={t("profile.work.empty.processed")}
             footer={
-              <div className="flex h-11 shrink-0 items-center justify-between border-t border-subtle px-4 text-13 text-secondary">
-                <span>{t("profile.work.pagination.range", { start, end, total })}</span>
-                <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => setPage((value) => Math.max(value - 1, 1))} aria-label="上一页">
-                    <ChevronLeft className="size-3.5" />
-                  </Button>
-                  <span className="min-w-[48px] text-center tabular-nums">
-                    {page} / {pageCount}
-                  </span>
-                  <Button variant="ghost" size="sm" disabled={page >= pageCount} onClick={() => setPage((value) => Math.min(value + 1, pageCount))} aria-label="下一页">
-                    <ChevronRight className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
+              <PaginationBar
+                current={page}
+                pageSize={pageSize}
+                total={total}
+                onChange={(nextPage, nextSize) => {
+                  setPage(nextPage);
+                  if (nextSize !== pageSize) setPageSize(nextSize);
+                }}
+              />
             }
           />
         </div>

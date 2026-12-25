@@ -22,6 +22,7 @@ import { Breadcrumbs } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageHead } from "@/components/core/page-title";
 import { useProductsContext } from "@/components/products/context";
@@ -781,11 +782,6 @@ export default function TestManagementHomePage() {
     fetchRepositories(page, newPageSize, filters);
   };
 
-  const handlePageSizeChange = (_current: number, size: number) => {
-    setSelectedRepositoryIds([]);
-    fetchRepositories(1, size, filters);
-  };
-
   useEffect(() => {
     if (!workspaceSlug) return;
     setRepositories([]);
@@ -973,17 +969,7 @@ export default function TestManagementHomePage() {
                           }
                         : undefined
                     }
-                    pagination={{
-                      current: currentPage,
-                      pageSize: pageSize,
-                      total: total,
-                      showSizeChanger: true,
-                      showQuickJumper: true,
-                      showTotal: (total, range) => `第 ${range[0]}-${range[1]} 条，共 ${total} 条`,
-                      pageSizeOptions: ["10", "20", "50", "100"],
-                      onChange: handlePaginationChange,
-                      onShowSizeChange: handlePageSizeChange,
-                    }}
+                    pagination={false}
                   />
                   {apiLoading && <div className="sr-only">processing...</div>}
                   <RepositoryModal
@@ -1010,21 +996,29 @@ export default function TestManagementHomePage() {
                 </div>
               )}
             </div>
-            {canManageRepositories && selectedRepositoryIds.length > 0 && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-14 z-[20]">
-                <BulkOperationsBar
-                  selectedCount={selectedRepositoryIds.length}
-                  selectedLabel={`已选 ${selectedRepositoryIds.length} 个用例库`}
-                  onClearSelection={() => setSelectedRepositoryIds([])}
-                >
-                  <PlaneButton variant="ghost" size="lg" onClick={() => setBulkMoveOpen(true)}>
-                    移动到目录
-                  </PlaneButton>
-                  <PlaneButton variant="ghost" size="lg" onClick={() => setSelectedRepositoryIds([])}>
-                    取消选择
-                  </PlaneButton>
-                </BulkOperationsBar>
-              </div>
+            {!loading && !error && (
+              <PaginationBar
+                current={currentPage}
+                pageSize={pageSize}
+                total={total}
+                onChange={handlePaginationChange}
+                floatingContent={
+                  canManageRepositories && selectedRepositoryIds.length > 0 ? (
+                    <BulkOperationsBar
+                      selectedCount={selectedRepositoryIds.length}
+                      selectedLabel={`已选 ${selectedRepositoryIds.length} 个用例库`}
+                      onClearSelection={() => setSelectedRepositoryIds([])}
+                    >
+                      <PlaneButton variant="ghost" size="lg" onClick={() => setBulkMoveOpen(true)}>
+                        移动到目录
+                      </PlaneButton>
+                      <PlaneButton variant="ghost" size="lg" onClick={() => setSelectedRepositoryIds([])}>
+                        取消选择
+                      </PlaneButton>
+                    </BulkOperationsBar>
+                  ) : undefined
+                }
+              />
             )}
           </div>
         </div>

@@ -23,8 +23,6 @@ import {
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { Pagination } from "antd";
-
 import { useTranslation } from "@plane/i18n";
 import { EmptyStateCompact } from "@plane/propel/empty-state";
 import { SearchIcon, CloseIcon } from "@plane/propel/icons";
@@ -33,6 +31,7 @@ import { IconButton } from "@plane/propel/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { Header } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 // plane web components
 
@@ -49,6 +48,8 @@ interface DataTableProps<TData, TValue> {
   pageSize?: number;
   showPaginationSummary?: boolean;
   fillHeight?: boolean;
+  /** 混排页面内嵌表格使用：给表格+分页区域定高，表格内部滚动、分页固定在底边 */
+  fixedHeightClassName?: string;
 }
 
 export function DataTable<TData, TValue>({
@@ -64,6 +65,7 @@ export function DataTable<TData, TValue>({
   pageSize = 20,
   showPaginationSummary = true,
   fillHeight = false,
+  fixedHeightClassName,
 }: DataTableProps<TData, TValue>) {
   const [rowSelection] = React.useState({});
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({});
@@ -104,8 +106,7 @@ export function DataTable<TData, TValue>({
   const filteredRowsCount = enablePagination ? table.getFilteredRowModel().rows.length : 0;
   const currentPage = enablePagination ? table.getState().pagination.pageIndex + 1 : 1;
   const currentPageSize = enablePagination ? table.getState().pagination.pageSize : pageSize;
-  const startIndex = filteredRowsCount > 0 ? (currentPage - 1) * currentPageSize : 0;
-  const endIndex = filteredRowsCount > 0 ? Math.min(currentPage * currentPageSize, filteredRowsCount) : 0;
+  const hasConstrainedHeight = fillHeight || Boolean(fixedHeightClassName);
 
   const handlePaginationChange = React.useCallback(
     (nextPage: number, nextPageSize?: number) => {
@@ -252,10 +253,16 @@ export function DataTable<TData, TValue>({
       {useExternalSearchToolbar && searchToolbarMount && createPortal(searchToolbar, searchToolbarMount)}
       {fillHeight && filtersRow ? <div className="flex-shrink-0">{filtersRow}</div> : filtersRow}
 
-      <div className={cn(!fillHeight && "rounded-md", fillHeight && "flex min-h-0 flex-1 flex-col overflow-hidden")}>
+      <div
+        className={cn(
+          !fillHeight && "rounded-md",
+          fillHeight && "flex min-h-0 flex-1 flex-col overflow-hidden",
+          !fillHeight && fixedHeightClassName && `flex flex-col overflow-hidden ${fixedHeightClassName}`
+        )}
+      >
         <div
           className={cn(
-            fillHeight
+            hasConstrainedHeight
               ? "horizontal-scrollbar vertical-scrollbar scrollbar-lg min-h-0 min-w-0 flex-1 overflow-auto"
               : "horizontal-scrollbar scrollbar-sm overflow-x-auto"
           )}
@@ -279,7 +286,7 @@ export function DataTable<TData, TValue>({
                 ))}
               </colgroup>
             )}
-            <TableHeader className={fillHeight ? "sticky top-0 z-[2] border-t-0 bg-layer-1" : undefined}>
+            <TableHeader className={hasConstrainedHeight ? "sticky top-0 z-[2] border-t-0 bg-layer-1" : undefined}>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
                   {headerGroup.headers.map((header, idx) => {
@@ -340,33 +347,14 @@ export function DataTable<TData, TValue>({
             </TableBody>
           </Table>
         </div>
-        {enablePagination && table.getPageCount() > 0 && (
-          <div
-            className={cn(
-              "flex flex-shrink-0 items-center border-t border-subtle bg-surface-1",
-              fillHeight ? "px-page-x py-1.5" : "px-4 py-3",
-              showPaginationSummary ? "justify-between" : "justify-end"
-            )}
-          >
-            {showPaginationSummary ? (
-              <div className="flex items-center gap-4 text-sm">
-                <span className="text-secondary">
-                  {filteredRowsCount > 0 ? `第 ${startIndex + 1}-${endIndex} 条，共 ${filteredRowsCount} 条` : ""}
-                </span>
-              </div>
-            ) : null}
-            <Pagination
-              simple
-              current={currentPage}
-              pageSize={currentPageSize}
-              total={filteredRowsCount}
-              showSizeChanger
-              pageSizeOptions={["10", "20", "50", "100"]}
-              onChange={handlePaginationChange}
-              onShowSizeChange={handlePaginationChange}
-              size="small"
-            />
-          </div>
+        {enablePagination && (
+          <PaginationBar
+            current={currentPage}
+            pageSize={currentPageSize}
+            total={filteredRowsCount}
+            summary={showPaginationSummary ? undefined : null}
+            onChange={handlePaginationChange}
+          />
         )}
       </div>
     </div>

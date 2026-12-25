@@ -5,7 +5,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { PageHead } from "@/components/core/page-title";
-import { Col, Dropdown, Modal, Pagination, Row, Tag } from "antd";
+import { Col, Dropdown, Modal, Row, Tag } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { ShareAltOutlined } from "@ant-design/icons";
 import { Copy, FolderInput, FolderPlus, ListPlus, PackageCheck, Pencil, Trash2, Users } from "lucide-react";
 import {
@@ -1330,79 +1331,64 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           }
                         />
                       </div>
-                      <div className="relative flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-                        <CasesBulkOperationsBar
-                          selectedCount={selectedCaseIds.length}
-                          total={total}
-                          selectingAll={selectingAll}
-                          onSelectAll={handleSelectAllCases}
-                          onClearSelection={() => setSelectedCaseIds([])}
-                          isEditPanelOpen={bulkEdit.isPanelOpen}
-                          onToggleEditPanel={bulkEdit.togglePanel}
-                          editPanel={
-                            <CasesBulkEditPanel
-                              workspaceSlug={workspaceSlugString}
-                              repositoryId={repositoryId}
-                              selectedCount={selectedCaseIds.length}
-                              knownCases={bulkEdit.knownCases}
-                              submitting={bulkEdit.submitting}
-                              onCancel={bulkEdit.closePanel}
-                              onApply={bulkEdit.apply}
-                            />
-                          }
-                          canEdit={canEditCase}
-                          canCreate={canCreateCase}
-                          canDelete={canDeleteCase}
-                          onMove={() => canEditCase && setIsMoveModalOpen(true)}
-                          onCopy={() => canCreateCase && setIsCopyModalOpen(true)}
-                          onDelete={confirmDeleteCases}
-                          hideDefaultActions={isReference}
-                          extraActions={
-                            isReference ? (
-                              <Button
-                                variant="ghost"
-                                size="lg"
-                                className="text-accent-primary"
-                                onClick={() => void openConvertForSelection()}
-                              >
-                                <PackageCheck className="size-3.5" />
-                                转为自有
-                              </Button>
-                            ) : setMembers && canEditCase ? (
-                              <Button
-                                variant="ghost"
-                                size="lg"
-                                className="text-accent-primary"
-                                onClick={() => setBulkScopeIds([...selectedCaseIds])}
-                              >
-                                <Users className="size-3.5" />
-                                设置使用范围
-                              </Button>
-                            ) : undefined
-                          }
-                        />
-                        <div className="flex items-center gap-4 text-sm">
-                          <span className="text-secondary">
-                            {total > 0
-                              ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(
-                                  currentPage * pageSize,
-                                  total
-                                )} 条，共 ${total} 条`
-                              : ""}
-                          </span>
-                        </div>
-                        <Pagination
-                          simple
-                          current={currentPage}
-                          pageSize={pageSize}
-                          total={total}
-                          showSizeChanger
-                          pageSizeOptions={["10", "20", "50", "100"]}
-                          onChange={handlePaginationChange}
-                          onShowSizeChange={handlePaginationChange}
-                          size="small"
-                        />
-                      </div>
+                      <PaginationBar
+                        current={currentPage}
+                        pageSize={pageSize}
+                        total={total}
+                        onChange={handlePaginationChange}
+                        floatingContent={
+                          <CasesBulkOperationsBar
+                            selectedCount={selectedCaseIds.length}
+                            total={total}
+                            selectingAll={selectingAll}
+                            onSelectAll={handleSelectAllCases}
+                            onClearSelection={() => setSelectedCaseIds([])}
+                            isEditPanelOpen={bulkEdit.isPanelOpen}
+                            onToggleEditPanel={bulkEdit.togglePanel}
+                            editPanel={
+                              <CasesBulkEditPanel
+                                workspaceSlug={workspaceSlugString}
+                                repositoryId={repositoryId}
+                                selectedCount={selectedCaseIds.length}
+                                knownCases={bulkEdit.knownCases}
+                                submitting={bulkEdit.submitting}
+                                onCancel={bulkEdit.closePanel}
+                                onApply={bulkEdit.apply}
+                              />
+                            }
+                            canEdit={canEditCase}
+                            canCreate={canCreateCase}
+                            canDelete={canDeleteCase}
+                            onMove={() => canEditCase && setIsMoveModalOpen(true)}
+                            onCopy={() => canCreateCase && setIsCopyModalOpen(true)}
+                            onDelete={confirmDeleteCases}
+                            hideDefaultActions={isReference}
+                            extraActions={
+                              isReference ? (
+                                <Button
+                                  variant="ghost"
+                                  size="lg"
+                                  className="text-accent-primary"
+                                  onClick={() => void openConvertForSelection()}
+                                >
+                                  <PackageCheck className="size-3.5" />
+                                  转为自有
+                                </Button>
+                              ) : setMembers && canEditCase ? (
+                                <Button
+                                  variant="ghost"
+                                  size="lg"
+                                  className="text-accent-primary"
+                                  onClick={() => setBulkScopeIds([...selectedCaseIds])}
+                                >
+                                  <Users className="size-3.5" />
+                                  设置使用范围
+                                </Button>
+                              ) : undefined
+                            }
+                          />
+                        }
+                      />
                     </div>
                   )}
                 </div>

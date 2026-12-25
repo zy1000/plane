@@ -296,6 +296,8 @@ class RequirementViewSet(
     NOT_FOUND = "Product not found."
     FORBIDDEN = "You do not have permission to maintain product requirements."
 
+    excel_include_source_code = True
+
     def resolve_owner(self, *, for_update=False):
         """归属对象是作用域句柄 —— 它挂着 product，写路径用 for_update 锁产品行。"""
         _, scope = get_requirement_scope(

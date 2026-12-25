@@ -338,30 +338,27 @@ const ProjectWorkItemsTable = ({
           <p className="mt-1 text-12 text-secondary">对比各项目工作项在待办、未开始、进行中、完成和取消中的分布。</p>
         </div>
       </div>
-      <div className="overflow-x-auto">
-        <div className="min-w-[1160px]">
-          {isLoading ? (
-            <TableLoader columns={columns} rows={8} />
-          ) : (
-            <DataTable
-              columns={columns}
-              data={rows}
-              searchPlaceholder={`${rows.length} 个项目`}
-              actions={(table: Table<TWorkItemsProjectRow>) => (
-                <Button
-                  variant="secondary"
-                  prependIcon={<Download className="h-3.5 w-3.5" />}
-                  onClick={() => exportCSV(table.getFilteredRowModel().rows, columns, workspaceSlug)}
-                >
-                  <div>{t("exporter.csv.short_description")}</div>
-                </Button>
-              )}
-              enablePagination
-              pageSize={12}
-            />
+      {isLoading ? (
+        <TableLoader columns={columns} rows={8} />
+      ) : (
+        <DataTable
+          columns={columns}
+          data={rows}
+          searchPlaceholder={`${rows.length} 个项目`}
+          actions={(table: Table<TWorkItemsProjectRow>) => (
+            <Button
+              variant="secondary"
+              prependIcon={<Download className="h-3.5 w-3.5" />}
+              onClick={() => exportCSV(table.getFilteredRowModel().rows, columns, workspaceSlug)}
+            >
+              <div>{t("exporter.csv.short_description")}</div>
+            </Button>
           )}
-        </div>
-      </div>
+          enablePagination
+          pageSize={12}
+          fixedHeightClassName="h-[min(60vh,540px)]"
+        />
+      )}
     </section>
   );
 };

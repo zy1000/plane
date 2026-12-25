@@ -10,8 +10,9 @@ import { CaseService } from "../../../services/qa/case.service";
 import { ReadonlyPriority } from "@/components/readonly/priority";
 import { ReadonlyState } from "@/components/readonly/state";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
-import { generateWorkItemLink } from "@plane/utils";
+import { cn, generateWorkItemLink } from "@plane/utils";
 import { Logo } from "@plane/propel/emoji-icon-picker";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { workItemTypeName, type TWorkItemType } from "./work-item-category";
 
 type Project = {
@@ -67,6 +68,10 @@ export const WorkItemDisplayModal: React.FC<WorkItemDisplayModalProps> = ({
   const [issues, setIssues] = React.useState<TIssue[]>([]);
   const [pageSize, setPageSize] = React.useState<number>(10);
   const [currentPage, setCurrentPage] = React.useState<number>(1);
+  const [sortState, setSortState] = React.useState<{
+    field?: "name" | "priority";
+    order?: "ascend" | "descend" | null;
+  }>({});
 
   const fetchIssues = async (type: TWorkItemType) => {
     if (!workspaceSlug || !caseId) return;
@@ -119,7 +124,8 @@ export const WorkItemDisplayModal: React.FC<WorkItemDisplayModalProps> = ({
         title: "标题",
         dataIndex: "name",
         key: "name",
-        sorter: (a, b) => (a?.name ?? "").localeCompare(b?.name ?? ""),
+        sorter: true,
+        sortOrder: sortState.field === "name" ? (sortState.order ?? null) : null,
         render: (_: any, record: CaseIssue) => {
           const href = generateWorkItemLink({
             workspaceSlug: String(workspaceSlug ?? ""),
@@ -174,7 +180,8 @@ export const WorkItemDisplayModal: React.FC<WorkItemDisplayModalProps> = ({
         dataIndex: "priority",
         key: "priority",
         width: 140,
-        sorter: (a, b) => (priorityOrder[a?.priority ?? "none"] ?? 0) - (priorityOrder[b?.priority ?? "none"] ?? 0),
+        sorter: true,
+        sortOrder: sortState.field === "priority" ? (sortState.order ?? null) : null,
         render: (_: any, record: TIssue) => <ReadonlyPriority value={record?.priority ?? null} />,
       },
       {
@@ -218,30 +225,59 @@ export const WorkItemDisplayModal: React.FC<WorkItemDisplayModalProps> = ({
         ),
       },
     ],
-    [workspaceSlug, activeType]
+    [workspaceSlug, activeType, sortState]
+  );
+
+  const sortedIssues = React.useMemo(() => {
+    if (!sortState.field || !sortState.order) return issues;
+    const dir = sortState.order === "ascend" ? 1 : -1;
+    return [...issues].sort((a, b) => {
+      if (sortState.field === "name") return (a?.name ?? "").localeCompare(b?.name ?? "") * dir;
+      return ((priorityOrder[a?.priority ?? "none"] ?? 0) - (priorityOrder[b?.priority ?? "none"] ?? 0)) * dir;
+    });
+  }, [issues, sortState]);
+
+  const safePage = Math.min(currentPage, Math.max(1, Math.ceil(sortedIssues.length / pageSize)));
+  const pagedIssues = React.useMemo(
+    () => sortedIssues.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [sortedIssues, safePage, pageSize]
   );
 
   return (
-    <div className={className}>
-      <Spin spinning={loading} delay={200}>
-        <Table<TIssue>
-          size="small"
-          rowKey="id"
-          loading={loading}
-          dataSource={issues}
-          columns={columns as any}
-          pagination={{
-            current: currentPage,
-            pageSize,
-            total: issues.length,
-            showSizeChanger: true,
-            showQuickJumper: true,
-            onChange: (page) => setCurrentPage(page),
-            onShowSizeChange: (_current, size) => setPageSize(size),
-            showTotal: (total, range) => `第 ${range[0]}-${range[1]} 条，共 ${total} 条`,
-          }}
-        />
-      </Spin>
+    <div
+      className={cn(
+        "mt-2 flex h-[min(52vh,460px)] flex-col overflow-hidden rounded border border-subtle bg-surface-1",
+        className
+      )}
+    >
+      <div className="min-h-0 flex-1 overflow-auto">
+        <Spin spinning={loading} delay={200}>
+          <Table<TIssue>
+            size="small"
+            rowKey="id"
+            loading={loading}
+            dataSource={pagedIssues}
+            columns={columns as any}
+            onChange={(_pagination, _filters, sorter) => {
+              const active = Array.isArray(sorter) ? sorter[0] : sorter;
+              setSortState({
+                field: active?.columnKey as "name" | "priority" | undefined,
+                order: (active?.order as "ascend" | "descend" | null) ?? null,
+              });
+            }}
+            pagination={false}
+          />
+        </Spin>
+      </div>
+      <PaginationBar
+        current={safePage}
+        pageSize={pageSize}
+        total={sortedIssues.length}
+        onChange={(page, size) => {
+          setCurrentPage(page);
+          if (size !== pageSize) setPageSize(size);
+        }}
+      />
     </div>
   );
 };

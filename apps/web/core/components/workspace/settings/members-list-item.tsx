@@ -382,7 +382,6 @@ export const WorkspaceMembersListItem = observer(function WorkspaceMembersListIt
             pageSizeOptions={DEPARTMENT_PAGE_SIZE_OPTIONS}
             onPageChange={onPageChange}
             onPageSizeChange={onPerPageChange}
-            className="px-5 py-2"
           />
         )}
       </div>

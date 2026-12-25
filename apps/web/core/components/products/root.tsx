@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import { Link } from "react-router";
-import { Pagination } from "antd";
 import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Eye, PackageOpen, Pencil, Settings, Trash2 } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PERMISSION_KEYS,
   PRODUCT_SETTINGS_DELETE_PERMISSION_KEY,
@@ -391,24 +391,12 @@ export const ProductsRoot = observer(function ProductsRoot() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-                <div className="flex items-center gap-4 text-sm">
-                  <span className="text-secondary">
-                    {total > 0 ? `第 ${startIndex + 1}-${endIndex} 条，共 ${total} 条` : ""}
-                  </span>
-                </div>
-                <Pagination
-                  simple
-                  current={currentPage}
-                  pageSize={pageSize}
-                  total={total}
-                  showSizeChanger
-                  pageSizeOptions={["10", "20", "50", "100"]}
-                  onChange={handlePaginationChange}
-                  onShowSizeChange={handlePaginationChange}
-                  size="small"
-                />
-              </div>
+              <PaginationBar
+                current={currentPage}
+                pageSize={pageSize}
+                total={total}
+                onChange={handlePaginationChange}
+              />
             </div>
           </ContentWrapper>
         )}

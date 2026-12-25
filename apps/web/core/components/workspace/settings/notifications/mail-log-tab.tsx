@@ -120,15 +120,15 @@ export function NotifyMailLogTab({ workspaceSlug, onChanged }: { workspaceSlug: 
   const rows = data?.results ?? [];
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-hidden pb-6">
+      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="近 24 小时已发送" value={stats?.sent_24h} />
         <StatTile label="发送失败" value={stats?.failed} alert />
         <StatTile label="近 7 天无收件人" value={stats?.no_recipient_7d} />
         <StatTile label="待发送" value={stats?.pending} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2.5">
         <PermissionGroupSearch value={keyword} onChange={setKeyword} placeholder="搜索收件人或主题" className="w-72" />
         <select
           className={SELECT}
@@ -170,10 +170,10 @@ export function NotifyMailLogTab({ workspaceSlug, onChanged }: { workspaceSlug: 
       {error && !data ? (
         <div className="rounded-xl border border-subtle py-12 text-center text-13 text-secondary">加载失败，请刷新重试</div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-subtle bg-surface-1">
-          <div className="overflow-x-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+          <div className="min-h-0 flex-1 overflow-auto">
             <div className="min-w-[980px]">
-              <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+              <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
                 <span>时间</span>
                 <span>收件人</span>
                 <span>类型</span>

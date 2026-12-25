@@ -121,7 +121,7 @@ export function BaselineCompare(props: TProps) {
       </div>
 
       <BaselinePagination
-        label={t("workspace_products.requirements.baseline.compare.total", { count: comparison.total_count ?? 0 })}
+        totalCount={comparison.total_count ?? 0}
         perPage={perPage}
         nextCursor={comparison.next_cursor}
         prevCursor={comparison.prev_cursor}

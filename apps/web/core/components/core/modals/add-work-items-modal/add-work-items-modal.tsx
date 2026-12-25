@@ -10,14 +10,15 @@ import { Info } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { ISearchIssueResponse } from "@plane/types";
 import { EModalPosition, EModalWidth, Loader, ModalCore, ToggleSwitch } from "@plane/ui";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useProject } from "@/hooks/store/use-project";
 import type { TIssueType } from "@/services/project";
 import { useProjectIssueTypes } from "./use-project-issue-types";
 import type { TWorkItemPickerKind } from "./use-work-item-picker";
-import { hasScopeToggle, PICKER_PAGE_SIZE, useWorkItemPicker } from "./use-work-item-picker";
+import { hasScopeToggle, useWorkItemPicker } from "./use-work-item-picker";
 import { PickerTabButton } from "./picker-tab-button";
 import { WorkItemPickerEmpty } from "./work-item-picker-empty";
-import { WorkItemPickerFooter, WorkItemPickerPager } from "./work-item-picker-footer";
+import { WorkItemPickerFooter } from "./work-item-picker-footer";
 import { WorkItemPickerHeader } from "./work-item-picker-header";
 import type { TPickerLastColumn } from "./work-item-picker-table";
 import { WorkItemPickerTable } from "./work-item-picker-table";
@@ -247,17 +248,21 @@ const AddWorkItemsModalContent = observer(function AddWorkItemsModalContent(
 
       <div className="vertical-scrollbar scrollbar-md min-h-0 flex-1 overflow-auto">{body}</div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={picker.page}
+          pageSize={picker.pageSize}
+          total={picker.total}
+          onPageChange={picker.setPage}
+          onPageSizeChange={picker.setPageSize}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
         left={
           tab === "selected" ? (
             <span className="text-13 text-tertiary">{t(`${I18N}.selected_footer_hint`)}</span>
-          ) : picker.total > 0 ? (
-            <WorkItemPickerPager
-              page={picker.page}
-              pageSize={PICKER_PAGE_SIZE}
-              total={picker.total}
-              onChange={picker.setPage}
-            />
           ) : null
         }
         moveHint={

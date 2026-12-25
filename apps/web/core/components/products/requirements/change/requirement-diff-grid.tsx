@@ -12,7 +12,6 @@ import { useCallback, useMemo } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { isEqual } from "lodash-es";
 import { useParams } from "react-router";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type {
   TRequirementBuiltinFieldConfig,
@@ -24,8 +23,9 @@ import type {
   TRequirementValue,
   TRequirementField,
 } from "@plane/types";
-import { CustomSelect, Loader, ToggleSwitch } from "@plane/ui";
+import { Loader, ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { BuiltinCellValue } from "@/components/requirements/requirement-builtin-fields";
 import {
   mergeBuiltinAndFields,
@@ -50,7 +50,7 @@ import {
 import { ChangeRequirementTypeTabs, type TChangeRequirementTypeTab } from "./change-requirement-type-tabs";
 import { CHANGE_TYPE_BADGE, CHANGE_TYPE_PILL, CHANGE_TYPE_ROW, DIFF_NEW_VALUE, DIFF_OLD_VALUE } from "./styles";
 
-const PER_PAGE_OPTIONS = [20, 50, 100];
+const PER_PAGE_OPTIONS = [10, 20, 50, 100];
 const SEGMENTS: (TRequirementChangeType | undefined)[] = [undefined, "create", "update", "delete"];
 
 /** moved = 值没动、只换了位置。值和位置一起变的仍归 updated —— 这张网格一格只放得下一个记号 */
@@ -358,8 +358,7 @@ export function RequirementDiffGrid(props: TProps) {
       : merged;
   }, [builtinLayout, changedColumnsOnly, changedFieldIds, rootFields]);
 
-  const currentPage = Number(prevCursor?.split(":")[1] ?? -1) + 2;
-  const pageStart = (Math.max(currentPage, 1) - 1) * perPage + 1;
+  const currentPage = Math.max(1, Number(prevCursor?.split(":")[1] ?? -1) + 2);
   const { getWidth, startResize } = useRequirementGridColumnResize();
   const columnSnapshot = useMemo<TRequirementGridColumnWidths>(() => {
     const snap: TRequirementGridColumnWidths = { change_type: 80 };
@@ -567,25 +566,16 @@ export function RequirementDiffGrid(props: TProps) {
     );
   };
 
-  const rangeLabel =
-    totalCount > 0
-      ? t("workspace_products.requirements.change.grid.range", {
-          start: pageStart,
-          end: Math.min(pageStart + items.length - 1, totalCount),
-          total: totalCount,
-        })
-      : "";
-
   return (
     <section
       aria-labelledby="change-detail-title"
-      className="flex min-w-0 flex-col overflow-hidden bg-surface-1"
+      className="flex h-[min(64vh,600px)] min-w-0 flex-col overflow-hidden bg-surface-1"
     >
       <h2 id="change-detail-title" className="sr-only">
         {t("workspace_products.requirements.change.detail_review.title")}
       </h2>
 
-      <div className={cn("border-b border-subtle bg-layer-1/40 px-3 py-2", isComfortable && "px-4")}>
+      <div className={cn("shrink-0 border-b border-subtle bg-layer-1/40 px-3 py-2", isComfortable && "px-4")}>
         {requirementTypes && requirementTypes.length > 1 && activeRequirementTypeId && onTemplateChange && (
           <div className="mb-2 border-b border-subtle pb-2">
             <ChangeRequirementTypeTabs
@@ -637,7 +627,7 @@ export function RequirementDiffGrid(props: TProps) {
       </div>
 
       {isLoading ? (
-        <div className="px-4 py-4">
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
           <Loader className="space-y-2">
             {Array.from({ length: 5 }, (_, index) => (
               <Loader.Item key={index} height="44px" />
@@ -645,9 +635,9 @@ export function RequirementDiffGrid(props: TProps) {
           </Loader>
         </div>
       ) : error ? (
-        <p className="px-4 py-6 text-13 text-danger-primary">{error}</p>
+        <p className="min-h-0 flex-1 overflow-auto px-4 py-6 text-13 text-danger-primary">{error}</p>
       ) : !items.length ? (
-        <p className="px-4 py-10 text-center text-13 text-tertiary">
+        <p className="min-h-0 flex-1 overflow-auto px-4 py-10 text-center text-13 text-tertiary">
           {t("workspace_products.requirements.change.grid.empty")}
         </p>
       ) : (
@@ -681,7 +671,7 @@ export function RequirementDiffGrid(props: TProps) {
             }
           }
           return (
-            <div className="horizontal-scrollbar vertical-scrollbar scrollbar-lg overflow-auto">
+            <div className="horizontal-scrollbar vertical-scrollbar scrollbar-lg min-h-0 flex-1 overflow-auto">
               <table
                 className={cn(
                   "w-full table-fixed border-collapse text-left",
@@ -736,48 +726,14 @@ export function RequirementDiffGrid(props: TProps) {
         })()
       )}
 
-      <div
-        className={cn(
-          "flex items-center justify-between border-t border-subtle px-4 py-3 text-secondary",
-          isComfortable ? "text-13" : "text-12"
-        )}
-      >
-        <span className="tabular-nums">{rangeLabel}</span>
-        <div className="flex items-center gap-2">
-          <CustomSelect
-            value={perPage}
-            onChange={(value: number) => onPerPageChange(Number(value))}
-            label={t("workspace_products.requirements.change.grid.per_page_value", { count: perPage })}
-            buttonClassName="h-7 border-subtle px-1.5"
-            maxHeight="sm"
-          >
-            {PER_PAGE_OPTIONS.map((value) => (
-              <CustomSelect.Option key={value} value={value}>
-                {t("workspace_products.requirements.change.grid.per_page_value", { count: value })}
-              </CustomSelect.Option>
-            ))}
-          </CustomSelect>
-          <button
-            type="button"
-            disabled={!prevPageResults}
-            onClick={() => onCursorChange(prevCursor)}
-            className="grid size-7 place-items-center rounded-md border border-subtle transition-colors hover:bg-layer-transparent-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent-strong disabled:opacity-40"
-            aria-label={t("requirement_grid.pagination.previous_page")}
-          >
-            <ChevronLeft className="size-3.5" />
-          </button>
-          <span className="tabular-nums">{Math.max(currentPage, 1)}</span>
-          <button
-            type="button"
-            disabled={!nextPageResults}
-            onClick={() => onCursorChange(nextCursor)}
-            className="grid size-7 place-items-center rounded-md border border-subtle transition-colors hover:bg-layer-transparent-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-accent-strong disabled:opacity-40"
-            aria-label={t("requirement_grid.pagination.next_page")}
-          >
-            <ChevronRight className="size-3.5" />
-          </button>
-        </div>
-      </div>
+      <PaginationBar
+        current={currentPage}
+        pageSize={perPage}
+        total={totalCount}
+        pageSizeOptions={PER_PAGE_OPTIONS}
+        onPageChange={(nextPage) => onCursorChange(`${perPage}:${nextPage - 1}:0`)}
+        onPageSizeChange={onPerPageChange}
+      />
     </section>
   );
 }

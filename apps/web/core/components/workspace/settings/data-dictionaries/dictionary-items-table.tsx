@@ -107,8 +107,6 @@ export function DictionaryItemsTable(props: Props) {
     onPageReorder,
   } = props;
   const { t } = useTranslation();
-  // 按最小页长判断而不是 pageCount > 1：调大每页条数后只剩一页时，分页条还得在，才能调回去
-  const hasPagination = total > PAGE_SIZE_OPTIONS[0];
 
   const handleReorder = useCallback(
     (data: TDataDictionaryItem[], movedItem?: TDataDictionaryItem) => {
@@ -195,8 +193,8 @@ export function DictionaryItemsTable(props: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
-        <div className="vertical-scrollbar scrollbar-sm min-h-0 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
+        <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-auto">
           <div role="table" className="flex min-w-[720px] flex-col">
             <div
               role="row"
@@ -246,22 +244,16 @@ export function DictionaryItemsTable(props: Props) {
             {renderBody()}
           </div>
         </div>
-      </div>
-      {/* relative：悬浮批量条用 absolute bottom-full 贴在这一行顶上；没有分页时这一行沉到底部，浮条就浮在页面底部 */}
-      <div className={cn("relative shrink-0", !hasPagination && "mt-auto")}>
-        {bulkBar}
-        {hasPagination && (
-          <DictionaryItemsPagination
-            className="border-t-0 bg-transparent px-0 pt-3 pb-0 text-13"
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            pageSize={pageSize}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            onPageChange={onPageChange}
-            onPageSizeChange={onPageSizeChange}
-          />
-        )}
+        <DictionaryItemsPagination
+          floatingContent={bulkBar}
+          total={total}
+          page={page}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+        />
       </div>
     </div>
   );

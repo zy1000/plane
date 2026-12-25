@@ -7,7 +7,8 @@ import { PRODUCT_TEST_CASE_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { cn } from "@plane/utils";
 import { CaseService } from "../../../services/qa/case.service";
 import { CaseService as ReviewApiService } from "../../../services/qa/review.service";
-import { Tag, Spin, Tooltip, Input, Table, Select, Button } from "antd";
+import { Tag, Spin, Tooltip, Input, Table, Button } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { getEnums } from "@/components/qa/shared/testhub/util";
 import { tmCaseDetailPath } from "@/components/qa/shared/testhub/route-helpers";
 import { useTemplatePermissions } from "@/components/template-management/permissions";
@@ -1123,109 +1124,102 @@ function UpdateModalBody({
               />
             )}
             {activeTab === "execution" && caseId && (
-              <div>
-                <div className="border-gray-200 overflow-hidden rounded">
-                  <div className="overflow-x-auto">
-                    <Table
-                      size="middle"
-                      rowKey={(r: TExecRecord) => String(r.id ?? `${r.name}-${r.created_at}`)}
-                      dataSource={execList.slice((execPage - 1) * execPageSize, execPage * execPageSize)}
-                      loading={execLoading}
-                      pagination={{
-                        current: execPage,
-                        pageSize: execPageSize,
-                        total: execTotal,
-                        showSizeChanger: true,
-                        showQuickJumper: true,
-                        pageSizeOptions: execPageSizeOptions.map(String),
-                        showTotal: (t, range) => `第 ${range[0]}-${range[1]} 条，共 ${t} 条`,
-                        selectComponentClass: (props: any) => <Select {...props} dropdownStyle={{ zIndex: 1200 }} />,
-                        onChange: (p) => setExecPage(p),
-                        onShowSizeChange: (_c, s) => {
-                          setExecPageSize(s);
-                          setExecPage(1);
+              <div className="mt-2 flex h-[min(52vh,460px)] flex-col overflow-hidden rounded border border-subtle bg-surface-1">
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <Table
+                    size="middle"
+                    rowKey={(r: TExecRecord) => String(r.id ?? `${r.name}-${r.created_at}`)}
+                    dataSource={execList.slice((execPage - 1) * execPageSize, execPage * execPageSize)}
+                    loading={execLoading}
+                    pagination={false}
+                    expandable={{
+                      // 展开看这次执行的复核结论与原因
+                      rowExpandable: (record: TExecRecord) => (record.review_records?.length ?? 0) > 0,
+                      expandedRowRender: (record: TExecRecord) => (
+                        <PlanCaseReviewRecordList
+                          records={record.review_records ?? []}
+                          colors={enumsData?.plan_case_review_status}
+                          compact
+                        />
+                      ),
+                    }}
+                    columns={[
+                      { title: "计划名称", dataIndex: "name", key: "name" },
+                      {
+                        title: "执行结果",
+                        dataIndex: "result",
+                        key: "result",
+                        render: (label: string) => {
+                          const color = (enumsData?.plan_case_result || {})[label];
+                          return <Tag color={color}>{label || "-"}</Tag>;
                         },
-                      }}
-                      expandable={{
-                        // 展开看这次执行的复核结论与原因
-                        rowExpandable: (record: TExecRecord) => (record.review_records?.length ?? 0) > 0,
-                        expandedRowRender: (record: TExecRecord) => (
-                          <PlanCaseReviewRecordList
-                            records={record.review_records ?? []}
-                            colors={enumsData?.plan_case_review_status}
-                            compact
+                      },
+                      {
+                        title: "执行人",
+                        dataIndex: "created_by",
+                        key: "created_by",
+                        render: (uid: string | null) => (
+                          <MemberDropdown
+                            multiple={false}
+                            value={uid ?? null}
+                            onChange={() => {}}
+                            disabled={true}
+                            placeholder={"未知用户"}
+                            className="w-full text-sm"
+                            buttonContainerClassName="w-full text-left p-0 cursor-default"
+                            buttonVariant="transparent-with-text"
+                            buttonClassName="text-sm p-0 hover:bg-transparent hover:bg-inherit"
+                            showUserDetails={true}
+                            optionsClassName="z-[1200]"
                           />
                         ),
-                      }}
-                      columns={[
-                        { title: "计划名称", dataIndex: "name", key: "name" },
-                        {
-                          title: "执行结果",
-                          dataIndex: "result",
-                          key: "result",
-                          render: (label: string) => {
-                            const color = (enumsData?.plan_case_result || {})[label];
-                            return <Tag color={color}>{label || "-"}</Tag>;
-                          },
-                        },
-                        {
-                          title: "执行人",
-                          dataIndex: "created_by",
-                          key: "created_by",
-                          render: (uid: string | null) => (
-                            <MemberDropdown
-                              multiple={false}
-                              value={uid ?? null}
-                              onChange={() => {}}
-                              disabled={true}
-                              placeholder={"未知用户"}
-                              className="w-full text-sm"
-                              buttonContainerClassName="w-full text-left p-0 cursor-default"
-                              buttonVariant="transparent-with-text"
-                              buttonClassName="text-sm p-0 hover:bg-transparent hover:bg-inherit"
-                              showUserDetails={true}
-                              optionsClassName="z-[1200]"
-                            />
-                          ),
-                        },
-                        {
-                          title: "复核状态",
-                          dataIndex: "review_status",
-                          key: "review_status",
-                          width: 110,
-                          render: (value: string | null) => (
-                            <PlanCaseReviewStatusTag value={value} colors={enumsData?.plan_case_review_status} />
-                          ),
-                        },
-                        {
-                          title: "执行时间",
-                          dataIndex: "created_at",
-                          key: "created_at",
-                          render: (v: string) => formatCNDateTime(v),
-                        },
-                        {
-                          title: "",
-                          key: "detail",
-                          width: 80,
-                          render: (_: unknown, record: TExecRecord) => (
-                            <Button
-                              type="link"
-                              size="small"
-                              onClick={() => {
-                                setExecDetailRecord(record);
-                                setExecDetailModalOpen(true);
-                              }}
-                            >
-                              详情
-                            </Button>
-                          ),
-                        },
-                      ]}
-                    />
-                  </div>
-
+                      },
+                      {
+                        title: "复核状态",
+                        dataIndex: "review_status",
+                        key: "review_status",
+                        width: 110,
+                        render: (value: string | null) => (
+                          <PlanCaseReviewStatusTag value={value} colors={enumsData?.plan_case_review_status} />
+                        ),
+                      },
+                      {
+                        title: "执行时间",
+                        dataIndex: "created_at",
+                        key: "created_at",
+                        render: (v: string) => formatCNDateTime(v),
+                      },
+                      {
+                        title: "",
+                        key: "detail",
+                        width: 80,
+                        render: (_: unknown, record: TExecRecord) => (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={() => {
+                              setExecDetailRecord(record);
+                              setExecDetailModalOpen(true);
+                            }}
+                          >
+                            详情
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
                   {execError && <div className="text-red-600 px-3 py-2 text-sm">{execError}</div>}
                 </div>
+                <PaginationBar
+                  current={execPage}
+                  pageSize={execPageSize}
+                  total={execTotal}
+                  pageSizeOptions={execPageSizeOptions}
+                  onChange={(p, s) => {
+                    setExecPage(p);
+                    if (s !== execPageSize) setExecPageSize(s);
+                  }}
+                />
               </div>
             )}
             <ExecutionRecordDetailModal

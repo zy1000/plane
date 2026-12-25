@@ -1,7 +1,8 @@
 import type { FC } from "react";
 import { observer } from "mobx-react";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
 import { Maximize2, Megaphone, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useTranslation } from "@plane/i18n";
 import { CustomMenu } from "@plane/ui";
 import { cn, getDate, renderFormattedDate } from "@plane/utils";
@@ -105,16 +106,14 @@ export const OverviewAnnouncementsList: FC<ListProps> = observer(({ announcement
       </div>
 
       {totalCount > pageSize && (
-        <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle pt-2">
-          <span className="text-11 tabular-nums text-placeholder">
-            {t("project_overview.announcements.pagination", {
-              from: (page - 1) * pageSize + 1,
-              to: Math.min(page * pageSize, totalCount),
-              total: totalCount,
-            })}
-          </span>
-          <Pagination simple current={page} pageSize={pageSize} total={totalCount} onChange={setPage} size="small" />
-        </div>
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={totalCount}
+          showSizeChanger={false}
+          onPageChange={setPage}
+          className="px-0 py-2"
+        />
       )}
     </div>
   );

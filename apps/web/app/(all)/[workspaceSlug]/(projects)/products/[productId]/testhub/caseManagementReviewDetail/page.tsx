@@ -16,7 +16,8 @@ import { ChevronDownIcon } from "@plane/propel/icons";
 import { ClipboardCheck } from "lucide-react";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
 import { TestHubHeaderActions } from "@/components/qa/shared/testhub-header-actions";
-import { Pagination, Popconfirm, Select } from "antd";
+import { Popconfirm, Select } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { CaseService as CaseApiService } from "@/services/qa/case.service";
 import {
   CaseService as ReviewApiService,
@@ -787,9 +788,13 @@ export default function CaseManagementReviewDetailPage() {
                         selectedCaseIds={selectedCaseIds}
                       />
                     </div>
-                    <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-2">
-                      <div className="flex items-center gap-4 text-sm">
-                        {selectedCaseIds.length > 0 && (
+                    <PaginationBar
+                      current={currentPage}
+                      pageSize={pageSize}
+                      total={total}
+                      onChange={handlePaginationChange}
+                      leftExtra={
+                        selectedCaseIds.length > 0 ? (
                           <div className="flex items-center gap-2">
                             <span className="text-secondary">已选择 {selectedCaseIds.length} 条</span>
                             <span
@@ -913,25 +918,9 @@ export default function CaseManagementReviewDetailPage() {
                               </span>
                             </Popconfirm>
                           </div>
-                        )}
-                        <span className="text-secondary">
-                          {total > 0
-                            ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, total)} 条，共 ${total} 条`
-                            : ""}
-                        </span>
-                      </div>
-                      <Pagination
-                        simple
-                        current={currentPage}
-                        pageSize={pageSize}
-                        total={total}
-                        showSizeChanger
-                        pageSizeOptions={["10", "20", "50", "100"]}
-                        onChange={handlePaginationChange}
-                        onShowSizeChange={handlePaginationChange}
-                        size="small"
-                      />
-                    </div>
+                        ) : undefined
+                      }
+                    />
                   </div>
                 )}
               </div>

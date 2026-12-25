@@ -17,9 +17,10 @@ import { useParams } from "next/navigation";
 import type { ColumnsType, TableRowSelection } from "antd/es/table";
 import type { TLinkableCaseRequirement } from "@plane/types";
 import useDebounce from "@/hooks/use-debounce";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { CaseService } from "../../../services/qa/case.service";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 const REQUIREMENT_STATUS_LABELS: Record<string, string> = {
   not_started: "未开始",
@@ -57,6 +58,7 @@ export const RequirementSelectModal: React.FC<RequirementSelectModalProps> = ({
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [total, setTotal] = React.useState(0);
 
   /** 请求序号：搜索词变化很快，慢的那次响应可能后到并覆盖新结果，只认最后一次 */
@@ -64,21 +66,22 @@ export const RequirementSelectModal: React.FC<RequirementSelectModalProps> = ({
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
 
   const fetchRows = React.useCallback(
-    async (nextPage: number) => {
+    async (nextPage: number, nextSize: number = pageSize) => {
       if (!isOpen || !workspaceSlug || !productId || !caseId) return;
       const requestSequence = ++requestSequenceRef.current;
       setLoading(true);
       try {
         const res = await caseService.getLinkableRequirements(workspaceSlug, productId, caseId, {
           search: debouncedSearchTerm,
-          per_page: PAGE_SIZE,
+          per_page: nextSize,
           // 后端游标是 0-based 页序号，antd 分页是 1-based
-          cursor: `${PAGE_SIZE}:${nextPage - 1}:0`,
+          cursor: `${nextSize}:${nextPage - 1}:0`,
         });
         if (requestSequence !== requestSequenceRef.current) return;
         setRows(res?.results ?? []);
         setTotal(Number(res?.total_count ?? 0));
         setPage(nextPage);
+        setPageSize(nextSize);
       } catch {
         if (requestSequence !== requestSequenceRef.current) return;
         setRows([]);
@@ -87,14 +90,15 @@ export const RequirementSelectModal: React.FC<RequirementSelectModalProps> = ({
         if (requestSequence === requestSequenceRef.current) setLoading(false);
       }
     },
-    [caseId, caseService, debouncedSearchTerm, isOpen, productId, workspaceSlug]
+    [caseId, caseService, debouncedSearchTerm, isOpen, pageSize, productId, workspaceSlug]
   );
 
   // 搜索词变化回到第一页；关闭时重置全部状态
   React.useEffect(() => {
     if (!isOpen) return;
-    void fetchRows(1);
-  }, [fetchRows, isOpen]);
+    void fetchRows(1, pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSearchTerm, isOpen, workspaceSlug, productId, caseId]);
 
   React.useEffect(() => {
     if (isOpen) return;
@@ -103,6 +107,7 @@ export const RequirementSelectModal: React.FC<RequirementSelectModalProps> = ({
     setRows([]);
     setSelectedIds([]);
     setPage(1);
+    setPageSize(DEFAULT_PAGE_SIZE);
     setTotal(0);
     setLoading(false);
   }, [isOpen]);
@@ -187,30 +192,33 @@ export const RequirementSelectModal: React.FC<RequirementSelectModalProps> = ({
       maskClosable={false}
       destroyOnHidden
     >
-      <div className="mb-3">
-        <Input.Search
-          allowClear
-          placeholder="搜索需求名称"
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
+      <div className="flex h-[60vh] flex-col overflow-hidden">
+        <div className="mb-3 shrink-0">
+          <Input.Search
+            allowClear
+            placeholder="搜索需求名称"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+          />
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <Table<TLinkableCaseRequirement>
+            size="small"
+            rowKey="id"
+            loading={loading}
+            dataSource={rows}
+            columns={columns as any}
+            rowSelection={rowSelection}
+            pagination={false}
+          />
+        </div>
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={total}
+          onChange={(nextPage, nextSize) => void fetchRows(nextPage, nextSize)}
         />
       </div>
-      <Table<TLinkableCaseRequirement>
-        size="small"
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={columns as any}
-        rowSelection={rowSelection}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total,
-          showSizeChanger: false,
-          onChange: (nextPage) => void fetchRows(nextPage),
-          showTotal: (count) => `共 ${count} 条`,
-        }}
-      />
     </Modal>
   );
 };

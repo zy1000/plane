@@ -30,8 +30,9 @@ import lightAssigneeAsset from "@/app/assets/empty-state/active-cycle/assignee-l
 import darkPriorityAsset from "@/app/assets/empty-state/active-cycle/priority-dark.webp?url";
 import lightPriorityAsset from "@/app/assets/empty-state/active-cycle/priority-light.webp?url";
 import userImage from "@/app/assets/user.png?url";
-import { Pagination, Popconfirm, Tag, Tooltip } from "antd";
+import { Popconfirm, Tag, Tooltip } from "antd";
 // components
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { SingleProgressStats } from "@/components/core/sidebar/single-progress-stats";
 import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 import { SimpleEmptyState } from "@/components/empty-state/simple-empty-state-root";
@@ -72,7 +73,8 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
   const [cycleFilesDownloadingId, setCycleFilesDownloadingId] = useState<string | null>(null);
   const [cycleFilesDeletingId, setCycleFilesDeletingId] = useState<string | null>(null);
   const [cycleFilesUploading, setCycleFilesUploading] = useState(false);
-  const cycleFilesPageSize = 5;
+  const [cycleFilesPageSize, setCycleFilesPageSize] = useState(5);
+  const cycleFilesPageSizeRef = useRef(5);
   // local storage
   const { storedValue: tab, setValue: setTab } = useLocalStorage("activeCycleTab", "Assignees");
   // refs
@@ -130,26 +132,28 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
   };
 
   const fetchCycleFiles = useCallback(
-    async (page = 1) => {
+    async (page = 1, size = cycleFilesPageSizeRef.current) => {
       if (!workspaceSlug || !projectId || !cycleId) return;
       try {
         setCycleFilesLoading(true);
         setCycleFilesError(null);
         const res = await cycleService.current.getCycleFileList(workspaceSlug, projectId, cycleId, {
           page,
-          page_size: cycleFilesPageSize,
+          page_size: size,
         });
         const list = Array.isArray(res?.data) ? res.data : [];
         const count = Number(res?.count ?? 0);
-        const totalPages = Math.max(Math.ceil(count / cycleFilesPageSize), 1);
+        const totalPages = Math.max(Math.ceil(count / size), 1);
         const safePage = Math.min(Math.max(page, 1), totalPages);
         if (safePage !== page) {
-          await fetchCycleFiles(safePage);
+          await fetchCycleFiles(safePage, size);
           return;
         }
+        cycleFilesPageSizeRef.current = size;
         setCycleFiles(list);
         setCycleFilesTotal(count);
         setCycleFilesPage(page);
+        setCycleFilesPageSize(size);
       } catch (e: unknown) {
         if (isProjectPermissionError(e)) {
           setCycleFilesError(t(PROJECT_ERROR_MESSAGES.permissionError.i18n_title));
@@ -161,6 +165,7 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
         setCycleFilesLoading(false);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [workspaceSlug, projectId, cycleId]
   );
 
@@ -599,17 +604,14 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
                     </table>
                   </div>
                 </div>
-                <div className="flex-shrink-0 border-t border-subtle px-2 py-2 bg-surface-1 flex items-center justify-between mt-2">
-                  <div className="text-sm text-secondary">{cycleFilesTotal > 0 ? `共 ${cycleFilesTotal} 条` : ""}</div>
-                  <Pagination
-                    simple
-                    current={cycleFilesPage}
-                    pageSize={cycleFilesPageSize}
-                    total={cycleFilesTotal}
-                    onChange={(p) => fetchCycleFiles(p)}
-                    size="small"
-                  />
-                </div>
+                <PaginationBar
+                  current={cycleFilesPage}
+                  pageSize={cycleFilesPageSize}
+                  total={cycleFilesTotal}
+                  pageSizeOptions={[5, 10, 20, 50]}
+                  onChange={(p, s) => void fetchCycleFiles(p, s)}
+                  className="px-2 py-2"
+                />
               </div>
             )}
           </Tab.Panel>

@@ -19,6 +19,7 @@ import { Button as PlaneButton } from "@plane/propel/button";
 import type { TRequirementSource } from "@plane/types";
 import { cn } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageHead } from "@/components/core/page-title";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -380,6 +381,21 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
   const totalCasesInScope = useMemo(
     () => filteredRows.reduce((sum, row) => sum + (row.caseCount ?? 0), 0),
     [filteredRows]
+  );
+
+  const [createdAtSortOrder, setCreatedAtSortOrder] = useState<"ascend" | "descend" | null>("descend");
+  const sortedRows = useMemo(() => {
+    if (!createdAtSortOrder) return filteredRows;
+    const dir = createdAtSortOrder === "ascend" ? 1 : -1;
+    return [...filteredRows].sort(
+      (a, b) => (new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()) * dir
+    );
+  }, [filteredRows, createdAtSortOrder]);
+
+  const safeCurrentPage = Math.min(currentPage, Math.max(1, Math.ceil(sortedRows.length / pageSize)));
+  const pagedRows = useMemo(
+    () => sortedRows.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize),
+    [sortedRows, safeCurrentPage, pageSize]
   );
 
   const showProductColumn = selection.kind === "all";
@@ -761,8 +777,8 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
           {dateStr ? formatDateTime(dateStr) : "—"}
         </span>
       ),
-      defaultSortOrder: "descend",
-      sorter: (a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime(),
+      sortOrder: createdAtSortOrder,
+      sorter: true,
     },
     {
       title: "操作",
@@ -1003,7 +1019,7 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
                 />
                 <div className="project-repos-ant-table">
                   <Table<TProjectRepositoryRow>
-                    dataSource={filteredRows}
+                    dataSource={pagedRows}
                     columns={columns}
                     components={TABLE_COMPONENTS}
                     rowKey="rowKey"
@@ -1015,45 +1031,49 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
                         ? {
                             columnWidth: SELECTION_COLUMN_WIDTH,
                             selectedRowKeys,
+                            preserveSelectedRowKeys: true,
                             onChange: (keys) => setSelectedRowKeys(keys.map(String)),
                             getCheckboxProps: (record) => ({ disabled: !record.canManage }),
                           }
                         : undefined
                     }
-                    pagination={{
-                      current: currentPage,
-                      pageSize,
-                      total: filteredRows.length,
-                      showSizeChanger: true,
-                      showQuickJumper: filteredRows.length > pageSize,
-                      showTotal: (total, range) => `第 ${range[0]}-${range[1]} 条，共 ${total} 个用例库`,
-                      pageSizeOptions: ["10", "20", "50", "100"],
-                      onChange: (page, size) => {
-                        setCurrentPage(page);
-                        if (size && size !== pageSize) setPageSize(size);
-                      },
+                    onChange={(_pagination, _filters, sorter) => {
+                      const active = Array.isArray(sorter) ? sorter[0] : sorter;
+                      setCreatedAtSortOrder((active?.order as "ascend" | "descend" | null) ?? null);
                     }}
+                    pagination={false}
                   />
                 </div>
               </>
             )}
           </div>
 
-          {selectedRows.length > 0 && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-14 z-[20]">
-              <BulkOperationsBar
-                selectedCount={selectedRows.length}
-                selectedLabel={`已选 ${selectedRows.length} 个用例库`}
-                onClearSelection={() => setSelectedRowKeys([])}
-              >
-                <PlaneButton variant="ghost" size="lg" onClick={handleOpenBulkMove}>
-                  移动到目录
-                </PlaneButton>
-                <PlaneButton variant="ghost" size="lg" onClick={() => setSelectedRowKeys([])}>
-                  取消选择
-                </PlaneButton>
-              </BulkOperationsBar>
-            </div>
+          {!isLoading && (
+            <PaginationBar
+              current={safeCurrentPage}
+              pageSize={pageSize}
+              total={sortedRows.length}
+              onChange={(page, size) => {
+                setCurrentPage(page);
+                if (size !== pageSize) setPageSize(size);
+              }}
+              floatingContent={
+                selectedRows.length > 0 ? (
+                  <BulkOperationsBar
+                    selectedCount={selectedRows.length}
+                    selectedLabel={`已选 ${selectedRows.length} 个用例库`}
+                    onClearSelection={() => setSelectedRowKeys([])}
+                  >
+                    <PlaneButton variant="ghost" size="lg" onClick={handleOpenBulkMove}>
+                      移动到目录
+                    </PlaneButton>
+                    <PlaneButton variant="ghost" size="lg" onClick={() => setSelectedRowKeys([])}>
+                      取消选择
+                    </PlaneButton>
+                  </BulkOperationsBar>
+                ) : undefined
+              }
+            />
           )}
         </div>
       </div>

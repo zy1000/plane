@@ -12,7 +12,8 @@ import PlanCasesExportModal from "@/components/qa/plans/plan-cases-export-modal"
 import PlanCasesCopyModal from "@/components/qa/plans/copy-to-plan-modal";
 import UpdateModal from "@/components/qa/cases/update-modal";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
-import { message, Dropdown, Pagination, Select } from "antd";
+import { message, Dropdown, Select } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { CaseService } from "@/services/qa/case.service";
 import {
   PLAN_CASE_ENUM_GROUP_QUERY_PARAM,
@@ -1131,43 +1132,31 @@ export default function PlanCasesPage() {
                 </>
               )}
             </div>
-            <div className="relative flex shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-              <PlanCasesBulkBar
-                selectedCount={selectedCaseIds.length}
-                projectId={projectId ? String(projectId) : undefined}
-                assigneeUpdating={bulkAssigneeUpdating}
-                executeLoading={bulkExecuteLoading}
-                canReview={isCurrentUserPlanReviewer}
-                canCopy={canEditPlan}
-                onAssigneeChange={(assignee) => void handleBulkPlanCaseAssigneeChange(assignee)}
-                onReview={handleBulkReview}
-                onExecute={onBulkExecuteSelected}
-                onCancelRelation={() => onCancelRelation(selectedCaseIds)}
-                onCopyToPlan={() => setIsCopyModalOpen(true)}
-                onClear={() => {
-                  setSelectedCaseIds([]);
-                  setSelectedPlanCaseMetaMap({});
-                }}
-              />
-              <div className="flex items-center gap-4 text-sm">
-                <span className="text-secondary">
-                  {total > 0
-                    ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, total)} 条，共 ${total} 条`
-                    : ""}
-                </span>
-              </div>
-              <Pagination
-                simple
-                current={currentPage}
-                pageSize={pageSize}
-                total={total}
-                showSizeChanger
-                pageSizeOptions={["10", "20", "50", "100"]}
-                onChange={handlePaginationChange}
-                onShowSizeChange={handlePaginationChange}
-                size="small"
-              />
-            </div>
+            <PaginationBar
+              current={currentPage}
+              pageSize={pageSize}
+              total={total}
+              onChange={handlePaginationChange}
+              floatingContent={
+                <PlanCasesBulkBar
+                  selectedCount={selectedCaseIds.length}
+                  projectId={projectId ? String(projectId) : undefined}
+                  assigneeUpdating={bulkAssigneeUpdating}
+                  executeLoading={bulkExecuteLoading}
+                  canReview={isCurrentUserPlanReviewer}
+                  canCopy={canEditPlan}
+                  onAssigneeChange={(assignee) => void handleBulkPlanCaseAssigneeChange(assignee)}
+                  onReview={handleBulkReview}
+                  onExecute={onBulkExecuteSelected}
+                  onCancelRelation={() => onCancelRelation(selectedCaseIds)}
+                  onCopyToPlan={() => setIsCopyModalOpen(true)}
+                  onClear={() => {
+                    setSelectedCaseIds([]);
+                    setSelectedPlanCaseMetaMap({});
+                  }}
+                />
+              }
+            />
             <style
               dangerouslySetInnerHTML={{
                 __html: `

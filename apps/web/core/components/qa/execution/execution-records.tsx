@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Spin, message, Tag, Modal, Table, Tooltip, Upload, Pagination, Popconfirm, Menu } from "antd";
+import { Spin, message, Tag, Modal, Table, Tooltip, Upload, Popconfirm, Menu } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import * as LucideIcons from "lucide-react";
 import { Download, Trash2 } from "lucide-react";
 import { Button as PropelButton } from "@plane/propel/button";
@@ -283,7 +284,7 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
   const [attachmentPage, setAttachmentPage] = React.useState(1);
   const [detailTab, setDetailTab] = React.useState<ExecutionRecordDetailTab>(initialTab);
   const [activeRecord, setActiveRecord] = React.useState<ExecutionRecordDetailRecord | null>(record);
-  const attachmentPageSize = 10;
+  const [attachmentPageSize, setAttachmentPageSize] = React.useState(10);
 
   React.useEffect(() => {
     setActiveRecord(record);
@@ -621,19 +622,15 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
                       </table>
                     </div>
                   </div>
-                  <div className="flex-shrink-0 border-t border-subtle px-2 py-2 bg-surface-1 flex items-center justify-between mt-2">
-                    <div className="text-sm text-secondary">
-                      {attachmentFiles.length > 0 ? `共 ${attachmentFiles.length} 条` : ""}
-                    </div>
-                    <Pagination
-                      simple
-                      current={attachmentPage}
-                      pageSize={attachmentPageSize}
-                      total={attachmentFiles.length}
-                      onChange={(p) => setAttachmentPage(p)}
-                      size="small"
-                    />
-                  </div>
+                  <PaginationBar
+                    current={attachmentPage}
+                    pageSize={attachmentPageSize}
+                    total={attachmentFiles.length}
+                    onChange={(p, s) => {
+                      setAttachmentPage(p);
+                      if (s !== attachmentPageSize) setAttachmentPageSize(s);
+                    }}
+                  />
                 </>
               )}
             </div>

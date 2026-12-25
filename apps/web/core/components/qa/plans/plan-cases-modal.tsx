@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Tree, Table, Tooltip, Input, Pagination } from "antd";
+import { Tree, Table, Tooltip, Input } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TreeProps } from "antd";
 import type { TableProps } from "antd";
 import { Layers, Plus, Search, X } from "lucide-react";
@@ -732,27 +733,13 @@ export const PlanCasesModal: React.FC<Props> = ({
                         }}
                       />
                     </div>
-                    <div className="modal-pagination-bar flex-shrink-0 border-t border-subtle bg-surface-1 py-3 pl-4 pr-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-secondary">
-                          {total > 0
-                            ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, total)} 条，共 ${total} 条`
-                            : ""}
-                        </span>
-                        <Pagination
-                          simple
-                          current={currentPage}
-                          pageSize={pageSize}
-                          total={total}
-                          showSizeChanger
-                          pageSizeOptions={["10", "20", "50", "100"]}
-                          locale={{ items_per_page: "/ 页" }}
-                          onChange={handlePaginationChange}
-                          onShowSizeChange={handlePaginationChange}
-                          size="small"
-                        />
-                      </div>
-                    </div>
+                    <PaginationBar
+                      current={currentPage}
+                      pageSize={pageSize}
+                      total={total}
+                      onChange={handlePaginationChange}
+                      className="modal-pagination-bar"
+                    />
                   </>
                 )}
               </div>

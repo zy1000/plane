@@ -18,11 +18,11 @@ import { Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane
 import { cn } from "@plane/utils";
 import type { TMultiFilterOption } from "@/components/common/multi-select-filter-chip";
 import { MultiSelectFilterChip } from "@/components/common/multi-select-filter-chip";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
 } from "@/components/core/modals/add-work-items-modal";
 import {
   CUSTOMER_REQUIREMENT_STATUS_LABEL,
@@ -39,7 +39,7 @@ import { CUSTOMER_REQUIREMENT_STATUSES } from "@/types/customer-requirement";
 const requirementService = new RequirementService();
 const customerRequirementService = new CustomerRequirementService();
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 export type TClarificationLinkedRequirementOption = {
   id: string;
@@ -116,6 +116,7 @@ function ClarificationRequirementPickerContent(
   const [custStatusFilter, setCustStatusFilter] = useState<string[]>([]);
   const [devPage, setDevPage] = useState(1);
   const [custPage, setCustPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   // 研发需求数据
   const [devRows, setDevRows] = useState<TClarificationLinkedRequirementOption[]>([]);
@@ -160,8 +161,8 @@ function ClarificationRequirementPickerContent(
     if (scope.kind === "project" && projectId) {
       void requirementService
         .listProjectRequirements(workspaceSlug, projectId, {
-          perPage: PAGE_SIZE,
-          cursor: `${PAGE_SIZE}:${devPage - 1}:0`,
+          perPage: pageSize,
+          cursor: `${pageSize}:${devPage - 1}:0`,
           search: debouncedSearch || undefined,
           searchIn: "id_title",
           status: devStatusFilter.length ? devStatusFilter.join(",") : undefined,
@@ -185,8 +186,8 @@ function ClarificationRequirementPickerContent(
     } else if (scope.kind === "product" && productId) {
       void requirementService
         .listRequirements(workspaceSlug, productId, {
-          perPage: PAGE_SIZE,
-          cursor: `${PAGE_SIZE}:${devPage - 1}:0`,
+          perPage: pageSize,
+          cursor: `${pageSize}:${devPage - 1}:0`,
           search: debouncedSearch || undefined,
           status: devStatusFilter.length ? devStatusFilter.join(",") : undefined,
           excludeClosed: true,
@@ -211,7 +212,7 @@ function ClarificationRequirementPickerContent(
     return () => {
       active = false;
     };
-  }, [workspaceSlug, scope.kind, projectId, productId, kind, debouncedSearch, devStatusFilter, devPage, excludeDevSet]);
+  }, [workspaceSlug, scope.kind, projectId, productId, kind, debouncedSearch, devStatusFilter, devPage, pageSize, excludeDevSet]);
 
   // 项目侧按需加载客户需求
   useEffect(() => {
@@ -254,11 +255,11 @@ function ClarificationRequirementPickerContent(
   // 当前可关联页签下显示的列表与总数（研发需求项目侧与产品侧均走服务端分页，客户需求走本地分页）
   const displayedAvailableRows = useMemo(() => {
     if (kind === "customer") {
-      const start = (custPage - 1) * PAGE_SIZE;
-      return filteredCustomerOptions.slice(start, start + PAGE_SIZE);
+      const start = (custPage - 1) * pageSize;
+      return filteredCustomerOptions.slice(start, start + pageSize);
     }
     return devRows;
-  }, [kind, custPage, filteredCustomerOptions, devRows]);
+  }, [kind, custPage, pageSize, filteredCustomerOptions, devRows]);
 
   const activeAvailableTotal = kind === "customer" ? filteredCustomerOptions.length : devTotal;
   const activePage = kind === "customer" ? custPage : devPage;
@@ -625,17 +626,25 @@ function ClarificationRequirementPickerContent(
 
       <div className="vertical-scrollbar scrollbar-md min-h-0 flex-1 overflow-auto">{body}</div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={activePage}
+          pageSize={pageSize}
+          total={activeAvailableTotal}
+          onChange={(nextPage, nextSize) => {
+            if (nextSize !== pageSize) {
+              setPageSize(nextSize);
+              setDevPage(1);
+              setCustPage(1);
+            } else {
+              setActivePage(nextPage);
+            }
+          }}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" && activeAvailableTotal > 0 ? (
-            <WorkItemPickerPager
-              page={activePage}
-              pageSize={PAGE_SIZE}
-              total={activeAvailableTotal}
-              onChange={setActivePage}
-            />
-          ) : null
-        }
         selectedCount={selectedCount}
         isSubmitting={isSubmitting}
         submitLabel={(count) => (count > 0 ? `关联 ${count} 项` : "关联")}

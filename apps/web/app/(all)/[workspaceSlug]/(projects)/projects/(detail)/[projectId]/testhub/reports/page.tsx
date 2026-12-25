@@ -2,7 +2,8 @@
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { PageHead } from "@/components/core/page-title";
 import { ReportService, type TReportListItem } from "@/services/qa/report.service";
 import { CreateUpdateReportModal } from "@/components/qa/reports/create-update-report-modal";
@@ -268,24 +269,12 @@ export default function TestReportsPage() {
                 />
               </div>
             )}
-            <div className="flex shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-              <span className="text-sm text-secondary">
-                {total > 0
-                  ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, total)} 条，共 ${total} 条`
-                  : ""}
-              </span>
-              <Pagination
-                simple
-                current={currentPage}
-                pageSize={pageSize}
-                total={total}
-                showSizeChanger
-                pageSizeOptions={["10", "20", "50", "100"]}
-                onChange={handlePaginationChange}
-                onShowSizeChange={handlePaginationChange}
-                size="small"
-              />
-            </div>
+            <PaginationBar
+              current={currentPage}
+              pageSize={pageSize}
+              total={total}
+              onChange={handlePaginationChange}
+            />
           </div>
         </div>
       )}

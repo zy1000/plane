@@ -11,11 +11,12 @@ import type { TPermissionGroupMember } from "@plane/types";
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { JobRoleTag } from "@/components/workspace/settings/job-roles/job-role-tag";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
 import { MemberIdentityCell, getMemberDisplayName } from "./member-identity-cell";
-import { PermissionGroupPager, PermissionGroupSearch, PermissionGroupSegmented } from "./ui";
+import { PermissionGroupSearch, PermissionGroupSegmented } from "./ui";
 
 type TSourceFilter = "all" | "direct" | "team" | "job-role";
 
@@ -33,7 +34,7 @@ type Props = {
   onRetry?: () => void;
 };
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const GRID_BASE = "grid items-center gap-x-4 px-5";
 const GRID_COLUMNS = {
   withOps: "grid-cols-[minmax(220px,1.5fr)_104px_minmax(120px,1fr)_minmax(200px,1.5fr)_56px]",
@@ -58,6 +59,7 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TSourceFilter>("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   useEffect(() => {
     setPage(1);
@@ -77,9 +79,9 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
       const employeeId = (user as { employee_id?: string | null } | undefined)?.employee_id ?? "";
       return matchesAnySearchTerm([getMemberDisplayName(user), user?.email, employeeId], terms);
     });
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const grid = cn(GRID_BASE, onRemove ? GRID_COLUMNS.withOps : GRID_COLUMNS.plain);
 
   return (
@@ -103,9 +105,10 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
         {action}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[780px]">
-          <div className={cn(grid, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+      <div className="flex h-[min(58vh,520px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[780px]">
+            <div className={cn(grid, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>成员</span>
             <span>工号</span>
             <span>部门</span>
@@ -182,17 +185,18 @@ export const PermissionGroupMembersTable = observer(function PermissionGroupMemb
               );
             })
           )}
+          </div>
         </div>
-      </div>
-      {rows.length > 0 && (
-        <PermissionGroupPager
+        <PaginationBar
+          current={currentPage}
+          pageSize={pageSize}
           total={rows.length}
-          page={currentPage}
-          pageCount={pageCount}
-          onPageChange={setPage}
-          unit="人"
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
         />
-      )}
+      </div>
     </div>
   );
 });

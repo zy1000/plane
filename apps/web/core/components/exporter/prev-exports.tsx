@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import useSWR, { mutate } from "swr";
-import { MoveLeft, MoveRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 // plane imports
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -15,6 +15,7 @@ import { EmptyStateCompact } from "@plane/propel/empty-state";
 import type { IExportData } from "@plane/types";
 import { Table } from "@plane/ui";
 // components
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { ImportExportSettingsLoader } from "@/components/ui/loader/settings/import-and-export";
 // constants
 import { EXPORT_SERVICES_LIST } from "@/constants/fetch-keys";
@@ -30,11 +31,12 @@ type Props = {
   cursor: string | undefined;
   per_page: number;
   setCursor: (cursor: string) => void;
+  onPerPageChange?: (perPage: number) => void;
 };
 type RowData = IExportData;
 export const PrevExports = observer(function PrevExports(props: Props) {
   // props
-  const { workspaceSlug, cursor, per_page, setCursor } = props;
+  const { workspaceSlug, cursor, per_page, setCursor, onPerPageChange } = props;
   // state
   const [refreshing, setRefreshing] = useState(false);
   // hooks
@@ -63,9 +65,12 @@ export const PrevExports = observer(function PrevExports(props: Props) {
     return () => clearInterval(interval);
   }, [exporterServices]);
 
+  const currentPage = Math.max(1, Number(exporterServices?.prev_cursor?.split(":")[1] ?? -1) + 2);
+  const totalCount = exporterServices?.total_count ?? exporterServices?.results?.length ?? 0;
+
   return (
-    <div>
-      <div className="flex items-center justify-between border-b border-subtle pb-3.5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between border-b border-subtle pb-3.5">
         <div className="flex items-center gap-2">
           <h3 className="text-h6-medium text-primary">{t("workspace_settings.settings.exports.previous_exports")}</h3>
           <Button variant="tertiary" className="shrink-0" onClick={handleRefresh}>
@@ -73,45 +78,21 @@ export const PrevExports = observer(function PrevExports(props: Props) {
             {refreshing ? t("refreshing") : t("refresh_status")}
           </Button>
         </div>
-        {!!exporterServices?.results?.length && (
-          <div className="flex items-center gap-2 text-11">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!exporterServices?.prev_page_results}
-              onClick={() => exporterServices?.prev_page_results && setCursor(exporterServices?.prev_cursor)}
-              prependIcon={<MoveLeft />}
-            >
-              {t("prev")}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!exporterServices?.next_page_results}
-              onClick={() => exporterServices?.next_page_results && setCursor(exporterServices?.next_cursor)}
-              appendIcon={<MoveRight />}
-            >
-              {t("next")}
-            </Button>
-          </div>
-        )}
       </div>
-      <div className="flex flex-col">
+      <div className="min-h-0 flex-1 overflow-auto">
         {exporterServices && exporterServices?.results ? (
           exporterServices?.results?.length > 0 ? (
-            <div>
-              <div className="divide-y divide-subtle-1">
-                <Table
-                  columns={columns}
-                  data={exporterServices?.results ?? []}
-                  keyExtractor={(rowData: RowData) => rowData?.id ?? ""}
-                  tHeadClassName="border-b border-subtle"
-                  thClassName="text-left font-medium divide-x-0 text-placeholder"
-                  tBodyClassName="divide-y-0"
-                  tBodyTrClassName="divide-x-0 p-4 h-[40px] text-secondary"
-                  tHeadTrClassName="divide-x-0"
-                />
-              </div>
+            <div className="divide-y divide-subtle-1">
+              <Table
+                columns={columns}
+                data={exporterServices?.results ?? []}
+                keyExtractor={(rowData: RowData) => rowData?.id ?? ""}
+                tHeadClassName="sticky top-0 z-[1] border-b border-subtle bg-surface-1"
+                thClassName="text-left font-medium divide-x-0 text-placeholder"
+                tBodyClassName="divide-y-0"
+                tBodyTrClassName="divide-x-0 p-4 h-[40px] text-secondary"
+                tHeadTrClassName="divide-x-0"
+              />
             </div>
           ) : (
             <div className="flex h-full w-full items-center justify-center">
@@ -128,6 +109,17 @@ export const PrevExports = observer(function PrevExports(props: Props) {
           <ImportExportSettingsLoader />
         )}
       </div>
+      {exporterServices && (
+        <PaginationBar
+          current={currentPage}
+          pageSize={per_page}
+          total={totalCount}
+          showSizeChanger={Boolean(onPerPageChange)}
+          onPageChange={(nextPage) => setCursor(`${per_page}:${nextPage - 1}:0`)}
+          onPageSizeChange={onPerPageChange}
+          className="px-0"
+        />
+      )}
     </div>
   );
 });

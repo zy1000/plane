@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
 import useSWR from "swr";
 import { ClipboardList, FileSearch, Package, Repeat } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { CYCLE_STATUS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
@@ -13,7 +14,7 @@ import { ProjectStatisticService, type TProjectOverviewStatisticResponse } from 
 import { tmProjectProductBasePath } from "@/components/qa/shared/testhub/route-helpers";
 
 const projectStatisticService = new ProjectStatisticService();
-const MODAL_PAGE_SIZE = 20;
+const DEFAULT_MODAL_PAGE_SIZE = 20;
 
 export type OverviewProgressSection = "cycle" | "release" | "plan" | "review";
 
@@ -157,16 +158,17 @@ function getQaStatusDetails(status?: string) {
 export function OverviewProgressListModal({ open, onClose, section, workspaceSlug, projectId }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_MODAL_PAGE_SIZE);
 
   const config = SECTION_CONFIG[section];
   const Icon = config.icon;
 
   const { data, isLoading } = useSWR<TProjectOverviewStatisticResponse>(
-    open ? `overview-progress-modal-${section}-${workspaceSlug}-${projectId}-${page}` : null,
+    open ? `overview-progress-modal-${section}-${workspaceSlug}-${projectId}-${page}-${pageSize}` : null,
     () =>
       projectStatisticService.getOverviewStatistic(workspaceSlug, projectId, {
         [config.pageParamKey]: page,
-        page_size: MODAL_PAGE_SIZE,
+        page_size: pageSize,
         include_all_statuses: true,
       }),
     { keepPreviousData: true }
@@ -266,19 +268,15 @@ export function OverviewProgressListModal({ open, onClose, section, workspaceSlu
             </TableBody>
           </Table>
         </div>
-        {totalCount > MODAL_PAGE_SIZE && (
-          <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle px-4 py-3">
-            <span className="text-xs text-placeholder">共 {totalCount} 条</span>
-            <Pagination
-              current={page}
-              pageSize={MODAL_PAGE_SIZE}
-              total={totalCount}
-              onChange={setPage}
-              size="small"
-              showSizeChanger={false}
-            />
-          </div>
-        )}
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={totalCount}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+        />
       </div>
     </Modal>
   );

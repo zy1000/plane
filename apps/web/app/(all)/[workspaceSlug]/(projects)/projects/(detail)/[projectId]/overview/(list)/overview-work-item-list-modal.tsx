@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
 import useSWR from "swr";
 import { AlertTriangle, CircleCheck, Clock, Loader2 } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { generateWorkItemLink, getDate, renderFormattedDate } from "@plane/utils";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@/services/project";
 
 const projectStatisticService = new ProjectStatisticService();
-const MODAL_PAGE_SIZE = 20;
+const DEFAULT_MODAL_PAGE_SIZE = 20;
 
 export type OverviewWorkItemMetric = TProjectOverviewWorkItemMetric;
 
@@ -107,16 +108,17 @@ function AssigneeCell({ item }: { item: TProjectOverviewWorkItem }) {
 
 export function OverviewWorkItemListModal({ open, onClose, metric, workspaceSlug, projectId }: Props) {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_MODAL_PAGE_SIZE);
   const config = METRIC_CONFIG[metric];
   const Icon = config.icon;
 
   const { data, isLoading } = useSWR<TProjectOverviewWorkItemResponse>(
-    open ? `overview-work-item-modal-${metric}-${workspaceSlug}-${projectId}-${page}` : null,
+    open ? `overview-work-item-modal-${metric}-${workspaceSlug}-${projectId}-${page}-${pageSize}` : null,
     () =>
       projectStatisticService.getOverviewWorkItems(workspaceSlug, projectId, {
         metric,
         page,
-        page_size: MODAL_PAGE_SIZE,
+        page_size: pageSize,
       }),
     { keepPreviousData: true }
   );
@@ -218,19 +220,15 @@ export function OverviewWorkItemListModal({ open, onClose, metric, workspaceSlug
             </TableBody>
           </Table>
         </div>
-        {totalCount > MODAL_PAGE_SIZE && (
-          <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle px-4 py-3">
-            <span className="text-xs text-placeholder">共 {totalCount} 条</span>
-            <Pagination
-              current={page}
-              pageSize={MODAL_PAGE_SIZE}
-              total={totalCount}
-              onChange={setPage}
-              size="small"
-              showSizeChanger={false}
-            />
-          </div>
-        )}
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={totalCount}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+        />
       </div>
     </Modal>
   );

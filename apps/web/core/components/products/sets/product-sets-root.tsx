@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { Link } from "react-router";
-import { Pagination } from "antd";
 import { AlertCircle, ChevronDown, ChevronRight, Layers } from "lucide-react";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PERMISSION_KEYS,
   PRODUCT_SET_SETTINGS_DELETE_PERMISSION_KEY,
@@ -397,24 +397,16 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex flex-shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-4 py-3">
-                <span className="text-sm text-secondary">
-                  {t(`${I18N}.total_with_products`, { sets: filteredSets.length, products: memberTotal })}
-                </span>
-                <Pagination
-                  simple
-                  current={currentPage}
-                  pageSize={pageSize}
-                  total={filteredSets.length}
-                  showSizeChanger
-                  pageSizeOptions={["10", "20", "50", "100"]}
-                  onChange={(page, size) => {
-                    setCurrentPage(page);
-                    setPageSize(size);
-                  }}
-                  size="small"
-                />
-              </div>
+              <PaginationBar
+                current={currentPage}
+                pageSize={pageSize}
+                total={filteredSets.length}
+                summary={t(`${I18N}.total_with_products`, { sets: filteredSets.length, products: memberTotal })}
+                onChange={(page, size) => {
+                  setCurrentPage(page);
+                  setPageSize(size);
+                }}
+              />
             </div>
           </ContentWrapper>
         )}

@@ -4,7 +4,8 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { PageHead } from "@/components/core/page-title";
 import { PlanService, type TPlanListRow } from "@/services/qa/plan.service";
-import { Modal, Pagination } from "antd";
+import { Modal } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { FolderPlus, ListPlus, Pencil, Trash2 } from "lucide-react";
 import {
   MODULE_TREE_ROOT_KEY,
@@ -553,24 +554,12 @@ export default function TestPlanDetailPage() {
                       )}
                     </div>
                   )}
-                  <div className="flex shrink-0 items-center justify-between border-t border-subtle bg-surface-1 px-5 py-2.5">
-                    <span className="text-13 text-secondary tabular-nums">
-                      {total > 0
-                        ? `第 ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, total)} 条，共 ${total} 条`
-                        : ""}
-                    </span>
-                    <Pagination
-                      simple
-                      current={currentPage}
-                      pageSize={pageSize}
-                      total={total}
-                      showSizeChanger
-                      pageSizeOptions={["10", "20", "50", "100"]}
-                      onChange={handlePaginationChange}
-                      onShowSizeChange={handlePaginationChange}
-                      size="small"
-                    />
-                  </div>
+                  <PaginationBar
+                    current={currentPage}
+                    pageSize={pageSize}
+                    total={total}
+                    onChange={handlePaginationChange}
+                  />
                   <style
                     dangerouslySetInnerHTML={{
                       __html: `

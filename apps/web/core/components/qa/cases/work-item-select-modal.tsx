@@ -1,6 +1,7 @@
 // 文件顶部 imports
 import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Button, Checkbox, Spin, Empty, Tag, message, Input, Table, Space, Pagination } from "antd";
+import { Modal, Button, Checkbox, Spin, Empty, Tag, message, Input, Table, Space } from "antd";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TPartialProject, TIssue, TIssuesResponse } from "@plane/types";
 import { IssueService } from "@/services/issue/issue.service";
 import { CaseService } from "@/services/qa/case.service";
@@ -467,32 +468,16 @@ export const WorkItemSelectModal: React.FC<Props> = ({
           />
         </div>
         {/* 分页器：始终固定在底部 */}
-        <div className="flex-shrink-0 border-t border-subtle px-4 py-3 bg-surface-1 flex items-center justify-between">
-          <span className="text-secondary text-sm">
-            {(totalCount ?? displayIssues.length) > 0
-              ? `第 ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, totalCount ?? displayIssues.length)} 条，共 ${totalCount ?? displayIssues.length} 条`
-              : ""}
-          </span>
-          <Pagination
-            simple
-            size="small"
-            current={currentPage}
-            pageSize={pageSize}
-            total={totalCount ?? displayIssues.length}
-            showSizeChanger
-            pageSizeOptions={["10", "20", "50", "100"]}
-            onChange={(page, newPageSize) => {
-              setCurrentPage(page);
-              setPageSize(newPageSize);
-              fetchIssues(page, newPageSize);
-            }}
-            onShowSizeChange={(_, newPageSize) => {
-              setCurrentPage(1);
-              setPageSize(newPageSize);
-              fetchIssues(1, newPageSize);
-            }}
-          />
-        </div>
+        <PaginationBar
+          current={currentPage}
+          pageSize={pageSize}
+          total={totalCount ?? displayIssues.length}
+          onChange={(page, newPageSize) => {
+            setCurrentPage(page);
+            setPageSize(newPageSize);
+            fetchIssues(page, newPageSize);
+          }}
+        />
       </div>
     </Modal>
   );

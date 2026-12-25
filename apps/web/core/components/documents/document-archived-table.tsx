@@ -5,12 +5,13 @@ import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { AlertModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { ProjectPageService } from "@/services/page";
 import { formatDocDateShort } from "./document-ui.helper";
 
 const pageService = new ProjectPageService();
-const PER_PAGE = 20;
+const DEFAULT_PER_PAGE = 20;
 const DEFAULT_ARCHIVED_DOC_WIDTHS: Record<string, number> = {
   name: 260,
   parent: 200,
@@ -49,8 +50,8 @@ export function DocumentArchivedTable(props: Props) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PER_PAGE);
   const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
   const [rows, setRows] = useState<TPage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -83,7 +84,7 @@ export function DocumentArchivedTable(props: Props) {
       const res = await pageService.fetchArchivedPaginated(workspaceSlug, projectId, {
         search: debouncedSearch || undefined,
         page,
-        per_page: PER_PAGE,
+        per_page: pageSize,
       });
       const nextTotalPages = Math.max(1, res?.total_pages ?? 1);
       if (page > nextTotalPages) {
@@ -92,15 +93,13 @@ export function DocumentArchivedTable(props: Props) {
       }
       setRows(res?.results ?? []);
       setTotalCount(res?.count ?? 0);
-      setTotalPages(nextTotalPages);
     } catch {
       setRows([]);
       setTotalCount(0);
-      setTotalPages(1);
     } finally {
       setIsLoading(false);
     }
-  }, [workspaceSlug, projectId, debouncedSearch, page]);
+  }, [workspaceSlug, projectId, debouncedSearch, page, pageSize]);
 
   useEffect(() => {
     void loadArchived();
@@ -310,30 +309,15 @@ export function DocumentArchivedTable(props: Props) {
         </div>
       </div>
 
-      <footer className="flex h-12 shrink-0 items-center justify-between border-t border-subtle px-6 text-[12.5px] text-secondary">
-        <span>共 {totalCount} 项回收站记录</span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="h-7 rounded-md border border-subtle bg-surface-1 px-2.5 text-[12px] transition-colors hover:bg-layer-1 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            上一页
-          </button>
-          <span className="px-2 font-medium text-primary">
-            {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="h-7 rounded-md border border-subtle bg-surface-1 px-2.5 text-[12px] transition-colors hover:bg-layer-1 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            下一页
-          </button>
-        </div>
-      </footer>
+      <PaginationBar
+        current={page}
+        pageSize={pageSize}
+        total={totalCount}
+        onChange={(nextPage, nextSize) => {
+          setPage(nextPage);
+          if (nextSize !== pageSize) setPageSize(nextSize);
+        }}
+      />
 
       <AlertModalCore
         isOpen={Boolean(deleteTarget)}

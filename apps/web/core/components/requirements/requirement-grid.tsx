@@ -601,14 +601,14 @@ export const RequirementGrid = observer(
     const displayColumns = useMemo(
       () => [
         { id: "display_id", name: t("requirements.identifier.column") },
+        ...(entityKind === "product"
+          ? [{ id: "source_display_id", name: t("requirements.identifier.source_column") }]
+          : []),
         ...(entityKind === "product" || entityKind === "project_customer"
           ? [{ id: "module", name: t("requirement_modules.column") }]
           : []),
         { id: "title", name: t("requirement_fields.builtin.title") },
         ...extraColumns.map((column) => ({ id: column.key, name: column.label })),
-        ...(entityKind === "product"
-          ? [{ id: "source_display_id", name: t("requirements.identifier.source_column") }]
-          : []),
         ...(showApprovalColumnProp ? [{ id: "approval", name: t("requirement_approval.column") }] : []),
         ...allBuiltinEntries.map((entry) => ({ id: entry.key, name: t(entry.column.labelKey) })),
         ...activeFields.flatMap((field) =>
@@ -788,6 +788,13 @@ export const RequirementGrid = observer(
       if (showDisplayIdColumn) {
         cols.push({ id: "display_id", label: t("requirements.identifier.column"), width: displayIdWidth });
       }
+      if (showSourceColumn) {
+        cols.push({
+          id: "source_display_id",
+          label: t("requirements.identifier.source_column"),
+          width: getWidth("source_display_id", REQUIREMENT_GRID_COLUMN_WIDTH),
+        });
+      }
       if (showModuleColumn) {
         cols.push({ id: "module", label: t("requirement_modules.column"), width: moduleColumnWidth });
       }
@@ -801,13 +808,6 @@ export const RequirementGrid = observer(
       visibleExtraColumns.forEach((column) => {
         cols.push({ id: column.key, label: column.label, width: column.width });
       });
-      if (showSourceColumn) {
-        cols.push({
-          id: "source_display_id",
-          label: t("requirements.identifier.source_column"),
-          width: getWidth("source_display_id", REQUIREMENT_GRID_COLUMN_WIDTH),
-        });
-      }
       if (showApprovalColumn) {
         cols.push({
           id: "approval",
@@ -1343,7 +1343,28 @@ export const RequirementGrid = observer(
                     </td>
                   );
                 })()}
-                {/* 模块列：产品页紧跟编号，只读展示（挂靠走左侧树 / 批量移动） */}
+                {isFirstRow && showSourceColumn && (() => {
+                  const pin = pinning.getColumnPinState("source_display_id");
+                  return (
+                    <td
+                      rowSpan={totalRows}
+                      className={cn(
+                        "truncate",
+                        REQUIREMENT_GRID_BODY_CELL_CLASS,
+                        groupCellClass,
+                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                      )}
+                      style={getPinnedCellStyle(pin)}
+                    >
+                      {requirement.source_display_id ? (
+                        <RequirementIdentifier displayId={requirement.source_display_id} size="md" />
+                      ) : (
+                        <span className="text-placeholder">—</span>
+                      )}
+                    </td>
+                  );
+                })()}
+                {/* 模块列：产品页紧跟标准库编号，只读展示（挂靠走左侧树 / 批量移动） */}
                 {showModuleColumn && isFirstRow && (() => {
                   const pin = pinning.getColumnPinState("module");
                   return (
@@ -1441,7 +1462,7 @@ export const RequirementGrid = observer(
                     </td>
                   );
                 })()}
-                {/* 附加列（如来源 / 使用范围）与标准库编号：跟着整组行 rowSpan */}
+                {/* 附加列（如来源 / 使用范围）：跟着整组行 rowSpan */}
                 {isFirstRow &&
                   visibleExtraColumns.map((column) => {
                     const pin = pinning.getColumnPinState(column.key);
@@ -1460,27 +1481,6 @@ export const RequirementGrid = observer(
                       </td>
                     );
                   })}
-                {isFirstRow && showSourceColumn && (() => {
-                  const pin = pinning.getColumnPinState("source_display_id");
-                  return (
-                    <td
-                      rowSpan={totalRows}
-                      className={cn(
-                        "truncate",
-                        REQUIREMENT_GRID_BODY_CELL_CLASS,
-                        groupCellClass,
-                        getPinnedBodyClass(pin, { tone: pinnedRowTone })
-                      )}
-                      style={getPinnedCellStyle(pin)}
-                    >
-                      {requirement.source_display_id ? (
-                        <RequirementIdentifier displayId={requirement.source_display_id} size="md" />
-                      ) : (
-                        <span className="text-placeholder">—</span>
-                      )}
-                    </td>
-                  );
-                })()}
                 {isFirstRow && showApprovalColumn && (() => {
                   const pin = pinning.getColumnPinState("approval");
                   return (
@@ -2033,14 +2033,14 @@ export const RequirementGrid = observer(
               <colgroup>
                 {showFallbackLeadingColumn && <col style={{ width: fallbackLeadingWidth }} />}
                 {showDisplayIdColumn && <col style={{ width: displayIdWidth }} />}
+                {showSourceColumn && (
+                  <col style={{ width: getWidth("source_display_id", REQUIREMENT_GRID_COLUMN_WIDTH) }} />
+                )}
                 {showModuleColumn && <col style={{ width: moduleColumnWidth }} />}
                 {showTitleColumn && <col style={{ width: titleColumnWidth }} />}
                 {visibleExtraColumns.map((column) => (
                   <col key={column.key} style={{ width: column.width }} />
                 ))}
-                {showSourceColumn && (
-                  <col style={{ width: getWidth("source_display_id", REQUIREMENT_GRID_COLUMN_WIDTH) }} />
-                )}
                 {showApprovalColumn && <col style={{ width: getWidth("approval", REQUIREMENT_GRID_COLUMN_WIDTH) }} />}
                 {orderedColumns.flatMap((orderedColumn) => {
                   if (orderedColumn.kind === "builtin") {
@@ -2175,6 +2175,23 @@ export const RequirementGrid = observer(
                           },
                         ]
                       : []),
+                    ...(showSourceColumn
+                      ? [
+                          {
+                            key: "source-display-id",
+                            pinId: "source_display_id",
+                            className: cn("group/header relative", REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS),
+                            onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                              startResize("source_display_id", columnSnapshot, event),
+                            content: (
+                              <RequirementGridHeaderLabel
+                                icon={BookMarked}
+                                label={t("requirements.identifier.source_column")}
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                     ...(showModuleColumn
                       ? [
                           {
@@ -2236,22 +2253,6 @@ export const RequirementGrid = observer(
                     sortKey: column.sortable ? column.key : (false as const),
                     content: <RequirementGridHeaderLabel label={column.label} />,
                   })),
-                  ...(showSourceColumn
-                    ? [
-                        {
-                          key: "source-display-id",
-                          pinId: "source_display_id",
-                          content: (
-                            <RequirementGridHeaderLabel
-                              icon={BookMarked}
-                              label={t("requirements.identifier.source_column")}
-                            />
-                          ),
-                          onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
-                            startResize("source_display_id", columnSnapshot, event),
-                        },
-                      ]
-                    : []),
                   // 审批紧跟标题簇 —— 每行都要扫一眼，不能放到要横滚才看得见的地方
                   ...(showApprovalColumn
                     ? [

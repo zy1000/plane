@@ -12,7 +12,7 @@ import { cn } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { PageHead } from "@/components/core/page-title";
 import { ExportGuide } from "@/components/exporter/guide";
-import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
+import { SettingsFullBleedContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsHeading } from "@/components/settings/heading";
 // hooks
 import { useWorkspace } from "@/hooks/store/use-workspace";
@@ -39,20 +39,22 @@ function ExportsPage() {
   }
 
   return (
-    <SettingsContentWrapper header={<ExportsWorkspaceSettingsHeader />} hugging>
+    <SettingsFullBleedContentWrapper header={<ExportsWorkspaceSettingsHeader />}>
       <PageHead title={pageTitle} />
       <div
-        className={cn("flex w-full flex-col gap-y-6", {
+        className={cn("flex min-h-0 w-full flex-1 flex-col gap-y-6 overflow-hidden px-page-x pt-9 lg:px-12", {
           "opacity-60": !canPerformWorkspaceMemberActions,
         })}
       >
-        <SettingsHeading
-          title={t("workspace_settings.settings.exports.heading")}
-          description={t("workspace_settings.settings.exports.description")}
-        />
+        <div className="shrink-0">
+          <SettingsHeading
+            title={t("workspace_settings.settings.exports.heading")}
+            description={t("workspace_settings.settings.exports.description")}
+          />
+        </div>
         <ExportGuide />
       </div>
-    </SettingsContentWrapper>
+    </SettingsFullBleedContentWrapper>
   );
 }
 

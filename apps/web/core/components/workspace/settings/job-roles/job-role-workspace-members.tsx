@@ -11,6 +11,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TJobRole } from "@plane/types";
 import { AlertModalCore, CustomSelect } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import { matchesAnySearchTerm, parseMemberSearchTerms } from "@/helpers/member-search.helper";
 import { AddMemberModal } from "@/components/workspace/settings/groups/add-member-modal";
 import { JobRoleTags } from "@/components/workspace/settings/permission-groups/job-role-tags";
@@ -18,7 +19,7 @@ import {
   MemberIdentityCell,
   getMemberDisplayName,
 } from "@/components/workspace/settings/permission-groups/member-identity-cell";
-import { PermissionGroupPager, PermissionGroupSearch } from "@/components/workspace/settings/permission-groups/ui";
+import { PermissionGroupSearch } from "@/components/workspace/settings/permission-groups/ui";
 import { useJobRoles } from "@/hooks/store/use-job-roles";
 import { useMember } from "@/hooks/store/use-member";
 import { getJobRoleErrorMessage } from "@/hooks/store/use-workspace-job-roles";
@@ -36,7 +37,7 @@ type Props = {
 type TUserExtra = { employee_id?: string | null; department?: string | null };
 
 const GRID = "grid grid-cols-[minmax(220px,1.6fr)_110px_minmax(120px,1.2fr)_minmax(160px,1.3fr)_64px] items-center gap-x-4 px-5";
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const ALL_DEPARTMENTS = "__all__";
 
 /** 角色详情「工作区成员」页签：工作区成员页里挂了这个角色的人，可在这里直接添加 / 移除 */
@@ -50,6 +51,7 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
   const [query, setQuery] = useState("");
   const [department, setDepartment] = useState<string>(ALL_DEPARTMENTS);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -92,9 +94,9 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
       if (terms.length === 0) return true;
       return matchesAnySearchTerm([getMemberDisplayName(user), user?.email, extra?.employee_id], terms);
     });
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const pageRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const handleRemove = async () => {
     if (!pendingRemove) return;
@@ -153,9 +155,10 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-subtle bg-surface-1">
-        <div className="min-w-[760px]">
-          <div className={cn(GRID, "h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
+      <div className="flex h-[min(58vh,520px)] flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[760px]">
+            <div className={cn(GRID, "sticky top-0 z-[1] h-11 border-b border-subtle bg-layer-1 text-13 font-medium text-tertiary")}>
             <span>成员</span>
             <span>工号</span>
             <span>部门</span>
@@ -199,9 +202,18 @@ export const JobRoleWorkspaceMembers = observer(function JobRoleWorkspaceMembers
               );
             })
           )}
+          </div>
         </div>
+        <PaginationBar
+          current={currentPage}
+          pageSize={pageSize}
+          total={rows.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+        />
       </div>
-      <PermissionGroupPager total={rows.length} page={currentPage} pageCount={pageCount} onPageChange={setPage} unit="人" />
 
       <AddMemberModal
         isOpen={isAddOpen}

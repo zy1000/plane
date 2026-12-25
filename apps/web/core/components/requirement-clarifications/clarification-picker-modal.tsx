@@ -12,11 +12,11 @@ import { Avatar, Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from
 import { cn, getFileURL } from "@plane/utils";
 import type { TMultiFilterOption } from "@/components/common/multi-select-filter-chip";
 import { MultiSelectFilterChip } from "@/components/common/multi-select-filter-chip";
+import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PickerModalHeader,
   PickerTabButton,
   WorkItemPickerFooter,
-  WorkItemPickerPager,
 } from "@/components/core/modals/add-work-items-modal";
 import { getClarificationError } from "@/hooks/store/use-requirement-clarifications";
 import { RequirementClarificationService } from "@/services/requirement-clarification.service";
@@ -29,7 +29,7 @@ import {
 } from "./constants";
 
 const service = new RequirementClarificationService();
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const GRID = "grid-cols-[1rem_7.5rem_minmax(0,1fr)_5.5rem_6.75rem_9.5rem_8.5rem]";
 
 export type TClarificationPickerMode =
@@ -135,6 +135,7 @@ function ClarificationPickerContent(
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [assigneeFilter, setAssigneeFilter] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selectedMap, setSelectedMap] = useState<Map<string, TRequirementClarification>>(() => new Map());
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -211,9 +212,9 @@ function ClarificationPickerContent(
   useEffect(() => setPage(1), [search, statusFilter, assigneeFilter]);
 
   const pageRows = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, page]);
+    const start = (page - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, page, pageSize]);
 
   const selectedRows = useMemo(() => Array.from(selectedMap.values()), [selectedMap]);
   const selectedCount = selectedMap.size;
@@ -412,12 +413,20 @@ function ClarificationPickerContent(
 
       <div className="vertical-scrollbar scrollbar-md min-h-0 flex-1 overflow-auto">{body}</div>
 
+      {tab === "available" && (
+        <PaginationBar
+          current={page}
+          pageSize={pageSize}
+          total={filtered.length}
+          onChange={(nextPage, nextSize) => {
+            setPage(nextPage);
+            if (nextSize !== pageSize) setPageSize(nextSize);
+          }}
+          className="px-5 sm:px-7"
+        />
+      )}
+
       <WorkItemPickerFooter
-        left={
-          tab === "available" && filtered.length > 0 ? (
-            <WorkItemPickerPager page={page} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} />
-          ) : null
-        }
         selectedCount={selectedCount}
         isSubmitting={isSubmitting}
         submitLabel={(count) => (count > 0 ? `关联 ${count} 项` : "关联")}
