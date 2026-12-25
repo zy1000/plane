@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { getProductCategoryErrorMessage } from "./helpers";
 
@@ -92,14 +92,17 @@ export function NameFormModal(props: Props) {
               {contextTag}
             </span>
           )}
-          <button
-            type="button"
-            className="grid size-8 shrink-0 place-items-center rounded-md text-secondary hover:bg-layer-transparent-hover"
-            onClick={onClose}
-            aria-label={t("close")}
-          >
-            <X className="size-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <ModalFullscreenButton />
+            <button
+              type="button"
+              className="grid size-8 shrink-0 place-items-center rounded-md text-secondary hover:bg-layer-transparent-hover"
+              onClick={onClose}
+              aria-label={t("close")}
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
         <div className="px-5 py-5">
           <label className="block">

@@ -12,7 +12,8 @@
  * 见 utils/paginator.py），不是行偏移。
  */
 import React from "react";
-import { Modal, Table, Input, message } from "antd";
+import { Table, Input, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useParams } from "next/navigation";
 import type { ColumnsType, TableRowSelection } from "antd/es/table";
 import type { TLinkableCaseRequirement } from "@plane/types";

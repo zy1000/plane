@@ -4,11 +4,12 @@
  * See the LICENSE file for details.
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Dialog } from "@headlessui/react";
 import { FolderOpen, Loader2, Search, X } from "lucide-react";
 import { observer } from "mobx-react";
 import { Logo } from "@plane/propel/emoji-icon-picker";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { getCategoryPanelKind, TIMESHEET_CATEGORY_KEY } from "@/constants/timesheet-category";
 import { useProject } from "@/hooks/store/use-project";
@@ -276,59 +277,37 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
   };
 
   return (
-    <Transition appear show={open} as={Fragment}>
-      {/* z-30 与系统弹窗（ModalCore）同层：里面再打开的「创建工作项」弹窗后挂载，才能压在上面 */}
-      <Dialog as="div" className="relative z-30" onClose={onClose}>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-200"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-150"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-black/30" />
-        </Transition.Child>
-
-        <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <Transition.Child
-              as={Fragment}
-              enter="ease-out duration-200"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
+    <ModalCore
+      isOpen={open}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={lockedProjectId ? EModalWidth.XXXL : EModalWidth.VXL}
+      className="overflow-hidden rounded-xl border border-subtle shadow-raised-400"
+    >
+      <div className="flex h-[min(75vh,680px)] min-h-0 flex-col">
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Dialog.Title className="text-14 font-semibold text-primary">选择任务</Dialog.Title>
+            {lockedProject && (
+              <span className="inline-flex h-5.5 min-w-0 items-center gap-1.5 rounded-md border border-subtle bg-layer-1 px-2 text-12 text-secondary">
+                <span className="font-mono text-11 text-tertiary">{lockedProject.identifier}</span>
+                <span className="truncate">{lockedProject.name}</span>
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <ModalFullscreenButton />
+            <button
+              type="button"
+              onClick={onClose}
+              className="cursor-pointer rounded-sm p-1 text-tertiary transition-colors hover:bg-layer-1 hover:text-secondary"
+              aria-label="关闭"
             >
-              <Dialog.Panel
-                className={cn(
-                  "flex w-full flex-col overflow-hidden rounded-xl border border-subtle bg-surface-1 shadow-raised-400",
-                  lockedProjectId ? "max-w-3xl" : "max-w-5xl"
-                )}
-                style={{ height: "min(75vh, 680px)" }}
-              >
-                {/* Header */}
-                <div className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Dialog.Title className="text-14 font-semibold text-primary">选择任务</Dialog.Title>
-                    {lockedProject && (
-                      <span className="inline-flex h-5.5 min-w-0 items-center gap-1.5 rounded-md border border-subtle bg-layer-1 px-2 text-12 text-secondary">
-                        <span className="font-mono text-11 text-tertiary">{lockedProject.identifier}</span>
-                        <span className="truncate">{lockedProject.name}</span>
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="cursor-pointer rounded-sm p-1 text-tertiary transition-colors hover:bg-layer-1 hover:text-secondary"
-                    aria-label="关闭"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </div>
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
 
                 <div className="flex min-h-0 flex-1 overflow-hidden">
                   {/* Left: projects（项目内打开时不显示） */}
@@ -415,11 +394,7 @@ export const TimesheetRowAddModal = observer(function TimesheetRowAddModal({
                   onCancel={onClose}
                   onConfirm={handleAddSelected}
                 />
-              </Dialog.Panel>
-            </Transition.Child>
-          </div>
-        </div>
-      </Dialog>
-    </Transition>
+      </div>
+    </ModalCore>
   );
 });

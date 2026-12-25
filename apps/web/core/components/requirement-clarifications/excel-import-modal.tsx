@@ -2,7 +2,7 @@ import { ArrowRight, Check, X } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirementClarificationScope, TRequirementExcelImportResponse } from "@plane/types";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton, useModalFullscreen } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { RequirementExcelStepUpload } from "@/components/requirements/excel/step-upload";
 import { RequirementExcelStepValidate } from "@/components/requirements/excel/step-validate";
@@ -79,9 +79,71 @@ export function ClarificationExcelImportModal({
       width={EModalWidth.XXXXL}
       className="rounded-2xl sm:max-w-[58rem]"
     >
-      <div className="flex max-h-[85vh] min-h-0 flex-col overflow-hidden">
-        <div className="flex h-13 shrink-0 items-center justify-between border-b border-subtle px-5">
-          <h2 className="text-16 font-semibold text-primary">导入需求澄清</h2>
+      <ClarificationExcelImportBody
+        step={step}
+        activeStep={activeStep}
+        file={file}
+        validation={validation}
+        selectedRowKeys={selectedRowKeys}
+        isDownloadingTemplate={isDownloadingTemplate}
+        isValidating={isValidating}
+        isImporting={isImporting}
+        error={error}
+        onClose={onClose}
+        onDownloadTemplate={() => void handleDownloadTemplate()}
+        onPickFile={pickFile}
+        onSelectionChange={setSelectedRowKeys}
+        onBack={() => setStep("upload")}
+        onValidate={() => void validate()}
+        onConfirm={() => void handleConfirm()}
+      />
+    </ModalCore>
+  );
+}
+
+function ClarificationExcelImportBody({
+  step,
+  activeStep,
+  file,
+  validation,
+  selectedRowKeys,
+  isDownloadingTemplate,
+  isValidating,
+  isImporting,
+  error,
+  onClose,
+  onDownloadTemplate,
+  onPickFile,
+  onSelectionChange,
+  onBack,
+  onValidate,
+  onConfirm,
+}: {
+  step: "upload" | "validate";
+  activeStep: number;
+  file: File | null;
+  validation: ReturnType<typeof useRequirementClarificationExcelImport>["validation"];
+  selectedRowKeys: string[];
+  isDownloadingTemplate: boolean;
+  isValidating: boolean;
+  isImporting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onDownloadTemplate: () => void;
+  onPickFile: (file: File | null) => void;
+  onSelectionChange: (keys: string[]) => void;
+  onBack: () => void;
+  onValidate: () => void;
+  onConfirm: () => void;
+}) {
+  const isFullScreen = useModalFullscreen()?.isFullScreen ?? false;
+
+  return (
+    <div className={cn("flex min-h-0 flex-col overflow-hidden", isFullScreen ? "h-full" : "max-h-[85vh]")}>
+      <div className="flex h-13 shrink-0 items-center justify-between border-b border-subtle px-5">
+        <h2 className="text-16 font-semibold text-primary">导入需求澄清</h2>
+        <div className="flex items-center gap-1">
+          <ModalFullscreenButton />
           <button
             type="button"
             disabled={isValidating || isImporting}
@@ -92,82 +154,84 @@ export function ClarificationExcelImportModal({
             <X className="size-4" />
           </button>
         </div>
+      </div>
 
-        <div className="flex shrink-0 items-center gap-3 border-b border-subtle bg-layer-1 px-5 py-3 text-13">
-          {STEPS.map((label, idx) => {
-            const done = idx < activeStep;
-            const active = idx === activeStep;
-            return (
-              <div key={label} className="flex items-center gap-2">
-                {idx > 0 && <ArrowRight className="size-3.5 text-placeholder" />}
-                <span
-                  className={cn(
-                    "grid size-5 place-items-center rounded-full border text-11 font-semibold",
-                    done && "border-success-primary bg-success-subtle text-success-primary",
-                    active && "border-accent-primary bg-accent-primary text-on-color",
-                    !done && !active && "border-strong bg-surface-1 text-tertiary"
-                  )}
-                >
-                  {done ? <Check className="size-3" /> : idx + 1}
-                </span>
-                <span className={cn(active ? "font-semibold text-primary" : "text-tertiary")}>{label}</span>
-              </div>
-            );
-          })}
-        </div>
+      <div className="flex shrink-0 items-center gap-3 border-b border-subtle bg-layer-1 px-5 py-3 text-13">
+        {STEPS.map((label, idx) => {
+          const done = idx < activeStep;
+          const active = idx === activeStep;
+          return (
+            <div key={label} className="flex items-center gap-2">
+              {idx > 0 && <ArrowRight className="size-3.5 text-placeholder" />}
+              <span
+                className={cn(
+                  "grid size-5 place-items-center rounded-full border text-11 font-semibold",
+                  done && "border-success-primary bg-success-subtle text-success-primary",
+                  active && "border-accent-primary bg-accent-primary text-on-color",
+                  !done && !active && "border-strong bg-surface-1 text-tertiary"
+                )}
+              >
+                {done ? <Check className="size-3" /> : idx + 1}
+              </span>
+              <span className={cn(active ? "font-semibold text-primary" : "text-tertiary")}>{label}</span>
+            </div>
+          );
+        })}
+      </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {step === "upload" ? (
+      <div
+        className={cn(
+          "min-h-0 flex-1 px-5 py-4",
+          isFullScreen && step === "validate" ? "flex flex-col overflow-hidden" : "overflow-y-auto"
+        )}
+      >
+        {step === "upload" ? (
+          <div className={cn(isFullScreen && "mx-auto w-full max-w-[960px]")}>
             <RequirementExcelStepUpload
               file={file}
               isDownloadingTemplate={isDownloadingTemplate}
-              onDownloadTemplate={() => void handleDownloadTemplate()}
-              onPickFile={pickFile}
+              onDownloadTemplate={onDownloadTemplate}
+              onPickFile={onPickFile}
               error={error}
               rules={CLARIFICATION_IMPORT_RULES}
             />
-          ) : (
-            <RequirementExcelStepValidate
-              validation={validation}
-              selectedRowKeys={selectedRowKeys}
-              onSelectionChange={setSelectedRowKeys}
-              error={error}
-            />
-          )}
-        </div>
-
-        <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-subtle px-5">
-          {step === "validate" && (
-            <Button variant="secondary" size="xl" disabled={isImporting} onClick={() => setStep("upload")}>
-              上一步
-            </Button>
-          )}
-          <Button variant="secondary" size="xl" disabled={isValidating || isImporting} onClick={onClose}>
-            取消
-          </Button>
-          {step === "upload" ? (
-            <Button
-              variant="primary"
-              size="xl"
-              disabled={!file}
-              loading={isValidating}
-              onClick={() => void validate()}
-            >
-              下一步：校验数据
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="xl"
-              disabled={selectedRowKeys.length === 0}
-              loading={isImporting}
-              onClick={() => void handleConfirm()}
-            >
-              确认导入 ({selectedRowKeys.length} 条)
-            </Button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <RequirementExcelStepValidate
+            validation={validation}
+            selectedRowKeys={selectedRowKeys}
+            onSelectionChange={onSelectionChange}
+            error={error}
+            fullHeight={isFullScreen}
+          />
+        )}
       </div>
-    </ModalCore>
+
+      <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-subtle px-5">
+        {step === "validate" && (
+          <Button variant="secondary" size="xl" disabled={isImporting} onClick={onBack}>
+            上一步
+          </Button>
+        )}
+        <Button variant="secondary" size="xl" disabled={isValidating || isImporting} onClick={onClose}>
+          取消
+        </Button>
+        {step === "upload" ? (
+          <Button variant="primary" size="xl" disabled={!file} loading={isValidating} onClick={onValidate}>
+            下一步：校验数据
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="xl"
+            disabled={selectedRowKeys.length === 0}
+            loading={isImporting}
+            onClick={onConfirm}
+          >
+            确认导入 ({selectedRowKeys.length} 条)
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState, useEffect } from "react";
-import { Modal, Checkbox, Button } from "antd";
+import { Checkbox, Button } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useTranslation } from "@plane/i18n";
 import { CaseService } from "@/services/qa/case.service";
 import { qaCaseSetToastErrorFromAxios, qaCaseSetToastWarning } from "@/utils/qa-case-error";

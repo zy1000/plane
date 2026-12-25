@@ -8,7 +8,7 @@ import type {
   TProductCategoryLibraryKind,
   TProductCategoryModuleSkipReason,
 } from "@plane/types";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { getProductCategoryErrorMessage, getProductCategoryModules, previewBulkModules } from "./helpers";
 
@@ -79,14 +79,17 @@ export function ModuleBulkAddModal({ isOpen, category, kind, onSubmit, onClose }
           <Tag className="size-3 shrink-0" />
           <span className="truncate">{category.name}</span>
         </span>
-        <button
-          type="button"
-          className="grid size-8 shrink-0 place-items-center rounded-md text-secondary hover:bg-layer-transparent-hover"
-          onClick={onClose}
-          aria-label={t("close")}
-        >
-          <X className="size-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <ModalFullscreenButton />
+          <button
+            type="button"
+            className="grid size-8 shrink-0 place-items-center rounded-md text-secondary hover:bg-layer-transparent-hover"
+            onClick={onClose}
+            aria-label={t("close")}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
       </div>
 
       <div className="space-y-4 px-5 py-5">

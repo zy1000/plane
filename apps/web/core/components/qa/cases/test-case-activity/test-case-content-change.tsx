@@ -8,7 +8,7 @@
  * 现在行内只回答「改了哪个字段、改了多大」，点开才出保留结构的对照。
  */
 import React, { useMemo, useState } from "react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { ChevronDown, Columns2, FileText, ListOrdered } from "lucide-react";
 import type { TTestCaseActivity } from "@plane/types";
 import { cn } from "@plane/utils";

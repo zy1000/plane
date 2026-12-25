@@ -6,7 +6,7 @@
 
 import type { FC } from "react";
 import { useState, useEffect } from "react";
-import { Button, Input } from "@plane/ui";
+import { Button, EModalPosition, EModalWidth, Input, ModalCore } from "@plane/ui";
 import type { TWorkflow } from "@/services/project/project-workflow.service";
 
 type TWorkflowFormModalProps = {
@@ -60,19 +60,21 @@ export const WorkflowFormModal: FC<TWorkflowFormModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div
-        className="w-full max-w-md rounded-xl border border-subtle bg-surface-1 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-b border-subtle px-6 py-4">
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.MD}
+      dialogClassName="z-50"
+      className="rounded-xl border border-subtle shadow-2xl"
+    >
+      <div className="flex min-h-0 flex-col">
+        <div className="shrink-0 border-b border-subtle px-6 py-4">
           <h3 className="text-base font-semibold text-primary">{isEditing ? "编辑工作流" : "新建工作流"}</h3>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-secondary">
               名称 <span className="text-danger-primary">*</span>
@@ -101,7 +103,7 @@ export const WorkflowFormModal: FC<TWorkflowFormModalProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="mt-auto flex items-center justify-end gap-2 pt-1">
             <Button variant="neutral-primary" size="sm" type="button" onClick={onClose} disabled={isSubmitting}>
               取消
             </Button>
@@ -111,6 +113,6 @@ export const WorkflowFormModal: FC<TWorkflowFormModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalCore>
   );
 };

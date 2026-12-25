@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
-import { Input, message, Modal } from "antd";
+import { Input, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Beaker, ClipboardCheck, FolderOpen, Layers, Plus, Trash2 } from "lucide-react";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import { cn } from "@plane/utils";

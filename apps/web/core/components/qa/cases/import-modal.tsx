@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Modal, Table, Tabs, message } from "antd";
+import { Button, Table, Tabs, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import type { ColumnsType, TableRowSelection } from "antd/es/table";
 import { DownloadOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
 import { CaseService } from "@/services/qa/case.service";

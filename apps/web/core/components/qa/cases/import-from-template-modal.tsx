@@ -6,7 +6,8 @@
 // - 右栏：目标产品/目标用例库（项目入口下可切）、目标模块选择、目录结构方式（带入完整目录 / 平铺到目标模块）及实时目录预览树。
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Empty, Input, Modal, Select, Spin, Table, Tooltip, Tree, message } from "antd";
+import { Empty, Input, Select, Spin, Table, Tooltip, Tree, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TableProps, TreeProps } from "antd";
 import { Layers, Search, X } from "lucide-react";

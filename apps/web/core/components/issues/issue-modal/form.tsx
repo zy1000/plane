@@ -19,7 +19,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TIssue, TWorkspaceDraftIssue } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 // hooks
-import { ToggleSwitch } from "@plane/ui";
+import { ModalFullscreenButton, ToggleSwitch, useModalFullscreen } from "@plane/ui";
 import {
   convertWorkItemDataToSearchResponse,
   getUpdateFormDataForReset,
@@ -446,18 +446,22 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
   // TODO: Remove this after the de-dupe feature is implemented
 
   const shouldRenderDuplicateModal = isDuplicateModalOpen && duplicateIssues?.length > 0;
+  const isFullScreen = useModalFullscreen()?.isFullScreen ?? false;
 
   return (
     <FormProvider {...methods}>
-      <div className="flex gap-2 bg-transparent">
-        <div className="max-h-full min-h-0 w-full rounded-lg">
+      <div className={cn("flex gap-2 bg-transparent", isFullScreen && "h-full min-h-0")}>
+        <div className={cn("max-h-full min-h-0 w-full rounded-lg", isFullScreen && "h-full")}>
           <form
             ref={formRef}
             onSubmit={handleSubmit((data) => handleFormSubmit(data))}
-            className="flex max-h-[min(88vh,64rem)] min-h-0 w-full flex-col"
+            className={cn("flex min-h-0 w-full flex-col", isFullScreen ? "h-full" : "max-h-[min(88vh,64rem)]")}
           >
             <div className="flex-shrink-0 rounded-t-lg bg-surface-1 p-5">
-              <h3 className="pb-2 text-h4-medium text-secondary">{modalTitle}</h3>
+              <div className="flex items-center justify-between gap-2 pb-2">
+                <h3 className="text-h4-medium text-secondary">{modalTitle}</h3>
+                <ModalFullscreenButton />
+              </div>
               <div className="flex items-center justify-between pt-2 pb-4">
                 <div className="flex items-center gap-x-1">
                   <IssueProjectSelect

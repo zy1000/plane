@@ -9,7 +9,8 @@ import {
   CopyOutlined,
   EllipsisOutlined,
 } from "@ant-design/icons";
-import { Button, ConfigProvider, Input, Modal, Popover } from "antd";
+import { Button, ConfigProvider, Input, Popover } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import React, { useCallback, useEffect, useState, useRef, useLayoutEffect } from "react";
 import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css"; // 引入默认样式

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Tree } from "antd";
+import { Tree } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import type { DataNode } from "antd/es/tree";
 import { Folder, FolderInput, Loader2 } from "lucide-react";
 import { AssetExplorerService, type TFolderTreeNode } from "@/services/asset-explorer.service";

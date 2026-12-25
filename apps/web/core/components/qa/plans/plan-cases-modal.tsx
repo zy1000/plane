@@ -589,7 +589,7 @@ export const PlanCasesModal: React.FC<Props> = ({
         </div>
 
         {/* Body */}
-        <div className="h-[82vh]">
+        <div className="h-[82vh] min-h-0 flex-1">
           <div className="flex h-full overflow-hidden">
             {/* Left: tree */}
             <div

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
-import { Modal, message } from "antd";
+import { message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Button } from "@plane/propel/button";
 import {
   ModuleTree,

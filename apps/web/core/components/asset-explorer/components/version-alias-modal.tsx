@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Pencil } from "lucide-react";
 import type { TAssetFileVersion } from "@/services/asset-explorer.service";
 import { resolveVersionItemDisplay } from "./display-dropdown";

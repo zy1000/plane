@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Dialog } from "@headlessui/react";
 import { X } from "lucide-react";
 import type { TIssueExtraFieldValue } from "@plane/types";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { IssueFieldLayout } from "@/components/issues/extra-fields/field-layout";
 import { findValueForField, getSelectOptions, upsertValue } from "@/components/issues/extra-fields";
@@ -23,33 +24,46 @@ export function LayoutPreview({
   const [narrow, setNarrow] = useState(false);
   const [values, setValues] = useState<TIssueExtraFieldValue[]>([]);
   return (
-    <Dialog open onClose={onClose} className="relative z-50">
-      <div className="fixed inset-0 bg-black/40" aria-hidden="true" />
-      <div className="fixed inset-0 overflow-y-auto p-4 sm:p-8">
-        <Dialog.Panel className="mx-auto max-w-6xl rounded-lg border border-subtle bg-surface-1 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-5 py-4">
-            <Dialog.Title className="text-16 font-medium">布局预览</Dialog.Title>
-            <div className="flex items-center gap-3 text-13">
-              <select
-                aria-label="预览场景"
-                value={context}
-                onChange={(event) => setContext(event.target.value as TIssueLayoutContext)}
-                className="rounded border border-subtle bg-surface-1 px-2 py-1"
+    <ModalCore
+      isOpen
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.VIXL}
+      dialogClassName="z-50"
+      className="border border-subtle shadow-lg"
+    >
+      <div className="flex min-h-0 flex-col">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-subtle px-5 py-4">
+          <Dialog.Title className="text-16 font-medium">布局预览</Dialog.Title>
+          <div className="flex items-center gap-3 text-13">
+            <select
+              aria-label="预览场景"
+              value={context}
+              onChange={(event) => setContext(event.target.value as TIssueLayoutContext)}
+              className="rounded border border-subtle bg-surface-1 px-2 py-1"
+            >
+              <option value="detail">详情查看</option>
+              <option value="create">创建表单</option>
+              <option value="edit">编辑表单</option>
+            </select>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={narrow} onChange={(event) => setNarrow(event.target.checked)} />
+              窄屏
+            </label>
+            <div className="flex items-center gap-1">
+              <ModalFullscreenButton />
+              <button
+                type="button"
+                aria-label="关闭预览"
+                onClick={onClose}
+                className="grid size-8 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
               >
-                <option value="detail">详情查看</option>
-                <option value="create">创建表单</option>
-                <option value="edit">编辑表单</option>
-              </select>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={narrow} onChange={(event) => setNarrow(event.target.checked)} />
-                窄屏
-              </label>
-              <button type="button" aria-label="关闭预览" onClick={onClose}>
                 <X className="size-4" />
               </button>
             </div>
           </div>
-          <div className={cn("mx-auto max-w-full p-5", narrow ? "w-[375px]" : "w-full")}>
+        </div>
+        <div className={cn("mx-auto min-h-0 max-w-full flex-1 overflow-y-auto p-5", narrow ? "w-[375px]" : "w-full")}>
             <h3 className="mb-2 text-20 font-semibold">工作项标题</h3>
             <p className="mb-5 text-12 text-tertiary">预览数据仅用于检查布局，不会保存为工作项。</p>
             <section className="mb-6 space-y-3 border-t border-subtle pt-5">
@@ -115,8 +129,7 @@ export function LayoutPreview({
               }}
             />
           </div>
-        </Dialog.Panel>
       </div>
-    </Dialog>
+    </ModalCore>
   );
 }

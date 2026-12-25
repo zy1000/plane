@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { Modal, Space, Button, Input, Table, Tag, message, Select } from "antd";
+import { Space, Button, Input, Table, Tag, message, Select } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TableProps } from "antd";
 import {

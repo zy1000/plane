@@ -2407,6 +2407,8 @@ export default {
       step_upload: "上传文件",
       step_validate: "预览校验",
       step_done: "完成",
+      fullscreen: "全屏",
+      exit_fullscreen: "退出全屏",
     },
     upload: {
       template_title: "1. 准备表格",

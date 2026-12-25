@@ -1,4 +1,4 @@
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { AlertTriangle, FileText } from "lucide-react";
 import type { TMoveConflictItem } from "../types";
 

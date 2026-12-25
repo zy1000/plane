@@ -3,7 +3,8 @@
 
 import React, { useEffect, useMemo, useState, useRef, useLayoutEffect } from "react";
 import { useParams } from "next/navigation";
-import { Modal, Form, Input, Button, message, Select, Dropdown } from "antd";
+import { Form, Input, Button, message, Select, Dropdown } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { CaseService } from "@/services/qa/case.service";
 import { DownOutlined, ExpandAltOutlined, PlusOutlined } from "@ant-design/icons";
 import { WorkItemTable } from "./work-item-table";

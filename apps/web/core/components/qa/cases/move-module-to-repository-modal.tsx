@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Form, Input, Modal, Select, message } from "antd";
+import { Form, Input, Select, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useTranslation } from "@plane/i18n";
 import { CaseModuleService } from "@/services/qa";
 import { RepositoryService } from "@/services/qa/repository.service";

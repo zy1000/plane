@@ -1,8 +1,8 @@
 "use client";
 import React, { useEffect, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { Dialog } from "@headlessui/react";
 import { ArrowRight, CheckCircle2, XCircle, Clock, ChevronLeft, X, Loader2, Search } from "lucide-react";
-import { Avatar } from "@plane/ui";
+import { Avatar, EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { message } from "antd";
 import { useMember } from "@/hooks/store/use-member";
@@ -503,50 +503,33 @@ export function WorkflowApprovalModal({ isOpen, onClose, workspaceSlug, projectI
   const getAssigneeLabel = (userId: string) => getUserDetails(userId)?.display_name ?? "未知成员";
 
   return (
-    <Transition.Root show={isOpen} as={React.Fragment}>
-      <Dialog as="div" className="relative z-30" onClose={onClose}>
-        <Transition.Child
-          as={React.Fragment}
-          enter="ease-out duration-200"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-150"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-backdrop transition-opacity" />
-        </Transition.Child>
-
-        <div className="fixed inset-0 z-30 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <Transition.Child
-              as={React.Fragment}
-              enter="ease-out duration-200"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.VIXL}
+      className="overflow-hidden rounded-xl"
+    >
+      <div className="flex h-[min(92vh,900px)] min-h-0 flex-col">
+        {/* 头部 */}
+        <div className="flex flex-shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
+          <div>
+            <Dialog.Title className="text-base font-semibold text-primary">
+              工作流审批
+            </Dialog.Title>
+            <p className="text-xs text-secondary mt-0.5">管理需要你审批的状态变更申请</p>
+          </div>
+          <div className="flex items-center gap-1">
+            <ModalFullscreenButton />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
             >
-              <Dialog.Panel className="relative w-full max-w-6xl rounded-xl bg-surface-1 shadow-raised-200 overflow-hidden flex flex-col"
-                style={{ height: "min(92vh, 900px)" }}
-              >
-                {/* 头部 */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-subtle flex-shrink-0">
-                  <div>
-                    <Dialog.Title className="text-base font-semibold text-primary">
-                      工作流审批
-                    </Dialog.Title>
-                    <p className="text-xs text-secondary mt-0.5">管理需要你审批的状态变更申请</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
 
                 {/* Tab 栏 */}
                 <div className="flex border-b border-subtle flex-shrink-0 px-5">
@@ -651,11 +634,7 @@ export function WorkflowApprovalModal({ isOpen, onClose, workspaceSlug, projectI
                     )}
                   </div>
                 </div>
-              </Dialog.Panel>
-            </Transition.Child>
-          </div>
-        </div>
-      </Dialog>
-    </Transition.Root>
+      </div>
+    </ModalCore>
   );
 }

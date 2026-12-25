@@ -77,7 +77,7 @@ export function AlertModalCore(props: Props) {
   const Icon = VARIANT_ICONS[variant];
 
   return (
-    <ModalCore isOpen={isOpen} handleClose={handleClose} position={position} width={width}>
+    <ModalCore isOpen={isOpen} handleClose={handleClose} position={position} width={width} fullscreenable={false}>
       <div className="flex flex-col items-center gap-4 p-5 sm:flex-row sm:items-start">
         {!hideIcon && (
           <span

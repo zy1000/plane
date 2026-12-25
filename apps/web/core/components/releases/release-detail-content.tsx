@@ -1,9 +1,9 @@
 "use client";
-import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 import useSWR, { mutate } from "swr";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Button } from "@plane/propel/button";
 import {
   PROJECT_ERROR_MESSAGES,
@@ -18,8 +18,7 @@ import {
 } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Dialog, Transition } from "@headlessui/react";
-import { Loader } from "@plane/ui";
+import { EModalPosition, EModalWidth, Loader, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { ReleaseService } from "@/services/release.service";
 import { WorkspaceService } from "@/services/workspace.service";
 import { renderFormattedPayloadDate, findTotalDaysInRange } from "@plane/utils";
@@ -786,210 +785,169 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
       />
 
       {/* 关联迭代弹层 */}
-      <Transition.Root show={associateOpen} as={Fragment}>
-        <Dialog as="div" className="relative z-[10000]" onClose={handleAssociateClose}>
-          <Transition.Child
-            as={Fragment}
-            enter="ease-out duration-300"
-            enterFrom="opacity-0"
-            enterTo="opacity-100"
-            leave="ease-in duration-200"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-          >
-            <div className="fixed inset-0 bg-backdrop transition-opacity" />
-          </Transition.Child>
-          <div className="fixed inset-0 z-10 overflow-y-auto">
-            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-              <Transition.Child
-                as={Fragment}
-                enter="ease-out duration-300"
-                enterFrom="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-                enterTo="opacity-100 translate-y-0 sm:scale-100"
-                leave="ease-in duration-200"
-                leaveFrom="opacity-100 translate-y-0 sm:scale-100"
-                leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-              >
-                <Dialog.Panel className="relative transform overflow-hidden rounded-lg bg-surface-1 text-left shadow-overlay-100 transition-all sm:my-8 sm:w-full sm:max-w-2xl">
-                  <div className="px-5 py-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-medium">选择迭代</h3>
-                      <Button variant="secondary" onClick={handleAssociateClose}>
-                        关闭
-                      </Button>
-                    </div>
-                    <div className="mt-3">
-                      {selectLoading && (
-                        <div className="flex items-center justify-center py-8 text-sm text-secondary">加载中...</div>
-                      )}
-                      {selectError && (
-                        <div className="bg-red-50 border-red-200 text-red-800 rounded-md border p-3 text-sm">
-                          {selectError}
-                        </div>
-                      )}
-                      {!selectLoading && !selectError && (
-                        <div className="overflow-x-auto">
-                          <table className="min-w-full table-fixed">
-                            <thead>
-                              <tr className="border-b border-subtle text-left text-xs text-secondary">
-                                <th className="w-10 px-2 py-2"></th>
-                                <th className="w-2/5 px-2 py-2 text-sm font-medium text-primary">名称</th>
-                                <th className="w-2/5 px-2 py-2 text-sm font-medium text-primary tabular-nums">日期</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {selectData.length === 0 && (
-                                <tr>
-                                  <td className="px-2 py-6 text-sm text-secondary" colSpan={3}>
-                                    暂无可选迭代
-                                  </td>
-                                </tr>
-                              )}
-                              {selectData.map((c) => {
-                                const checked = selectedCycleIds.includes(c.id);
-                                return (
-                                  <tr key={c.id} className="border-b border-subtle hover:bg-layer-1-hover">
-                                    <td className="px-2 py-2">
-                                      <input
-                                        type="checkbox"
-                                        className="size-4"
-                                        checked={checked}
-                                        disabled={!canManageReleaseCyclesAction}
-                                        onChange={(e) => {
-                                          if (!canManageReleaseCyclesAction) return;
-                                          const v = e.target.checked;
-                                          setSelectedCycleIds((prev) => {
-                                            if (v) return Array.from(new Set([...prev, c.id]));
-                                            return prev.filter((x) => x !== c.id);
-                                          });
-                                        }}
-                                      />
-                                    </td>
-                                    <td className="px-2 py-2">
-                                      <span className="truncate text-sm text-primary">{c.name}</span>
-                                    </td>
-                                    <td className="px-2 py-2 text-sm whitespace-nowrap text-primary tabular-nums">
-                                      {formatReleaseOverviewDateRange(c.start_date, c.end_date)}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                          <div className="mt-3 flex items-center justify-between">
-                            <div className="text-sm text-secondary">共 {selectTotal} 条</div>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                variant="secondary"
-                                disabled={selectPage <= 1}
-                                onClick={() => fetchSelectable(selectPage - 1, selectPageSize)}
-                              >
-                                上一页
-                              </Button>
-                              <div className="text-sm">第 {selectPage} 页</div>
-                              <Button
-                                variant="secondary"
-                                disabled={selectPage * selectPageSize >= selectTotal}
-                                onClick={() => fetchSelectable(selectPage + 1, selectPageSize)}
-                              >
-                                下一页
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-4 flex justify-end gap-2">
-                      <Button variant="secondary" onClick={handleAssociateClose}>
-                        取消
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={handleAssociateConfirm}
-                        disabled={selectedCycleIds.length === 0 || !canManageReleaseCyclesAction}
-                      >
-                        确定
-                      </Button>
-                    </div>
-                  </div>
-                </Dialog.Panel>
-              </Transition.Child>
+      <ModalCore
+        isOpen={associateOpen}
+        handleClose={handleAssociateClose}
+        position={EModalPosition.CENTER}
+        width={EModalWidth.XXL}
+        dialogClassName="z-[10000]"
+        className="overflow-hidden shadow-overlay-100"
+      >
+        <div className="flex min-h-0 flex-col px-5 py-4">
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <h3 className="text-lg font-medium">选择迭代</h3>
+            <div className="flex items-center gap-1.5">
+              <ModalFullscreenButton />
+              <Button variant="secondary" onClick={handleAssociateClose}>
+                关闭
+              </Button>
             </div>
           </div>
-        </Dialog>
-      </Transition.Root>
+          <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
+            {selectLoading && (
+              <div className="flex items-center justify-center py-8 text-sm text-secondary">加载中...</div>
+            )}
+            {selectError && (
+              <div className="bg-red-50 border-red-200 text-red-800 rounded-md border p-3 text-sm">
+                {selectError}
+              </div>
+            )}
+            {!selectLoading && !selectError && (
+              <div className="overflow-x-auto">
+                <table className="min-w-full table-fixed">
+                  <thead>
+                    <tr className="border-b border-subtle text-left text-xs text-secondary">
+                      <th className="w-10 px-2 py-2"></th>
+                      <th className="w-2/5 px-2 py-2 text-sm font-medium text-primary">名称</th>
+                      <th className="w-2/5 px-2 py-2 text-sm font-medium text-primary tabular-nums">日期</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectData.length === 0 && (
+                      <tr>
+                        <td className="px-2 py-6 text-sm text-secondary" colSpan={3}>
+                          暂无可选迭代
+                        </td>
+                      </tr>
+                    )}
+                    {selectData.map((c) => {
+                      const checked = selectedCycleIds.includes(c.id);
+                      return (
+                        <tr key={c.id} className="border-b border-subtle hover:bg-layer-1-hover">
+                          <td className="px-2 py-2">
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={checked}
+                              disabled={!canManageReleaseCyclesAction}
+                              onChange={(e) => {
+                                if (!canManageReleaseCyclesAction) return;
+                                const v = e.target.checked;
+                                setSelectedCycleIds((prev) => {
+                                  if (v) return Array.from(new Set([...prev, c.id]));
+                                  return prev.filter((x) => x !== c.id);
+                                });
+                              }}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <span className="truncate text-sm text-primary">{c.name}</span>
+                          </td>
+                          <td className="px-2 py-2 text-sm whitespace-nowrap text-primary tabular-nums">
+                            {formatReleaseOverviewDateRange(c.start_date, c.end_date)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="mt-3 flex items-center justify-between">
+                  <div className="text-sm text-secondary">共 {selectTotal} 条</div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      disabled={selectPage <= 1}
+                      onClick={() => fetchSelectable(selectPage - 1, selectPageSize)}
+                    >
+                      上一页
+                    </Button>
+                    <div className="text-sm">第 {selectPage} 页</div>
+                    <Button
+                      variant="secondary"
+                      disabled={selectPage * selectPageSize >= selectTotal}
+                      onClick={() => fetchSelectable(selectPage + 1, selectPageSize)}
+                    >
+                      下一页
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="mt-4 flex shrink-0 justify-end gap-2">
+            <Button variant="secondary" onClick={handleAssociateClose}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleAssociateConfirm}
+              disabled={selectedCycleIds.length === 0 || !canManageReleaseCyclesAction}
+            >
+              确定
+            </Button>
+          </div>
+        </div>
+      </ModalCore>
 
       {/* 编辑发布日志弹层 */}
-      <Transition.Root show={noteOpen} as={Fragment}>
-        <Dialog as="div" className="relative z-[100]" onClose={() => setNoteOpen(false)}>
-          <Transition.Child
-            as={Fragment}
-            enter="ease-out duration-300"
-            enterFrom="opacity-0"
-            enterTo="opacity-100"
-            leave="ease-in duration-200"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-          >
-            <div className="fixed inset-0 bg-backdrop transition-opacity" />
-          </Transition.Child>
-          <div className="fixed inset-0 z-10 overflow-y-auto">
-            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-              <Transition.Child
-                as={Fragment}
-                enter="ease-out duration-300"
-                enterFrom="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-                enterTo="opacity-100 translate-y-0 sm:scale-100"
-                leave="ease-in duration-200"
-                leaveFrom="opacity-100 translate-y-0 sm:scale-100"
-                leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-              >
-                <Dialog.Panel className="relative transform overflow-hidden rounded-lg bg-surface-1 text-left shadow-overlay-100 transition-all sm:my-8 sm:w-full sm:max-w-4xl lg:max-w-5xl">
-                  <div className="flex max-h-[min(85vh,56rem)] min-h-0 flex-col">
-                    <div className="shrink-0 px-5 pt-4">
-                      <h3 className="text-lg font-medium">编辑发布日志</h3>
-                    </div>
-                    <div className="min-h-0 flex-1 overflow-hidden px-5 pt-3">
-                      <div className="vertical-scrollbar scrollbar-sm h-full max-h-[min(64vh,720px)] min-h-0 overflow-x-auto overflow-y-auto rounded-md border border-subtle">
-                        <RichTextEditor
-                          id="release-note-editor"
-                          editable
-                          initialValue={noteHtml ?? ""}
-                          workspaceSlug={workspaceSlug?.toString() ?? ""}
-                          workspaceId={workspaceId ?? ""}
-                          projectId={projectId?.toString() ?? ""}
-                          onChange={(_: any, val: string) => setNoteHtml(val)}
-                          uploadFile={handleNoteEditorUploadFile}
-                          duplicateFile={handleNoteEditorDuplicateFile}
-                          searchMentionCallback={async (payload) =>
-                            await workspaceService.searchEntity(workspaceSlug?.toString() ?? "", {
-                              ...payload,
-                              project_id: projectId?.toString() ?? "",
-                            })
-                          }
-                          containerClassName="min-h-[260px] !pb-0"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-3 flex shrink-0 justify-end gap-2 px-5 pb-4">
-                      <Button variant="secondary" onClick={() => setNoteOpen(false)} disabled={noteSubmitting}>
-                        取消
-                      </Button>
-                      <Button
-                        onClick={handleNoteSubmit}
-                        disabled={noteSubmitting || !canEditReleaseDetails}
-                        loading={noteSubmitting}
-                      >
-                        确定
-                      </Button>
-                    </div>
-                  </div>
-                </Dialog.Panel>
-              </Transition.Child>
+      <ModalCore
+        isOpen={noteOpen}
+        handleClose={() => setNoteOpen(false)}
+        position={EModalPosition.CENTER}
+        width={EModalWidth.VXL}
+        dialogClassName="z-[100]"
+        className="overflow-hidden shadow-overlay-100"
+      >
+        <div className="flex max-h-[min(85vh,56rem)] min-h-0 flex-col">
+          <div className="shrink-0 px-5 pt-4">
+            <h3 className="text-lg font-medium">编辑发布日志</h3>
+          </div>
+          <div className="flex min-h-0 max-h-[min(64vh,720px)] flex-1 flex-col overflow-hidden px-5 pt-3">
+            <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-md border border-subtle">
+              <RichTextEditor
+                id="release-note-editor"
+                editable
+                initialValue={noteHtml ?? ""}
+                workspaceSlug={workspaceSlug?.toString() ?? ""}
+                workspaceId={workspaceId ?? ""}
+                projectId={projectId?.toString() ?? ""}
+                onChange={(_: any, val: string) => setNoteHtml(val)}
+                uploadFile={handleNoteEditorUploadFile}
+                duplicateFile={handleNoteEditorDuplicateFile}
+                searchMentionCallback={async (payload) =>
+                  await workspaceService.searchEntity(workspaceSlug?.toString() ?? "", {
+                    ...payload,
+                    project_id: projectId?.toString() ?? "",
+                  })
+                }
+                containerClassName="min-h-[260px] !pb-0"
+              />
             </div>
           </div>
-        </Dialog>
-      </Transition.Root>
+          <div className="mt-3 flex shrink-0 justify-end gap-2 px-5 pb-4">
+            <Button variant="secondary" onClick={() => setNoteOpen(false)} disabled={noteSubmitting}>
+              取消
+            </Button>
+            <Button
+              onClick={handleNoteSubmit}
+              disabled={noteSubmitting || !canEditReleaseDetails}
+              loading={noteSubmitting}
+            >
+              确定
+            </Button>
+          </div>
+        </div>
+      </ModalCore>
 
       {/* 关联测试计划弹层 */}
       <Modal

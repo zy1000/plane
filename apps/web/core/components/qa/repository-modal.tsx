@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Modal, Form, Input, Select, TreeSelect, message } from "antd";
+import { Form, Input, Select, TreeSelect, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Button } from "@plane/propel/button";
 import { ProductCategorySelect } from "@/components/template-management/libraries/product-category-select";
 import { primeRepositoryMetaCache } from "@/hooks/store/use-case-repository-modules";

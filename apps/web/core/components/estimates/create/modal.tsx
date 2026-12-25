@@ -15,7 +15,7 @@ import { ChevronLeftIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { qaCaseSetToastError } from "@/utils/qa-case-error";
 import type { IEstimateFormData, TEstimateSystemKeys, TEstimatePointsObject, TEstimateTypeError } from "@plane/types";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 // hooks
 import { useProjectEstimates } from "@/hooks/store/estimates";
 // local imports
@@ -158,11 +158,14 @@ export const CreateEstimateModal = observer(function CreateEstimateModal(props: 
             )}
             <div className="text-18 font-medium text-primary">{t("project_settings.estimates.new")}</div>
           </div>
-          <div className="text-gray-400 text-11">
-            {t("project_settings.estimates.create.step", {
-              step: renderEstimateStepsCount,
-              total: 2,
-            })}
+          <div className="flex items-center gap-2">
+            <div className="text-gray-400 text-11">
+              {t("project_settings.estimates.create.step", {
+                step: renderEstimateStepsCount,
+                total: 2,
+              })}
+            </div>
+            <ModalFullscreenButton />
           </div>
         </div>
 

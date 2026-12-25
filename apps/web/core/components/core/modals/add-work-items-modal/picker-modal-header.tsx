@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 import { CalendarDays, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
+import { ModalFullscreenButton } from "@plane/ui";
 
 /** 表格选择弹窗的头部：标题 + 「加到哪儿 / 关联到哪条」的对象行 + 关闭（添加工作项、关联研发需求 / 客户需求共用） */
 export const PickerModalHeader = (props: {
@@ -38,14 +39,17 @@ export const PickerModalHeader = (props: {
           </div>
         )}
       </div>
-      <button
-        type="button"
-        aria-label={t("close")}
-        className="-mr-2 grid size-8 shrink-0 place-items-center rounded-md text-placeholder hover:bg-layer-1 hover:text-secondary"
-        onClick={onClose}
-      >
-        <X className="size-4.5" />
-      </button>
+      <div className="-mr-2 flex shrink-0 items-center gap-1">
+        <ModalFullscreenButton />
+        <button
+          type="button"
+          aria-label={t("close")}
+          className="grid size-8 shrink-0 place-items-center rounded-md text-placeholder hover:bg-layer-1 hover:text-secondary"
+          onClick={onClose}
+        >
+          <X className="size-4.5" />
+        </button>
+      </div>
     </div>
   );
 };

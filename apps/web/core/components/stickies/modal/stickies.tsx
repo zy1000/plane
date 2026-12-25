@@ -11,6 +11,7 @@ import { useParams } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
 // plane ui
 import { RecentStickyIcon, PlusIcon, CloseIcon } from "@plane/propel/icons";
+import { ModalFullscreenButton } from "@plane/ui";
 // hooks
 import { useSticky } from "@/hooks/use-stickies";
 // components
@@ -63,6 +64,7 @@ export const Stickies = observer(function Stickies(props: TProps) {
               </div>
             )}
           </button>
+          <ModalFullscreenButton className="my-auto" />
           {handleClose && (
             <button
               type="button"
@@ -75,7 +77,7 @@ export const Stickies = observer(function Stickies(props: TProps) {
         </div>
       </div>
       {/* content */}
-      <div className="mb-4 max-h-[625px] overflow-scroll">
+      <div className="mb-4 min-h-0 flex-1 max-h-[625px] overflow-scroll">
         <StickiesTruncated handleClose={handleClose} />
       </div>
     </div>

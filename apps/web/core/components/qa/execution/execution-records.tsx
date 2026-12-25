@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Spin, message, Tag, Modal, Table, Tooltip, Upload, Popconfirm, Menu } from "antd";
+import { Spin, message, Tag, Table, Tooltip, Upload, Popconfirm, Menu } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import * as LucideIcons from "lucide-react";
 import { Download, Trash2 } from "lucide-react";

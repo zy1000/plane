@@ -17,7 +17,8 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
-import { Alert, Button, Modal, Space, Table, Tag, Tooltip, Typography, message } from "antd";
+import { Alert, Button, Space, Table, Tag, Tooltip, Typography, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { ExportOutlined } from "@ant-design/icons";
 import { AssetExplorer } from "@/components/asset-explorer";
 import { formatBytes, formatMinIODate } from "@/components/asset-explorer/utils/format";
@@ -610,6 +611,7 @@ function FilestorePage() {
         open={editorOpen}
         onCancel={() => void requestCloseEditor()}
         footer={null}
+        fullscreenable={false}
         width="100vw"
         style={{ top: 0, paddingBottom: 0 }}
         styles={{ body: { padding: 0 } }}
@@ -692,6 +694,7 @@ function FilestorePage() {
           if (!visible) setImagePreview(null);
         }}
         footer={null}
+        fullscreenable={false}
         modalRender={(modal) => <div data-prevent-outside-click>{modal}</div>}
         width="100vw"
         style={{ top: 0, paddingBottom: 0 }}

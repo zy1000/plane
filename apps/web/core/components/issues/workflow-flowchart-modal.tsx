@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { Dialog } from "@headlessui/react";
 import { GitBranch, X } from "lucide-react";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 import type { TWorkflowFlowchart } from "@/services/project/project-workflow.service";
 import { IssueTypeGlyph } from "./workflow-flowchart/flow-shared";
@@ -88,38 +89,38 @@ export function WorkflowFlowchartModal({ isOpen, onClose, flowcharts, isLoading 
   const showSidebar = flowcharts.length > 1;
   const isEmpty = !isLoading && flowcharts.length === 0;
 
-  if (!isOpen) return null;
-
   return (
-    <Dialog as="div" className="relative z-30" open={isOpen} onClose={onClose}>
-      <div className="fixed inset-0 bg-backdrop" />
-
-      <div className="fixed inset-0 z-30 overflow-y-auto">
-        <div className="flex min-h-full items-center justify-center p-4">
-          <Dialog.Panel
-            className="relative flex w-full flex-col overflow-hidden rounded-xl bg-surface-1 shadow-raised-200"
-            style={{ width: "96vw", maxWidth: 1600, height: "94vh" }}
-          >
-            {/* 头部 */}
-            <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-subtle px-5 py-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-primary/10 text-accent-primary">
-                  <GitBranch className="h-5 w-5 rotate-90" />
-                </span>
-                <div>
-                  <Dialog.Title className="text-base font-semibold text-primary">工作流流程图</Dialog.Title>
-                  <p className="mt-0.5 text-xs text-secondary">查看各工作项类型启用中的状态流转与审批规则</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
-                aria-label="关闭"
-              >
-                <X className="h-4 w-4" />
-              </button>
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.VIIXL}
+      className="overflow-hidden rounded-xl sm:max-w-[min(96vw,1600px)]"
+    >
+      <div className="flex h-[94vh] min-h-0 flex-col">
+        {/* 头部 */}
+        <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-subtle px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-primary/10 text-accent-primary">
+              <GitBranch className="h-5 w-5 rotate-90" />
+            </span>
+            <div>
+              <Dialog.Title className="text-base font-semibold text-primary">工作流流程图</Dialog.Title>
+              <p className="mt-0.5 text-xs text-secondary">查看各工作项类型启用中的状态流转与审批规则</p>
             </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <ModalFullscreenButton />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
+              aria-label="关闭"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
 
             {/* 主体 */}
             <div className="flex min-h-0 flex-1">
@@ -171,9 +172,7 @@ export function WorkflowFlowchartModal({ isOpen, onClose, flowcharts, isLoading 
                 ) : null}
               </main>
             </div>
-          </Dialog.Panel>
-        </div>
       </div>
-    </Dialog>
+    </ModalCore>
   );
 }

@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 import type { TMyAccessVisibleSource } from "@plane/types";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { PermissionGroupSearch } from "../permission-groups/ui";
 import { VisibleSourceChip } from "./chips";
 
@@ -56,29 +56,36 @@ export function VisibilityModal({ isOpen, onClose, title, nameLabel, extraLabel,
 
   return (
     <ModalCore isOpen={isOpen} handleClose={handleClose} position={EModalPosition.TOP} width={EModalWidth.XXXL}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-subtle px-6 py-4">
-        <div className="flex items-baseline gap-2">
-          <h3 className="text-16 font-semibold text-primary">{title}</h3>
-          <span className="text-13 text-tertiary tabular-nums">{items.length}</span>
+      <div className="flex min-h-0 flex-col">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-subtle px-6 py-4">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-16 font-semibold text-primary">{title}</h3>
+            <span className="text-13 text-tertiary tabular-nums">{items.length}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <PermissionGroupSearch
+              value={query}
+              onChange={setQuery}
+              placeholder={`搜索${nameLabel}名或代号`}
+              className="w-56"
+            />
+            <div className="flex items-center gap-1">
+              <ModalFullscreenButton />
+              <button
+                type="button"
+                aria-label="关闭"
+                onClick={handleClose}
+                className="grid size-8 place-items-center rounded-md text-tertiary hover:bg-layer-1-hover hover:text-primary"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <PermissionGroupSearch
-            value={query}
-            onChange={setQuery}
-            placeholder={`搜索${nameLabel}名或代号`}
-            className="w-56"
-          />
-          <button
-            type="button"
-            aria-label="关闭"
-            onClick={handleClose}
-            className="grid size-8 place-items-center rounded-md text-tertiary hover:bg-layer-1-hover hover:text-primary"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      </div>
-      <div data-modal-wheel-scroll className="vertical-scrollbar scrollbar-sm max-h-[60vh] overflow-y-auto px-6 pb-4">
+        <div
+          data-modal-wheel-scroll
+          className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 max-h-[60vh] overflow-y-auto px-6 pb-4"
+        >
         {filtered.length === 0 ? (
           <p className="py-12 text-center text-14 text-placeholder">没有匹配的{nameLabel}</p>
         ) : (
@@ -116,6 +123,7 @@ export function VisibilityModal({ isOpen, onClose, title, nameLabel, extraLabel,
             </tbody>
           </table>
         )}
+      </div>
       </div>
     </ModalCore>
   );

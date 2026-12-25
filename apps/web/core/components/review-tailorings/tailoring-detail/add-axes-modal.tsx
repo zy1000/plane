@@ -677,6 +677,7 @@ export const AddAxesModal = observer(function AddAxesModal({
       width={EModalWidth.VIIXL}
       className="sm:max-w-[84rem]"
     >
+      <div className="flex min-h-0 flex-col">
       <TailoringModalHeader title={t(`${I18N}.add_axes_title`)} onClose={onClose} className="border-b-0" />
 
       <div className="flex h-11 shrink-0 items-stretch gap-2 border-b border-subtle px-4">
@@ -701,7 +702,7 @@ export const AddAxesModal = observer(function AddAxesModal({
         })}
       </div>
 
-      <div className="flex h-[min(36rem,64vh)] min-h-0">
+      <div className="flex h-[min(36rem,64vh)] min-h-0 flex-1">
         <section className="flex min-w-0 flex-1 flex-col">{pane === "reviews" ? reviewPane : productPane}</section>
 
         <aside className="flex w-72 shrink-0 flex-col border-l border-subtle bg-layer-1">
@@ -772,6 +773,7 @@ export const AddAxesModal = observer(function AddAxesModal({
           {pickedCount > 0 ? t(`${I18N}.add_axes_submit`, { count: pickedCount }) : t("add")}
         </Button>
       </TailoringModalFooter>
+      </div>
     </ModalCore>
   );
 });

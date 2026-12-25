@@ -27,6 +27,8 @@ type TProps = {
   error: string | null;
   onExportErrorReport?: () => void;
   isExportingErrorReport?: boolean;
+  /** 弹窗全屏时去掉 480px 固定限高，让预览表格占满剩余高度 */
+  fullHeight?: boolean;
 };
 
 type TFilterTab = "changed" | "actionable" | "issues" | "all";
@@ -53,6 +55,7 @@ export function RequirementExcelStepValidate({
   error,
   onExportErrorReport,
   isExportingErrorReport = false,
+  fullHeight = false,
 }: TProps) {
   const { t } = useTranslation();
   const [tab, setTab] = React.useState<TFilterTab>("changed");
@@ -171,9 +174,9 @@ export function RequirementExcelStepValidate({
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className={cn("flex flex-col gap-3.5", fullHeight && "min-h-0 flex-1")}>
       {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-danger-subtle bg-danger-subtle px-3 py-2 text-13 text-danger-primary">
+        <div className="flex shrink-0 items-start gap-2 rounded-lg border border-danger-subtle bg-danger-subtle px-3 py-2 text-13 text-danger-primary">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 break-words">{error}</span>
         </div>
@@ -181,7 +184,7 @@ export function RequirementExcelStepValidate({
 
       {/* 合并后的单行轻灰忽略提示 */}
       {hasIgnored && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 px-3 py-2 text-12 leading-[18px] text-tertiary">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 px-3 py-2 text-12 leading-[18px] text-tertiary">
           <span>{t("requirement_excel.validate.ignored_prefix")}</span>
           {ignoredSheets.length > 0 && (
             <span className="text-secondary">
@@ -202,7 +205,7 @@ export function RequirementExcelStepValidate({
       )}
 
       {/* 单行控制栏：左侧分段开关，右侧单一展开切换与导出错误报告 */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-0.5 rounded-lg bg-layer-3 p-0.5">
           {tabs.map((item) => {
             const active = tab === item.key;
@@ -257,8 +260,17 @@ export function RequirementExcelStepValidate({
       </div>
 
       {/* 清爽纯白预览表格 */}
-      <div className="overflow-hidden rounded-lg border border-subtle bg-surface-1">
-        <div className="max-h-[480px] overflow-y-auto">
+      <div className={cn(fullHeight && "flex min-h-0 flex-1 flex-col")}>
+        <div
+          className={cn(
+            "overflow-hidden rounded-lg border border-subtle bg-surface-1",
+            fullHeight && "flex min-h-0 max-h-full flex-col"
+          )}
+        >
+          <div
+            data-modal-scroll-fill=""
+            className={cn("overflow-y-auto", fullHeight ? "min-h-0 flex-auto" : "max-h-[480px]")}
+          >
           <table className="w-full table-fixed border-collapse text-left">
             <thead>
               <tr className="sticky top-0 z-10 border-b border-subtle bg-surface-2 text-12 font-medium text-tertiary">
@@ -447,6 +459,7 @@ export function RequirementExcelStepValidate({
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     </div>

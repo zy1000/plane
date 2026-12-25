@@ -14,6 +14,7 @@ import { useTranslation } from "@plane/i18n";
 import { CloseIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { DEFAULT_DEV_MODE_NAME } from "@plane/types";
+import { ModalFullscreenButton } from "@plane/ui";
 import { clampProjectFeaturesToDevMode, getTabIndex } from "@plane/utils";
 // components
 import { ProjectCreateBasics } from "@/components/project/create/basics";
@@ -196,6 +197,7 @@ export const CreateProjectForm = observer(function CreateProjectForm(props: TCre
         />
         <div className="absolute top-4 right-4 flex items-center gap-1">
           <ProjectTemplateSelect />
+          <ModalFullscreenButton />
           <button
             type="button"
             onClick={handleClose}

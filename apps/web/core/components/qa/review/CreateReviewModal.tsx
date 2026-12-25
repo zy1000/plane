@@ -2,7 +2,8 @@
 import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Modal, Form, Input, Select, DatePicker, Button, Space } from "antd";
+import { Form, Input, Select, DatePicker, Button, Space } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import type { RangePickerProps } from "antd/es/date-picker";
 import { useTranslation } from "@plane/i18n";
 import { CaseService as ReviewService } from "@/services/qa/review.service";

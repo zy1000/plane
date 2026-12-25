@@ -6,7 +6,7 @@
 
 import React from "react";
 import { AlertTriangle } from "lucide-react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectRequirement } from "@plane/types";
 import { RequirementIdentifier } from "@/components/requirements/requirement-identifier";

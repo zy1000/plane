@@ -14,8 +14,8 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TIssue } from "@plane/types";
-import { ToggleSwitch } from "@plane/ui";
-import { renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
+import { ModalFullscreenButton, ToggleSwitch, useModalFullscreen } from "@plane/ui";
+import { cn, renderFormattedPayloadDate, getTabIndex } from "@plane/utils";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectInbox } from "@/hooks/store/use-project-inbox";
@@ -194,23 +194,27 @@ export const InboxIssueCreateRoot = observer(function InboxIssueCreateRoot(props
   const isTitleLengthMoreThan255Character = formData?.name ? formData.name.length > 255 : false;
 
   const shouldRenderDuplicateModal = isDuplicateModalOpen && duplicateIssues?.length > 0;
+  const isFullScreen = useModalFullscreen()?.isFullScreen ?? false;
 
   if (!workspaceSlug || !projectId || !workspaceId) return <></>;
   return (
-    <div className="flex w-full gap-2 bg-transparent">
-      <div className="w-full rounded-lg">
-        <form ref={formRef} onSubmit={handleFormSubmit} className="flex w-full flex-col">
-          <div className="space-y-5 rounded-t-lg bg-surface-1 p-5">
+    <div className={cn("flex w-full gap-2 bg-transparent", isFullScreen && "h-full min-h-0")}>
+      <div className={cn("w-full rounded-lg", isFullScreen && "h-full min-h-0")}>
+        <form ref={formRef} onSubmit={handleFormSubmit} className={cn("flex w-full flex-col", isFullScreen && "h-full min-h-0")}>
+          <div className={cn("space-y-5 rounded-t-lg bg-surface-1 p-5", isFullScreen && "min-h-0 flex-1 overflow-y-auto")}>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-18 font-medium text-secondary">{t("inbox_issue.modal.title")}</h3>
-              {duplicateIssues?.length > 0 && (
-                <DeDupeButtonRoot
-                  workspaceSlug={workspaceSlug}
-                  isDuplicateModalOpen={isDuplicateModalOpen}
-                  label={`${duplicateIssues.length} duplicate issue${duplicateIssues.length > 1 ? "s" : ""} found!`}
-                  handleOnClick={() => handleDuplicateIssueModal(!isDuplicateModalOpen)}
-                />
-              )}
+              <div className="flex items-center gap-2">
+                {duplicateIssues?.length > 0 && (
+                  <DeDupeButtonRoot
+                    workspaceSlug={workspaceSlug}
+                    isDuplicateModalOpen={isDuplicateModalOpen}
+                    label={`${duplicateIssues.length} duplicate issue${duplicateIssues.length > 1 ? "s" : ""} found!`}
+                    handleOnClick={() => handleDuplicateIssueModal(!isDuplicateModalOpen)}
+                  />
+                )}
+                <ModalFullscreenButton />
+              </div>
             </div>
             <div className="space-y-3">
               <InboxIssueTitle

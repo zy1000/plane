@@ -2210,6 +2210,8 @@ export default {
       step_upload: "Upload file",
       step_validate: "Preview & validate",
       step_done: "Done",
+      fullscreen: "Full screen",
+      exit_fullscreen: "Exit full screen",
     },
     upload: {
       template_title: "1. Prepare the sheet",

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { Loader2 } from "lucide-react";
 import type { ICycleOverdueRecord } from "@plane/types";
-import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
+import { EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { CycleOverdueRecordRow } from "@/components/cycles/cycle-overdue-record-row";
 import { CycleService } from "@/services/cycle.service";
 
@@ -66,19 +66,22 @@ export function CycleOverdueRecordsModal(props: Props) {
       position={EModalPosition.CENTER}
       width={EModalWidth.XXXL}
     >
-      <div className="flex flex-col gap-4 px-6 py-5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-0 flex-col gap-4 px-6 py-5">
+        <div className="flex shrink-0 items-center justify-between gap-2">
           <h3 className="text-18 font-medium 2xl:text-20">逾期记录</h3>
-          {totalCount > 0 && (
-            <span className="text-12 text-tertiary">
-              {activeCount > 0
-                ? `共 ${totalCount} 条，当前 ${activeCount} 个未结束`
-                : `共 ${totalCount} 条记录`}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {totalCount > 0 && (
+              <span className="text-12 text-tertiary">
+                {activeCount > 0
+                  ? `共 ${totalCount} 条，当前 ${activeCount} 个未结束`
+                  : `共 ${totalCount} 条记录`}
+              </span>
+            )}
+            <ModalFullscreenButton />
+          </div>
         </div>
 
-        <div className="flex max-h-[60vh] min-h-[120px] flex-col gap-2 overflow-y-auto">
+        <div className="flex min-h-[120px] flex-1 max-h-[60vh] flex-col gap-2 overflow-y-auto">
           {isLoading && records.length === 0 ? (
             <div className="flex flex-1 items-center justify-center py-8 text-tertiary">
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
+import { ModalFullscreenButton } from "@plane/ui";
 import { cn } from "@plane/utils";
 
 /** 输入框、下拉触发器共用的外观 */
@@ -52,16 +53,19 @@ export const TailoringModalHeader = ({
           {subtitle}
         </span>
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-3">
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         {extra}
-        <button
-          type="button"
-          aria-label={t("cancel")}
-          className="grid size-8 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover"
-          onClick={onClose}
-        >
-          <X className="size-4" />
-        </button>
+        <span className="flex shrink-0 items-center gap-1">
+          <ModalFullscreenButton />
+          <button
+            type="button"
+            aria-label={t("cancel")}
+            className="grid size-8 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover"
+            onClick={onClose}
+          >
+            <X className="size-4" />
+          </button>
+        </span>
       </span>
     </div>
   );

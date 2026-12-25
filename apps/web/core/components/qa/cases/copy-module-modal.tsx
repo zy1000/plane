@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useMemo, useRef } from "react";
-import { Modal, Tree, Input, message } from "antd";
+import { Tree, Input, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Briefcase, Globe } from "lucide-react";
 import type { TreeProps } from "antd";
 import {

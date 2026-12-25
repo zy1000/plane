@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { useEffect, useMemo, useState } from "react";
+import { Dialog } from "@headlessui/react";
 import { AlertTriangle, X } from "lucide-react";
-import { Button } from "@plane/ui";
+import { Button, EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 
 type TStateTransitionAssigneeModalProps = {
@@ -57,48 +57,34 @@ export const StateTransitionAssigneeModal = ({
   };
 
   return (
-    <Transition.Root show={isOpen} as={Fragment}>
-      <Dialog as="div" className="relative z-30" onClose={onClose} data-prevent-outside-click>
-        <Transition.Child
-          as={Fragment}
-          enter="ease-out duration-200"
-          enterFrom="opacity-0"
-          enterTo="opacity-100"
-          leave="ease-in duration-150"
-          leaveFrom="opacity-100"
-          leaveTo="opacity-0"
-        >
-          <div className="fixed inset-0 bg-backdrop" />
-        </Transition.Child>
-
-        <div className="fixed inset-0 z-30 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <Transition.Child
-              as={Fragment}
-              enter="ease-out duration-200"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={onClose}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.LG}
+      preventOutsideClick
+      className="overflow-hidden rounded-xl"
+    >
+      <div className="flex min-h-[280px] flex-col">
+        <div className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
+          <div>
+            <Dialog.Title className="text-base font-semibold text-primary">
+              {showApprovalReason ? "发起状态变更审批" : "选择目标负责人"}
+            </Dialog.Title>
+          </div>
+          <div className="flex items-center gap-1">
+            <ModalFullscreenButton />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
             >
-              <Dialog.Panel className="flex flex-col w-full max-w-lg min-h-[280px] overflow-hidden rounded-xl bg-surface-1 shadow-raised-200">
-                <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
-                  <div>
-                    <Dialog.Title className="text-base font-semibold text-primary">
-                      {showApprovalReason ? "发起状态变更审批" : "选择目标负责人"}
-                    </Dialog.Title>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="flex h-7 w-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-layer-1 hover:text-primary"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
 
-                <div className="flex-1 space-y-4 px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
                   {showAssigneeSelection && noAllowedAssignees ? (
                     <div className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning">
                       <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -143,7 +129,7 @@ export const StateTransitionAssigneeModal = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-3">
+                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-subtle px-5 py-3">
                   <Button variant="neutral-primary" size="sm" onClick={onClose} disabled={isSubmitting}>
                     取消
                   </Button>
@@ -151,11 +137,7 @@ export const StateTransitionAssigneeModal = ({
                     确认并提交
                   </Button>
                 </div>
-              </Dialog.Panel>
-            </Transition.Child>
-          </div>
-        </div>
-      </Dialog>
-    </Transition.Root>
+      </div>
+    </ModalCore>
   );
 };

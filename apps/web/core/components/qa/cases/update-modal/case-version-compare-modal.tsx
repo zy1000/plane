@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
-import { Modal, Select, Spin, Tag } from "antd";
+import { Select, Spin, Tag } from "antd";
+import { ModalFullscreenButton } from "@plane/ui";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useParams } from "next/navigation";
 import { tmCaseBasePath } from "@/components/qa/shared/testhub/route-helpers";
-import { Maximize2, X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { CaseService } from "../../../../services/qa/case.service";
 import { RichTextEditor, formatCNDateTime } from "../util";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -302,19 +304,21 @@ export function CaseVersionCompareModal({
       title={
         <div className="flex items-center justify-between gap-3">
           <span>版本对比</span>
-          <div className="flex items-center gap-2 -mr-2">
+          <div className="flex items-center gap-1 -mr-2">
             <button
               type="button"
-              className="inline-flex items-center justify-center rounded p-1 text-tertiary hover:bg-layer-1-hover hover:text-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex size-8 items-center justify-center rounded-md text-tertiary hover:bg-layer-1-hover hover:text-secondary disabled:cursor-not-allowed disabled:opacity-50"
               onClick={handleOpenFullscreen}
               disabled={!canOpenFullscreen}
-              aria-label="全屏打开版本对比"
+              aria-label="在新标签页打开版本对比"
+              title="在新标签页打开版本对比"
             >
-              <Maximize2 size={16} />
+              <ExternalLink size={15} strokeWidth={1.75} />
             </button>
+            <ModalFullscreenButton />
             <button
               type="button"
-              className="inline-flex items-center justify-center rounded p-1 text-tertiary hover:bg-layer-1-hover hover:text-secondary"
+              className="inline-flex size-8 items-center justify-center rounded-md text-tertiary hover:bg-layer-1-hover hover:text-secondary"
               onClick={onClose}
               aria-label="关闭"
             >

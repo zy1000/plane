@@ -5,7 +5,8 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { DatePicker, Modal } from "antd";
+import { DatePicker } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import dayjs, { type Dayjs } from "dayjs";
 
 export type TTestingDatesConfirmPayload = {

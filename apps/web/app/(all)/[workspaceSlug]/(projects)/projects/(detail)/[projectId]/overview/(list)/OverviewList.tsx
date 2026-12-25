@@ -1,6 +1,6 @@
 import { type FC, useCallback, useState } from "react";
 import { observer } from "mobx-react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { History, Maximize2, Megaphone, Plus, Timer, Users } from "lucide-react";
 import {
   PROJECT_ANNOUNCEMENT_CREATE_PERMISSION_KEY,

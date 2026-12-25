@@ -14,7 +14,7 @@ import { CopyIcon, ChevronLeftIcon, ChevronRightIcon } from "@plane/propel/icons
 import { setToast, TOAST_TYPE } from "@plane/propel/toast";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TDescriptionVersion } from "@plane/types";
-import { Avatar, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
+import { Avatar, EModalPosition, EModalWidth, Loader, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { calculateTimeAgo, cn, getFileURL } from "@plane/utils";
 // components
 import { RichTextEditor } from "@/components/editor/rich-text";
@@ -95,7 +95,7 @@ export const DescriptionVersionsModal = observer(function DescriptionVersionsMod
               {calculateTimeAgo(activeVersionDetails?.last_saved_at ?? "")}
             </p>
           </div>
-          <div className="flex flex-shrink-0 items-center">
+          <div className="flex flex-shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => handleNavigation("prev")}
@@ -118,6 +118,7 @@ export const DescriptionVersionsModal = observer(function DescriptionVersionsMod
             >
               <ChevronRightIcon className="size-4" />
             </button>
+            <ModalFullscreenButton className="ml-1" />
           </div>
         </div>
         {/* End header */}

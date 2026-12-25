@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { FolderPlus } from "lucide-react";
 
 type TCreateFolderModalProps = {

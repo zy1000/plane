@@ -2,7 +2,7 @@
  * 文档附件预览 Hook：Office / PDF 走 OnlyOffice 只读预览，XMind 走思维导图弹窗，图片放大预览。
  */
 import { useCallback, useState, type ReactNode } from "react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TPageAttachment } from "@plane/types";

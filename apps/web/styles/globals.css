@@ -629,3 +629,116 @@
   padding: 9px 12px;
   border-color: var(--border-color-subtle);
 }
+
+/* ---------- Modal 全屏浮层态与丝滑过渡动画 ----------- */
+[data-modal-animating="true"] {
+  transition: none !important;
+  will-change: width, height, transform;
+}
+
+[data-modal-animating="true"]:not([data-modal-transparent="true"]) {
+  overflow: hidden;
+}
+
+:is([data-modal-fullscreen="true"], [data-modal-animating="true"]) > [data-modal-inner] > :is(div, form, section) {
+  max-height: none !important;
+}
+
+:is([data-modal-fullscreen="true"], [data-modal-animating="true"]) > [data-modal-inner] > :is(div, form, section).flex.flex-col {
+  height: 100% !important;
+  min-height: 100% !important;
+}
+
+:is([data-modal-fullscreen="true"], [data-modal-animating="true"]) > [data-modal-inner] > :is(div, form, section).flex.flex-col > .flex-1 {
+  height: auto !important;
+  max-height: none !important;
+}
+
+:is([data-modal-fullscreen="true"], [data-modal-animating="true"]) [data-modal-scroll-fill] {
+  max-height: none !important;
+}
+
+/* antd Modal (AppModal) 全屏浮层态：.ant-modal 自身不用 !important，以便 WAAPI 60fps 丝滑驱动 */
+.pms-ant-modal-fullscreenable .ant-modal-header {
+  padding-right: 76px;
+}
+
+.ant-modal-wrap.pms-ant-modal-fullscreen-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.ant-modal-wrap.pms-ant-modal-fullscreen-wrap .ant-modal.pms-ant-modal-fullscreen {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding-bottom: 0;
+  top: 0;
+}
+
+.ant-modal.pms-ant-modal-fullscreen [data-ant-modal-shell],
+.ant-modal.pms-ant-modal-fullscreen [data-prevent-outside-click],
+.ant-modal[data-modal-animating="true"] [data-ant-modal-shell],
+.ant-modal[data-modal-animating="true"] [data-prevent-outside-click] {
+  height: 100% !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-content,
+.ant-modal[data-modal-animating="true"] .ant-modal-content {
+  height: 100% !important;
+  max-height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.ant-modal[data-modal-animating="true"] .ant-modal-content {
+  overflow: hidden !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-header,
+.ant-modal[data-modal-animating="true"] .ant-modal-header {
+  flex-shrink: 0;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body,
+.ant-modal[data-modal-animating="true"] .ant-modal-body {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  max-height: none !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > :is(div, form),
+.ant-modal[data-modal-animating="true"] .ant-modal-body > :is(div, form) {
+  max-height: none !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > div.flex.flex-col,
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > form.ant-form,
+.ant-modal[data-modal-animating="true"] .ant-modal-body > div.flex.flex-col,
+.ant-modal[data-modal-animating="true"] .ant-modal-body > form.ant-form {
+  height: 100% !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > form.ant-form > div[style*="75vh"],
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > div[style*="60vh"],
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-body > div[style*="70vh"],
+.ant-modal[data-modal-animating="true"] .ant-modal-body > form.ant-form > div[style*="75vh"],
+.ant-modal[data-modal-animating="true"] .ant-modal-body > div[style*="60vh"],
+.ant-modal[data-modal-animating="true"] .ant-modal-body > div[style*="70vh"] {
+  height: 100% !important;
+  max-height: none !important;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-modal-footer,
+.ant-modal[data-modal-animating="true"] .ant-modal-footer {
+  flex-shrink: 0;
+}
+
+.ant-modal.pms-ant-modal-fullscreen .ant-table-body {
+  max-height: calc(100vh - 300px) !important;
+}

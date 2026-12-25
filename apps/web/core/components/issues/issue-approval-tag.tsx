@@ -1,9 +1,9 @@
 "use client";
 import React, { useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { Dialog } from "@headlessui/react";
 import { Clock, CheckCircle2, XCircle, ArrowRight, X, Loader2 } from "lucide-react";
 import { Button } from "@plane/propel/button";
-import { Avatar } from "@plane/ui";
+import { Avatar, EModalPosition, EModalWidth, ModalCore, ModalFullscreenButton } from "@plane/ui";
 import { message } from "antd";
 import { useUser } from "@/hooks/store/user";
 import { useIssueApprovalStatus } from "@/hooks/store/use-issue-approval-status";
@@ -347,79 +347,61 @@ export function IssueApprovalTag({ workspaceSlug, projectId, issueId, variant = 
         </button>
       ) : null}
 
-      <Transition.Root show={isOpen} as={React.Fragment}>
-        {/* data-prevent-outside-click：弹窗 portal 在抽屉外，否则点击会被详情抽屉判定为外部点击而连带关闭 */}
-        <Dialog as="div" className="relative z-50" onClose={() => setIsOpen(false)} data-prevent-outside-click>
-          <Transition.Child
-            as={React.Fragment}
-            enter="ease-out duration-200"
-            enterFrom="opacity-0"
-            enterTo="opacity-100"
-            leave="ease-in duration-150"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-          >
-            <div className="fixed inset-0 bg-black/40" />
-          </Transition.Child>
-
-          <div className="fixed inset-0 z-50 overflow-y-auto">
-            <div className="flex min-h-full items-center justify-center p-4">
-              <Transition.Child
-                as={React.Fragment}
-                enter="ease-out duration-200"
-                enterFrom="opacity-0 scale-95"
-                enterTo="opacity-100 scale-100"
-                leave="ease-in duration-150"
-                leaveFrom="opacity-100 scale-100"
-                leaveTo="opacity-0 scale-95"
+      <ModalCore
+        isOpen={isOpen}
+        handleClose={() => setIsOpen(false)}
+        position={EModalPosition.CENTER}
+        width={EModalWidth.XXXXL}
+        dialogClassName="z-50"
+        preventOutsideClick
+        className="overflow-hidden rounded-xl shadow-2xl"
+      >
+        <div className="flex min-h-0 flex-col">
+          {/* 头部 */}
+          <div className="flex shrink-0 items-start justify-between gap-3 px-5 py-4 border-b" style={{ borderColor: "rgba(0,0,0,0.08)" }}>
+            <div className="min-w-0">
+              <p className="text-xs mb-0.5" style={{ color: "#9ca3af" }}>#{record?.issue_sequence_id}</p>
+              <Dialog.Title className="text-base font-semibold truncate">
+                {record?.issue_name ?? "审批流程"}
+              </Dialog.Title>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <ModalFullscreenButton />
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md transition-colors hover:opacity-60"
               >
-                <Dialog.Panel className="relative w-full max-w-4xl rounded-xl shadow-2xl overflow-hidden" style={{ backgroundColor: "var(--color-bg-surface-1, #fff)" }}>
-                  {/* 头部 */}
-                  <div className="flex items-start justify-between gap-3 px-5 py-4 border-b" style={{ borderColor: "rgba(0,0,0,0.08)" }}>
-                    <div className="min-w-0">
-                      <p className="text-xs mb-0.5" style={{ color: "#9ca3af" }}>#{record?.issue_sequence_id}</p>
-                      <Dialog.Title className="text-base font-semibold truncate">
-                        {record?.issue_name ?? "审批流程"}
-                      </Dialog.Title>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsOpen(false)}
-                      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md transition-colors hover:opacity-60"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {/* 内容 */}
-                  <div className="px-8 py-6 overflow-y-auto flex flex-col" style={{ maxHeight: "85vh", minHeight: "60vh" }}>
-                    {isLoading ? (
-                      <div className="flex items-center justify-center py-8">
-                        <Loader2 className="h-5 w-5 animate-spin" style={{ color: "#9ca3af" }} />
-                      </div>
-                    ) : record ? (
-                      <RecordDetail
-                        record={record}
-                        currentUserId={currentUser?.id?.toString()}
-                        workspaceSlug={workspaceSlug}
-                        projectId={projectId}
-                        onActioned={handleActioned}
-                        getUserDetails={getUserDetails}
-                        currentAssigneeIds={currentAssigneeIds}
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-                        <p className="text-sm font-medium" style={{ color: "#6b7280" }}>审批流程已取消或已完成</p>
-                        <p className="text-xs" style={{ color: "#9ca3af" }}>工作项状态已被直接修改</p>
-                      </div>
-                    )}
-                  </div>
-                </Dialog.Panel>
-              </Transition.Child>
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </div>
-        </Dialog>
-      </Transition.Root>
+
+          {/* 内容 */}
+          <div className="flex min-h-[60vh] flex-1 max-h-[85vh] flex-col overflow-y-auto px-8 py-6">
+            {isLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-5 w-5 animate-spin" style={{ color: "#9ca3af" }} />
+              </div>
+            ) : record ? (
+              <RecordDetail
+                record={record}
+                currentUserId={currentUser?.id?.toString()}
+                workspaceSlug={workspaceSlug}
+                projectId={projectId}
+                onActioned={handleActioned}
+                getUserDetails={getUserDetails}
+                currentAssigneeIds={currentAssigneeIds}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+                <p className="text-sm font-medium" style={{ color: "#6b7280" }}>审批流程已取消或已完成</p>
+                <p className="text-xs" style={{ color: "#9ca3af" }}>工作项状态已被直接修改</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </ModalCore>
     </>
   );
 }

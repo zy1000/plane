@@ -10,7 +10,8 @@
  */
 
 import React from "react";
-import { Button, Modal } from "antd";
+import { Button } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { StepUpload } from "./step-upload";
 import { StepValidate } from "./step-validate";
 import { useImportIssues } from "./use-import-issues";

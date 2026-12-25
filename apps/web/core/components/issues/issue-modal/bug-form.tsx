@@ -11,7 +11,9 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TIssue } from "@plane/types";
+import { ModalFullscreenButton, useModalFullscreen } from "@plane/ui";
 import {
+  cn,
   convertWorkItemDataToSearchResponse,
   getUpdateFormDataForReset,
   getTextContent,
@@ -346,17 +348,22 @@ export const BugIssueFormRoot: FC<BugIssueFormProps> = observer((props) => {
     }
   };
 
+  const isFullScreen = useModalFullscreen()?.isFullScreen ?? false;
+
   return (
     <FormProvider {...methods}>
-      <div className="flex gap-2 bg-transparent">
-        <div className="max-h-full min-h-0 w-full rounded-lg">
+      <div className={cn("flex gap-2 bg-transparent", isFullScreen && "h-full min-h-0")}>
+        <div className={cn("max-h-full min-h-0 w-full rounded-lg", isFullScreen && "h-full")}>
           <form
             ref={formRef}
             onSubmit={handleSubmit((d) => handleFormSubmit(d))}
-            className="flex max-h-[min(88vh,64rem)] min-h-0 w-full flex-col"
+            className={cn("flex min-h-0 w-full flex-col", isFullScreen ? "h-full" : "max-h-[min(88vh,64rem)]")}
           >
             <div className="flex-shrink-0 rounded-t-lg bg-surface-1 p-5">
-              <h3 className="text-xl font-medium text-primary pb-2">{modalTitle}</h3>
+              <div className="flex items-center justify-between gap-2 pb-2">
+                <h3 className="text-xl font-medium text-primary">{modalTitle}</h3>
+                <ModalFullscreenButton />
+              </div>
               <div className="flex items-center justify-between pt-2 pb-4">
                 <div className="flex items-center gap-x-1">
                   <IssueProjectSelect

@@ -1,6 +1,7 @@
 // 文件顶部 imports
 import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Button, Checkbox, Spin, Empty, Tag, message, Input, Table, Space } from "antd";
+import { Button, Checkbox, Spin, Empty, Tag, message, Input, Table, Space } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import type { TPartialProject, TIssue, TIssuesResponse } from "@plane/types";
 import { IssueService } from "@/services/issue/issue.service";

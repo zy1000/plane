@@ -1,4 +1,4 @@
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { Download, History, Pencil, RotateCcw, X } from "lucide-react";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import type { TAssetExplorerFile, TAssetFileVersion } from "@/services/asset-explorer.service";

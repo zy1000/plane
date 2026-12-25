@@ -5,5 +5,7 @@
  */
 
 export * from "./alert-modal";
+export * from "./animate-resize";
 export * from "./constants";
+export * from "./fullscreen-context";
 export * from "./modal-core";

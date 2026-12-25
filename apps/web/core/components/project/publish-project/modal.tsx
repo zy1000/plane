@@ -17,7 +17,7 @@ import { GlobeIcon, NewTabIcon, CheckIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProjectPublishLayouts, TProjectPublishSettings } from "@plane/types";
 // ui
-import { Loader, ToggleSwitch, CustomSelect, ModalCore, EModalWidth } from "@plane/ui";
+import { Loader, ToggleSwitch, CustomSelect, ModalCore, ModalFullscreenButton, EModalWidth } from "@plane/ui";
 // helpers
 import { copyTextToClipboard } from "@plane/utils";
 // hooks
@@ -206,16 +206,19 @@ export const PublishProjectModal = observer(function PublishProjectModal(props: 
       <form onSubmit={handleSubmit(handleFormSubmit)}>
         <div className="flex items-center justify-between gap-2 p-5">
           <h5 className="text-18 font-medium text-secondary">Publish project</h5>
-          {isProjectPublished && (
-            <Button
-              variant="error-fill"
-              size="lg"
-              onClick={() => handleUnPublishProject(watch("id") ?? "")}
-              loading={isUnPublishing}
-            >
-              {isUnPublishing ? "Unpublishing" : "Unpublish"}
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {isProjectPublished && (
+              <Button
+                variant="error-fill"
+                size="lg"
+                onClick={() => handleUnPublishProject(watch("id") ?? "")}
+                loading={isUnPublishing}
+              >
+                {isUnPublishing ? "Unpublishing" : "Unpublish"}
+              </Button>
+            )}
+            <ModalFullscreenButton />
+          </div>
         </div>
 
         {/* content */}

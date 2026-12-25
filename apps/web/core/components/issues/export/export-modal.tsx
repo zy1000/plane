@@ -8,7 +8,8 @@
 
 import { observer } from "mobx-react";
 import { useEffect, useMemo, useState } from "react";
-import { Checkbox, Modal, Radio, Space, message } from "antd";
+import { Checkbox, Radio, Space, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 // services
 import { IssueService } from "@/services/issue";
 // local

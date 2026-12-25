@@ -5,7 +5,8 @@
  */
 
 import React from "react";
-import { Input, Modal } from "antd";
+import { Input } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import type { TReleaseStatus } from "@plane/types";
 import { getReleaseStatusDetails } from "./release-status-config";
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
-import { Form, Input, Modal, message } from "antd";
+import { Form, Input, message } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { FolderPlus, LayoutGrid, Pencil, Trash2 } from "lucide-react";
 import { CustomMenu } from "@plane/ui";
 import { useTranslation } from "@plane/i18n";

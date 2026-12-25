@@ -1,11 +1,11 @@
 "use client";
 
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
-import { Dialog, Transition } from "@headlessui/react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { FileText } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import type { EditorRefApi } from "@plane/editor";
 import { EFileAssetType } from "@plane/types";
+import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { RichTextEditor } from "@/components/editor/rich-text";
 import { useEditorAsset } from "@/hooks/store/use-editor-asset";
 import { WorkspaceService } from "@/services/workspace.service";
@@ -165,83 +165,61 @@ export const ReportSummaryEditor = ({
         )}
       </ReportCard>
 
-      <Transition.Root show={isOpen} as={Fragment}>
-        <Dialog as="div" className="relative z-[100]" onClose={handleClose}>
-          <Transition.Child
-            as={Fragment}
-            enter="ease-out duration-300"
-            enterFrom="opacity-0"
-            enterTo="opacity-100"
-            leave="ease-in duration-200"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-          >
-            <div className="fixed inset-0 bg-backdrop transition-opacity" />
-          </Transition.Child>
-          <div className="fixed inset-0 z-10 overflow-y-auto">
-            <div className="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
-              <Transition.Child
-                as={Fragment}
-                enter="ease-out duration-300"
-                enterFrom="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-                enterTo="opacity-100 translate-y-0 sm:scale-100"
-                leave="ease-in duration-200"
-                leaveFrom="opacity-100 translate-y-0 sm:scale-100"
-                leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-              >
-                <Dialog.Panel className="relative transform overflow-hidden rounded-lg bg-surface-1 text-left shadow-overlay-100 transition-all sm:my-8 sm:w-full sm:max-w-4xl lg:max-w-5xl">
-                  <div className="flex max-h-[min(85vh,56rem)] min-h-0 flex-col">
-                    <div className="shrink-0 px-5 pt-4">
-                      <h3 className="text-lg font-medium text-primary">编辑报告总结</h3>
-                    </div>
-                    <div className="min-h-0 flex-1 overflow-hidden px-5 pt-3">
-                      <div className="vertical-scrollbar scrollbar-sm h-full max-h-[min(64vh,720px)] min-h-0 overflow-x-auto overflow-y-auto rounded-md border border-subtle">
-                        <RichTextEditor
-                          key={`${reportId}-${editorKey}`}
-                          ref={editorRef}
-                          id={`test-report-summary-editor-${reportId}`}
-                          editable
-                          initialValue={normalizedSummaryHtml}
-                          placeholder="请输入报告总结..."
-                          workspaceSlug={workspaceSlug}
-                          workspaceId={workspaceId}
-                          projectId={projectId}
-                          onChange={(commentJson, commentHtml) => {
-                            setHtml(commentHtml);
-                            setJson(commentJson);
-                          }}
-                          uploadFile={handleUploadFile}
-                          duplicateFile={handleDuplicateFile}
-                          searchMentionCallback={async (payload) =>
-                            await workspaceService.searchEntity(workspaceSlug, {
-                              ...payload,
-                              project_id: projectId,
-                            })
-                          }
-                          containerClassName="min-h-[260px] !pb-0"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-3 flex shrink-0 justify-end gap-2 px-5 pb-4">
-                      <Button variant="secondary" onClick={handleClose} disabled={saving}>
-                        取消
-                      </Button>
-                      <Button
-                        variant="primary"
-                        onClick={handleSave}
-                        loading={saving}
-                        disabled={saving || !isDirty || !canEdit}
-                      >
-                        确定
-                      </Button>
-                    </div>
-                  </div>
-                </Dialog.Panel>
-              </Transition.Child>
+      <ModalCore
+        isOpen={isOpen}
+        handleClose={handleClose}
+        position={EModalPosition.CENTER}
+        width={EModalWidth.VXL}
+        dialogClassName="z-[100]"
+        className="overflow-hidden shadow-overlay-100"
+      >
+        <div className="flex max-h-[min(85vh,56rem)] min-h-0 flex-col">
+          <div className="shrink-0 px-5 pt-4">
+            <h3 className="text-lg font-medium text-primary">编辑报告总结</h3>
+          </div>
+          <div className="flex min-h-0 max-h-[min(64vh,720px)] flex-1 flex-col overflow-hidden px-5 pt-3">
+            <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-md border border-subtle">
+              <RichTextEditor
+                key={`${reportId}-${editorKey}`}
+                ref={editorRef}
+                id={`test-report-summary-editor-${reportId}`}
+                editable
+                initialValue={normalizedSummaryHtml}
+                placeholder="请输入报告总结..."
+                workspaceSlug={workspaceSlug}
+                workspaceId={workspaceId}
+                projectId={projectId}
+                onChange={(commentJson, commentHtml) => {
+                  setHtml(commentHtml);
+                  setJson(commentJson);
+                }}
+                uploadFile={handleUploadFile}
+                duplicateFile={handleDuplicateFile}
+                searchMentionCallback={async (payload) =>
+                  await workspaceService.searchEntity(workspaceSlug, {
+                    ...payload,
+                    project_id: projectId,
+                  })
+                }
+                containerClassName="min-h-[260px] !pb-0"
+              />
             </div>
           </div>
-        </Dialog>
-      </Transition.Root>
+          <div className="mt-3 flex shrink-0 justify-end gap-2 px-5 pb-4">
+            <Button variant="secondary" onClick={handleClose} disabled={saving}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleSave}
+              loading={saving}
+              disabled={saving || !isDirty || !canEdit}
+            >
+              确定
+            </Button>
+          </div>
+        </div>
+      </ModalCore>
     </>
   );
 };

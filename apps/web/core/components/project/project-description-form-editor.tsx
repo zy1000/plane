@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { observer } from "mobx-react";
-import { Modal } from "antd";
+import { AppModal as Modal } from "@/components/common/app-modal";
 import { BookOpen, Maximize2 } from "lucide-react";
 import { EFileAssetType } from "@plane/types";
 import { Loader } from "@plane/ui";

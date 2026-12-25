@@ -381,7 +381,7 @@ export default function TestCaseSelectionModal({
           </button>
         </div>
 
-        <div className="h-[82vh]">
+        <div className="h-[82vh] min-h-0 flex-1">
           <div className="flex h-full overflow-hidden">
             <div
               className="relative flex shrink-0 flex-col border-r border-subtle bg-layer-1/40"
