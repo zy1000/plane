@@ -7,6 +7,11 @@ import { Loader } from "@plane/ui";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import { getApiErrorMessage, WorkItemTypeModal } from "@/components/project-issue-types/root";
+import {
+  ModuleTreeResizeHandle,
+  TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useIssueTypeLibrary } from "@/hooks/store/use-issue-type-library";
 import { useProjectIssueTypes } from "@/hooks/store/use-project-issue-types";
 import type { TIssueType, TIssueTypeCopyPayload } from "@/services/project/project-issue-type.service";
@@ -37,6 +42,12 @@ export const IssueTypeLibraryPage = observer(function IssueTypeLibraryPage({
   const [copySource, setCopySource] = useState<TIssueType | undefined>();
   const [isCreateSubmitting, setIsCreateSubmitting] = useState(false);
   const [query, setQuery] = useState("");
+  const { width: sidebarWidth, isResizing: isResizingSidebar, startResize: startResizeSidebar } = useModuleTreeResize({
+    defaultWidth: 200,
+    minWidth: 180,
+    maxWidth: 480,
+    storageKey: TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   const issueTypes = scopeKey ? issueTypesStore.issueTypes : undefined;
   const selected = issueTypes?.find((item) => item.id === searchParams.get("type")) ?? issueTypes?.[0];
@@ -141,13 +152,14 @@ export const IssueTypeLibraryPage = observer(function IssueTypeLibraryPage({
           <div className="py-16 text-center text-13 text-secondary">加载工作项类型库失败，请刷新重试。</div>
         ) : (
           <div className="flex min-h-0 w-full flex-1">
-            <div className="min-h-0 w-[200px] shrink-0 border-r border-subtle">
+            <div className="relative min-h-0 shrink-0 border-r border-subtle" style={{ width: sidebarWidth }}>
               <IssueTypeLibraryList
                 issueTypes={issueTypes}
                 query={query}
                 selectedId={selected?.id}
                 onSelect={(issueTypeId) => updateParams({ type: issueTypeId })}
               />
+              <ModuleTreeResizeHandle onMouseDown={startResizeSidebar} isResizing={isResizingSidebar} />
             </div>
             <section
               aria-label="类型详情"

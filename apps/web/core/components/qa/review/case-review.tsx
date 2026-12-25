@@ -18,9 +18,12 @@ import { CaseService as ReviewApiService, type ReviewCaseListItem } from "@/serv
 import { Button as PlaneButton } from "@plane/propel/button";
 import {
   ModuleTreePanel,
+  ModuleTreeResizeHandle,
+  QA_CASE_LIST_WIDTH_STORAGE_KEY,
   UNASSIGNED_MODULE_KEY,
   buildRepositoryModuleNodes,
   findModuleTreeLabel,
+  useModuleTreeResize,
   type TModuleTreeNode,
 } from "@/components/qa/module-tree";
 import { getEnums, globalEnums } from "@/components/qa/shared/testhub/util";
@@ -162,6 +165,13 @@ export default function CaseReview() {
   // 排序从评审详情页随 URL 带过来，没带就用详情页同一个默认值，保证两边顺序一致
   const orderingParam = searchParams.get("ordering");
   const ordering: TReviewCaseOrderBy = isReviewCaseOrderBy(orderingParam) ? orderingParam : DEFAULT_REVIEW_CASE_ORDERING;
+  const { width: caseListWidth, isResizing: isResizingCaseList, startResize: startResizeCaseList } =
+    useModuleTreeResize({
+      defaultWidth: 390,
+      minWidth: 280,
+      maxWidth: 560,
+      storageKey: QA_CASE_LIST_WIDTH_STORAGE_KEY,
+    });
 
   const [reviewName, setReviewName] = React.useState<string>(() => {
     if (typeof window !== "undefined") return sessionStorage.getItem("selectedReviewName") || "";
@@ -836,10 +846,10 @@ export default function CaseReview() {
 
           <Col
             flex="0 0 auto"
-            className="border-r border-subtle max-h-[calc(100dvh-130px)] overflow-hidden flex flex-col"
-            style={{ width: 390, minWidth: 320, maxWidth: 520, maxHeight: `calc(100dvh - ${topOffset}px)` }}
+            className="relative border-r border-subtle max-h-[calc(100dvh-130px)] flex flex-col"
+            style={{ width: caseListWidth, maxHeight: `calc(100dvh - ${topOffset}px)` }}
           >
-            <div className="p-4 flex flex-col gap-3 flex-1 min-h-0">
+            <div className="p-4 flex flex-col gap-3 flex-1 min-h-0 overflow-hidden">
               <Input.Search
                 placeholder="按用例名称搜索"
                 allowClear
@@ -879,6 +889,7 @@ export default function CaseReview() {
                 />
               )}
             </div>
+            <ModuleTreeResizeHandle onMouseDown={startResizeCaseList} isResizing={isResizingCaseList} />
           </Col>
 
           <Col

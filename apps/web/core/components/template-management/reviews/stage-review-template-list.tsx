@@ -10,6 +10,11 @@ import { STAGE_REVIEW_ROOT_KINDS } from "@plane/types";
 import { AlertModalCore, Loader } from "@plane/ui";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
+import {
+  ModuleTreeResizeHandle,
+  TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useStageReviewTemplates } from "@/hooks/store/use-stage-review-templates";
 import { useStageTypes } from "@/hooks/store/use-stage-types";
 import { useTemplatePermissions } from "../permissions";
@@ -61,6 +66,12 @@ export const StageReviewTemplateList = observer(function StageReviewTemplateList
   const [editor, setEditor] = useState<TEditorState>({ mode: "closed" });
   const [templateToDelete, setTemplateToDelete] = useState<TStageReviewTemplate | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { width: sidebarWidth, isResizing: isResizingSidebar, startResize: startResizeSidebar } = useModuleTreeResize({
+    defaultWidth: 220,
+    minWidth: 180,
+    maxWidth: 480,
+    storageKey: TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   // 选中项回落用派生而不是 effect：阶段被删/被筛掉时自动落到第一个
   const selectedGroup = groups.find((group) => group.stageId === selectedStageId) ?? groups[0] ?? null;
@@ -199,13 +210,14 @@ export const StageReviewTemplateList = observer(function StageReviewTemplateList
 
     return (
       <div className="flex min-h-0 w-full flex-1">
-        <div className="min-h-0 w-[220px] shrink-0 border-r border-subtle">
+        <div className="relative min-h-0 shrink-0 border-r border-subtle" style={{ width: sidebarWidth }}>
           <StageRail
             groups={groups}
             selectedStageId={selectedGroup.stageId}
             codeByStageId={codeByStageId}
             onSelect={setSelectedStageId}
           />
+          <ModuleTreeResizeHandle onMouseDown={startResizeSidebar} isResizing={isResizingSidebar} />
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5 px-7 py-5">
           <div className="flex flex-wrap items-center gap-2.5">

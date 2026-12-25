@@ -4,6 +4,11 @@ import { useTranslation } from "@plane/i18n";
 import { EStageReviewStatus } from "@plane/types";
 import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import type { TStageReviewGroupBy } from "../display/display-settings";
 import { STAGE_REVIEW_STATUS_FILL } from "../status-icon";
 import type { TStageReviewSidebarGroup } from "./use-stage-review-grouping";
@@ -34,14 +39,21 @@ export const StageReviewGroupSidebar = ({
 }) => {
   const { t } = useTranslation();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 240,
+    minWidth: 160,
+    maxWidth: 480,
+    storageKey: GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
   const heading = `${t(`${I18N}.display.group_by`)} : ${t(`${I18N}.display.group.${groupBy}`)}`;
 
   return (
     <div
       className={cn(
-        "flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1 transition-[width] duration-300 ease-in-out",
-        isCollapsed ? "w-11" : "w-[240px]"
+        "relative flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1",
+        !isResizing && "transition-[width] duration-300 ease-in-out"
       )}
+      style={{ width: isCollapsed ? 44 : width }}
     >
       <div className="flex h-9 min-h-9 flex-shrink-0 items-center border-b border-subtle px-1.5">
         {!isCollapsed && (
@@ -170,6 +182,7 @@ export const StageReviewGroupSidebar = ({
           </div>
         )}
       </div>
+      {!isCollapsed && <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />}
     </div>
   );
 };

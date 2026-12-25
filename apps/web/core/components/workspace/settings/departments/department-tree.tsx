@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { ChevronRight, UserRound, Users, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { SearchIcon } from "@plane/propel/icons";
 import type { TDepartmentTree } from "@plane/types";
 import { cn } from "@plane/utils";
+import {
+  DEPARTMENT_TREE_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { DEPARTMENTS_I18N as I18N, UNASSIGNED_DEPARTMENT } from "./helpers";
 
 type Props = {
@@ -73,6 +79,12 @@ export function DepartmentTree(props: Props) {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 240,
+    minWidth: 180,
+    maxWidth: 480,
+    storageKey: DEPARTMENT_TREE_WIDTH_STORAGE_KEY,
+  });
 
   // 选中了某个四级部门（如从三级的子部门 chip 点进来）：自动展开它的上级
   useEffect(() => {
@@ -102,8 +114,9 @@ export function DepartmentTree(props: Props) {
 
   return (
     <aside
+      style={{ "--dept-tree-width": `${width}px` } as CSSProperties}
       className={cn(
-        "flex min-h-0 w-full shrink-0 flex-col border-b border-subtle bg-surface-1 md:w-60 md:border-b-0 md:border-r",
+        "relative flex min-h-0 w-full shrink-0 flex-col border-b border-subtle bg-surface-1 md:w-[var(--dept-tree-width)] md:border-b-0 md:border-r",
         className
       )}
     >
@@ -189,6 +202,7 @@ export function DepartmentTree(props: Props) {
           />
         </div>
       )}
+      <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} className="hidden md:block" />
     </aside>
   );
 }

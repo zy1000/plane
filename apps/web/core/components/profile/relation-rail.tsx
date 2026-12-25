@@ -9,6 +9,11 @@ import { useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  ModuleTreeResizeHandle,
+  PROFILE_RAIL_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 
 export type TRelationRailItem = {
   id: string;
@@ -30,14 +35,22 @@ type Props = {
  */
 export function ProfileRelationRail({ heading, items, selectedId, onSelect }: Props) {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 232,
+    minWidth: 160,
+    maxWidth: 420,
+    storageKey: PROFILE_RAIL_WIDTH_STORAGE_KEY,
+  });
 
   return (
     <aside
       aria-label={heading}
       className={cn(
-        "flex h-full flex-shrink-0 flex-col gap-1 border-r border-subtle bg-surface-1 transition-[width] duration-200 ease-in-out",
-        isCollapsed ? "w-12 px-1.5 py-3" : "w-[232px] px-3 py-3.5"
+        "relative flex h-full flex-shrink-0 flex-col gap-1 border-r border-subtle bg-surface-1",
+        !isResizing && "transition-[width] duration-200 ease-in-out",
+        isCollapsed ? "px-1.5 py-3" : "px-3 py-3.5"
       )}
+      style={{ width: isCollapsed ? 48 : width }}
     >
       <div className={cn("flex h-8 items-center", isCollapsed ? "justify-center" : "justify-between pl-3 pr-1")}>
         {!isCollapsed && <span className="truncate text-12 font-medium text-tertiary">{heading}</span>}
@@ -96,6 +109,7 @@ export function ProfileRelationRail({ heading, items, selectedId, onSelect }: Pr
           button
         );
       })}
+      {!isCollapsed && <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />}
     </aside>
   );
 }

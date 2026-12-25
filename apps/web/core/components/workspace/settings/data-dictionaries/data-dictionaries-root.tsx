@@ -17,6 +17,11 @@ import type {
 } from "@plane/types";
 import { AlertModalCore, Loader } from "@plane/ui";
 import { downloadBlob } from "@/components/issues/export/utils";
+import {
+  ModuleTreeResizeHandle,
+  TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { TemplatePageHeader, TemplatePageSearch } from "@/components/template-management/template-page-header";
 import { useDictionaryUsage } from "@/hooks/store/use-dictionary-usage";
 import { DictionaryCreateModal } from "./dictionary-create-modal";
@@ -118,6 +123,12 @@ export function DataDictionariesRoot(props: Props) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingAll, setIsExportingAll] = useState(false);
+  const { width: sidebarWidth, isResizing: isResizingSidebar, startResize: startResizeSidebar } = useModuleTreeResize({
+    defaultWidth: 220,
+    minWidth: 180,
+    maxWidth: 480,
+    storageKey: TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   // 选中项被删或还没选过时回落到第一个，不用 effect 追着列表改
   const selectedDictionary = dictionaries.find((dictionary) => dictionary.id === selectedId) ?? dictionaries[0] ?? null;
@@ -366,13 +377,14 @@ export function DataDictionariesRoot(props: Props) {
 
     return (
       <div className="flex min-h-0 w-full flex-1">
-        <div className="min-h-0 w-[220px] shrink-0 border-r border-subtle">
+        <div className="relative min-h-0 shrink-0 border-r border-subtle" style={{ width: sidebarWidth }}>
           <DictionarySidebar
             dictionaries={dictionaries}
             selectedId={selectedDictionary?.id ?? null}
             search={sidebarSearch}
             onSelect={setSelectedId}
           />
+          <ModuleTreeResizeHandle onMouseDown={startResizeSidebar} isResizing={isResizingSidebar} />
         </div>
         {/* 宽屏下限宽：值列是唯一的弹性列，不限宽时值和右侧「引用 / 添加时间」之间会拉出几百像素空白 */}
         <div className="flex min-h-0 w-full max-w-280 min-w-0 flex-1 flex-col px-7 py-5">

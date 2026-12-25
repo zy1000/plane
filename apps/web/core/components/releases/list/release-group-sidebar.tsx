@@ -12,6 +12,11 @@ import { useTranslation } from "@plane/i18n";
 import type { TReleaseGroupByOption } from "@plane/types";
 import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
+import {
+  GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 
 export type TReleaseSidebarGroup = {
   id: string;
@@ -30,10 +35,19 @@ type Props = {
 export const ReleaseGroupSidebar = observer(function ReleaseGroupSidebar(props: Props) {
   const { groups, selectedGroupId, onSelectGroup, groupBy } = props;
   const { t } = useTranslation();
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 240,
+    minWidth: 160,
+    maxWidth: 480,
+    storageKey: GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
   const groupByLabel = groupBy === "status" ? t("state") : groupBy === "lead" ? t("lead") : t("none");
 
   return (
-    <div className="flex h-full w-[240px] flex-shrink-0 flex-col border-r border-subtle bg-surface-1">
+    <div
+      className="relative flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1"
+      style={{ width }}
+    >
       <div className="flex h-9 min-h-9 items-center border-b border-subtle px-2.5">
         <span className="min-w-0 truncate text-xs font-medium tracking-wider text-tertiary">
           {t("common.group_by")} : {groupByLabel}
@@ -76,6 +90,7 @@ export const ReleaseGroupSidebar = observer(function ReleaseGroupSidebar(props: 
           })}
         </div>
       </div>
+      <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
     </div>
   );
 });

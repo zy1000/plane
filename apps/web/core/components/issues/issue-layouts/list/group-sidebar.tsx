@@ -13,6 +13,11 @@ import type { IGroupByColumn, TGroupedIssues, TIssueGroupByOptions } from "@plan
 import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ProfileRelationRail } from "@/components/profile/relation-rail";
+import {
+  GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useIssuesStore } from "@/hooks/use-issue-layout-store";
 import { useListAppearance } from "./list-appearance-context";
 
@@ -43,6 +48,12 @@ export const GroupSidebar = observer(function GroupSidebar(props: GroupSidebarPr
   const appearance = useListAppearance();
 
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 240,
+    minWidth: 160,
+    maxWidth: 480,
+    storageKey: GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   const sidebarHeading = useMemo(() => {
     const dimensionKey = getGroupByDimensionTranslationKey(groupBy);
@@ -72,9 +83,10 @@ export const GroupSidebar = observer(function GroupSidebar(props: GroupSidebarPr
   return (
     <div
       className={cn(
-        "flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1 transition-[width] duration-300 ease-in-out",
-        isCollapsed ? "w-11" : "w-[240px]"
+        "relative flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1",
+        !isResizing && "transition-[width] duration-300 ease-in-out"
       )}
+      style={{ width: isCollapsed ? 44 : width }}
     >
       <div className="flex h-9 min-h-9 flex-shrink-0 items-center border-b border-subtle px-1.5">
         {!isCollapsed && (
@@ -169,6 +181,7 @@ export const GroupSidebar = observer(function GroupSidebar(props: GroupSidebarPr
           })}
         </div>
       </div>
+      {!isCollapsed && <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />}
     </div>
   );
 });

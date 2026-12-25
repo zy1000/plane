@@ -11,6 +11,11 @@ import { DEFAULT_DEV_MODE_NAME } from "@plane/types";
 import { Loader, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { toTypeIconProps, TypeIcon } from "@/components/common/type-icon-picker";
+import {
+  ModuleTreeResizeHandle,
+  TEMPLATE_RAIL_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useUserPermissions } from "@/hooks/store/user";
 import { DevModeFormModal, type TDevModeFormValue } from "./dev-modes/dev-mode-form-modal";
@@ -74,6 +79,12 @@ export const TemplateRail = observer(function TemplateRail({ workspaceSlug }: { 
   const { sidebarCollapsed: isWorkspaceSidebarCollapsed } = useAppTheme();
   const { storedValue, setValue: setIsCollapsed } = useLocalStorage<boolean>(RAIL_COLLAPSED_STORAGE_KEY, false);
   const [isCreating, setIsCreating] = useState(false);
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 220,
+    minWidth: 180,
+    maxWidth: 360,
+    storageKey: TEMPLATE_RAIL_WIDTH_STORAGE_KEY,
+  });
 
   const isCollapsed = storedValue === true;
   /**
@@ -121,7 +132,7 @@ export const TemplateRail = observer(function TemplateRail({ workspaceSlug }: { 
   };
 
   const renderCollapsed = () => (
-    <div className="flex h-full w-[52px] flex-col items-center gap-1 px-1.5 pb-3 pt-3">
+    <div className="flex h-full w-full flex-col items-center gap-1 overflow-hidden px-1.5 pb-3 pt-3">
       <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none]">
         {canViewDevModes && (
           <>
@@ -159,7 +170,7 @@ export const TemplateRail = observer(function TemplateRail({ workspaceSlug }: { 
   );
 
   const renderExpanded = () => (
-    <div className="flex h-full w-[220px] flex-col px-3 pb-3 pt-3">
+    <div className="flex h-full w-full flex-col overflow-hidden px-3 pb-3 pt-3">
       <div className="flex h-8 shrink-0 items-center pb-1">
         <span className="min-w-0 flex-1 truncate pl-2 text-16 font-semibold text-primary">{t("workspace_templates.title")}</span>
       </div>
@@ -238,11 +249,13 @@ export const TemplateRail = observer(function TemplateRail({ workspaceSlug }: { 
     <nav
       aria-label={t("workspace_templates.title")}
       className={cn(
-        "h-full shrink-0 overflow-hidden border-r border-subtle bg-surface-1 transition-[width] duration-200",
-        isCollapsed ? "w-[52px]" : "w-[220px]"
+        "relative h-full shrink-0 border-r border-subtle bg-surface-1",
+        !isResizing && "transition-[width] duration-200"
       )}
+      style={{ width: isCollapsed ? 52 : width }}
     >
       {isCollapsed ? renderCollapsed() : renderExpanded()}
+      {!isCollapsed && <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />}
 
       <DevModeFormModal
         isOpen={isCreating}

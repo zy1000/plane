@@ -53,9 +53,12 @@ import { PlanCaseGroupBySwitcher } from "@/components/qa/plans/plan-case-group-b
 import { buildPlanCaseAssigneeNodes, buildPlanCaseGroupNodes } from "@/components/qa/plans/plan-case-tree-nodes";
 import {
   ModuleTreePanel,
+  ModuleTreeResizeHandle,
+  QA_CASE_LIST_WIDTH_STORAGE_KEY,
   UNASSIGNED_MODULE_KEY,
   buildRepositoryModuleNodes,
   findModuleTreeLabel,
+  useModuleTreeResize,
   type TModuleTreeNode,
 } from "@/components/qa/module-tree";
 import { PlanCaseReviewStatusTag } from "@/components/qa/plans/plan-case-tags";
@@ -118,6 +121,13 @@ export default function TestExecutionPage() {
   // 列表页「显示 → 分组方式」经 URL 带过来；直接进 URL 或值非法时回落到默认的模块树
   const groupByParam = searchParams.get("group_by");
   const groupBy: TPlanCaseGroupBy = isPlanCaseGroupBy(groupByParam) ? groupByParam : DEFAULT_PLAN_CASE_GROUP_BY;
+  const { width: caseListWidth, isResizing: isResizingCaseList, startResize: startResizeCaseList } =
+    useModuleTreeResize({
+      defaultWidth: 360,
+      minWidth: 280,
+      maxWidth: 560,
+      storageKey: QA_CASE_LIST_WIDTH_STORAGE_KEY,
+    });
   // 排序从计划用例页随 URL 带过来，没带就用列表页同一个默认值，保证两边顺序一致
   const orderingParam = searchParams.get("ordering");
   const ordering: TPlanCaseOrderBy = isPlanCaseOrderBy(orderingParam) ? orderingParam : DEFAULT_PLAN_CASE_ORDERING;
@@ -1138,10 +1148,10 @@ export default function TestExecutionPage() {
 
             <Col
               flex="0 0 auto"
-              className="border-r border-subtle max-h-[calc(100dvh-130px)] overflow-hidden flex flex-col"
-              style={{ width: 360, minWidth: 280, maxWidth: 520, maxHeight: `calc(100dvh - ${topOffset}px)` }}
+              className="relative border-r border-subtle max-h-[calc(100dvh-130px)] flex flex-col"
+              style={{ width: caseListWidth, maxHeight: `calc(100dvh - ${topOffset}px)` }}
             >
-              <div className="p-4 flex flex-col gap-3 flex-1 min-h-0">
+              <div className="p-4 flex flex-col gap-3 flex-1 min-h-0 overflow-hidden">
                 <div className="flex items-center gap-3">
                   <Input.Search
                     className="flex-1 min-w-0"
@@ -1233,6 +1243,7 @@ export default function TestExecutionPage() {
                   </div>
                 )}
               </div>
+              <ModuleTreeResizeHandle onMouseDown={startResizeCaseList} isResizing={isResizingCaseList} />
             </Col>
 
             <Col flex="auto" className="flex flex-col min-h-0" style={{ maxHeight: `calc(100dvh - ${topOffset}px)` }}>

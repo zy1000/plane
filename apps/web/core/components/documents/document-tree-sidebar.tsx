@@ -20,6 +20,11 @@ import { useTranslation } from "@plane/i18n";
 import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { cn } from "@plane/utils";
+import {
+  DOCUMENT_TREE_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import type { TDocumentTreeNode } from "@/hooks/documents";
 import { useDocumentContentSearch } from "@/hooks/documents";
 import type { TTranslateFn } from "./page-errors";
@@ -128,6 +133,12 @@ export function DocumentTreeSidebar(props: Props) {
     onArchiveNode,
   } = props;
   const { t } = useTranslation();
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 260,
+    minWidth: 200,
+    maxWidth: 480,
+    storageKey: DOCUMENT_TREE_WIDTH_STORAGE_KEY,
+  });
 
   const [searchQuery, setSearchQuery] = useState("");
   const { matchMap: contentMatchMap } = useDocumentContentSearch(workspaceSlug, projectId, searchQuery);
@@ -393,7 +404,10 @@ export function DocumentTreeSidebar(props: Props) {
   const isHomeActive = isListHomeView && !activeFolderId && !isArchivedView;
 
   return (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r border-subtle bg-surface-2/75 select-none">
+    <aside
+      className="relative flex h-full shrink-0 flex-col border-r border-subtle bg-surface-2/75 select-none"
+      style={{ width }}
+    >
       {/* 飞书知识库头：蓝渐变书本标 + 知识库名 + 收起目录箭头 */}
       <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-2.5 pl-0.5">
@@ -709,6 +723,7 @@ export function DocumentTreeSidebar(props: Props) {
           )}
         </div>
       )}
+      <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />
     </aside>
   );
 }

@@ -10,6 +10,11 @@ import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
+import {
+  ModuleTreeResizeHandle,
+  TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useProductCategories } from "@/hooks/store/use-product-categories";
 import { useTemplatePermissions } from "../permissions";
 import { TemplatePageHeader, TemplatePageSearch } from "../template-page-header";
@@ -43,6 +48,12 @@ export const ProductCategoriesPage = observer(function ProductCategoriesPage({
   const [isSortingModules, setIsSortingModules] = useState(false);
   // 详情按分类 id 重挂，页签放在这里：换分类时停在同一份清单
   const [moduleKind, setModuleKind] = useState<TProductCategoryLibraryKind>("requirement");
+  const { width: sidebarWidth, isResizing: isResizingSidebar, startResize: startResizeSidebar } = useModuleTreeResize({
+    defaultWidth: 220,
+    minWidth: 180,
+    maxWidth: 480,
+    storageKey: TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   const isSortingCategories = categorySortDraft !== null;
   const selectedId = searchParams.get("category");
@@ -128,9 +139,10 @@ export const ProductCategoriesPage = observer(function ProductCategoriesPage({
       <div className="flex min-h-0 w-full flex-1">
         <div
           className={cn(
-            "min-h-0 w-[220px] shrink-0 border-r border-subtle transition-opacity",
+            "relative min-h-0 shrink-0 border-r border-subtle transition-opacity",
             isSortingModules && "pointer-events-none opacity-50"
           )}
+          style={{ width: sidebarWidth }}
         >
           <ProductCategoryList
             categories={categories}
@@ -145,6 +157,7 @@ export const ProductCategoriesPage = observer(function ProductCategoriesPage({
             onSaveSort={() => void saveCategorySort()}
             isSavingSort={isSavingCategorySort}
           />
+          <ModuleTreeResizeHandle onMouseDown={startResizeSidebar} isResizing={isResizingSidebar} />
         </div>
         {selected && (
           <div

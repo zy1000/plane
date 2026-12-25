@@ -7,6 +7,7 @@
  * 已关联本项目的产品排在前面；勾了其他产品的需求，提交时服务端会把产品一并关联进本项目。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -15,6 +16,7 @@ import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TProduct, TRequirement } from "@plane/types";
 import { EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
 import { buildProductSetTree, flattenProductSetTree } from "@/components/products/sets/product-set-tree";
+import { ModuleTreeResizeHandle, useModuleTreeResize } from "@/components/qa/module-tree";
 import { useRequirementTypes } from "@/hooks/store/use-requirement-types";
 import { LinkRequirementsFilter } from "./link-requirements-filter";
 import { LinkRequirementsProductList } from "./link-requirements-product-list";
@@ -61,6 +63,12 @@ export const LinkRequirementsModal = (props: TProps) => {
   /** 正在为表头勾选拉整个产品的行：那个产品的 id */
   const [selectingProductId, setSelectingProductId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { width: productListWidth, isResizing: isResizingProductList, startResize: startResizeProductList } =
+    useModuleTreeResize({
+      defaultWidth: 252,
+      minWidth: 180,
+      maxWidth: 420,
+    });
   /**
    * 第几次打开。弹窗关掉并不卸载，表头勾选的请求可能在关掉之后才回来 ——
    * 对不上当前这一轮就丢掉，否则重开时会冒出上一轮没完成的勾选。
@@ -319,16 +327,26 @@ export const LinkRequirementsModal = (props: TProps) => {
       );
     }
     return (
-      <div className="grid h-full min-h-0 grid-rows-[9rem_minmax(0,1fr)] md:grid-cols-[15.75rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
-        <LinkRequirementsProductList
-          linkedTree={linkedGroupTree}
-          otherTree={otherGroupTree}
-          getProduct={toGroupProduct}
-          getTotal={(productId) => facets?.by_product[productId] ?? 0}
-          getSelected={selectedInGroup}
-          activeProductId={activeProductId}
-          onSelect={setActiveProductId}
-        />
+      <div
+        style={{ "--link-req-sidebar-width": `${productListWidth}px` } as CSSProperties}
+        className="grid h-full min-h-0 grid-rows-[9rem_minmax(0,1fr)] md:grid-cols-[var(--link-req-sidebar-width)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
+      >
+        <div className="relative grid min-h-0">
+          <LinkRequirementsProductList
+            linkedTree={linkedGroupTree}
+            otherTree={otherGroupTree}
+            getProduct={toGroupProduct}
+            getTotal={(productId) => facets?.by_product[productId] ?? 0}
+            getSelected={selectedInGroup}
+            activeProductId={activeProductId}
+            onSelect={setActiveProductId}
+          />
+          <ModuleTreeResizeHandle
+            onMouseDown={startResizeProductList}
+            isResizing={isResizingProductList}
+            className="hidden md:block"
+          />
+        </div>
         {activeProductId && (
           <LinkRequirementsProductPanel
             key={activeProductId}

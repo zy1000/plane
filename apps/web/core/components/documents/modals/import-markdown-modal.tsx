@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { Check, FileText, Loader2, Pencil, X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -6,6 +7,7 @@ import { EPageAccess } from "@plane/types";
 import type { TPage } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { ModuleTreeResizeHandle, useModuleTreeResize } from "@/components/qa/module-tree";
 import { convertMarkdownToDocumentHtml, formatDocFileSize } from "../markdown-import.helper";
 import {
   DocumentLocationIcon,
@@ -132,6 +134,11 @@ export function ImportMarkdownModal(props: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const { width: treeWidth, isResizing: isResizingTree, startResize: startResizeTree } = useModuleTreeResize({
+    defaultWidth: 272,
+    minWidth: 200,
+    maxWidth: 420,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -413,7 +420,10 @@ export function ImportMarkdownModal(props: Props) {
         />
 
         {/* 左侧栏：飞书知识库常驻目录树直选区（告别憋屈下拉框） */}
-        <aside className="flex w-full shrink-0 flex-col border-b border-subtle bg-[#F7F8FA] sm:w-[272px] sm:border-r sm:border-b-0 dark:bg-surface-2/80">
+        <aside
+          style={{ "--md-import-tree-width": `${treeWidth}px` } as CSSProperties}
+          className="relative flex w-full shrink-0 flex-col border-b border-subtle bg-[#F7F8FA] sm:w-[var(--md-import-tree-width)] sm:border-r sm:border-b-0 dark:bg-surface-2/80"
+        >
           <div className="px-4 pt-5 pb-3">
             <span className="flex items-center text-[13px] font-semibold text-primary">
               存放位置
@@ -428,6 +438,11 @@ export function ImportMarkdownModal(props: Props) {
             searchBarClassName="mx-3 mb-1.5 rounded-lg border border-subtle bg-surface-1 px-2.5 py-1.5"
             listClassName="px-2.5 pb-3"
             onSelect={setLocationValue}
+          />
+          <ModuleTreeResizeHandle
+            onMouseDown={startResizeTree}
+            isResizing={isResizingTree}
+            className="hidden sm:block"
           />
         </aside>
 

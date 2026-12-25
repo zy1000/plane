@@ -7,6 +7,7 @@
  * - N 超过阈值（requirement_items 为 null）：回落到分页的网格 diff，那是它擅长的场景
  */
 import { useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -20,6 +21,7 @@ import type {
 import { AlertModalCore, Avatar, Loader } from "@plane/ui";
 import { cn, getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { useRequirementChangeRequestDetail } from "@/hooks/store/use-requirement-changes";
+import { ModuleTreeResizeHandle, useModuleTreeResize } from "@/components/qa/module-tree";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { ChangeApprovalBar } from "./change-approval-bar";
 import { ChangeApprovalProgress } from "./change-approval-progress";
@@ -69,6 +71,11 @@ export function ChangeRequestDetail(props: TProps) {
   /** 左栏选中的需求；null = 用第一条 */
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const { width: navWidth, isResizing: isResizingNav, startResize: startResizeNav } = useModuleTreeResize({
+    defaultWidth: 256,
+    minWidth: 180,
+    maxWidth: 480,
+  });
 
   // 单类型需求（含需求类型自身）不分视图，行为与今天完全一致
   const requirementTypeStats = changeRequest?.requirement_type_stats ?? [];
@@ -257,7 +264,8 @@ export function ChangeRequestDetail(props: TProps) {
               {/* 左栏：这张单覆盖的几条需求。N 是个位数，用列表而不是树 */}
               <nav
                 aria-label={t("workspace_products.requirements.change.requirements_in_request")}
-                className="shrink-0 border-b border-subtle md:w-64 md:border-r md:border-b-0"
+                style={{ "--cr-nav-width": `${navWidth}px` } as CSSProperties}
+                className="relative shrink-0 border-b border-subtle md:w-[var(--cr-nav-width)] md:border-r md:border-b-0"
               >
                 {inlineItems.map((item) => {
                   const isActive = item.id === activeItem?.id;
@@ -287,6 +295,11 @@ export function ChangeRequestDetail(props: TProps) {
                     </button>
                   );
                 })}
+                <ModuleTreeResizeHandle
+                  onMouseDown={startResizeNav}
+                  isResizing={isResizingNav}
+                  className="hidden md:block"
+                />
               </nav>
               <div className="min-w-0 flex-1 px-4 py-4 md:px-6">
                 {activeItem && (

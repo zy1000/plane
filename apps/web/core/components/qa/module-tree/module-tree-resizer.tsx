@@ -12,6 +12,20 @@ export const MODULE_TREE_MAX_WIDTH = 480;
 export const MODULE_TREE_WIDTH_STORAGE_KEY = "module_tree_width";
 /** 项目侧「产品 › … › 模块」范围树共用宽度（默认 260） */
 export const SCOPE_TREE_WIDTH_STORAGE_KEY = "scope_tree_width";
+/** 列表页左侧分组 / 快捷筛选栏共用宽度（缺陷、工作项、迭代、发布、阶段评审） */
+export const GROUP_SIDEBAR_WIDTH_STORAGE_KEY = "group_sidebar_width";
+/** 个人主页与我的工作台左侧栏宽度 */
+export const PROFILE_RAIL_WIDTH_STORAGE_KEY = "profile_rail_width";
+/** 项目文档左侧目录树宽度 */
+export const DOCUMENT_TREE_WIDTH_STORAGE_KEY = "document_tree_width";
+/** 工作区成员左侧部门树宽度 */
+export const DEPARTMENT_TREE_WIDTH_STORAGE_KEY = "department_tree_width";
+/** 模板中心内部页面左侧列表宽度（数据字典、产品模板、工作项类型库、阶段评审模板） */
+export const TEMPLATE_LIST_SIDEBAR_WIDTH_STORAGE_KEY = "template_list_sidebar_width";
+/** 模板中心主导航左栏宽度 */
+export const TEMPLATE_RAIL_WIDTH_STORAGE_KEY = "template_rail_width";
+/** 测试执行 / 用例评审三栏布局中间用例列表栏宽度 */
+export const QA_CASE_LIST_WIDTH_STORAGE_KEY = "qa_case_list_width";
 
 export type TUseModuleTreeResizeOptions = {
   defaultWidth?: number;

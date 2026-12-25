@@ -21,6 +21,11 @@ import { Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { FilterOption } from "@/components/issues/issue-layouts/filters";
 import { getGroupByColumns } from "@/components/issues/issue-layouts/utils";
+import {
+  GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  ModuleTreeResizeHandle,
+  useModuleTreeResize,
+} from "@/components/qa/module-tree";
 import { useDefectQuickCounts } from "@/hooks/store/use-defect-quick-counts";
 import { useAppRouter } from "@/hooks/use-app-router";
 import { DEFECT_PRESET_PARAM, DEFECT_PRESETS, getDefectPreset } from "./defect-presets";
@@ -100,6 +105,12 @@ export const DefectQuickFilterRail = observer(function DefectQuickFilterRail(pro
   const [collapsed, setCollapsed] = useState<boolean>(() => readFlag(RAIL_COLLAPSED_STORAGE_KEY));
   // 默认不显示空组，与缺陷页「显示」里 show_empty_groups 的默认值一致
   const [showEmpty, setShowEmpty] = useState<boolean>(() => readFlag(RAIL_SHOW_EMPTY_STORAGE_KEY));
+  const { width, isResizing, startResize } = useModuleTreeResize({
+    defaultWidth: 240,
+    minWidth: 160,
+    maxWidth: 480,
+    storageKey: GROUP_SIDEBAR_WIDTH_STORAGE_KEY,
+  });
 
   const toggleCollapsed = useCallback((next: boolean) => {
     setCollapsed(next);
@@ -169,9 +180,10 @@ export const DefectQuickFilterRail = observer(function DefectQuickFilterRail(pro
   return (
     <div
       className={cn(
-        "flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1 transition-[width] duration-300 ease-in-out",
-        collapsed ? "w-11" : "w-[240px]"
+        "relative flex h-full flex-shrink-0 flex-col border-r border-subtle bg-surface-1",
+        !isResizing && "transition-[width] duration-300 ease-in-out"
       )}
+      style={{ width: collapsed ? 44 : width }}
     >
       <div className="flex h-9 min-h-9 flex-shrink-0 items-center border-b border-subtle px-1.5">
         {!collapsed && (
@@ -256,6 +268,7 @@ export const DefectQuickFilterRail = observer(function DefectQuickFilterRail(pro
           })}
         </div>
       </div>
+      {!collapsed && <ModuleTreeResizeHandle onMouseDown={startResize} isResizing={isResizing} />}
     </div>
   );
 });
