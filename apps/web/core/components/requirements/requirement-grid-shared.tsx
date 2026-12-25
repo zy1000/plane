@@ -12,13 +12,14 @@ import type { LucideIcon } from "lucide-react";
 import { Modal, Typography } from "antd";
 import { useTranslation } from "@plane/i18n";
 import type {
+  ICustomSearchSelectOption,
   TRequirementAssetRef,
   TRequirementData,
   TRequirementValue,
   TRequirementField,
   TRequirementFormRow,
 } from "@plane/types";
-import { Avatar, Checkbox, CustomSelect, MultiSelectDropdown, ToggleSwitch } from "@plane/ui";
+import { Avatar, Checkbox, CustomSearchSelect, MultiSelectDropdown, ToggleSwitch } from "@plane/ui";
 import type { TDropdownOption } from "@plane/ui";
 import { cn, getEditorAssetDownloadSrc, getEditorAssetSrc, getFileURL, stripAndTruncateHTML } from "@plane/utils";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
@@ -1584,10 +1585,28 @@ export const LeafEditor = ({
 
     const selectedId = typeof value === "string" ? value : null;
     const selectedOption = options.find((option) => option.id === selectedId);
+    const clearLabel = t("requirement_grid.data.clear_selection");
+    const searchOptions: ICustomSearchSelectOption[] = [
+      ...(!field.is_required
+        ? [
+            {
+              value: null,
+              query: clearLabel,
+              content: <span className="text-13 text-secondary">{clearLabel}</span>,
+            },
+          ]
+        : []),
+      ...options.map((option) => ({
+        value: option.id,
+        query: option.label,
+        content: <span className="truncate text-13">{option.label}</span>,
+      })),
+    ];
     return (
-      <CustomSelect
+      <CustomSearchSelect
         value={selectedId}
         onChange={(nextValue: string | null) => onChange(nextValue)}
+        options={searchOptions}
         label={
           <span
             className={cn(
@@ -1599,23 +1618,16 @@ export const LeafEditor = ({
             {selectedOption?.label ?? emptyLabel}
           </span>
         }
-        // modal 不盖自定义边框，沿用 CustomSelect input 默认皮（与 ExtraFieldControl 一致）
+        className="w-full min-w-0"
+        // modal 不盖自定义边框，沿用 CustomSearchSelect input 默认皮（与 ExtraFieldControl 一致）
         buttonClassName={isModal ? "w-full" : FIELD_DROPDOWN_CLASS[variant]}
-        optionsClassName="w-60"
+        optionsClassName="z-50 w-60"
+        maxHeight="lg"
         noChevron={isTableCell && !selectedOption}
+        searchPlaceholder={t("requirement_fields.builder.search_options_placeholder")}
+        noResultsMessage={t("requirement_fields.builder.no_matching_options")}
         input
-      >
-        {!field.is_required && (
-          <CustomSelect.Option value={null}>
-            <span className="text-13 text-secondary">{t("requirement_grid.data.clear_selection")}</span>
-          </CustomSelect.Option>
-        )}
-        {options.map((option) => (
-          <CustomSelect.Option key={option.id} value={option.id}>
-            <span className="truncate text-13">{option.label}</span>
-          </CustomSelect.Option>
-        ))}
-      </CustomSelect>
+      />
     );
   }
   if (field.field_type === "member") {

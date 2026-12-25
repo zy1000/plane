@@ -1753,6 +1753,8 @@ export default {
       bulk_edit_description: "一行一个选项名。删除某行即删除该选项；名称未改动的选项会保留已录入的数据。",
       bulk_edit_placeholder: "高\n中\n低",
       bulk_edit_count: "共 {count} 个选项",
+      search_options_placeholder: "输入关键字筛选...",
+      no_matching_options: "无匹配选项",
     },
     recycle_bin: {
       title: "回收站",

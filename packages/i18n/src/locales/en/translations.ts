@@ -1577,6 +1577,8 @@ export default {
         "One option per line. Removing a line deletes that option; options whose name is unchanged keep their saved values.",
       bulk_edit_placeholder: "High\nMedium\nLow",
       bulk_edit_count: "{count} options",
+      search_options_placeholder: "Filter options...",
+      no_matching_options: "No matching options",
     },
     recycle_bin: {
       title: "Recycle bin",
