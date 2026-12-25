@@ -15,10 +15,10 @@ export const ModuleTreeInput = ({ initialValue = "", placeholder = "模块名称
   const doneRef = useRef(false);
   const composingRef = useRef(false);
 
-  const commit = () => {
+  const commit = (nextValue: string) => {
     if (doneRef.current) return;
     doneRef.current = true;
-    onCommit(value);
+    onCommit(nextValue);
   };
   const cancel = () => {
     if (doneRef.current) return;
@@ -39,14 +39,15 @@ export const ModuleTreeInput = ({ initialValue = "", placeholder = "模块名称
       onCompositionStart={() => {
         composingRef.current = true;
       }}
-      onCompositionEnd={() => {
+      onCompositionEnd={(e) => {
         composingRef.current = false;
+        setValue(e.currentTarget.value);
       }}
-      onBlur={commit}
+      onBlur={(e) => commit(e.currentTarget.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (composingRef.current) return;
-        if (e.key === "Enter") commit();
+        if (composingRef.current || e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") commit(e.currentTarget.value);
         else if (e.key === "Escape") cancel();
       }}
       onClick={(e) => e.stopPropagation()}

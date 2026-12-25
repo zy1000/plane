@@ -39,85 +39,93 @@ export const NewFavoriteFolder = observer(function NewFavoriteFolder(props: TPro
   const { addFavorite, updateFavorite, existingFolders } = useFavorite();
 
   // ref
-  const ref = useRef(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const isSubmittingRef = useRef(false);
+  const isComposingRef = useRef(false);
+  const pendingOutsideSubmitRef = useRef(false);
 
   // form info
-  const { handleSubmit, control, setValue, setFocus } = useForm<TForm>({
+  const { handleSubmit, control, setValue, setFocus, getValues } = useForm<TForm>({
     reValidateMode: "onChange",
     defaultValues: {
-      name: defaultName,
+      name: defaultName ?? "",
     },
   });
 
-  const handleAddNewFolder: SubmitHandler<TForm> = (formData) => {
-    if (existingFolders.includes(formData.name))
-      return setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("error"),
-        message: t("folder_already_exists"),
-      });
-    formData = {
-      entity_type: "folder",
-      is_folder: true,
-      name: formData.name.trim(),
-      parent: null,
-      project_id: null,
-    };
-
-    if (formData.name === "")
-      return setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("error"),
-        message: t("folder_name_cannot_be_empty"),
-      });
-
-    addFavorite(workspaceSlug.toString(), formData)
-      .then(() => {
-        setToast({
-          type: TOAST_TYPE.SUCCESS,
-          title: t("success"),
-          message: t("favorite_created_successfully"),
-        });
-        return;
-      })
-      .catch(() => {
-        setToast({
-          type: TOAST_TYPE.ERROR,
-          title: t("error"),
-          message: t("something_went_wrong"),
-        });
-      });
+  const closeFolderInput = () => {
     setCreateNewFolder(false);
     setValue("name", "");
   };
 
-  const handleRenameFolder: SubmitHandler<TForm> = (formData) => {
-    if (!favoriteId) return;
-    if (existingFolders.includes(formData.name))
-      return setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("error"),
-        message: t("folder_already_exists"),
-      });
-    const payload = {
-      name: formData.name.trim(),
-    };
+  const submitFolder = (rawName: string | undefined, options?: { silentOnEmpty?: boolean }) => {
+    if (isSubmittingRef.current) return;
 
-    if (formData.name.trim() === "")
-      return setToast({
+    const trimmedName = (rawName ?? "").trim();
+
+    if (trimmedName === "") {
+      if (options?.silentOnEmpty) {
+        closeFolderInput();
+        return;
+      }
+      setToast({
         type: TOAST_TYPE.ERROR,
         title: t("error"),
         message: t("folder_name_cannot_be_empty"),
       });
+      return;
+    }
 
-    updateFavorite(workspaceSlug.toString(), favoriteId, payload)
+    if (actionType === "rename" && trimmedName === (defaultName ?? "").trim()) {
+      closeFolderInput();
+      return;
+    }
+
+    if (existingFolders.some((folderName) => folderName?.trim() === trimmedName)) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: t("error"),
+        message: t("folder_already_exists"),
+      });
+      return;
+    }
+
+    if (actionType === "create") {
+      isSubmittingRef.current = true;
+      const payload = {
+        entity_type: "folder",
+        is_folder: true,
+        name: trimmedName,
+        parent: null,
+        project_id: null,
+      };
+      addFavorite(workspaceSlug.toString(), payload)
+        .then(() => {
+          setToast({
+            type: TOAST_TYPE.SUCCESS,
+            title: t("success"),
+            message: t("favorite_created_successfully"),
+          });
+        })
+        .catch(() => {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: t("something_went_wrong"),
+          });
+        });
+      closeFolderInput();
+      return;
+    }
+
+    if (!favoriteId) return;
+    isSubmittingRef.current = true;
+    updateFavorite(workspaceSlug.toString(), favoriteId, { name: trimmedName })
       .then(() => {
         setToast({
           type: TOAST_TYPE.SUCCESS,
           title: t("success"),
           message: t("favorite_updated_successfully"),
         });
-        return;
       })
       .catch(() => {
         setToast({
@@ -126,31 +134,67 @@ export const NewFavoriteFolder = observer(function NewFavoriteFolder(props: TPro
           message: t("something_went_wrong"),
         });
       });
-    setCreateNewFolder(false);
-    setValue("name", "");
+    closeFolderInput();
+  };
+
+  const handleFormSubmit: SubmitHandler<TForm> = (formData) => {
+    submitFolder(formData.name, { silentOnEmpty: false });
   };
 
   useEffect(() => {
     setFocus("name");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useOutsideClickDetector(ref, () => {
-    setCreateNewFolder(false);
-  });
+
+  useOutsideClickDetector(
+    ref,
+    () => {
+      if (isComposingRef.current) {
+        pendingOutsideSubmitRef.current = true;
+        return;
+      }
+      submitFolder(getValues("name"), { silentOnEmpty: true });
+    },
+    true
+  );
+
   return (
     <div className="flex items-center gap-1.5 px-2 py-[1px]" ref={ref}>
       <FavoriteFolderIcon className="size-4" />
-      <form onSubmit={handleSubmit(actionType === "create" ? handleAddNewFolder : handleRenameFolder)}>
+      <form onSubmit={handleSubmit(handleFormSubmit)}>
         <Controller
           name="name"
           control={control}
-          rules={{ required: true }}
           render={({ field }) => (
             <Input
               className="w-full"
               placeholder={t("new_folder")}
               aria-label={t("aria_labels.projects_sidebar.enter_folder_name")}
               {...field}
+              onCompositionStart={() => {
+                isComposingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                isComposingRef.current = false;
+              }}
+              onBlur={(e) => {
+                field.onBlur();
+                if (pendingOutsideSubmitRef.current) {
+                  pendingOutsideSubmitRef.current = false;
+                  submitFolder(e.target.value, { silentOnEmpty: true });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  pendingOutsideSubmitRef.current = false;
+                  closeFolderInput();
+                  return;
+                }
+                if (e.key === "Enter" && (isComposingRef.current || e.nativeEvent.isComposing)) {
+                  e.preventDefault();
+                }
+              }}
             />
           )}
         />
