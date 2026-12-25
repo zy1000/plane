@@ -5074,7 +5074,7 @@ export default {
         description: "Delete “{name}” and all of its configured fields and data? This cannot be undone.",
       },
       tabs: {
-        data: "Requirement data",
+        data: "Dev requirements",
         changes: "Change log",
         baselines: "Baselines",
         clarifications: "Clarifications",

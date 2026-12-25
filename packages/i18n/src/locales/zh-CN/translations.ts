@@ -5265,7 +5265,7 @@ export default {
         description: "确定删除「{name}」及其全部字段配置和数据吗？此操作无法撤销。",
       },
       tabs: {
-        data: "需求明细",
+        data: "研发需求",
         changes: "变更记录",
         baselines: "基线",
         clarifications: "需求澄清",
