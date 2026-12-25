@@ -1,9 +1,10 @@
 /**
  * 「取值规则 / 动态取值」两种控件共用的外壳：四种形态的底色配方 + 挂到 body 的浮层。
  */
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEventHandler, ReactNode } from "react";
 import { createPortal } from "react-dom";
+import type { StrictModifier } from "react-popper";
 import { usePopper } from "react-popper";
 import { cn } from "@plane/utils";
 import type { TExpandableCellVariant } from "../expandable-cell";
@@ -67,28 +68,77 @@ export const RuleFlagTags = ({
   );
 };
 
+const POPPER_MODIFIERS: ReadonlyArray<StrictModifier> = [
+  { name: "offset", options: { offset: [0, 4] } },
+  {
+    name: "flip",
+    options: {
+      padding: 12,
+      fallbackPlacements: ["top-start", "bottom-end", "top-end", "right", "left"],
+    },
+  },
+  {
+    name: "preventOverflow",
+    options: {
+      padding: 12,
+      altAxis: true,
+      tether: false,
+    },
+  },
+];
+
 /**
  * 浮层。挂到 document.body 并带 data-prevent-outside-click —— 与 @plane/ui 的下拉同一做法：
  * 子表单那张表自己横滚（overflow-x-auto 会连纵向一起裁），抽屉靠外部点击关闭，
  * 两样都要求浮层不在宿主 DOM 里、且点在浮层上不算「点了外面」。
+ *
+ * 启用 fixed 定位 + 纵轴防溢出（altAxis + tether: false）+ 高度上限，并监听面板尺寸变化重算定位，
+ * 确保输入规则撑高浮层或展开「规则写法」时，底部操作栏始终停留在可视区内。
  */
 export const RuleFloatingPanel = ({
   anchor,
   className,
+  onKeyDown,
   children,
 }: {
   anchor: HTMLElement | null;
   className?: string;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
 }) => {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
-  const { styles, attributes } = usePopper(anchor, panel, {
+  const { styles, attributes, update } = usePopper(anchor, panel, {
     placement: "bottom-start",
-    modifiers: [
-      { name: "offset", options: { offset: [0, 4] } },
-      { name: "preventOverflow", options: { padding: 12 } },
-    ],
+    strategy: "fixed",
+    modifiers: POPPER_MODIFIERS,
   });
+
+  const updateRef = useRef(update);
+  updateRef.current = update;
+
+  useEffect(() => {
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    let lastWidth = Math.round(panel.offsetWidth);
+    let lastHeight = Math.round(panel.offsetHeight);
+    const observer = new ResizeObserver(() => {
+      const nextWidth = Math.round(panel.offsetWidth);
+      const nextHeight = Math.round(panel.offsetHeight);
+      if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+      lastWidth = nextWidth;
+      lastHeight = nextHeight;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        void updateRef.current?.();
+      });
+    });
+    observer.observe(panel);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [panel]);
+
   if (typeof document === "undefined") return null;
   return createPortal(
     <div
@@ -96,8 +146,9 @@ export const RuleFloatingPanel = ({
       ref={setPanel}
       style={styles.popper}
       {...attributes.popper}
+      onKeyDown={onKeyDown}
       className={cn(
-        "z-50 rounded-md border-[0.5px] border-subtle-1 bg-surface-1 shadow-raised-200 focus:outline-none",
+        "z-50 flex max-h-[calc(100vh-24px)] flex-col overflow-hidden rounded-md border-[0.5px] border-subtle-1 bg-surface-1 shadow-raised-200 focus:outline-none",
         className
       )}
     >

@@ -279,28 +279,36 @@ const RuleChoiceEditor = ({ field, value, rule, onChange, variant }: TEditorProp
       </button>
       <IssueLine issue={issue} variant={variant} />
       {isOpen && (
-        <RuleFloatingPanel anchor={anchor} className="w-60 p-1.5">
+        <RuleFloatingPanel
+          anchor={anchor}
+          className="w-60 p-1.5"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              close();
+            }
+          }}
+        >
           {showInput && (
             <input
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (canUseTyped && typedValue !== null) pick(typedValue);
                   else if (keyword && listed.length === 1) pick(listed[0]);
                 }
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  close();
-                }
               }}
               placeholder={canType ? "输入或选择" : "搜索"}
-              className="mb-1.5 h-8 w-full rounded-md border border-subtle bg-surface-1 px-2 text-13 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong"
+              className="mb-1.5 h-8 w-full shrink-0 rounded-md border border-subtle bg-surface-1 px-2 text-13 text-primary outline-none placeholder:text-placeholder focus:border-accent-strong"
             />
           )}
-          <div className="max-h-60 overflow-y-auto">
+          <div
+            data-modal-wheel-scroll
+            className="scrollbar-sm vertical-scrollbar max-h-60 min-h-0 flex-1 overflow-y-auto"
+          >
             {canUseTyped && typedValue !== null && (
               <button
                 type="button"
@@ -352,7 +360,7 @@ const RuleChoiceEditor = ({ field, value, rule, onChange, variant }: TEditorProp
             {listed.length === 0 && !typed && <p className="px-2 py-2 text-12 text-tertiary">没有匹配项</p>}
           </div>
           {intervals.length > 0 && (
-            <p className="mt-1 border-t border-subtle px-2 pt-2 pb-1 text-12 text-tertiary">
+            <p className="mt-1 shrink-0 border-t border-subtle px-2 pt-2 pb-1 text-12 text-tertiary">
               或输入 {ruleEntryHint(rule.rule)}
             </p>
           )}

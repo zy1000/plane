@@ -244,22 +244,30 @@ export const RequirementRuleEditor = ({
         )}
       </button>
       {isOpen && (
-        <RuleFloatingPanel anchor={anchor} className="w-[480px] max-w-[calc(100vw-24px)]">
-          <div className="border-b border-subtle p-3">
+        <RuleFloatingPanel
+          anchor={anchor}
+          className="w-[480px] max-w-[calc(100vw-24px)]"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setDraft(null);
+              return;
+            }
+            if (
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              event.target instanceof HTMLInputElement
+            ) {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        >
+          <div className="shrink-0 border-b border-subtle p-3">
             <input
               autoFocus
               value={draft ?? ""}
               onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commit();
-                }
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  setDraft(null);
-                }
-              }}
               placeholder="{A,B,C} 或 [1,30]"
               spellCheck={false}
               className={cn(
@@ -269,93 +277,88 @@ export const RequirementRuleEditor = ({
             />
             {errorText && <p className="mt-1.5 text-12 text-danger-primary">{errorText}</p>}
           </div>
-          {recognized && (
-            <div className="border-b border-subtle px-3 py-2.5">
-              <p className="mb-1.5 text-12 text-tertiary">识别结果</p>
-              <RecognizedRule rule={recognized} />
-            </div>
-          )}
-          {hintDraft && (
-            <div className="border-b border-subtle px-3 py-2.5">
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-13 text-primary">
-                  输入提示
-                  <code className={FLAG_SYMBOL_CLASS}>{hintDraft.keyword}：提示内容</code>
-                </span>
-                {hintLength > 0 && (
-                  <span
-                    className={cn(
-                      "text-11 tabular-nums",
-                      hintLength > RULE_HINT_MAX_LENGTH ? "text-danger-primary" : "text-tertiary"
-                    )}
-                  >
-                    {hintLength}/{RULE_HINT_MAX_LENGTH}
-                  </span>
-                )}
+          <div
+            data-modal-wheel-scroll
+            className="scrollbar-sm vertical-scrollbar min-h-0 flex-1 overflow-y-auto"
+          >
+            {recognized && (
+              <div className="border-b border-subtle px-3 py-2.5">
+                <p className="mb-1.5 text-12 text-tertiary">识别结果</p>
+                <RecognizedRule rule={recognized} />
               </div>
-              <input
-                value={hintDraft.hint}
-                onChange={(event) => {
-                  const next = event.target.value.replace(/[\r\n]+/g, " ");
-                  setDraft(next ? `${hintDraft.keyword}：${next}` : hintDraft.keyword);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commit();
-                  }
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    setDraft(null);
-                  }
-                }}
-                placeholder="填写后将显示在联动字段输入框内"
-                className={cn(
-                  "h-8 w-full rounded-md border bg-surface-1 px-2.5 text-13 text-primary outline-none placeholder:text-placeholder",
-                  errorText ? "border-danger-strong" : "border-subtle focus:border-accent-strong"
+            )}
+            {hintDraft && (
+              <div className="border-b border-subtle px-3 py-2.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-13 text-primary">
+                    输入提示
+                    <code className={FLAG_SYMBOL_CLASS}>{hintDraft.keyword}：提示内容</code>
+                  </span>
+                  {hintLength > 0 && (
+                    <span
+                      className={cn(
+                        "text-11 tabular-nums",
+                        hintLength > RULE_HINT_MAX_LENGTH ? "text-danger-primary" : "text-tertiary"
+                      )}
+                    >
+                      {hintLength}/{RULE_HINT_MAX_LENGTH}
+                    </span>
+                  )}
+                </div>
+                <input
+                  value={hintDraft.hint}
+                  onChange={(event) => {
+                    const next = event.target.value.replace(/[\r\n]+/g, " ");
+                    setDraft(next ? `${hintDraft.keyword}：${next}` : hintDraft.keyword);
+                  }}
+                  placeholder="填写后将显示在联动字段输入框内"
+                  className={cn(
+                    "h-8 w-full rounded-md border bg-surface-1 px-2.5 text-13 text-primary outline-none placeholder:text-placeholder",
+                    errorText ? "border-danger-strong" : "border-subtle focus:border-accent-strong"
+                  )}
+                />
+              </div>
+            )}
+            {canAllowCustom && (
+              <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-subtle px-3 py-2.5 text-13 text-primary">
+                {hasOptions && (
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={flags.multiple}
+                      onChange={(event) => setFlags(event.target.checked, flags.allowCustom)}
+                      className="size-3.5 rounded border border-subtle accent-accent-primary"
+                    />
+                    多选
+                    <code className={FLAG_SYMBOL_CLASS}>+</code>
+                  </label>
                 )}
-              />
-            </div>
-          )}
-          {canAllowCustom && (
-            <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-subtle px-3 py-2.5 text-13 text-primary">
-              {hasOptions && (
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={flags.multiple}
-                    onChange={(event) => setFlags(event.target.checked, flags.allowCustom)}
+                    checked={flags.allowCustom}
+                    onChange={(event) => setFlags(hasOptions && flags.multiple, event.target.checked)}
                     className="size-3.5 rounded border border-subtle accent-accent-primary"
                   />
-                  多选
-                  <code className={FLAG_SYMBOL_CLASS}>+</code>
+                  {allowCustomText}
+                  <code className={FLAG_SYMBOL_CLASS}>*</code>
                 </label>
-              )}
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={flags.allowCustom}
-                  onChange={(event) => setFlags(hasOptions && flags.multiple, event.target.checked)}
-                  className="size-3.5 rounded border border-subtle accent-accent-primary"
-                />
-                {allowCustomText}
-                <code className={FLAG_SYMBOL_CLASS}>*</code>
-              </label>
+              </div>
+            )}
+            <div className="px-3 py-2">
+              <button
+                type="button"
+                aria-expanded={showSyntax}
+                onClick={() => setShowSyntax(!showSyntax)}
+                className="flex h-6 items-center gap-1 text-12 text-tertiary transition-colors hover:text-primary"
+              >
+                <ChevronRight className={cn("size-3 transition-transform", showSyntax && "rotate-90")} />
+                规则写法
+              </button>
+              {showSyntax && <RuleSyntaxList className="mt-1" />}
             </div>
-          )}
-          <div className="px-3 py-2">
-            <button
-              type="button"
-              aria-expanded={showSyntax}
-              onClick={() => setShowSyntax(!showSyntax)}
-              className="flex h-6 items-center gap-1 text-12 text-tertiary transition-colors hover:text-primary"
-            >
-              <ChevronRight className={cn("size-3 transition-transform", showSyntax && "rotate-90")} />
-              规则写法
-            </button>
-            {showSyntax && <RuleSyntaxList className="mt-1" />}
           </div>
-          <div className="flex justify-end gap-2 border-t border-subtle px-3 py-2.5">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-subtle bg-surface-1 px-3 py-2.5">
             <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>
               取消
             </Button>
