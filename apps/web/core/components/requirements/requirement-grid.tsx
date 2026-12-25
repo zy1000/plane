@@ -68,6 +68,7 @@ import {
   BuiltinCellValue,
   createEmptyBuiltinValues,
   pickBuiltinValues,
+  resolveDefaultRequirementAssigneeId,
 } from "./requirement-builtin-fields";
 import {
   mergeBuiltinAndFields,
@@ -139,6 +140,8 @@ import type { TRequirementSort } from "@/components/requirements/requirement-col
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import { useRequirementColumnPinning, type TPinningLeafColumn } from "@/components/requirements/use-requirement-column-pinning";
 import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
+import { useMember } from "@/hooks/store/use-member";
+import { useUser } from "@/hooks/store/user";
 const SKELETON_ROW_KEYS = ["one", "two", "three", "four", "five", "six", "seven"];
 /** 首屏先画多少行（按估算的 tr 数）再补齐其余：行高 44px，24 行 ≈ 1056px，约一屏 */
 const FIRST_PAINT_ROW_BUDGET = 24;
@@ -317,6 +320,15 @@ export const RequirementGrid = observer(
       selectionResetKey,
     } = props;
     const { t } = useTranslation();
+    const { data: currentUser } = useUser();
+    const {
+      workspace: { workspaceMemberMap },
+    } = useMember();
+    const defaultAssigneeId = resolveDefaultRequirementAssigneeId(
+      entityKind,
+      currentUser?.id,
+      workspaceMemberMap?.[workspaceSlug]
+    );
     const [searchInput, setSearchInput] = useState(search);
     const [isSearchOpen, setIsSearchOpen] = useState(() => search.trim().length > 0);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -424,7 +436,7 @@ export const RequirementGrid = observer(
               {
                 client_id: uuidv4(),
                 data: seed.data ?? createEmptyRequirementData(activeFields),
-                builtin: seed.builtin ?? createEmptyBuiltinValues(),
+                builtin: seed.builtin ?? { ...createEmptyBuiltinValues(), assignee_id: defaultAssigneeId },
                 ...(createRequirementTypeId ? { requirement_type_id: createRequirementTypeId } : {}),
                 ...(seed.beforeId ? { before_id: seed.beforeId } : {}),
                 ...(seed.afterId ? { after_id: seed.afterId } : {}),
@@ -447,7 +459,7 @@ export const RequirementGrid = observer(
           setIsCreatingRow(false);
         }
       },
-      [activeFields, createModuleId, createRequirementTypeId, isCreatingRow, onBulkSave, t]
+      [activeFields, createModuleId, createRequirementTypeId, defaultAssigneeId, isCreatingRow, onBulkSave, t]
     );
 
     /** 行菜单插入 / 复制：有必填就弹窗，没有就内联 */

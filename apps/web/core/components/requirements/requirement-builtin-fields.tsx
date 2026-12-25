@@ -149,6 +149,20 @@ export const createEmptyBuiltinValues = (): TRequirementBuiltinValues => ({
   parent_id: null,
 });
 
+/** 研发需求 / 客户需求新建条目默认负责人为当前操作人；标准库不存负责人。 */
+export const resolveDefaultRequirementAssigneeId = (
+  entityKind: "product" | "project_customer" | "library",
+  currentUserId: string | undefined | null,
+  workspaceMembers?: Record<string, { is_active?: boolean }>
+): string | null => {
+  if (entityKind === "library" || !currentUserId) return null;
+  if (workspaceMembers) {
+    const membership = workspaceMembers[currentUserId];
+    if (!membership || membership.is_active === false) return null;
+  }
+  return currentUserId;
+};
+
 /** 从一行里摘出内置列，供拷贝行与提交载荷使用 */
 export const pickBuiltinValues = (row: Partial<TRequirementBuiltinValues>): TRequirementBuiltinValues => {
   const empty = createEmptyBuiltinValues();

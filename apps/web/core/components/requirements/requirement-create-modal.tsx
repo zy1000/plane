@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { cloneDeep } from "lodash-es";
 import { AlertCircle, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { observer } from "mobx-react";
 import { v4 as uuidv4 } from "uuid";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -19,10 +20,12 @@ import type {
 import { EModalPosition, EModalWidth, Input, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { useOptionalProductsContext } from "@/components/products/context";
+import { useMember } from "@/hooks/store/use-member";
 import { useRequirementTypeFields } from "@/hooks/store/use-requirement-type-fields";
 import { useRequirementTypes } from "@/hooks/store/use-requirement-types";
+import { useUser } from "@/hooks/store/user";
 import { FileService } from "@/services/file.service";
-import { createEmptyBuiltinValues } from "./requirement-builtin-fields";
+import { createEmptyBuiltinValues, resolveDefaultRequirementAssigneeId } from "./requirement-builtin-fields";
 import { resolveBuiltinColumns } from "./requirement-builtin-layout";
 import { RequirementCreateFooter } from "./requirement-create-footer";
 import { firstValidationMessage } from "./requirement-error";
@@ -179,7 +182,7 @@ const ModalField = ({
   );
 };
 
-export const RequirementCreateModal = ({
+export const RequirementCreateModal = observer(({
   isOpen,
   workspaceSlug,
   entityId,
@@ -202,7 +205,18 @@ export const RequirementCreateModal = ({
   onUpload,
 }: TProps) => {
   const { t } = useTranslation();
-  const [builtin, setBuiltin] = useState<TRequirementBuiltinValues>(createEmptyBuiltinValues);
+  const { data: currentUser } = useUser();
+  const {
+    workspace: { workspaceMemberMap },
+  } = useMember();
+  const defaultAssigneeId = resolveDefaultRequirementAssigneeId(
+    entityKind,
+    currentUser?.id,
+    workspaceMemberMap?.[workspaceSlug]
+  );
+  const [builtin, setBuiltin] = useState<TRequirementBuiltinValues>(() =>
+    seed?.builtin ? { ...seed.builtin } : { ...createEmptyBuiltinValues(), assignee_id: defaultAssigneeId }
+  );
   const [data, setData] = useState<TRequirementData>({});
   /** 库条目手填编号（必填非空、库内唯一）；产品作用域不渲染也不发送 */
   const [codeDraft, setCodeDraft] = useState("");
@@ -298,7 +312,9 @@ export const RequirementCreateModal = ({
   );
   useEffect(() => {
     if (!isOpen) return;
-    setBuiltin(seed?.builtin ? { ...seed.builtin } : createEmptyBuiltinValues());
+    setBuiltin(
+      seed?.builtin ? { ...seed.builtin } : { ...createEmptyBuiltinValues(), assignee_id: defaultAssigneeId }
+    );
     setData(seed?.data ? cloneDeep(seed.data) : createEmptyRequirementData(visibleFields));
     // 编号每次打开都留空让用户填 —— 复制行也不带：编号库内唯一，抄过来必撞
     setCodeDraft("");
@@ -697,4 +713,4 @@ export const RequirementCreateModal = ({
       </div>
     </ModalCore>
   );
-};
+});
