@@ -1,7 +1,17 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { Link } from "react-router";
-import { AlertCircle, ChevronDown, ChevronRight, Layers } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDown,
+  ChevronsRight,
+  Layers,
+} from "lucide-react";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import {
   PERMISSION_KEYS,
@@ -16,12 +26,15 @@ import { AlertModalCore, ContentWrapper, ERowVariant, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { PageHead } from "@/components/core/page-title";
+import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { useProductSetMemberActions } from "@/hooks/store/use-product-set-members";
 import type { TProductSetRequestError } from "@/hooks/store/use-product-sets";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useProductsContext } from "../context";
 import { hasProductPermission } from "../permissions";
 import { AddProductsModal } from "./add-products-modal";
+import { productSetMatchesConditions } from "./filters/match-product-set";
+import { useProductSetListFiltering } from "./filters/use-product-set-list-filter";
 import {
   PRODUCT_SET_ACTIONS_MIN_WIDTH,
   PRODUCT_SET_COLUMN_MIN_WIDTH,
@@ -32,6 +45,14 @@ import {
 } from "./product-set-columns";
 import type { TProductSetColumnKey } from "./product-set-columns";
 import { ProductSetModal } from "./product-set-modal";
+import {
+  getDefaultProductSetOrderDirection,
+  orderProductSets,
+  parseProductSetOrderBy,
+  PRODUCT_SET_SORTABLE_COLUMN_KEYS,
+  toProductSetOrderBy,
+} from "./product-set-sort";
+import type { TProductSetOrderByKey } from "./product-set-sort";
 import { ProductKindIcon, ProductSetTreeGuide } from "./product-set-tree";
 
 const I18N = "workspace_product_sets";
@@ -50,31 +71,68 @@ const NAVIGABLE_PRODUCT_SET_COLUMN_KEYS = new Set<TProductSetColumnKey>(["short_
 export const ProductSetsRoot = observer(function ProductSetsRoot() {
   const { t } = useTranslation();
   const { allowWorkspacePermissionKeys } = useUserPermissions();
-  const { workspaceSlug, sets, searchQuery, openProductSetModal, products, fetchProducts, productSetDisplay } =
-    useProductsContext();
+  const {
+    workspaceSlug,
+    sets,
+    searchQuery,
+    openProductSetModal,
+    products,
+    fetchProducts,
+    productSetDisplay,
+    productSetFilter,
+    productSetOrderBy,
+    setProductSetOrderBy,
+  } = useProductsContext();
   const { productSets, isLoading, hasError, fetchProductSets, deleteProductSet } = sets;
   const canCreate = allowWorkspacePermissionKeys([PERMISSION_KEYS.WORKSPACE_PRODUCT_SET_CREATE], workspaceSlug);
   const memberActions = useProductSetMemberActions(workspaceSlug || undefined);
+  const { currentUserId } = useProductSetListFiltering(workspaceSlug, productSetFilter, productSets);
+  const conditions = productSetFilter.allConditionsForDisplay;
+  const hasConditions = conditions.length > 0;
 
   // ProductsProvider 在列表与详情间一直挂着，需求 / 用例 / 缺陷数在详情里变了它不知道：每次进列表重拉一次
   useEffect(() => {
     void fetchProductSets().catch(() => undefined);
   }, [fetchProductSets]);
 
-  // 搜索：产品集名 / 编号命中留整组；否则只留命中的集内产品（及其产品集）
+  // 富筛选 + 搜索 + 客户端排序：搜索产品集名 / 编号 / 代号命中留整组，否则只留命中的集内产品（及其产品集）
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const hasActiveQuery = Boolean(normalizedSearch) || hasConditions;
   const filteredSets = useMemo(() => {
     const hit = (texts: string[]) => texts.some((text) => text.toLocaleLowerCase().includes(normalizedSearch));
-    if (!normalizedSearch) return productSets;
-    return productSets.flatMap((productSet) => {
-      if (hit([productSet.name, productSet.identifier, productSet.code ?? ""])) return [productSet];
-      const members = productSet.products.filter((member) =>
-        hit([member.name, member.short_name ?? "", member.identifier, member.code ?? ""])
-      );
-      return members.length > 0 ? [{ ...productSet, products: members }] : [];
-    });
-  }, [normalizedSearch, productSets]);
+    const afterConditions = hasConditions
+      ? productSets.filter((productSet) => productSetMatchesConditions(productSet, conditions, currentUserId))
+      : productSets;
+    const afterSearch = normalizedSearch
+      ? afterConditions.flatMap((productSet) => {
+          if (hit([productSet.name, productSet.identifier, productSet.code ?? ""])) return [productSet];
+          const members = productSet.products.filter((member) =>
+            hit([member.name, member.short_name ?? "", member.identifier, member.code ?? ""])
+          );
+          return members.length > 0 ? [{ ...productSet, products: members }] : [];
+        })
+      : afterConditions;
+    return orderProductSets(afterSearch, productSetOrderBy);
+  }, [conditions, currentUserId, hasConditions, normalizedSearch, productSetOrderBy, productSets]);
   const memberTotal = filteredSets.reduce((sum, productSet) => sum + productSet.products.length, 0);
+
+  const { key: sortKey, direction: sortDirection } = parseProductSetOrderBy(productSetOrderBy);
+  const handleSortClick = useCallback(
+    (key: TProductSetOrderByKey) => {
+      const nextDirection =
+        sortKey === key ? (sortDirection === "asc" ? "desc" : "asc") : getDefaultProductSetOrderDirection(key);
+      setProductSetOrderBy(toProductSetOrderBy(key, nextDirection));
+    },
+    [setProductSetOrderBy, sortDirection, sortKey]
+  );
+  const renderSortIcon = (key: TProductSetOrderByKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="size-3 shrink-0 opacity-40" />;
+    return sortDirection === "asc" ? (
+      <ArrowUp className="size-3 shrink-0 text-accent-primary" />
+    ) : (
+      <ArrowDown className="size-3 shrink-0 text-accent-primary" />
+    );
+  };
 
   // 名称、操作两列常驻，中间的列按「显示属性」开关；拖过的列宽按工作区记在本地
   const visibleColumns = PRODUCT_SET_COLUMNS.filter((column) => productSetDisplay.displayProperties[column.key]);
@@ -88,10 +146,10 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
     PRODUCT_SET_ACTIONS_MIN_WIDTH +
     visibleColumns.reduce((sum, column) => sum + widthOf(column.key), 0);
 
-  // 默认全部展开，记住收起的那些
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const toggleCollapsed = (id: string) =>
-    setCollapsedIds((current) => {
+  // 默认全部折叠，正向记录展开的产品集 ID
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -147,8 +205,23 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
   const [pageSize, setPageSize] = useState(20);
   useEffect(() => {
     setCurrentPage(1);
-  }, [filteredSets.length]);
+  }, [filteredSets.length, normalizedSearch, conditions, productSetOrderBy]);
   const pageRows = filteredSets.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const allPageRowsExpanded =
+    pageRows.length > 0 && pageRows.every((row) => Boolean(normalizedSearch) || expandedIds.has(row.id));
+  const toggleAllPageRows = () => {
+    if (normalizedSearch) return;
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (allPageRowsExpanded) {
+        pageRows.forEach((row) => next.delete(row.id));
+      } else {
+        pageRows.forEach((row) => next.add(row.id));
+      }
+      return next;
+    });
+  };
 
   const [setToDelete, setSetToDelete] = useState<TProductSet | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -180,6 +253,10 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
   return (
     <div className="flex h-full w-full flex-col">
       <PageHead title={t(`${I18N}.title`)} />
+      <FiltersRow
+        filter={productSetFilter}
+        summary={`${filteredSets.length} / ${productSets.length} 个产品集`}
+      />
       <div className="min-h-0 flex-1 overflow-hidden">
         {isLoading ? (
           <ContentWrapper variant={ERowVariant.HUGGING} className="overflow-hidden">
@@ -208,9 +285,14 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                 <Layers className="size-5" />
               </span>
               <h2 className="mt-3 text-14 font-medium text-primary">
-                {t(normalizedSearch ? `${I18N}.empty.search_title` : `${I18N}.empty.title`)}
+                {t(hasActiveQuery ? `${I18N}.empty.search_title` : `${I18N}.empty.title`)}
               </h2>
-              {!normalizedSearch && canCreate && (
+              {hasConditions && (
+                <p className="mt-1 text-12 leading-5 text-secondary">
+                  {t("workspace_products.empty.filter_description")}
+                </p>
+              )}
+              {!hasActiveQuery && canCreate && (
                 <Button className="mt-4" variant="primary" onClick={() => openProductSetModal()}>
                   {t(`${I18N}.create`)}
                 </Button>
@@ -222,28 +304,68 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
             <div className="m-0 flex h-full w-full flex-col overflow-hidden rounded border border-subtle bg-surface-1">
               <div className="vertical-scrollbar scrollbar-lg min-h-0 flex-1 overflow-auto">
                 <table className="w-full table-fixed text-sm" style={{ minWidth: tableMinWidth }}>
-                  <thead className="border-b border-subtle bg-layer-1">
+                  <thead className="sticky top-0 z-[2] border-b border-subtle bg-layer-1">
                     <tr>
                       <th className={RESIZABLE_TH} style={{ width: widthOf(PRODUCT_SET_NAME_KEY) }}>
-                        {t(`${I18N}.fields.name`)}
+                        <div className="flex min-w-0 items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={Boolean(normalizedSearch)}
+                            onClick={toggleAllPageRows}
+                            aria-label={allPageRowsExpanded ? "全部折叠" : "全部展开"}
+                            title={allPageRowsExpanded ? "全部折叠" : "全部展开"}
+                            className="grid size-[22px] shrink-0 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-primary disabled:cursor-default disabled:opacity-50"
+                          >
+                            {allPageRowsExpanded ? (
+                              <ChevronsDown className="size-3.5" />
+                            ) : (
+                              <ChevronsRight className="size-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSortClick("name")}
+                            className="inline-flex min-w-0 items-center gap-1 hover:text-primary"
+                          >
+                            <span className="truncate">{t(`${I18N}.fields.name`)}</span>
+                            {renderSortIcon("name")}
+                          </button>
+                        </div>
                         <ColumnResizeHandle
                           minWidth={PRODUCT_SET_NAME_MIN_WIDTH}
                           onResize={(width) => setWidth(PRODUCT_SET_NAME_KEY, width)}
                         />
                       </th>
-                      {visibleColumns.map((column) => (
-                        <th
-                          key={column.key}
-                          className={column.align === "right" ? `${RESIZABLE_TH} !text-right` : RESIZABLE_TH}
-                          style={{ width: widthOf(column.key) }}
-                        >
-                          {t(column.label)}
-                          <ColumnResizeHandle
+                      {visibleColumns.map((column) => {
+                        const sortable = PRODUCT_SET_SORTABLE_COLUMN_KEYS.has(column.key);
+                        return (
+                          <th
+                            key={column.key}
+                            className={column.align === "right" ? `${RESIZABLE_TH} !text-right` : RESIZABLE_TH}
+                            style={{ width: widthOf(column.key) }}
+                          >
+                            {sortable ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSortClick(column.key as TProductSetOrderByKey)}
+                                className={cn(
+                                  "inline-flex max-w-full items-center gap-1 hover:text-primary",
+                                  column.align === "right" && "ml-auto"
+                                )}
+                              >
+                                <span className="truncate">{t(column.label)}</span>
+                                {renderSortIcon(column.key as TProductSetOrderByKey)}
+                              </button>
+                            ) : (
+                              t(column.label)
+                            )}
+                            <ColumnResizeHandle
                               minWidth={PRODUCT_SET_COLUMN_MIN_WIDTH}
-                            onResize={(width) => setWidth(column.key, width)}
-                          />
-                        </th>
-                      ))}
+                              onResize={(width) => setWidth(column.key, width)}
+                            />
+                          </th>
+                        );
+                      })}
                       {/* 不定宽：吃掉剩余宽度 */}
                       <th className={TH}>{t(`${I18N}.fields.actions`)}</th>
                     </tr>
@@ -253,7 +375,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                       const editable = hasProductPermission(productSet, PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY);
                       const deletable = hasProductPermission(productSet, PRODUCT_SET_SETTINGS_DELETE_PERMISSION_KEY);
                       // 搜索时强制展开，命中的集内产品才看得到
-                      const isExpanded = Boolean(normalizedSearch) || !collapsedIds.has(productSet.id);
+                      const isExpanded = Boolean(normalizedSearch) || expandedIds.has(productSet.id);
                       const members = productSet.products;
                       const productSetHref = `/${workspaceSlug}/products/${productSet.id}/overview`;
                       return (
@@ -266,7 +388,7 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
                               <div className="flex h-full min-w-0 items-center pl-4">
                                 <button
                                   type="button"
-                                  onClick={() => toggleCollapsed(productSet.id)}
+                                  onClick={() => toggleExpanded(productSet.id)}
                                   aria-expanded={isExpanded}
                                   aria-label={t(
                                     isExpanded ? "project_requirements.tree.collapse" : "project_requirements.tree.expand"

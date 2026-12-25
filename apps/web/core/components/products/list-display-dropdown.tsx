@@ -2,29 +2,42 @@ import { useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { cn } from "@plane/utils";
 import { FilterHeader, FilterOption, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
-import { parseProductOrderBy, PRODUCT_ORDER_BY_OPTIONS, toProductOrderBy } from "./product-sort";
+import { PRODUCT_ORDER_BY_OPTIONS } from "./product-sort";
 import type { TProductOrderByOptions } from "./product-sort";
 import type { TListDisplay } from "./use-list-display-properties";
 
-type Props<K extends string> = {
+export type TListOrderByOption = {
+  key: string;
+  i18n_label: string;
+  defaultDirection: "asc" | "desc";
+};
+
+type Props<K extends string, O extends string = TProductOrderByOptions> = {
   /** 可开关的列，顺序即面板里的顺序；label 是 i18n key */
   columns: { key: K; label: string }[];
   display: TListDisplay<K>;
-  /** 仅产品页签传：排序方式 */
-  orderBy?: TProductOrderByOptions;
-  onOrderByChange?: (orderBy: TProductOrderByOptions) => void;
+  /** 排序方式与可选排序项（不传 orderByOptions 时默认使用产品列表排序项） */
+  orderBy?: O;
+  orderByOptions?: TListOrderByOption[];
+  onOrderByChange?: (orderBy: O) => void;
 };
 
 /**
- * 产品管理工具栏的「显示」面板：勾选要显示的列，产品页签下额外提供排序方式。
+ * 产品管理工具栏的「显示」面板：勾选要显示的列，并支持切换排序方式。
  * 不传 miniIcon：脱离 AppHeader 的 @container 后，仅传 title 才会始终渲染「显示」文字按钮。
  */
-export function ListDisplayDropdown<K extends string>({ columns, display, orderBy, onOrderByChange }: Props<K>) {
+export function ListDisplayDropdown<K extends string, O extends string = TProductOrderByOptions>({
+  columns,
+  display,
+  orderBy,
+  orderByOptions = PRODUCT_ORDER_BY_OPTIONS,
+  onOrderByChange,
+}: Props<K, O>) {
   const { t } = useTranslation();
   const { displayProperties, toggleDisplayProperty } = display;
   const [isPropertiesOpen, setIsPropertiesOpen] = useState(true);
   const [isOrderOpen, setIsOrderOpen] = useState(true);
-  const { key: orderKey } = parseProductOrderBy(orderBy);
+  const orderKey = orderBy ? (orderBy.startsWith("-") ? orderBy.slice(1) : orderBy) : orderByOptions[0]?.key;
 
   return (
     <FiltersDropdown title={t("common.display")} placement="bottom-end">
@@ -65,13 +78,15 @@ export function ListDisplayDropdown<K extends string>({ columns, display, orderB
               handleIsPreviewEnabled={() => setIsOrderOpen((open) => !open)}
             />
             {isOrderOpen &&
-              PRODUCT_ORDER_BY_OPTIONS.map((option) => (
+              orderByOptions.map((option) => (
                 <FilterOption
                   key={option.key}
                   isChecked={orderKey === option.key}
                   title={t(option.i18n_label)}
                   multiple={false}
-                  onClick={() => onOrderByChange(toProductOrderBy(option.key, option.defaultDirection))}
+                  onClick={() =>
+                    onOrderByChange((option.defaultDirection === "desc" ? `-${option.key}` : option.key) as O)
+                  }
                 />
               ))}
           </div>

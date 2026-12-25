@@ -11,17 +11,33 @@ import { DEFAULT_PRODUCT_DISPLAY_PROPERTIES } from "./product-list-columns";
 import type { TProductColumnKey } from "./product-list-columns";
 import { DEFAULT_PRODUCT_ORDER_BY, isValidProductOrderBy } from "./product-sort";
 import type { TProductOrderByOptions } from "./product-sort";
-import { DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES } from "./sets/product-set-columns";
+import type { TProductSetFilterExpression } from "./sets/filters/types";
+import type { TProductSetRichFilter } from "./sets/filters/use-product-set-list-filter";
+import {
+  getProductSetFilterStorageKey,
+  useProductSetListFilterInstance,
+} from "./sets/filters/use-product-set-list-filter";
+import { DEFAULT_PRODUCT_SET_DISPLAY_PROPERTIES, PRODUCT_SET_COLUMNS } from "./sets/product-set-columns";
 import type { TProductSetColumnKey } from "./sets/product-set-columns";
+import { DEFAULT_PRODUCT_SET_ORDER_BY, isValidProductSetOrderBy } from "./sets/product-set-sort";
+import type { TProductSetOrderByOptions } from "./sets/product-set-sort";
 import { useListDisplayProperties } from "./use-list-display-properties";
 import type { TListDisplay } from "./use-list-display-properties";
 
 const getOrderStorageKey = (workspaceSlug: string) => `products-order:v1:${workspaceSlug}`;
 const getFilterStorageKey = (workspaceSlug: string) => `products-filter:v1:${workspaceSlug}`;
+const getProductSetOrderStorageKey = (workspaceSlug: string) => `product-sets-order:v1:${workspaceSlug}`;
+
+const PRODUCT_SET_COLUMN_KEY_SET = new Set<string>(PRODUCT_SET_COLUMNS.map((column) => column.key));
 
 const readStoredOrderBy = (workspaceSlug: string): TProductOrderByOptions => {
   const stored = getValueFromLocalStorage(getOrderStorageKey(workspaceSlug), DEFAULT_PRODUCT_ORDER_BY);
   return isValidProductOrderBy(stored) ? stored : DEFAULT_PRODUCT_ORDER_BY;
+};
+
+const readStoredProductSetOrderBy = (workspaceSlug: string): TProductSetOrderByOptions => {
+  const stored = getValueFromLocalStorage(getProductSetOrderStorageKey(workspaceSlug), DEFAULT_PRODUCT_SET_ORDER_BY);
+  return isValidProductSetOrderBy(stored) ? stored : DEFAULT_PRODUCT_SET_ORDER_BY;
 };
 
 export type TProductModalMode = "view" | "create" | "edit";
@@ -47,16 +63,23 @@ type TProductsContext = ReturnType<typeof useProducts> & {
   closeProductSetModal: () => void;
   searchQuery: string;
   setSearchQuery: (value: string) => void;
-  /** 列表页的富筛选实例（页头漏斗 + 筛选行共用），属性配置由列表页根注册 */
+  /** 产品列表页的富筛选实例（页头漏斗 + 筛选行共用），属性配置由列表页根注册 */
   filter: TProductRichFilter;
+  /** 产品集列表页的富筛选实例（页头漏斗 + 筛选行共用），属性配置由产品集列表根注册 */
+  productSetFilter: TProductSetRichFilter;
   /** 产品页签的排序方式，按工作区记在本地，同时随自定义视图保存 */
   productOrderBy: TProductOrderByOptions;
   setProductOrderBy: (orderBy: TProductOrderByOptions) => void;
+  /** 产品集页签的排序方式，按工作区记在本地，同时随自定义视图保存 */
+  productSetOrderBy: TProductSetOrderByOptions;
+  setProductSetOrderBy: (orderBy: TProductSetOrderByOptions) => void;
   /** 两个页签各自的「显示属性」（页头下拉 + 表格共用），按工作区记在本地 */
   productDisplay: TListDisplay<TProductColumnKey>;
   productSetDisplay: TListDisplay<TProductSetColumnKey>;
   /** 切换产品自定义视图时一次应用筛选、排序与显示列；null 表示回到「全部产品」（只清筛选，显示设置不动） */
   applyProductViewSnapshot: (snapshot: TViewSnapshot | null) => void;
+  /** 切换产品集自定义视图时一次应用筛选、排序与显示列；null 表示回到「产品集」（只清筛选，显示设置不动） */
+  applyProductSetViewSnapshot: (snapshot: TViewSnapshot | null) => void;
   modal: TProductModalState;
   productToDelete: TProduct | null;
   openProductModal: (mode: TProductModalMode, product?: TProduct) => void;
@@ -72,17 +95,30 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
   const sets = useProductSets(workspaceSlug);
   const [productSetModal, setProductSetModal] = useState<TProductSetModalState>({ isOpen: false, productSet: null });
   const filter = useProductListFilterInstance(workspaceSlug);
+  const productSetFilter = useProductSetListFilterInstance(workspaceSlug);
   const [productOrderBy, setProductOrderByState] = useState<TProductOrderByOptions>(() =>
     readStoredOrderBy(workspaceSlug)
   );
+  const [productSetOrderBy, setProductSetOrderByState] = useState<TProductSetOrderByOptions>(() =>
+    readStoredProductSetOrderBy(workspaceSlug)
+  );
   useEffect(() => {
     setProductOrderByState(readStoredOrderBy(workspaceSlug));
+    setProductSetOrderByState(readStoredProductSetOrderBy(workspaceSlug));
   }, [workspaceSlug]);
 
   const setProductOrderBy = useCallback(
     (next: TProductOrderByOptions) => {
       setProductOrderByState(next);
       setValueIntoLocalStorage(getOrderStorageKey(workspaceSlug), next);
+    },
+    [workspaceSlug]
+  );
+
+  const setProductSetOrderBy = useCallback(
+    (next: TProductSetOrderByOptions) => {
+      setProductSetOrderByState(next);
+      setValueIntoLocalStorage(getProductSetOrderStorageKey(workspaceSlug), next);
     },
     [workspaceSlug]
   );
@@ -123,6 +159,43 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
       if (cols && Object.keys(cols).length > 0) productDisplay.setDisplayProperties(cols);
     },
     [filter, productDisplay, setProductOrderBy, workspaceSlug]
+  );
+
+  const applyProductSetViewSnapshot = useCallback(
+    (snapshot: TViewSnapshot | null) => {
+      const storageKey = getProductSetFilterStorageKey(workspaceSlug);
+      if (!snapshot) {
+        if (productSetFilter.hasActiveFilters) {
+          const emptyExpression = {} as unknown as TProductSetFilterExpression;
+          productSetFilter.resetExpression(emptyExpression);
+          setValueIntoLocalStorage(storageKey, emptyExpression);
+        }
+        if (productSetFilter.isVisible) {
+          productSetFilter.toggleVisibility(false);
+        }
+        return;
+      }
+
+      const nextExpression = (snapshot.rich_filters ?? {}) as unknown as TProductSetFilterExpression;
+      productSetFilter.resetExpression(nextExpression);
+      productSetFilter.toggleVisibility(productSetFilter.hasActiveFilters);
+      setValueIntoLocalStorage(storageKey, nextExpression);
+
+      const orderBy = (snapshot.display_filters as Record<string, unknown> | undefined)?.order_by;
+      if (isValidProductSetOrderBy(orderBy)) setProductSetOrderBy(orderBy);
+
+      const rawCols = snapshot.display_properties as Record<string, unknown> | undefined;
+      if (rawCols) {
+        const cols: Partial<Record<TProductSetColumnKey, boolean>> = {};
+        for (const [key, value] of Object.entries(rawCols)) {
+          if (PRODUCT_SET_COLUMN_KEY_SET.has(key) && typeof value === "boolean") {
+            cols[key as TProductSetColumnKey] = value;
+          }
+        }
+        if (Object.keys(cols).length > 0) productSetDisplay.setDisplayProperties(cols);
+      }
+    },
+    [productSetDisplay, productSetFilter, setProductSetOrderBy, workspaceSlug]
   );
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -171,11 +244,15 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
       searchQuery,
       setSearchQuery,
       filter,
+      productSetFilter,
       productOrderBy,
       setProductOrderBy,
+      productSetOrderBy,
+      setProductSetOrderBy,
       productDisplay,
       productSetDisplay,
       applyProductViewSnapshot,
+      applyProductSetViewSnapshot,
       modal,
       productToDelete,
       openProductModal,
@@ -183,17 +260,21 @@ export function ProductsProvider(props: { children: React.ReactNode; workspaceSl
       setProductToDelete,
     }),
     [
+      applyProductSetViewSnapshot,
       applyProductViewSnapshot,
       filter,
       modal,
       productDisplay,
       productOrderBy,
       productSetDisplay,
+      productSetFilter,
       productSetModal,
+      productSetOrderBy,
       productToDelete,
       products,
       searchQuery,
       setProductOrderBy,
+      setProductSetOrderBy,
       sets,
       workspaceSlug,
     ]
