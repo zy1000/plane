@@ -2286,6 +2286,8 @@ export default {
       copy: "复制记录",
       insert_above: "在上方插入",
       insert_below: "在下方插入",
+      add_row: "添加行",
+      add_form_child: "新增「{name}」行",
       add_child: "新增子记录",
       child_actions: "子记录操作",
       reorder_child: "拖动调整子记录顺序",

@@ -2092,6 +2092,8 @@ export default {
       copy: "Duplicate record",
       insert_above: "Insert above",
       insert_below: "Insert below",
+      add_row: "Add row",
+      add_form_child: "Add \"{name}\" row",
       add_child: "Add child row",
       child_actions: "Child row actions",
       reorder_child: "Drag to reorder child row",

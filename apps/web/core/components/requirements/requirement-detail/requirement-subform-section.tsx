@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowUpToLine, ChevronRight, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, ChevronRight, MoreHorizontal, Trash2 } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { useLocalStorage } from "@plane/hooks";
 import { useTranslation } from "@plane/i18n";
@@ -250,9 +250,8 @@ export const RequirementSubformSection = (props: TProps) => {
                 <button
                   type="button"
                   onClick={() => addRow(form)}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-body-xs-medium text-tertiary transition-colors hover:bg-layer-transparent-hover hover:text-accent-primary"
+                  className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-body-xs-medium text-accent-primary transition-colors hover:bg-accent-subtle"
                 >
-                  <Plus className="size-3.5" />
                   {t("requirement_detail.subform.add_row")}
                 </button>
               )}
@@ -272,36 +271,72 @@ export const RequirementSubformSection = (props: TProps) => {
               // 列少时铺满卡片，避免两列表飘在整宽空白左边；列多时 min-w 把表撑出容器，这块自己横滚
               // 可编辑的空表也要把表头和「添加行」露出来，否则没数据就等于没入口
               <div className="horizontal-scrollbar scrollbar-sm overflow-x-auto">
-                <table className="w-full min-w-full border-collapse text-left">
+                <table className="w-full min-w-full border-separate border-spacing-0 text-left">
                   <thead>
-                    <tr className="border-b border-subtle">
-                      {/* 序号列与行尾操作列都定宽：让表格自动分配它们会长出一条像没画完的空列 */}
-                      <th className="w-14 whitespace-nowrap px-3 py-2 text-center text-caption-md-medium text-tertiary">
+                    <tr>
+                      {/* 序号与单行操作合并左吸固定，宽表横滚时仍可随时插删 */}
+                      <th
+                        className={cn(
+                          "sticky left-0 z-[2] whitespace-nowrap border-b border-subtle bg-surface-1 px-2 py-2 text-center text-caption-md-medium text-tertiary",
+                          readOnly
+                            ? "w-12 min-w-12"
+                            : "w-16 min-w-16 border-r shadow-[3px_0_6px_-3px_rgba(15,23,42,0.08)]"
+                        )}
+                      >
                         {t("requirement_detail.subform.row_number")}
                       </th>
                       {columns.map((child) => (
                         <th
                           key={child.id}
-                          className="min-w-36 whitespace-nowrap px-3 py-2 text-caption-md-medium text-tertiary"
+                          className="min-w-36 whitespace-nowrap border-b border-subtle bg-surface-1 px-3 py-2 text-caption-md-medium text-tertiary"
                         >
                           {child.name}
                           {child.is_required && <span className="ml-0.5 text-danger-primary">*</span>}
                         </th>
                       ))}
-                      {!readOnly && <th className="w-9 px-1 py-2" />}
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row, index) => {
                       const rowKey = `${form.id}:${row.id}`;
                       const storedIndex = storedRows.findIndex((item) => item.id === row.id);
-                      // 指示线与拖动态画在每个单元格上：<tr> 在 border-collapse 下吃不住阴影
+                      const isLastBodyRow = index === rows.length - 1;
+                      const rowBottomBorder = isLastBodyRow ? "" : "border-b border-subtle";
+                      // 指示线与拖动态画在每个单元格上：<tr> 在 border-separate 下吃不住阴影
                       const dragClass = readOnly
                         ? ""
                         : cn(getSubformDropEdgeClass(dropEdgeOf(rowKey)), isDragging(rowKey) && "opacity-40");
                       const dragPayload = { groupId: `${entityId}:${form.id}`, rowId: row.id, rowKey };
+                      const rowActionMenu = !readOnly ? (
+                        <CustomMenu
+                          ariaLabel={t("requirement_detail.subform.row_actions")}
+                          customButton={
+                            <span className="grid size-6 place-items-center rounded text-placeholder transition-colors group-hover:text-secondary hover:bg-layer-transparent-hover hover:text-primary">
+                              <MoreHorizontal className="size-3.5" />
+                            </span>
+                          }
+                          placement="bottom-start"
+                          portalElement={menuPortalEl}
+                        >
+                          <CustomMenu.MenuItem onClick={() => insertRow(form, storedIndex)}>
+                            <MenuRowLabel
+                              icon={ArrowUpToLine}
+                              label={t("requirement_detail.subform.insert_above")}
+                            />
+                          </CustomMenu.MenuItem>
+                          <CustomMenu.MenuItem onClick={() => insertRow(form, storedIndex + 1)}>
+                            <MenuRowLabel
+                              icon={ArrowDownToLine}
+                              label={t("requirement_detail.subform.insert_below")}
+                            />
+                          </CustomMenu.MenuItem>
+                          <CustomMenu.MenuItem onClick={() => setRowToDelete({ form, rowId: row.id })}>
+                            <MenuRowLabel icon={Trash2} label={t("delete")} tone="danger" />
+                          </CustomMenu.MenuItem>
+                        </CustomMenu>
+                      ) : undefined;
                       return (
-                        <tr key={row.id} className="group border-b border-subtle last:border-b-0">
+                        <tr key={row.id} className="group">
                           <td
                             /*
                              * 可拖的是编号格本身，不是整条 <tr> —— 与网格保持同一套结构。
@@ -309,7 +344,11 @@ export const RequirementSubformSection = (props: TProps) => {
                              */
                             ref={readOnly ? undefined : getRowRef(rowKey, dragPayload)}
                             className={cn(
-                              "relative px-3 py-2 text-center align-top text-body-xs-regular text-placeholder tabular-nums",
+                              "sticky left-0 z-[1] bg-surface-1 px-1 py-2 text-center align-top text-body-xs-regular text-placeholder tabular-nums",
+                              readOnly
+                                ? "w-12 min-w-12"
+                                : "w-16 min-w-16 border-r border-subtle shadow-[3px_0_6px_-3px_rgba(15,23,42,0.08)]",
+                              rowBottomBorder,
                               !readOnly && "cursor-grab active:cursor-grabbing",
                               dragClass
                             )}
@@ -318,13 +357,14 @@ export const RequirementSubformSection = (props: TProps) => {
                               index={index + 1}
                               label={t("requirement_detail.subform.reorder_row")}
                               draggable={!readOnly}
+                              actions={rowActionMenu}
                             />
                           </td>
                           {columns.map((child) => (
                             <td
                               key={child.id}
                               ref={readOnly ? undefined : getDropRef(`${rowKey}#${child.id}`, dragPayload)}
-                              className={cn("px-3 py-2 align-top", dragClass)}
+                              className={cn("px-3 py-2 align-top", rowBottomBorder, dragClass)}
                             >
                               {readOnly ? (
                                 <LeafValue
@@ -352,39 +392,6 @@ export const RequirementSubformSection = (props: TProps) => {
                               )}
                             </td>
                           ))}
-                          {!readOnly && (
-                            <td
-                              ref={getDropRef(`${rowKey}#actions`, dragPayload)}
-                              className={cn("px-1 py-2 text-center align-top", dragClass)}
-                            >
-                              <CustomMenu
-                                ariaLabel={t("requirement_detail.subform.row_actions")}
-                                customButton={
-                                  <span className="grid size-6 place-items-center rounded text-tertiary opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 hover:bg-layer-transparent-hover hover:text-primary">
-                                    <MoreHorizontal className="size-3.5" />
-                                  </span>
-                                }
-                                placement="bottom-end"
-                                portalElement={menuPortalEl}
-                              >
-                                <CustomMenu.MenuItem onClick={() => insertRow(form, storedIndex)}>
-                                  <MenuRowLabel
-                                    icon={ArrowUpToLine}
-                                    label={t("requirement_detail.subform.insert_above")}
-                                  />
-                                </CustomMenu.MenuItem>
-                                <CustomMenu.MenuItem onClick={() => insertRow(form, storedIndex + 1)}>
-                                  <MenuRowLabel
-                                    icon={ArrowDownToLine}
-                                    label={t("requirement_detail.subform.insert_below")}
-                                  />
-                                </CustomMenu.MenuItem>
-                                <CustomMenu.MenuItem onClick={() => setRowToDelete({ form, rowId: row.id })}>
-                                  <MenuRowLabel icon={Trash2} label={t("delete")} tone="danger" />
-                                </CustomMenu.MenuItem>
-                              </CustomMenu>
-                            </td>
-                          )}
                         </tr>
                       );
                     })}
@@ -392,7 +399,7 @@ export const RequirementSubformSection = (props: TProps) => {
                       // 「添加行」只保留表头右侧那一个入口，空态只负责引导；必填的子表说清「至少一行」
                       <tr>
                         <td
-                          colSpan={columns.length + 2}
+                          colSpan={columns.length + 1}
                           className="px-3 py-4 text-center text-body-xs-regular text-placeholder"
                         >
                           {t(

@@ -76,7 +76,6 @@ import {
   resolveBuiltinColumns,
 } from "./requirement-builtin-layout";
 import {
-  FORM_GUTTER_COLUMN_WIDTH,
   FORM_ROW_NUMBER_COLUMN_WIDTH,
   getCurrentPageOffset,
   getPinnedBodyClass,
@@ -109,7 +108,11 @@ import {
 import { EXPANDABLE_CELL_INPUT_CLASS } from "./expandable-cell";
 import { RequirementCodeInput } from "./requirement-code-input";
 import { RequirementIdentifier } from "./requirement-identifier";
-import { resolveRequirementSubformVisibility, SubformFilterSummaryCells } from "./subform-filter";
+import {
+  resolveRequirementSubformVisibility,
+  SubformAddRowCells,
+  SubformFilterSummaryCells,
+} from "./subform-filter";
 import {
   canEditRequirementContent,
   CUSTOMER_REQUIREMENT_STATUSES,
@@ -717,7 +720,7 @@ export const RequirementGrid = observer(
           return (
             sum +
             field.children.length * REQUIREMENT_GRID_COLUMN_WIDTH +
-            (showActionGutter ? FORM_GUTTER_COLUMN_WIDTH + FORM_ROW_NUMBER_COLUMN_WIDTH : 0)
+            (showActionGutter ? FORM_ROW_NUMBER_COLUMN_WIDTH : 0)
           );
         }, 0),
       [
@@ -768,7 +771,7 @@ export const RequirementGrid = observer(
     const moduleColumnWidth = showModuleColumn ? getWidth("module_name", REQUIREMENT_GRID_COLUMN_WIDTH) : 0;
     const gutterWidth = visibleRootFields.reduce((sum, field) => {
       if (field.field_type === "form" && field.children.length && showActionGutter) {
-        return sum + FORM_GUTTER_COLUMN_WIDTH + FORM_ROW_NUMBER_COLUMN_WIDTH;
+        return sum + FORM_ROW_NUMBER_COLUMN_WIDTH;
       }
       return sum;
     }, 0);
@@ -844,9 +847,6 @@ export const RequirementGrid = observer(
             width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
           });
         });
-        if (showActionGutter) {
-          cols.push({ id: `${field.id}::gutter`, width: FORM_GUTTER_COLUMN_WIDTH, pinnable: false });
-        }
       });
       return cols;
     }, [
@@ -895,7 +895,7 @@ export const RequirementGrid = observer(
         builtinEntries.length +
         visibleRootFields.reduce(
           (sum, field) =>
-            sum + (field.field_type === "form" ? getFormColumnCount(field, showActionGutter, showActionGutter) : 1),
+            sum + (field.field_type === "form" ? getFormColumnCount(field, false, showActionGutter) : 1),
           0
         ),
       [
@@ -1041,9 +1041,10 @@ export const RequirementGrid = observer(
      *
      * portal 出滚动容器：编号列 sticky 会自建层叠上下文，菜单留在格内会被下面几行盖住。
      */
-    const renderRowActionMenu = (requirement: TRequirement) =>
+    const renderRowActionMenu = (requirement: TRequirement, isRowEditable: boolean) => {
+      const addableForms = isRowEditable ? formFields.filter((form) => form.children.length > 0) : [];
       // 从产品集引用的行：插入 / 复制 / 提审 / 删除都不归本产品，行菜单只有「转为自有」（同总览表格）
-      requirement.is_reference ? (
+      return requirement.is_reference ? (
         onConvertReference ? (
           <div className="flex justify-center">
             <CustomMenu
@@ -1066,6 +1067,11 @@ export const RequirementGrid = observer(
           buttonClassName="text-tertiary hover:text-primary"
           portalElement={menuPortalEl}
         >
+          {addableForms.map((form) => (
+            <CustomMenu.MenuItem key={`add-child-${form.id}`} onClick={() => insertFormRow(requirement.id, form)}>
+              <MenuRowLabel icon={Plus} label={t("requirement_grid.data.add_form_child", { name: form.name })} />
+            </CustomMenu.MenuItem>
+          ))}
           <CustomMenu.MenuItem onClick={() => void addRow({ beforeId: requirement.id })}>
             <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
           </CustomMenu.MenuItem>
@@ -1128,6 +1134,7 @@ export const RequirementGrid = observer(
         </CustomMenu>
       </div>
     );
+    };
 
     const renderRequirementRows = (requirement: TRequirement) => {
       const key = requirement.id;
@@ -1151,11 +1158,19 @@ export const RequirementGrid = observer(
         pinnedSubRowIds,
       });
       /*
-       * 一条需求占多少行，由各子表单当前可见数据行 + 可选的「已隐藏 N 条 / 展开全部」提示行决定。
+       * 一条需求占多少行，由各子表单当前可见数据行 + 可选的筛选摘要行 + 可编辑时的底部「添加行」决定。
        */
+      const showSubformAddRow = isRowEditable && showActionGutter;
       const totalRows = Math.max(
         1,
-        ...formFields.map((form) => subformVisByForm.get(form.id)?.displayRowCount ?? 1)
+        ...formFields.map((form) => {
+          const vis = subformVisByForm.get(form.id);
+          if (!showSubformAddRow || form.children.length === 0) {
+            return vis?.displayRowCount ?? 1;
+          }
+          const visibleCount = vis?.visibleRows.length ?? getFormRows(data, form.id).length;
+          return Math.max(1, visibleCount + (vis?.showSummaryBar ? 1 : 0) + 1);
+        })
       );
       /*
        * 行底色：评审中（锁定）、已关闭（灰化）、保存失败、正常。锁色优先于关闭灰化 ——
@@ -1207,7 +1222,7 @@ export const RequirementGrid = observer(
                 !showActionButtonsAlways && "opacity-0 group-hover:opacity-100"
               )}
             >
-              {renderRowActionMenu(requirement)}
+              {renderRowActionMenu(requirement, isRowEditable)}
             </span>
           )}
         </>
@@ -1241,8 +1256,15 @@ export const RequirementGrid = observer(
                 .map((form) => {
                   const vis = subformVisByForm.get(form.id);
                   if (!vis) return "";
-                  const summaryIdx = Math.max(1, vis.visibleRows.length);
-                  if (vis.showSummaryBar && rowIndex === summaryIdx) return `${form.id}:summary`;
+                  const canAddForForm = showSubformAddRow && form.children.length > 0;
+                  const summaryIdx = vis.showSummaryBar
+                    ? canAddForForm
+                      ? vis.visibleRows.length
+                      : Math.max(1, vis.visibleRows.length)
+                    : -1;
+                  const addIdx = canAddForForm ? vis.visibleRows.length + (vis.showSummaryBar ? 1 : 0) : -1;
+                  if (rowIndex === summaryIdx) return `${form.id}:summary`;
+                  if (rowIndex === addIdx) return `${form.id}:add`;
                   return vis.visibleRows[rowIndex]?.id ?? "";
                 })
                 .filter(Boolean)
@@ -1634,8 +1656,16 @@ export const RequirementGrid = observer(
                   }
                   const formVis = subformVisByForm.get(form.id);
                   const visibleFormRows = formVis?.visibleRows ?? getFormRows(data, form.id);
-                  const summaryRowIndex = Math.max(1, visibleFormRows.length);
-                  if (formVis?.showSummaryBar && rowIndex === summaryRowIndex) {
+                  const canAddForForm = showSubformAddRow && form.children.length > 0;
+                  const summaryRowIndex = formVis?.showSummaryBar
+                    ? canAddForForm
+                      ? visibleFormRows.length
+                      : Math.max(1, visibleFormRows.length)
+                    : -1;
+                  const addRowIndex = canAddForForm
+                    ? visibleFormRows.length + (formVis?.showSummaryBar ? 1 : 0)
+                    : -1;
+                  if (rowIndex === summaryRowIndex && formVis) {
                     return [
                       <SubformFilterSummaryCells
                         key={`${form.id}-filter-summary`}
@@ -1651,6 +1681,20 @@ export const RequirementGrid = observer(
                       />,
                     ];
                   }
+                  if (rowIndex === addRowIndex) {
+                    return [
+                      <SubformAddRowCells
+                        key={`${form.id}-add-row`}
+                        form={form}
+                        showActionGutter={showActionGutter}
+                        pinning={pinning}
+                        pinnedRowTone={pinnedRowTone}
+                        isEmptyOnly={visibleFormRows.length === 0 && totalRows === 1}
+                        label={t("requirement_grid.data.add_row")}
+                        onAdd={() => insertFormRow(key, form)}
+                      />,
+                    ];
+                  }
                   const row = visibleFormRows[rowIndex];
                   const originalRowIndex = row ? (formVis?.originalIndexById.get(row.id) ?? rowIndex) : rowIndex;
                   const isUnmatchedSubRow = Boolean(
@@ -1663,8 +1707,6 @@ export const RequirementGrid = observer(
                       ? "bg-layer-1/60 text-tertiary opacity-70"
                       : "";
                   const subRowPinnedTone: TPinnedBodyTone = isSubRowChecked ? "selected" : pinnedRowTone;
-                  // 「新增子行」挂在本组可见数据末行的沟槽上。组是空的时候末行就是第 0 行
-                  const isLastFormRow = rowIndex === Math.max(0, visibleFormRows.length - 1);
                   const isRowDraggable = Boolean(row) && isRowEditable && showActionGutter;
                   const dragGroupId = `${key}:${form.id}`;
                   const dragRowKey = `${dragGroupId}:${row?.id ?? ""}`;
@@ -1727,6 +1769,37 @@ export const RequirementGrid = observer(
                   });
                   if (!showActionGutter) return childCells;
                   const rowNumPin = pinning.getColumnPinState(`${form.id}::row-number`);
+                  const formHasSelection =
+                    bulkEdit.selectedSubRows?.formId === form.id && bulkEdit.selectedSubRows.keys.length > 0;
+                  const rowActionMenu =
+                    isRowEditable && row ? (
+                      <CustomMenu
+                        ariaLabel={t("requirement_grid.data.child_actions")}
+                        customButton={
+                          <span className="grid size-6 place-items-center rounded text-placeholder transition-colors group-hover:text-secondary hover:bg-layer-transparent-hover hover:text-primary">
+                            <MoreHorizontal className="size-3.5" />
+                          </span>
+                        }
+                        placement="bottom-start"
+                        portalElement={menuPortalEl}
+                      >
+                        <CustomMenu.MenuItem
+                          onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
+                        >
+                          <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
+                        </CustomMenu.MenuItem>
+                        <CustomMenu.MenuItem
+                          onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
+                        >
+                          <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
+                        </CustomMenu.MenuItem>
+                        <CustomMenu.MenuItem
+                          onClick={() => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })}
+                        >
+                          <MenuRowLabel icon={Trash2} label={t("delete")} tone="danger" />
+                        </CustomMenu.MenuItem>
+                      </CustomMenu>
+                    ) : undefined;
                   const handleCell = (
                     <td
                       key={`${form.id}-row-number`}
@@ -1755,6 +1828,7 @@ export const RequirementGrid = observer(
                           draggable={isRowDraggable}
                           selectable={!readOnly}
                           checked={isSubRowChecked}
+                          forceShowSelect={formHasSelection}
                           selectDisabled={!isRowEditable}
                           selectLabel={t("requirement_grid.bulk_edit.select_subrow")}
                           onSelectChange={(shiftKey) =>
@@ -1766,78 +1840,12 @@ export const RequirementGrid = observer(
                               shiftKey
                             )
                           }
+                          actions={rowActionMenu}
                         />
                       )}
                     </td>
                   );
-                  const gutterPin = pinning.getColumnPinState(`${form.id}::gutter`);
-                  const gutterCell = (
-                    <td
-                      key={`${form.id}-gutter`}
-                      ref={isRowDraggable ? getDropRef(`${dragRowKey}#gutter`, dragPayload) : undefined}
-                      className={cn(
-                        REQUIREMENT_GRID_BODY_CELL_CLASS,
-                        "px-0.5 text-center",
-                        !gutterPin.isPinned && subRowSelectedTintClass,
-                        groupCellClass,
-                        getPinnedBodyClass(gutterPin, { tone: subRowPinnedTone }),
-                        isUnmatchedSubRow && gutterPin.isPinned && "opacity-70",
-                        dragCellClass
-                      )}
-                      style={getPinnedCellStyle(gutterPin)}
-                    >
-                      {isRowEditable ? (
-                        <div className="flex items-center justify-center gap-0.5">
-                          {/* 「新增子行」挂末行。空组时常显 —— 那一排格子什么都没有，再藏进 hover 就没人找得到第一行怎么加 */}
-                          {isLastFormRow && (
-                            <button
-                              type="button"
-                              onClick={() => insertFormRow(key, form)}
-                              aria-label={t("requirement_grid.data.add_child")}
-                              title={t("requirement_grid.data.add_child")}
-                              className={cn(
-                                "grid size-6 shrink-0 place-items-center rounded transition-colors hover:bg-layer-transparent-hover hover:text-accent-primary motion-reduce:transition-none",
-                                row
-                                  ? "text-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                                  : "text-accent-primary"
-                              )}
-                            >
-                              <Plus className="size-3.5" />
-                            </button>
-                          )}
-                          {row ? (
-                            <CustomMenu
-                              ariaLabel={t("requirement_grid.data.child_actions")}
-                              customButton={
-                                <span className="grid size-6 place-items-center rounded text-tertiary opacity-0 transition-colors group-hover:opacity-100 focus-within:opacity-100 hover:bg-layer-transparent-hover hover:text-primary">
-                                  <MoreHorizontal className="size-3.5" />
-                                </span>
-                              }
-                              placement="bottom-end"
-                              portalElement={menuPortalEl}
-                            >
-                              <CustomMenu.MenuItem
-                                onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
-                              >
-                                <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
-                              </CustomMenu.MenuItem>
-                              <CustomMenu.MenuItem
-                                onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
-                              >
-                                <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
-                              </CustomMenu.MenuItem>
-                              <CustomMenu.MenuItem
-                                onClick={() => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })}
-                              >
-                                <MenuRowLabel icon={Trash2} label={t("delete")} tone="danger" />
-                              </CustomMenu.MenuItem>
-                            </CustomMenu>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </td>
-                  );
-                  return [handleCell, ...childCells, gutterCell];
+                  return [handleCell, ...childCells];
                 })}
                 {/* 行操作与撤销删除都折进了标题格，不再单独占一列 */}
               </tr>
@@ -2062,15 +2070,12 @@ export const RequirementGrid = observer(
                         ...field.children.map((child) => (
                           <col key={child.id} style={{ width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />
                         )),
-                        ...(showActionGutter
-                          ? [<col key={`${field.id}-gutter`} style={{ width: FORM_GUTTER_COLUMN_WIDTH }} />]
-                          : []),
                       ];
                 })}
               </colgroup>
               <RequirementGridHeader
                 rootFields={visibleRootFields}
-                showActionGutter={showActionGutter}
+                showActionGutter={false}
                 showFormRowNumber={showActionGutter}
                 pinning={pinning}
                 sort={sort}
@@ -2084,18 +2089,37 @@ export const RequirementGrid = observer(
                         const allFormSelected =
                           pageKeys.length > 0 && pageKeys.every((k) => selectedForForm.includes(k));
                         const someFormSelected = !allFormSelected && pageKeys.some((k) => selectedForForm.includes(k));
+                        const hasAnySelected = allFormSelected || someFormSelected;
+                        if (!pageKeys.length) {
+                          return <span>{t("requirement_grid.data.row_number")}</span>;
+                        }
                         return (
-                          <span className="inline-flex items-center justify-center gap-1.5">
-                            <Checkbox
-                              className="size-3.5 !outline-none"
-                              iconClassName="size-3"
-                              checked={allFormSelected}
-                              indeterminate={someFormSelected}
-                              disabled={!pageKeys.length}
-                              aria-label={t("requirement_grid.bulk_edit.select_all_subrows")}
-                              onChange={() => bulkEdit.toggleAllSubRowsInForm(formField.id, pageKeys)}
-                            />
-                            <span>{t("requirement_grid.data.row_number")}</span>
+                          <span className="relative inline-flex h-5 w-full items-center justify-center">
+                            <span
+                              className={cn(
+                                "transition-opacity",
+                                hasAnySelected ? "opacity-0" : "group-hover/subnum-header:opacity-0"
+                              )}
+                            >
+                              {t("requirement_grid.data.row_number")}
+                            </span>
+                            <span
+                              className={cn(
+                                "absolute inset-0 grid place-items-center transition-opacity",
+                                hasAnySelected
+                                  ? "pointer-events-auto opacity-100"
+                                  : "pointer-events-none opacity-0 group-hover/subnum-header:pointer-events-auto group-hover/subnum-header:opacity-100"
+                              )}
+                            >
+                              <Checkbox
+                                className="size-3.5 !outline-none"
+                                iconClassName="size-3"
+                                checked={allFormSelected}
+                                indeterminate={someFormSelected}
+                                aria-label={t("requirement_grid.bulk_edit.select_all_subrows")}
+                                onChange={() => bulkEdit.toggleAllSubRowsInForm(formField.id, pageKeys)}
+                              />
+                            </span>
                           </span>
                         );
                       }

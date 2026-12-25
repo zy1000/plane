@@ -603,17 +603,15 @@ export const REQUIREMENT_GRID_TITLE_MIN_WIDTH = 280;
 export const REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH = 96;
 
 /**
- * 子表单每组末尾那道操作沟槽：末行装「+ 新增子行」与「…」菜单，其余行只装「…」。
- * 56px 刚好并排放下两个 size-6 按钮 —— 「新增子行」原先独占一整行，那条按钮行
- * 让每条需求恒定多出 44px 高，用 20px 的横向宽度换掉它是划算的。
+ * 子表单每组末尾那道操作/标记沟槽（目前由变更 diff 网格使用，放增删改标记）。
  */
 export const FORM_GUTTER_COLUMN_WIDTH = 56;
 
 /**
- * 子表单每组开头那列行号。照着测试用例详情的「测试步骤」表：编号本身就是拖拽把手。
- * 32px 装得下三位数加两侧 px-1，不参与列宽拖拽。
+ * 子表单每组开头那列行号。照着测试用例详情的「测试步骤」表：编号本身就是拖拽把手，
+ * 并在同格右侧合并单行「…」操作菜单，悬停/勾选时序号原地切换为复选框。
  */
-export const FORM_ROW_NUMBER_COLUMN_WIDTH = 56;
+export const FORM_ROW_NUMBER_COLUMN_WIDTH = 62;
 
 export const getRequirementColumnWidth = (columnKey: string) =>
   columnKey === "description_html" ? REQUIREMENT_GRID_DESCRIPTION_COLUMN_WIDTH : REQUIREMENT_GRID_COLUMN_WIDTH;
@@ -1300,6 +1298,7 @@ export const RequirementGridHeader = ({
                     return (
                       <th
                         className={cn(
+                          "group/subnum-header",
                           REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
                           HEADER_FORM_LEAF_ROW_CLASS,
                           "px-1 text-center font-medium text-tertiary",

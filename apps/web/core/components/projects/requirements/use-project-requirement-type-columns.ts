@@ -6,7 +6,6 @@ import {
   REQUIREMENT_BUILTIN_TITLE_COLUMN,
 } from "@/components/requirements/requirement-builtin-layout";
 import {
-  FORM_GUTTER_COLUMN_WIDTH,
   FORM_ROW_NUMBER_COLUMN_WIDTH,
   getRequirementColumnWidth,
   REQUIREMENT_GRID_COLUMN_WIDTH,
@@ -143,7 +142,7 @@ export const useProjectRequirementTypeColumnLayout = ({
 
   const gutterWidth = formFields.reduce(
     (sum, field) =>
-      field.children.length && showActionGutter ? sum + FORM_GUTTER_COLUMN_WIDTH + FORM_ROW_NUMBER_COLUMN_WIDTH : sum,
+      field.children.length && showActionGutter ? sum + FORM_ROW_NUMBER_COLUMN_WIDTH : sum,
     0
   );
   /** 行尾「操作」列（解除关联），与勾选同一个权限 */
@@ -261,9 +260,6 @@ export const useProjectRequirementTypeColumnLayout = ({
           width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
         });
       });
-      if (showActionGutter) {
-        cols.push({ id: `${field.id}::gutter`, width: FORM_GUTTER_COLUMN_WIDTH, pinnable: false });
-      }
     });
     if (showIssuesColumn) {
       cols.push({

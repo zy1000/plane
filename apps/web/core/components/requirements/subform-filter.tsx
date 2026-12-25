@@ -230,7 +230,6 @@ export function SubformFilterSummaryCells({
   const leafIds = [
     ...(showActionGutter ? [`${form.id}::row-number`] : []),
     ...form.children.map((child) => child.id),
-    ...(showActionGutter ? [`${form.id}::gutter`] : []),
   ];
   const segments = pinning.getGroupPinSegments(leafIds);
   let renderedContent = false;
@@ -275,6 +274,77 @@ export function SubformFilterSummaryCells({
             style={seg.isPinned && seg.left !== undefined ? { left: seg.left } : undefined}
           >
             {shouldRender ? summaryContent : null}
+          </td>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * 渲染可编辑子表单底部的「添加行」通栏操作单元格。
+ * 与 SubformFilterSummaryCells 同构：按固定/非固定段拆分 <td>，避免跨冻结列边界破坏 sticky。
+ */
+export function SubformAddRowCells({
+  form,
+  showActionGutter,
+  pinning,
+  pinnedRowTone,
+  isEmptyOnly,
+  label,
+  onAdd,
+}: {
+  form: TRequirementField;
+  showActionGutter: boolean;
+  pinning: TRequirementColumnPinning;
+  pinnedRowTone: TPinnedBodyTone;
+  /** 该条需求当前没有任何子行且仅占这一行时为 true，保持 44px 正常行高与白底不压扁行高 */
+  isEmptyOnly: boolean;
+  label: string;
+  onAdd: () => void;
+}) {
+  const leafIds = [
+    ...(showActionGutter ? [`${form.id}::row-number`] : []),
+    ...form.children.map((child) => child.id),
+  ];
+  const segments = pinning.getGroupPinSegments(leafIds);
+  let renderedContent = false;
+
+  const actionContent = (
+    <div className={cn("flex items-center px-2.5", isEmptyOnly ? "h-11" : "h-8")}>
+      <button
+        type="button"
+        onClick={onAdd}
+        className="rounded px-2 py-0.5 text-12 font-medium text-accent-primary transition-colors hover:bg-accent-subtle hover:underline"
+      >
+        {label}
+      </button>
+    </div>
+  );
+
+  return (
+    <>
+      {segments.map((seg, idx) => {
+        const shouldRender = !renderedContent && (seg.showLabel || idx === segments.length - 1);
+        if (shouldRender) renderedContent = true;
+        const pinState = {
+          isPinned: seg.isPinned,
+          left: seg.left,
+          isPinnedEdge: seg.isEdge,
+          isPinnable: false,
+        };
+        return (
+          <td
+            key={`${form.id}-add-row-${idx}`}
+            colSpan={seg.colSpan}
+            className={cn(
+              REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
+              getPinnedBodyClass(pinState, { tone: pinnedRowTone }),
+              !isEmptyOnly && "!bg-surface-2"
+            )}
+            style={seg.isPinned && seg.left !== undefined ? { left: seg.left } : undefined}
+          >
+            {shouldRender ? actionContent : null}
           </td>
         );
       })}
