@@ -18,7 +18,11 @@ from plane.app.views.base import BaseViewSet
 from plane.app.views.requirement.mixins import get_scoped_product
 from plane.db.models import Product, ProductProject, Project
 from plane.utils.visibility import visible_projects_q
-from plane.utils.product import can_manage_product, filter_visible_products
+from plane.utils.product import (
+    can_manage_product,
+    can_view_product,
+    filter_visible_products,
+)
 from plane.utils.requirement_project import (
     RequirementLinkError,
     resolve_linkable_products,
@@ -176,39 +180,51 @@ class ProductProjectViewSet(BaseViewSet):
     serializer_class = ProductProjectSerializer
 
     def list(self, request, slug, product_id):
-        product = get_scoped_product(request.user, slug=slug, product_id=product_id)
-        if product is None:
+        # 一次性带齐序列化器所需的 product 侧关联，避免在下方 ProductProject 列表里重复 JOIN
+        # product/workspace 侧的 7 张表，也省掉 get_scoped_product 里此接口用不到的 reviewers 预取
+        product = (
+            Product.objects.filter(id=product_id, workspace__slug=slug)
+            .select_related(
+                "workspace",
+                "product_set",
+                "stage__dictionary",
+                "project_lead",
+                "project_lead__avatar_asset",
+            )
+            .first()
+        )
+        if product is None or not can_view_product(request.user, product):
             return Response(
                 {"error": "Product not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        # 产品可见 ≠ 它关联的项目也可见：只列当前用户能看到的项目（成员 / 负责 / 白名单）
+        # 产品可见 ≠ 它关联的项目也可见：只列当前用户能看到的项目（成员 / 负责 / 白名单）。
+        # 不要加 .distinct()：visible_projects_q 只返回 Q() 或 project_id__in，无一对多 JOIN，
+        # 且 ProductProject 有 (product, project) 活跃唯一约束；对多表 select_related 加
+        # SELECT DISTINCT 会把全部输出列塞进 PG 规划器的 distinct_pathkeys，把 Planning Time
+        # 拖到 ~200ms。
         queryset = (
             ProductProject.objects.filter(
-                workspace__slug=slug,
+                workspace_id=product.workspace_id,
                 product_id=product.id,
                 # 归档项目不能再收需求。annotate_project_ids 也把它们排除在
                 # project_ids 之外，两边不一致会让「所属项目」多选出现一个选得中却
                 # 永远显示未选中的选项。
                 project__archived_at__isnull=True,
             )
-            .filter(visible_projects_q(request.user, slug, "project"))
+            .filter(visible_projects_q(request.user, product.workspace, "project"))
             .select_related(
-                "workspace",
-                "product",
-                "product__product_set",
-                "product__stage__dictionary",
-                "product__project_lead",
-                "product__project_lead__avatar_asset",
                 "project",
                 "project__project_lead",
                 "project__project_lead__avatar_asset",
                 "project__cover_image_asset",
             )
-            .distinct()
             .order_by("project__name")
         )
         rows = list(queryset)
+        for row in rows:
+            row.product = product
+            row.workspace = product.workspace
         # 一次分组查询覆盖所有项目，序列化器按 project_id 取用；每行查一次会让这张
         # 表的查询数随项目数线性增长
         status_counts = status_counts_by_project(
