@@ -10,8 +10,10 @@ import { useTranslation } from "@plane/i18n";
 import { PriorityIcon, StateGroupIcon } from "@plane/propel/icons";
 import { cn } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { Assignees } from "@/components/core/modals/add-work-items-modal/work-item-picker-table";
 import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { TProductWorkItem } from "@/types/product-work-items";
 
 const COLUMNS = [
@@ -108,7 +110,7 @@ export const ProductWorkItemsTable = ({ rows, onOpen }: TProps) => {
               key={row.id}
               tabIndex={0}
               className="h-12 cursor-pointer border-b border-subtle text-13 hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-hover focus-visible:outline-none"
-              onClick={() => onOpen(row)}
+              onClick={(event) => handleTableRowClick(event, () => onOpen(row))}
               onKeyDown={(event) => handleKeyDown(event, row)}
             >
               <td className="truncate pr-3 pl-5 text-12 text-tertiary tabular-nums">
@@ -151,8 +153,18 @@ export const ProductWorkItemsTable = ({ rows, onOpen }: TProps) => {
               <td className="px-3">
                 <Assignees ids={row.assignee_ids} />
               </td>
-              <td className="truncate px-3 text-secondary" title={row.project_name}>
-                {row.project_name}
+              <td className="truncate px-3" title={row.project_name}>
+                {workspaceSlug && row.project_id ? (
+                  <TableExternalLink
+                    href={`/${String(workspaceSlug)}/projects/${row.project_id}/overview`}
+                    title={row.project_name}
+                    className="text-13"
+                  >
+                    <span className="truncate">{row.project_name}</span>
+                  </TableExternalLink>
+                ) : (
+                  <span className="text-secondary">{row.project_name}</span>
+                )}
               </td>
               <td className="px-3">
                 {row.product_module ? (

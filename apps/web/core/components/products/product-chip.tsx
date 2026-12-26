@@ -82,18 +82,21 @@ export const ProductChip = (props: TProps) => {
             )}
           />
         ))}
-      {!hideIdentifier && identifier && (
-        <span className="shrink-0">
-          <IdentifierText
-            identifier={identifier}
-            size={size}
-            variant={variant}
-            // 链接态下不能再挂复制：点一下到底是复制还是跳转，用户猜不到
-            enableClickToCopyIdentifier={enableClickToCopy && !href}
-            copyToastTitle={t("workspace_products.identifier_copied")}
-          />
-        </span>
-      )}
+      {!hideIdentifier &&
+        identifier &&
+        (href ? (
+          <span className="shrink-0 whitespace-nowrap text-12 font-medium text-accent-primary">{identifier}</span>
+        ) : (
+          <span className="shrink-0">
+            <IdentifierText
+              identifier={identifier}
+              size={size}
+              variant={variant}
+              enableClickToCopyIdentifier={enableClickToCopy}
+              copyToastTitle={t("workspace_products.identifier_copied")}
+            />
+          </span>
+        ))}
       {!hideName && (name || shortName) && (
         <span className={cn("flex min-w-0 flex-1 overflow-hidden", isProperty ? "text-caption-md-medium" : "text-13")}>
           <ProductCompactName name={name} shortName={shortName} tailChars={9} />
@@ -105,7 +108,12 @@ export const ProductChip = (props: TProps) => {
   const wrapped = href ? (
     <Link
       to={href}
-      className={cn("inline-flex min-w-0 max-w-full items-center hover:text-accent-primary", isProperty && "h-5")}
+      data-row-click-ignore="true"
+      onClick={(event) => event.stopPropagation()}
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-center text-accent-primary hover:underline underline-offset-2 transition-colors",
+        isProperty && "h-5"
+      )}
     >
       {body}
     </Link>

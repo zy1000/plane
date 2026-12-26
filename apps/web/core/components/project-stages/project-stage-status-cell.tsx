@@ -28,11 +28,13 @@ const STATUS_HINT: Partial<Record<EProjectStageStatus, string>> = {
 export const ProjectStageStatusCell = ({
   status,
   onChange,
+  onClose,
   disabled = false,
   className,
 }: {
   status: EProjectStageStatus;
   onChange?: (status: EProjectStageStatus) => void;
+  onClose?: () => void;
   disabled?: boolean;
   className?: string;
 }) => {
@@ -58,6 +60,7 @@ export const ProjectStageStatusCell = ({
     <CustomSelect
       customButton={pill}
       value={status}
+      onClose={onClose}
       onChange={(next: EProjectStageStatus) => {
         if (next !== status) onChange(next);
       }}

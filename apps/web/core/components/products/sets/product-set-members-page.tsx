@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { PackageOpen } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { PRODUCT_SET_SETTINGS_EDIT_PERMISSION_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -28,6 +29,7 @@ const TH = "px-4 py-2.5";
 export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
   const { t } = useTranslation();
   const { workspaceSlug, productId } = useParams();
+  const navigate = useNavigate();
   const slug = workspaceSlug?.toString() ?? "";
   const { products, sets, fetchProducts } = useProductsContext();
   const productSet = products.find((item) => item.id === productId);
@@ -266,15 +268,18 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                 </tr>
               </thead>
               <tbody>
-                {members.map((member) => (
-                  <tr key={member.id} className="border-b border-subtle text-13 text-primary hover:bg-layer-1-hover">
+                {members.map((member) => {
+                  const memberHref = `/${slug}/products/${member.id}/overview`;
+                  return (
+                  <tr
+                    key={member.id}
+                    onClick={(event) => handleTableRowClick(event, () => navigate(memberHref), { href: memberHref })}
+                    className="cursor-pointer border-b border-subtle text-13 text-primary hover:bg-layer-1-hover"
+                  >
                     <td className="px-5 py-3">
-                      <Link
-                        to={`/${slug}/products/${member.id}/overview`}
-                        className="block truncate font-medium hover:underline"
-                      >
+                      <span className="block truncate font-medium text-primary" title={member.name}>
                         {member.name}
-                      </Link>
+                      </span>
                     </td>
                     <td className={TH}>
                       <span className="block truncate text-secondary" title={member.short_name ?? undefined}>
@@ -302,7 +307,11 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                       {member.joined_at ? renderFormattedDate(member.joined_at) : "-"}
                     </td>
                     {canManage && (
-                      <td className={TH}>
+                      <td
+                        data-row-click-ignore="true"
+                        onClick={(event) => event.stopPropagation()}
+                        className={`${TH} cursor-default`}
+                      >
                         <button
                           type="button"
                           className="text-13 font-medium text-accent-primary hover:underline"
@@ -313,7 +322,8 @@ export const ProductSetMembersPage = observer(function ProductSetMembersPage() {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}

@@ -173,6 +173,7 @@ export const DateDropdown = observer(function DateDropdown(props: Props) {
                   e.stopPropagation();
                   e.preventDefault();
                   onChange(null);
+                  handleClose();
                 }}
               />
             )}

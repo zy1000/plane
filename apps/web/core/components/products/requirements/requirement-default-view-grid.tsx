@@ -7,7 +7,6 @@ import { observer } from "mobx-react";
 import { Copy, History, Maximize2, Send, Trash2, Undo2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Tooltip } from "@plane/propel/tooltip";
 import type {
   TRequirement,
   TRequirementBulkUpdatePayload,
@@ -23,6 +22,9 @@ import type {
 } from "@plane/types";
 import { AlertModalCore, CustomMenu, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import {
   collectRequirementGridFilterFields,
   useRequirementGridFilter,
@@ -38,13 +40,19 @@ import {
   RequirementColumnHeaderMenu,
   type TRequirementSort,
 } from "@/components/requirements/requirement-column-header-menu";
+import { RequirementListHeaderLabel } from "@/components/requirements/requirement-list-cells";
 import {
-  REQUIREMENT_LIST_DISPLAY_ID_CLASS,
-  RequirementListAssignee,
-  RequirementListHeaderLabel,
-  RequirementListModule,
-  RequirementListPriority,
-} from "@/components/requirements/requirement-list-cells";
+  RequirementInlineAssigneeCell,
+  RequirementInlineDateCell,
+  RequirementInlineDescriptionCell,
+  RequirementInlineModuleCell,
+  RequirementInlinePriorityCell,
+  RequirementInlineTitleCell,
+  notifyRequirementPlanningError,
+  notifyRequirementPlanningSkipped,
+  type TRequirementContentPatch,
+  type TRequirementPlanningPatch,
+} from "@/components/requirements/requirement-planning-inline-cells";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
 import { useRequirementColumnPinning, type TPinningLeafColumn } from "@/components/requirements/use-requirement-column-pinning";
 import { useRequirementColumnPreferences } from "@/components/requirements/use-requirement-column-preferences";
@@ -73,7 +81,11 @@ import {
 import { RequirementBulkOperationsBar } from "@/components/requirements/requirement-bulk-operations-bar";
 import { RequirementBulkEditPanel, useRequirementBulkEdit } from "@/components/requirements/bulk-edit";
 import { copyRequirementData } from "@/components/requirements/requirement-row-data";
-import { CUSTOMER_REQUIREMENT_STATUSES, RequirementStatusCell } from "@/components/requirements/requirement-status-cell";
+import {
+  canEditRequirementContent,
+  CUSTOMER_REQUIREMENT_STATUSES,
+  RequirementStatusCell,
+} from "@/components/requirements/requirement-status-cell";
 import { useRequirementTitles } from "@/components/requirements/use-requirement-titles";
 
 /**
@@ -172,6 +184,10 @@ type TProps = {
   onFetchAllIds?: () => Promise<import("@/services/requirement.service").TRequirementSelectionSummary[]>;
   /** 批量修改属性写入口 */
   onBulkUpdateProperties?: (payload: TRequirementBulkUpdatePayload) => Promise<TRequirementBulkUpdateResponse>;
+  /** 总览表行内改标题 / 描述（走单条 PATCH）；不传则标题与描述只读 */
+  onUpdateContent?: (requirement: TRequirement, patch: TRequirementContentPatch) => Promise<void>;
+  /** 总览表行内改模块（走 set-module 旁路端点）；不传则模块只读 */
+  onModuleChange?: (requirement: TRequirement, moduleId: string | null, moduleName: string | null) => Promise<void>;
   /** 外部筛选范围（模块 / 自有引用分段）切换时重置选区 */
   selectionResetKey?: string;
 };
@@ -235,6 +251,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     onConvertReferences,
     onFetchAllIds,
     onBulkUpdateProperties,
+    onUpdateContent,
+    onModuleChange,
     selectionResetKey,
   } = props;
   const { t } = useTranslation();
@@ -617,6 +635,23 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     onBulkUpdate: onBulkUpdateProperties,
   });
 
+  const handleInlinePlanningUpdate = useCallback(
+    async (requirement: TRequirement, patch: TRequirementPlanningPatch) => {
+      if (!onBulkUpdateProperties) return;
+      try {
+        const response = await onBulkUpdateProperties({
+          requirement_ids: [requirement.id],
+          visible_ids: [requirement.id],
+          ...patch,
+        });
+        notifyRequirementPlanningSkipped(response);
+      } catch (requestError) {
+        notifyRequirementPlanningError(requestError, t("requirement_grid.toast.failed"));
+      }
+    },
+    [onBulkUpdateProperties, t]
+  );
+
   const toggleAll = () => {
     const visibleSet = new Set(visibleIds);
     setSelectedIds((current) =>
@@ -675,7 +710,11 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     // 从产品集引用的行：复制 / 提审 / 删除都不归本产品，行菜单只有「转为自有」
     requirement.is_reference ? (
       onConvertReference ? (
-        <span className="shrink-0 opacity-0 transition-opacity group-hover/requirement:opacity-100 focus-within:opacity-100">
+        <span
+          data-row-click-ignore="true"
+          onClick={(e) => e.stopPropagation()}
+          className="shrink-0 opacity-0 transition-opacity group-hover/requirement:opacity-100 focus-within:opacity-100"
+        >
           <CustomMenu
             ellipsis
             placement="bottom-end"
@@ -689,7 +728,11 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
         </span>
       ) : null
     ) : (
-    <span className="shrink-0 opacity-0 transition-opacity group-hover/requirement:opacity-100 focus-within:opacity-100">
+    <span
+      data-row-click-ignore="true"
+      onClick={(e) => e.stopPropagation()}
+      className="shrink-0 opacity-0 transition-opacity group-hover/requirement:opacity-100 focus-within:opacity-100"
+    >
       {/* 总览视图只给复制与删除：改字段值要回到对应的类型视图 */}
       <CustomMenu
         ellipsis
@@ -1161,8 +1204,9 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
               return (
                 <tr
                   key={requirement.id}
+                  onClick={(event) => handleTableRowClick(event, () => onOpenDetail(requirement.id))}
                   className={cn(
-                    "group/requirement",
+                    "group/requirement cursor-pointer",
                     REQUIREMENT_GRID_ROW_CLASS,
                     isSelected && REQUIREMENT_GRID_ROW_SELECTED_CLASS
                   )}
@@ -1224,13 +1268,9 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                           )}
                         >
                           {requirement.display_id ? (
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(requirement.id)}
-                              className={REQUIREMENT_LIST_DISPLAY_ID_CLASS}
-                            >
+                            <span className="min-w-0 flex-1 truncate text-left font-mono text-[12.5px] font-medium text-tertiary">
                               {requirement.display_id}
-                            </button>
+                            </span>
                           ) : (
                             <span className="min-w-0 flex-1 text-placeholder">—</span>
                           )}
@@ -1264,6 +1304,11 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   })()}
                   {isTitleVisible && (() => {
                     const pin = pinning.getColumnPinState("title");
+                    const canEditTitle = canEditRequirementContent(
+                      requirement,
+                      !readOnly && Boolean(onUpdateContent)
+                    );
+                    const hasInlineMenu = !readOnly && !isDisplayIdVisible;
                     return (
                       <td
                         className={cn("relative", BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
@@ -1273,31 +1318,26 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                           maxWidth: titleColumnWidth,
                         })}
                       >
-                        <div
-                          className={cn(
-                            "flex h-full w-full min-w-0 items-center gap-1.5",
-                            selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                          )}
-                        >
-                          {selectHost === "title" && (
-                            <RequirementGridHoverSelect
-                              checked={isSelected}
-                              onChange={() => toggleOne(requirement.id)}
-                              ariaLabel={t("requirement_grid.data.select_row")}
-                              hoverGroup="requirement"
-                            />
-                          )}
-                          <Tooltip tooltipContent={requirement.title}>
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(requirement.id)}
-                              className="min-w-0 flex-1 truncate text-left font-medium hover:text-accent-primary"
-                            >
-                              <BuiltinCellValue columnKey="title" values={requirement} />
-                            </button>
-                          </Tooltip>
-                          {!readOnly && !isDisplayIdVisible && renderRowActionMenu(requirement)}
+                        <div className="flex h-full w-full min-w-0 items-center">
+                          <RequirementInlineTitleCell
+                            title={requirement.title}
+                            canEdit={canEditTitle}
+                            onSave={onUpdateContent ? (title) => onUpdateContent(requirement, { title }) : undefined}
+                            className={cn(
+                              "min-w-0 flex-1",
+                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
+                            )}
+                          />
+                          {hasInlineMenu && <span className="shrink-0 pr-2">{renderRowActionMenu(requirement)}</span>}
                         </div>
+                        {selectHost === "title" && (
+                          <RequirementGridHoverSelect
+                            checked={isSelected}
+                            onChange={() => toggleOne(requirement.id)}
+                            ariaLabel={t("requirement_grid.data.select_row")}
+                            hoverGroup="requirement"
+                          />
+                        )}
                       </td>
                     );
                   })()}
@@ -1315,30 +1355,56 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   })}
                   {isModuleVisible && (() => {
                     const pin = pinning.getColumnPinState("module");
+                    const canEditModule = Boolean(!readOnly && onModuleChange && !requirement.is_reference);
                     return (
                       <td
-                        className={cn(BODY_CELL_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
+                        className={cn(BODY_CELL_FLUSH_CLASS, getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
                         style={getPinnedCellStyle(pin)}
                       >
-                        <RequirementListModule name={requirement.module_name} />
+                        <RequirementInlineModuleCell
+                          workspaceSlug={workspaceSlug}
+                          productId={isCustomerScope ? undefined : productId}
+                          projectCustomerId={isCustomerScope ? productId : undefined}
+                          moduleId={requirement.module_id}
+                          moduleName={requirement.module_name}
+                          canEdit={canEditModule}
+                          onChange={
+                            onModuleChange
+                              ? (moduleId, moduleName) => onModuleChange(requirement, moduleId, moduleName)
+                              : undefined
+                          }
+                        />
                       </td>
                     );
                   })()}
-                  {/* 总览列一律单行截断：描述是富文本，长短不一会把行高拉得参差不齐 */}
+                  {/* 总览列一律单行截断：描述是富文本，简单纯文本原地改、复杂富文本弹窗改 */}
                   {isDescriptionVisible && descriptionColumn && (() => {
                     const pin = pinning.getColumnPinState(descriptionColumn.key);
+                    const canEditDescription = canEditRequirementContent(
+                      requirement,
+                      !readOnly && Boolean(onUpdateContent)
+                    );
                     return (
                       <td
-                        className={cn(BODY_CELL_CLASS, "truncate", getPinnedBodyClass(pin, { tone: pinnedRowTone }))}
+                        className={cn(
+                          BODY_CELL_FLUSH_CLASS,
+                          "truncate",
+                          getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                        )}
                         style={getPinnedCellStyle(pin)}
                       >
-                        <span className="text-13 text-secondary">
-                          <BuiltinCellValue
-                            columnKey={descriptionColumn.key}
-                            values={requirement}
-                            resolveParentTitle={resolveParentTitle}
-                          />
-                        </span>
+                        <RequirementInlineDescriptionCell
+                          workspaceSlug={workspaceSlug}
+                          entityId={productId}
+                          requirementId={requirement.id}
+                          value={requirement.description_html}
+                          canEdit={canEditDescription}
+                          onSave={
+                            onUpdateContent
+                              ? (description_html) => onUpdateContent(requirement, { description_html })
+                              : undefined
+                          }
+                        />
                       </td>
                     );
                   })()}
@@ -1360,10 +1426,11 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                   })()}
                   {!hiddenFieldIds.includes("status") && statusColumn && (() => {
                     const pin = pinning.getColumnPinState(statusColumn.key);
+                    const canEditStatus = Boolean(!readOnly && onStatusChange && !requirement.is_reference);
                     return (
                       <td
                         className={cn(
-                          BODY_CELL_CLASS,
+                          BODY_CELL_FLUSH_CLASS,
                           "transition-colors duration-700",
                           getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                           bulkEdit.isCellFlashed(requirement.id, "status") && "!bg-success-subtle"
@@ -1371,33 +1438,45 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         style={getPinnedCellStyle(pin)}
                       >
                         {/*
-                          总览只读，状态格是唯一能改的格：它不跟行级 is_locked / closed 走
-                          （closed 行要能重开、评审中也能改状态），只看页面级写权限
+                          总览只读，状态格是唯一能改的格：悬停显编辑图标、点图标展开状态下拉，
+                          点单元格其余区域走整行打开需求详情。
                         */}
-                        <RequirementStatusCell
-                          status={requirement.status}
-                          allowedStatuses={isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : undefined}
-                          disabledStatuses={isCustomerScope && requirement.is_locked ? ["closed"] : undefined}
-                          pillDot
-                          className="h-[22px] rounded-md px-2"
-                          onChange={
-                            // 从产品集引用的行整条只读（状态也跟随产品集）
-                            !readOnly && onStatusChange && !requirement.is_reference
-                              ? (status) => onStatusChange(requirement.id, status)
-                              : undefined
-                          }
-                        />
+                        <HoverEditableCell canEdit={canEditStatus} className="px-page-x">
+                          {({ closeEditing }) => (
+                            <RequirementStatusCell
+                              status={requirement.status}
+                              allowedStatuses={isCustomerScope ? CUSTOMER_REQUIREMENT_STATUSES : undefined}
+                              disabledStatuses={isCustomerScope && requirement.is_locked ? ["closed"] : undefined}
+                              pillDot
+                              className="h-[22px] rounded-md px-2"
+                              onClose={closeEditing}
+                              onChange={
+                                canEditStatus && onStatusChange
+                                  ? (status) => onStatusChange(requirement.id, status)
+                                  : undefined
+                              }
+                            />
+                          )}
+                        </HoverEditableCell>
                       </td>
                     );
                   })()}
                   {remainingBuiltinColumns.map((column) => {
                     if (hiddenFieldIds.includes(column.key)) return null;
                     const pin = pinning.getColumnPinState(column.key);
+                    const isPlanningColumn =
+                      column.key === "priority" ||
+                      column.key === "assignee_id" ||
+                      column.key === "start_date" ||
+                      column.key === "target_date";
+                    const canEditPlanning =
+                      isPlanningColumn &&
+                      canEditRequirementContent(requirement, !readOnly && Boolean(onBulkUpdateProperties));
                     return (
                       <td
                         key={column.key}
                         className={cn(
-                          BODY_CELL_CLASS,
+                          isPlanningColumn ? BODY_CELL_FLUSH_CLASS : BODY_CELL_CLASS,
                           "truncate transition-colors duration-700",
                           getPinnedBodyClass(pin, { tone: pinnedRowTone }),
                           bulkEdit.isCellFlashed(requirement.id, column.key) && "!bg-success-subtle"
@@ -1405,9 +1484,26 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         style={getPinnedCellStyle(pin)}
                       >
                         {column.key === "priority" ? (
-                          <RequirementListPriority priority={requirement.priority} />
+                          <RequirementInlinePriorityCell
+                            priority={requirement.priority}
+                            canEdit={canEditPlanning}
+                            onChange={(priority) => handleInlinePlanningUpdate(requirement, { priority })}
+                          />
                         ) : column.key === "assignee_id" ? (
-                          <RequirementListAssignee memberId={requirement.assignee_id} />
+                          <RequirementInlineAssigneeCell
+                            assigneeId={requirement.assignee_id}
+                            canEdit={canEditPlanning}
+                            onChange={(assignee_id) => handleInlinePlanningUpdate(requirement, { assignee_id })}
+                          />
+                        ) : column.key === "start_date" || column.key === "target_date" ? (
+                          <RequirementInlineDateCell
+                            columnKey={column.key}
+                            value={requirement[column.key]}
+                            startDate={requirement.start_date}
+                            targetDate={requirement.target_date}
+                            canEdit={canEditPlanning}
+                            onChange={(nextDate) => handleInlinePlanningUpdate(requirement, { [column.key]: nextDate })}
+                          />
                         ) : (
                           <BuiltinCellValue
                             columnKey={column.key}
@@ -1426,21 +1522,17 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
                         style={getPinnedCellStyle(pin)}
                       >
                         {onOpenRequirementTypeView ? (
-                          <button
-                            type="button"
+                          <TableExternalLink
                             onClick={() => onOpenRequirementTypeView(requirement.requirement_type_id)}
                             title={t("workspace_products.requirements.data.views.open_requirement_type_view", {
                               name: requirementTypeNames[requirement.requirement_type_id] ?? "",
                             })}
-                            className={cn(
-                              "inline-flex h-[22px] max-w-full items-center rounded px-[7px] bg-layer-1 text-12",
-                              "text-secondary transition-colors hover:bg-layer-3 hover:text-primary"
-                            )}
+                            className="text-12"
                           >
                             <span className="truncate">
                               {requirementTypeNames[requirement.requirement_type_id] ?? "—"}
                             </span>
-                          </button>
+                          </TableExternalLink>
                         ) : (
                           <span className="inline-flex h-[22px] max-w-full items-center rounded px-[7px] bg-layer-1 text-12 text-secondary">
                             <span className="truncate">

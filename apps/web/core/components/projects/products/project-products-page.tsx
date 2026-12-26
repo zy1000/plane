@@ -15,7 +15,9 @@
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { ChevronDown, ChevronRight, FolderKanban, Link2, Package } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import useSWR from "swr";
 import {
   PERMISSION_KEYS,
@@ -67,6 +69,7 @@ import { ProjectSetAddProductsModal } from "./project-set-add-products-modal";
 export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { t } = useTranslation();
   const { workspaceSlug, projectId } = useParams();
+  const navigate = useNavigate();
   const slug = workspaceSlug?.toString() ?? "";
   const project = projectId?.toString() ?? "";
 
@@ -512,10 +515,16 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                   // 展开的产品集与它的子行之间、子行之间不画分隔线，整组读作一块
                   const hideDivider = (isSetRow && hasChildRows && !isCollapsed) || (kind === "child" && !isLast);
                   const cellClass = cn(REQUIREMENT_LIST_BODY_CELL_CLASS, hideDivider && "border-b-0");
+                  const rowHref = productHref(link.product);
                   return (
                     <tr
                       key={link.id}
-                      className={cn("group", REQUIREMENT_GRID_ROW_CLASS, kind === "child" && "bg-layer-1/40")}
+                      onClick={(event) => handleTableRowClick(event, () => navigate(rowHref), { href: rowHref })}
+                      className={cn(
+                        "group cursor-pointer",
+                        REQUIREMENT_GRID_ROW_CLASS,
+                        kind === "child" && "bg-layer-1/40"
+                      )}
                     >
                       {/* 子行从产品集图标的正下方引线，图标比独立产品明显靠右一档：独立产品与产品集图标对齐，不能看着像子行 */}
                       <td
@@ -530,7 +539,11 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                           {isSetRow ? (
                             <button
                               type="button"
-                              onClick={() => toggleSet(link.product)}
+                              data-row-click-ignore="true"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                toggleSet(link.product);
+                              }}
                               disabled={!hasChildRows}
                               aria-expanded={!isCollapsed}
                               aria-label={t(
@@ -544,13 +557,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                             <span className="size-[22px] shrink-0" />
                           ) : null}
                           <ProductKindIcon isSet={isSetRow} />
-                          <Link
-                            to={productHref(link.product)}
-                            title={link.product_name}
-                            className="truncate font-medium hover:text-accent-primary hover:underline"
-                          >
+                          <span title={link.product_name} className="truncate font-medium text-primary">
                             {link.product_name || link.product_identifier}
-                          </Link>
+                          </span>
                           <span className="shrink-0 font-mono text-[12.5px] font-medium text-tertiary">
                             {link.product_identifier}
                           </span>
@@ -633,12 +642,9 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                       <td className={cellClass}>
                         <span className="tabular-nums">
                           {link.requirement_count > 0 ? (
-                            <Link
-                              to={requirementsHref(link.product)}
-                              className="hover:text-accent-primary hover:underline"
-                            >
+                            <TableExternalLink href={requirementsHref(link.product)} className="tabular-nums">
                               {link.requirement_count}
-                            </Link>
+                            </TableExternalLink>
                           ) : (
                             link.requirement_count
                           )}
@@ -660,7 +666,11 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                         </span>
                       </td>
                       {canManage && (
-                        <td className={cellClass}>
+                        <td
+                          data-row-click-ignore="true"
+                          onClick={(event) => event.stopPropagation()}
+                          className={cn(cellClass, "cursor-default")}
+                        >
                           {kind === "child" ? (
                             (() => {
                               const canEditParentSet = Boolean(

@@ -21,6 +21,7 @@ type Props = {
   shouldRecordHeights?: boolean;
   useIdletime?: boolean;
   forceRender?: boolean;
+  onClick?: React.MouseEventHandler<HTMLElement>;
 };
 
 function RenderIfVisible(props: Props) {
@@ -38,6 +39,7 @@ function RenderIfVisible(props: Props) {
     defaultValue = false,
     useIdletime = false,
     forceRender = false,
+    onClick,
   } = props;
   const [shouldVisible, setShouldVisible] = useState<boolean>(defaultValue);
   const placeholderHeight = useRef<string>(defaultHeight);
@@ -87,7 +89,7 @@ function RenderIfVisible(props: Props) {
   const style = isVisible || !shouldRecordHeights ? {} : { height: placeholderHeight.current, width: "100%" };
   const className = isVisible || placeholderChildren ? classNames : cn(classNames, "bg-layer-1");
 
-  return React.createElement(as, { ref: intersectionRef, style, className }, child);
+  return React.createElement(as, { ref: intersectionRef, style, className, onClick }, child);
 }
 
 export default RenderIfVisible;

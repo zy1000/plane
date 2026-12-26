@@ -39,6 +39,8 @@ type TProps = {
   buttonTextClassName?: string;
   placeholder?: string;
   disabled?: boolean;
+  /** 下拉关闭回调（配合 HoverEditableCell 退出编辑态） */
+  onClose?: () => void;
 };
 
 /**
@@ -61,9 +63,11 @@ export const RequirementModuleDropdown = ({
   buttonTextClassName,
   placeholder,
   disabled = false,
+  onClose,
 }: TProps) => {
   const { t } = useTranslation();
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const isOpenRef = useRef(false);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [modules, setModules] = useState<TFlatModule[] | null>(null);
@@ -71,8 +75,15 @@ export const RequirementModuleDropdown = ({
   const [referenceElement, setReferenceElement] = useState<HTMLButtonElement | null>(null);
   const [popperElement, setPopperElement] = useState<HTMLDivElement | null>(null);
 
+  const closeDropdown = () => {
+    if (!isOpenRef.current) return;
+    isOpenRef.current = false;
+    setIsOpen(false);
+    onClose?.();
+  };
+
   const { styles, attributes } = usePopper(referenceElement, popperElement, { placement: "bottom-start" });
-  useOutsideClickDetector(dropdownRef, () => setIsOpen(false));
+  useOutsideClickDetector(dropdownRef, closeDropdown);
 
   // 项目抽屉可以在不同产品的需求之间切换，作用域一变缓存的树就作废
   useEffect(() => {
@@ -113,7 +124,7 @@ export const RequirementModuleDropdown = ({
       ref={dropdownRef}
       value={value}
       onChange={(next: string | null) => {
-        setIsOpen(false);
+        closeDropdown();
         if (next === value) return;
         onChange(next, next ? (modules?.find((module) => module.id === next)?.name ?? null) : null);
       }}
@@ -124,7 +135,13 @@ export const RequirementModuleDropdown = ({
         type="button"
         ref={setReferenceElement}
         disabled={disabled}
-        onClick={() => setIsOpen((previous) => !previous)}
+        onClick={() => {
+          if (isOpenRef.current) closeDropdown();
+          else {
+            isOpenRef.current = true;
+            setIsOpen(true);
+          }
+        }}
         className={cn("flex w-full min-w-0 items-center rounded-md text-left", buttonClassName)}
       >
         {Icon && <Icon className="size-3.5 shrink-0 text-tertiary" />}

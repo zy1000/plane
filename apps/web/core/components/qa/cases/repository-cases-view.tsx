@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { PageHead } from "@/components/core/page-title";
 import { Col, Dropdown, Modal, Row, Tag } from "antd";
 import { PaginationBar } from "@/components/common/pagination-bar";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { ShareAltOutlined } from "@ant-design/icons";
 import { Copy, FolderInput, FolderPlus, ListPlus, PackageCheck, Pencil, Trash2, Users } from "lucide-react";
 import {
@@ -29,13 +30,14 @@ import {
   type TModuleTreeNode,
   type TModuleTreeProps,
 } from "@/components/qa/module-tree";
-import { CaseService } from "@/services/qa/case.service";
+import { CaseService, type TCaseBulkUpdatePayload } from "@/services/qa/case.service";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
 import { useCaseModuleMove } from "./use-case-module-move";
 import { findModuleById } from "./case-tree-utils";
 import { CasesSearchInput } from "./cases-search";
 import { CaseModuleService } from "@/services/qa";
 import { useQueryParams } from "@/hooks/use-query-params";
+import { useMember } from "@/hooks/store/use-member";
 import { useProductPermissions } from "@/hooks/store/use-product-permissions";
 import { CaseService as ReviewApiService } from "@/services/qa/review.service";
 import {
@@ -58,7 +60,7 @@ import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
 import { CasesBulkEditPanel } from "./cases-bulk-edit-panel";
 import { CasesBulkOperationsBar } from "./cases-bulk-operations-bar";
 import { useCasesBulkEdit } from "./use-cases-bulk-edit";
-import type { TCaseTableRecord } from "./cases-table";
+import type { TCaseInlinePatch, TCaseTableRecord } from "./cases-table";
 import { casesExpressionToQueryParams } from "./filters/expression-to-query";
 import type { TCasesFilterQueryParams } from "./filters/expression-to-query";
 import { useCasesFilter } from "./filters/use-cases-filter";
@@ -126,6 +128,11 @@ type TestCase = {
   module?: TModule;
   assignee?: {
     id?: string;
+    display_name?: string;
+    first_name?: string;
+    last_name?: string;
+    avatar?: string;
+    avatar_url?: string;
   };
   created_at?: string;
   updated_at?: string;
@@ -264,6 +271,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const { projectId: routeProjectIdParam } = useParams();
   const routeProjectId = routeProjectIdParam ? String(routeProjectIdParam) : undefined;
   const { updateQueryParams } = useQueryParams();
+  const { getUserDetails } = useMember();
   const workspaceSlugString = String(workspaceSlug || "");
   // 模板模式走工作区级模板权限（与后端 workspace.case_template.* 口径一致）；
   // 产品模式走产品关联项目并集权限（project.test_case.* / project.test_case_module.manage），引用库只读
@@ -354,6 +362,19 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       ),
     [(globalEnums.Enums as any)?.case_priority]
   );
+  const inlineTypeOptions = useMemo(
+    () => Object.entries(caseTypeEnums).map(([value, label]) => ({ value: Number(value), label })),
+    [caseTypeEnums]
+  );
+  const inlinePriorityOptions = useMemo(() => {
+    const entries = Object.entries(casePriorityEnums);
+    if (entries.length > 0) return entries.map(([value, label]) => ({ value: Number(value), label }));
+    return [
+      { value: 0, label: "L" },
+      { value: 1, label: "M" },
+      { value: 2, label: "H" },
+    ];
+  }, [casePriorityEnums]);
   // 模块树数据（接口原样结构 + 计数）
   const [modules, setModules] = useState<any[]>([]);
   const { areAllConfigsInitialized, configs: casesFilterConfigs } = useCasesFiltersConfig({
@@ -928,6 +949,78 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     setIsUpdateModalOpen(true);
   };
 
+  const handleInlineUpdateCase = useCallback(
+    async (record: TCaseTableRecord, patch: TCaseInlinePatch) => {
+      if (!canEditCase || !workspaceSlugString || (!isTemplateMode && !productId)) return;
+      try {
+        if (patch.name !== undefined) {
+          const updated = isTemplateMode
+            ? await caseService.updateTemplateCase(workspaceSlugString, { id: record.id, name: patch.name })
+            : await caseService.updateCase(workspaceSlugString, String(productId), { id: record.id, name: patch.name });
+          setCases((prev) =>
+            prev.map((item) =>
+              String(item.id) === String(record.id)
+                ? {
+                    ...item,
+                    name: updated?.name ?? patch.name ?? item.name,
+                    updated_at: updated?.updated_at ?? new Date().toISOString(),
+                  }
+                : item
+            )
+          );
+          return;
+        }
+
+        const payload: TCaseBulkUpdatePayload = { cases_id: [record.id] };
+        if (patch.type !== undefined) payload.type = patch.type;
+        if (patch.priority !== undefined) payload.priority = patch.priority;
+        if (patch.assignee !== undefined) payload.assignee = patch.assignee;
+
+        if (isTemplateMode) {
+          await caseService.bulkUpdateTemplateCases(workspaceSlugString, payload);
+        } else {
+          await caseService.bulkUpdateCases(workspaceSlugString, String(productId), payload);
+        }
+
+        let needSilentRefresh = false;
+        setCases((prev) =>
+          prev.map((item) => {
+            if (String(item.id) !== String(record.id)) return item;
+            const next: TestCase = { ...item, updated_at: new Date().toISOString() };
+            if (patch.type !== undefined) next.type = patch.type;
+            if (patch.priority !== undefined) next.priority = patch.priority;
+            if (patch.assignee !== undefined) {
+              if (!patch.assignee) {
+                next.assignee = undefined;
+              } else {
+                const member = getUserDetails(patch.assignee);
+                if (member) {
+                  next.assignee = {
+                    id: member.id,
+                    display_name: member.display_name,
+                    first_name: member.first_name,
+                    last_name: member.last_name,
+                    avatar_url: member.avatar_url,
+                  };
+                } else {
+                  next.assignee = { id: patch.assignee };
+                  needSilentRefresh = true;
+                }
+              }
+            }
+            return next;
+          })
+        );
+        if (needSilentRefresh) {
+          void fetchCases(currentPage, pageSize, filters);
+        }
+      } catch (error) {
+        qaCaseSetToastError(error, t, "保存失败");
+      }
+    },
+    [canEditCase, currentPage, filters, getUserDetails, isTemplateMode, pageSize, productId, t, workspaceSlugString]
+  );
+
   // --- 产品集：使用范围（本地回写那几行，不整页重拉） ---------------------------
   const applyScopeIds = (scopes: Record<string, string[]>, caseIds: string[]) => {
     const touched = new Set(caseIds.map(String));
@@ -1058,13 +1151,13 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
     if (!record?.latest_execution_plan_id) return resultTag;
 
     return (
-      <button
-        type="button"
-        className="inline-flex items-center hover:opacity-80"
+      <TableExternalLink
         onClick={() => handleViewLastExecution(record)}
+        title="查看最近测试执行记录"
+        className="text-12 font-medium"
       >
-        {resultTag}
-      </button>
+        <span>{label}</span>
+      </TableExternalLink>
     );
   };
 
@@ -1293,6 +1386,9 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
                           onViewCase={handleViewCase}
                           onEdit={handleEditCase}
                           onDelete={handleDeleteCase}
+                          onInlineUpdateCase={canEditCase ? handleInlineUpdateCase : undefined}
+                          typeOptions={inlineTypeOptions}
+                          priorityOptions={inlinePriorityOptions}
                           renderReviewTag={renderReviewTag}
                           renderLastExecutionResult={renderLastExecutionResult}
                           renderTypeTag={(value) => renderEnumTag("case_type", value, "magenta")}

@@ -602,6 +602,17 @@ export default function ReviewsPage() {
     setEditOpen(true);
   };
 
+  const handleRenameReview = async (record: TReviewTableRecord, name: string) => {
+    if (!canEditReview || !workspaceSlug || !productId) return;
+    try {
+      await caseService.updateReview(workspaceSlug as string, productId as string, { id: record.id, name });
+      invalidateReviewListCache(scopeKey);
+      setReviews((prev) => prev.map((item) => (item.id === record.id ? { ...item, name } : item)));
+    } catch (e: unknown) {
+      qaCaseSetToastError(e, t, "更新评审名称失败");
+    }
+  };
+
   const handleReviewSearch = (query: string) => {
     const nextFilters: TReviewFilters = { ...filters, search: query.trim() || undefined };
     setFilters(nextFilters);
@@ -683,6 +694,7 @@ export default function ReviewsPage() {
                       loading={loading}
                       onDelete={(record) => confirmDeleteReview(record as ReviewItem)}
                       onEdit={handleEditReview}
+                      onRename={canEditReview ? handleRenameReview : undefined}
                       onOpen={handleOpenReview}
                       reviewEnums={reviewEnums}
                       reviews={reviews as TReviewTableRecord[]}

@@ -1,9 +1,11 @@
-import { Link } from "react-router";
+import { useNavigate } from "react-router";
 import { CheckIcon } from "@plane/propel/icons";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import type { TProductRelease } from "@plane/types";
 import { Avatar, CircularProgressIndicator } from "@plane/ui";
 import { cn, getFileURL, renderFormattedDate } from "@plane/utils";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { ReleaseOverdueTags } from "@/components/releases/release-overdue-tags";
 import { getReleaseProgress } from "@/components/releases/release-progress";
 import {
@@ -19,6 +21,7 @@ type Props = {
 
 export function ProductReleaseRow(props: Props) {
   const { release, workspaceSlug } = props;
+  const navigate = useNavigate();
   const statusDetails = getReleaseStatusDetails(release.status);
   const project = release.project_detail;
   const overdueTone = getReleaseRowTone(release);
@@ -27,7 +30,10 @@ export function ProductReleaseRow(props: Props) {
   const overviewPath = `/${workspaceSlug}/projects/${release.project_id}/releases/${release.id}/overview`;
 
   return (
-    <tr className="group border-b border-subtle hover:bg-layer-transparent-hover">
+    <tr
+      onClick={(event) => handleTableRowClick(event, () => navigate(overviewPath), { href: overviewPath })}
+      className="group cursor-pointer border-b border-subtle hover:bg-layer-transparent-hover"
+    >
       <td className="px-5 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <CircularProgressIndicator size={32} percentage={progress} strokeWidth={4}>
@@ -44,17 +50,14 @@ export function ProductReleaseRow(props: Props) {
             )}
           </CircularProgressIndicator>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Link
-              to={overviewPath}
+            <span
               className={cn(
                 "min-w-0 break-words text-13 font-medium",
-                overdueTone === "default"
-                  ? "text-primary group-hover:text-accent-primary"
-                  : getReleaseOverdueToneTextClass(overdueTone)
+                overdueTone === "default" ? "text-primary" : getReleaseOverdueToneTextClass(overdueTone)
               )}
             >
               {release.name}
-            </Link>
+            </span>
             <ReleaseOverdueTags
               releaseDetails={release}
               workspaceSlug={workspaceSlug}
@@ -64,17 +67,15 @@ export function ProductReleaseRow(props: Props) {
         </div>
       </td>
       <td className="px-4 py-3">
-        <Link
-          to={`/${workspaceSlug}/projects/${release.project_id}/overview`}
-          className="flex min-w-0 items-start gap-2"
+        <TableExternalLink
+          href={`/${workspaceSlug}/projects/${release.project_id}/overview`}
+          className="items-start gap-2 text-12 leading-[1.35]"
         >
           <span className="mt-0.5 grid size-4 shrink-0 place-items-center">
             <Logo logo={project?.logo_props} size={14} />
           </span>
-          <span className="line-clamp-2 text-12 leading-[1.35] text-primary group-hover:text-accent-primary">
-            {project?.name ?? release.project_id}
-          </span>
-        </Link>
+          <span className="line-clamp-2">{project?.name ?? release.project_id}</span>
+        </TableExternalLink>
       </td>
       <td className="px-4 py-3">
         <span

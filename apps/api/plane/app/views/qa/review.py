@@ -544,6 +544,7 @@ class CaseReviewView(ActionOnlyViewSet):
             "case__name",
             "case__code",
             "case__priority",
+            "case__repository_id",
             "case__repository__name",
             "case__module__name",
         )

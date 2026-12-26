@@ -11,9 +11,8 @@ import { useParams } from "next/navigation";
 import type { TIssue } from "@plane/types";
 // helpers
 import { Row } from "@plane/ui";
-import { cn } from "@plane/utils";
-// hooks
-import { useAppRouter } from "@/hooks/use-app-router";
+// components
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { IssueStats } from "@/plane-web/components/issues/issue-layouts/issue-stats";
 
 type Props = {
@@ -22,33 +21,26 @@ type Props = {
 
 export const SpreadsheetSubIssueColumn = observer(function SpreadsheetSubIssueColumn(props: Props) {
   const { issue } = props;
-  // router
-  const router = useAppRouter();
   // hooks
   const { workspaceSlug } = useParams();
   // derived values
   const isEpic = issue?.is_epic;
   const subIssueCount = issue?.sub_issues_count ?? 0;
 
-  const redirectToIssueDetail = () => {
-    router.push(
-      `/${workspaceSlug?.toString()}/projects/${issue.project_id}/${issue.archived_at ? "archives/" : ""}${isEpic ? "epics" : "issues"}/${issue.id}#sub-issues`
-    );
-  };
-
+  const detailHref = `/${workspaceSlug?.toString()}/projects/${issue.project_id}/${issue.archived_at ? "archives/" : ""}${isEpic ? "epics" : "issues"}/${issue.id}#sub-issues`;
   const label = `${subIssueCount} sub-work item${subIssueCount !== 1 ? "s" : ""}`;
 
   return (
-    <Row
-      onClick={subIssueCount ? redirectToIssueDetail : () => {}}
-      className={cn(
-        "flex h-11 w-full items-center border-b-[0.5px] border-subtle py-1 text-11 group-[.selected-issue-row]:bg-accent-primary/5 hover:bg-surface-2 group-[.selected-issue-row]:hover:bg-accent-primary",
-        {
-          "cursor-pointer": subIssueCount,
-        }
+    <Row className="flex h-11 w-full items-center border-b-[0.5px] border-subtle py-1 text-11 group-[.selected-issue-row]:bg-accent-primary/5">
+      {isEpic ? (
+        <IssueStats issueId={issue.id} />
+      ) : subIssueCount > 0 ? (
+        <TableExternalLink href={detailHref} className="text-11">
+          <span className="truncate">{label}</span>
+        </TableExternalLink>
+      ) : (
+        <span className="text-tertiary">{label}</span>
       )}
-    >
-      {isEpic ? <IssueStats issueId={issue.id} /> : label}
     </Row>
   );
 });

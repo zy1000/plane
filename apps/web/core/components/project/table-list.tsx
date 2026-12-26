@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
-import Link from "next/link";
-import { useParams, usePathname, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { PaginationBar } from "@/components/common/pagination-bar";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import {
   PERMISSION_KEYS,
   PROJECT_PUBLISH_CREATE_PERMISSION_KEY,
@@ -77,12 +77,11 @@ const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
 const STICKY_LEFT_CELL_CLASS = "relative xl:sticky z-[1]";
 /** 非固定列的可拖宽表头格 */
 const RESIZABLE_TH_CLASS = `${HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
-/** 研发项目编号、项目代号与固定项目名称列一并支持整格点击进入项目概览 */
-const NAVIGABLE_PROJECT_COLUMN_KEYS = new Set<TProjectDisplayPropertyKey>(["rd_project_no", "code"]);
 
 export const ProjectTableList = observer(function ProjectTableList(props: Props) {
   const { totalProjectIds: totalProjectIdsProps, filteredProjectIds: filteredProjectIdsProps, lookups: lookupsProps } = props;
   const { workspaceSlug } = useParams();
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const workspaceSlugString = workspaceSlug?.toString();
@@ -454,12 +453,16 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                   return (
                     <tr
                       key={project.id}
+                      onClick={(event) => {
+                        if (!canNavigateProject) return;
+                        handleTableRowClick(event, () => router.push(projectHref), { href: projectHref });
+                      }}
                       className={cn("group border-b border-subtle hover:bg-layer-1-hover", {
+                        "cursor-pointer": canNavigateProject,
                         "bg-layer-1 opacity-70": isArchived,
                       })}
                     >
                       {leadingColumns.map((column, index) => {
-                        const isNavigable = canNavigateProject && NAVIGABLE_PROJECT_COLUMN_KEYS.has(column.key);
                         const cellContent = renderProjectCell(column.key, project, cellContext);
                         return (
                           <td
@@ -467,22 +470,13 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                             className={cn(
                               STICKY_LEFT_CELL_CLASS,
                               STICKY_COL_DIVIDER,
-                              isNavigable ? "h-px p-0" : "truncate px-4 py-3",
+                              "truncate px-4 py-3",
                               "group-hover:bg-layer-1-hover",
                               isArchived ? "bg-layer-1" : "bg-surface-1"
                             )}
                             style={{ left: leadingStickyLefts[index] }}
                           >
-                            {isNavigable ? (
-                              <Link
-                                href={projectHref}
-                                className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-3 text-primary"
-                              >
-                                <div className="min-w-0 flex-1">{cellContent}</div>
-                              </Link>
-                            ) : (
-                              cellContent
-                            )}
+                            {cellContent}
                           </td>
                         );
                       })}
@@ -490,31 +484,26 @@ export const ProjectTableList = observer(function ProjectTableList(props: Props)
                         className={cn(
                           STICKY_LEFT_CELL_CLASS,
                           STICKY_COL_DIVIDER,
-                          canNavigateProject ? "h-px p-0" : "truncate px-4 py-3",
+                          "truncate px-4 py-3",
                           "group-hover:bg-layer-1-hover",
                           isArchived ? "bg-layer-1" : "bg-surface-1"
                         )}
                         style={{ left: nameStickyLeft }}
                       >
-                        {canNavigateProject ? (
-                          <Link
-                            href={projectHref}
-                            className="flex h-full w-full min-w-0 select-none items-center gap-1.5 overflow-hidden px-4 py-3 text-left text-primary"
-                          >
-                            {projectNameContent}
-                          </Link>
-                        ) : (
-                          <div className="flex min-w-0 select-none items-center gap-1.5 text-left text-primary">
-                            {projectNameContent}
-                          </div>
-                        )}
+                        <div className="flex min-w-0 items-center gap-1.5 text-left text-primary">
+                          {projectNameContent}
+                        </div>
                       </td>
                       {trailingColumns.map((column) => (
                         <td key={column.key} className={cn("truncate px-4 py-3", COL_DIVIDER)}>
                           {renderProjectCell(column.key, project, cellContext)}
                         </td>
                       ))}
-                      <td className="px-4 py-3">
+                      <td
+                        data-row-click-ignore="true"
+                        onClick={(event) => event.stopPropagation()}
+                        className="cursor-default px-4 py-3"
+                      >
                         <ProjectRowActions
                           project={project}
                           isClosed={isProjectClosed(project, cellContext)}

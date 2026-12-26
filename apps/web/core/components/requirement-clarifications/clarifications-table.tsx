@@ -1,11 +1,14 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
+import { useParams } from "react-router";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@plane/propel/table";
 import type { IUserLite, TDataDictionary, TRequirementClarification, TRequirementClarificationStatus } from "@plane/types";
 import { Avatar, AvatarGroup, Checkbox, CustomMenu, Loader } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
 import { ResizableTableHead, useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { DictionaryValueTag, resolveDictionaryItemColor } from "@/components/data-dictionaries";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { RequirementGridPagination } from "@/components/requirements/requirement-grid-pagination";
@@ -96,6 +99,7 @@ export function ClarificationsTable(props: Props) {
     emptyDescription = "当前范围下尚未创建需求澄清记录，可通过右上角新建或导入 Excel 添加。",
   } = props;
 
+  const { workspaceSlug } = useParams();
   const { widthOf, setWidth } = useColumnWidths(DEFAULT_CLARIFICATION_COLUMN_WIDTHS, storageKey);
   const hiddenSet = useMemo(() => new Set(hiddenColumns), [hiddenColumns]);
   const visibleColumns = useMemo(
@@ -195,22 +199,38 @@ export function ClarificationsTable(props: Props) {
         );
       case "linked_requirements": {
         const chips = [
-          ...row.dev_requirements.map((r) => ({ id: r.id, code: r.display_id, kind: "dev" as const })),
-          ...row.customer_requirements.map((r) => ({ id: r.id, code: r.code, kind: "cr" as const })),
+          ...row.dev_requirements.map((r) => ({
+            id: r.id,
+            code: r.display_id,
+            title: r.title,
+            href:
+              workspaceSlug && r.product_id
+                ? `/${workspaceSlug}/products/${r.product_id}/requirements/${r.id}`
+                : undefined,
+          })),
+          ...row.customer_requirements.map((r) => ({
+            id: r.id,
+            code: r.code,
+            title: r.title,
+            href:
+              workspaceSlug && r.project_id
+                ? `/${workspaceSlug}/projects/${r.project_id}/requirements/customer/${r.id}`
+                : undefined,
+          })),
         ];
         if (!chips.length) return <span className="text-placeholder">—</span>;
+        const first = chips[0];
         return (
-          <div className="flex items-center gap-1 overflow-hidden">
-            <span
-              className={cn(
-                "font-mono truncate rounded border px-1.5 py-0.5 text-11",
-                chips[0].kind === "cr"
-                  ? "border-accent-subtle bg-accent-subtle/40 text-accent-primary"
-                  : "border-subtle bg-layer-1 text-secondary"
-              )}
-            >
-              {chips[0].code}
-            </span>
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            {first.href ? (
+              <TableExternalLink href={first.href} title={first.title || first.code} className="font-mono text-12">
+                <span className="truncate">{first.code}</span>
+              </TableExternalLink>
+            ) : (
+              <span className="truncate font-mono text-12 text-secondary" title={first.title || first.code}>
+                {first.code}
+              </span>
+            )}
             {chips.length > 1 && (
               <span className="shrink-0 rounded bg-layer-2 px-1.5 py-0.5 text-11 text-tertiary">
                 +{chips.length - 1}
@@ -321,14 +341,15 @@ export function ClarificationsTable(props: Props) {
                 return (
                   <TableRow
                     key={row.id}
-                    onClick={() => onOpenDetail(row.id, false)}
+                    onClick={(event) => handleTableRowClick(event, () => onOpenDetail(row.id, false))}
                     className="group/row h-11 cursor-pointer border-0"
                   >
                     {showSelection && (
                       <TableCell
+                        data-row-click-ignore="true"
                         onClick={(e) => e.stopPropagation()}
                         className={cn(
-                          "sticky left-0 z-10 w-10 border-r border-b border-subtle px-0 py-0 text-center",
+                          "sticky left-0 z-10 w-10 cursor-default border-r border-b border-subtle px-0 py-0 text-center",
                           rowBg
                         )}
                       >
@@ -344,7 +365,7 @@ export function ClarificationsTable(props: Props) {
                         rowBg
                       )}
                     >
-                      <span className="block truncate font-mono text-13 font-medium text-accent-primary" title={row.code}>
+                      <span className="block truncate font-mono text-13 font-medium text-secondary" title={row.code}>
                         {row.code}
                       </span>
                     </TableCell>

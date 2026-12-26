@@ -33,7 +33,7 @@ const normalizeRichText = (value: string | null | undefined) => (value?.trim() ?
  * 空值有两种写法：库里存的 "" 与编辑器吐出来的 "<p></p>"。不把它们判等的话，
  * 光是点进一个空的富文本框再点走，就会白写一次值、白涨一次 version。
  */
-const hasRichTextChanged = (next: string, current: string | null | undefined) =>
+export const hasRichTextChanged = (next: string, current: string | null | undefined) =>
   normalizeRichText(next) !== normalizeRichText(current);
 
 /**
@@ -56,13 +56,13 @@ const escapeHtml = (text: string) =>
  * 单段纯文本的 HTML → 单元格输入框里的文本；带格式、图片或多段的返回 null，交给弹窗。
  * 不 trim：text → html → text 必须恒等，否则受控输入框每敲一下都会被回流值改写，光标跟着跳。
  */
-const toInlineText = (html: string | null | undefined) => {
+export const toInlineText = (html: string | null | undefined) => {
   const match = SIMPLE_PARAGRAPH_RE.exec(html ?? "");
   return match ? decodeEntities(match[1] ?? "") : null;
 };
 
 /** 输入框里的文本 → 存库的单段 HTML。空串就是空串，hasRichTextChanged 把它和 <p></p> 判等 */
-const fromInlineText = (text: string) => (text ? `<p>${escapeHtml(text)}</p>` : "");
+export const fromInlineText = (text: string) => (text ? `<p>${escapeHtml(text)}</p>` : "");
 
 /** 富文本抽成可比对的纯文本：简单段落走 toInlineText，复杂内容再剥标签 */
 export const getRequirementRichTextPlain = (html: string | null | undefined) => {

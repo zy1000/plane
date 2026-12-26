@@ -10,9 +10,12 @@ import { useMemo, useRef } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Tag } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
-import { Checkbox, Avatar } from "@plane/ui";
+import { Checkbox, Avatar, CustomSelect } from "@plane/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { cn, getFileURL } from "@plane/utils";
+import { HoverEditableCell, HoverInlineTextCell } from "@/components/common/hover-editable-cell";
+import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import type { TCaseDisplayProperties, TCaseDisplayPropertyKey } from "@/components/qa/cases/cases-display-filters";
 
@@ -79,6 +82,13 @@ type TResizableHeadProps = {
   style?: CSSProperties;
 };
 
+export type TCaseInlinePatch = {
+  name?: string;
+  type?: number;
+  priority?: number;
+  assignee?: string | null;
+};
+
 type TCasesTableProps = {
   canDelete?: boolean;
   canEdit?: boolean;
@@ -89,6 +99,9 @@ type TCasesTableProps = {
   displayProperties: TCaseDisplayProperties;
   onDelete: (record: TCaseTableRecord) => void;
   onEdit: (record: TCaseTableRecord) => void;
+  onInlineUpdateCase?: (record: TCaseTableRecord, patch: TCaseInlinePatch) => Promise<void>;
+  typeOptions?: { value: number; label: string }[];
+  priorityOptions?: { value: number; label: string }[];
   onRowSelectChange: (selectedKeysOnCurrentPage: string[]) => void;
   onViewCase: (record: TCaseTableRecord) => void;
   renderLastExecutionResult: (record: TCaseTableRecord) => ReactNode;
@@ -162,6 +175,9 @@ export const CasesTable = ({
   displayProperties,
   onDelete,
   onEdit,
+  onInlineUpdateCase,
+  typeOptions,
+  priorityOptions,
   onRowSelectChange,
   onViewCase,
   renderLastExecutionResult,
@@ -211,6 +227,15 @@ export const CasesTable = ({
       recordId && flashedCells?.ids.has(recordId) && flashedCells.columns.has(key) && "bg-success-subtle"
     );
 
+  const flushHostCellClass = (key: TCaseDisplayPropertyKey, recordId?: string) =>
+    cn(
+      "relative h-12 border-r border-b border-subtle p-0 transition-colors duration-700",
+      recordId && flashedCells?.ids.has(recordId) && flashedCells.columns.has(key) && "bg-success-subtle"
+    );
+
+  const cellPaddingClass = (key: TCaseDisplayPropertyKey) =>
+    selectHost === key ? SELECT_HOST_PAD_CLASS : "px-page-x";
+
   const renderHoverSelect = ({
     checked,
     forceVisible = false,
@@ -225,7 +250,8 @@ export const CasesTable = ({
     onCheckedChange: (checked: boolean) => void;
   }) => (
     <div
-      className="absolute inset-y-0 left-1 z-[1] grid w-3.5 place-items-center"
+      className="absolute inset-y-0 left-1 z-[9] grid w-3.5 place-items-center"
+      data-row-click-ignore="true"
       onClick={(event) => event.stopPropagation()}
     >
       <Checkbox
@@ -427,37 +453,64 @@ export const CasesTable = ({
         {cases.map((record) => {
           const recordId = String(record.id);
           const codeWidth = columnWidths.code ?? 160;
-          const nameWidth = columnWidths.name ?? 340;
+          const canInlineEditRow = canEdit && Boolean(onInlineUpdateCase) && !record.is_reference;
+          const canEditType = canInlineEditRow && Boolean(typeOptions && typeOptions.length > 0);
+          const canEditPriority = canInlineEditRow && Boolean(priorityOptions && priorityOptions.length > 0);
+          const assigneeDisplay = record.assignee?.id ? (
+            <span
+              className="flex min-w-0 items-center gap-1.5 text-sm text-secondary"
+              title={record.assignee.display_name || record.assignee.first_name || ""}
+            >
+              <Avatar
+                src={getFileURL(record.assignee.avatar_url ?? "")}
+                name={record.assignee.display_name || record.assignee.first_name}
+                size="md"
+                showTooltip={false}
+                fallbackBackgroundColor={getUserAvatarFallbackBackgroundColor(record.assignee)}
+              />
+              <span className="truncate">{record.assignee.display_name || record.assignee.first_name || "-"}</span>
+            </span>
+          ) : (
+            <span className="text-placeholder">-</span>
+          );
 
           return (
-            <TableRow key={recordId} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
+            <TableRow
+              key={recordId}
+              onClick={(event) => handleTableRowClick(event, () => onViewCase(record))}
+              className="group h-12 cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
+            >
               {isColumnVisible("code") && (
                 <TableCell className={hostCellClass("code")} style={getWidthStyle("code", 160)}>
                   {renderRowSelect("code", recordId)}
-                  <button
-                    type="button"
-                    className="block truncate text-left hover:text-accent-primary hover:underline"
+                  <span
+                    className="block truncate text-left text-secondary"
                     style={{ maxWidth: Math.max(40, codeWidth - (selectHost === "code" ? 48 : 20)) }}
                     title={record.code || ""}
-                    onClick={() => onViewCase(record)}
                   >
                     {record.code || "-"}
-                  </button>
+                  </span>
                 </TableCell>
               )}
 
               {isColumnVisible("name") && (
-                <TableCell className={hostCellClass("name")} style={getWidthStyle("name", 340)}>
+                <TableCell className={flushHostCellClass("name", recordId)} style={getWidthStyle("name", 340)}>
                   {renderRowSelect("name", recordId)}
-                  <button
-                    type="button"
-                    className="block truncate text-left hover:text-accent-primary hover:underline"
-                    style={{ maxWidth: Math.max(40, nameWidth - (selectHost === "name" ? 48 : 20)) }}
-                    title={record.name || ""}
-                    onClick={() => onViewCase(record)}
-                  >
-                    {record.name || "-"}
-                  </button>
+                  <HoverInlineTextCell
+                    value={record.name}
+                    canEdit={canInlineEditRow}
+                    onSave={(name) => onInlineUpdateCase?.(record, { name })}
+                    editLabel="编辑名称"
+                    className={cellPaddingClass("name")}
+                    renderDisplay={() => (
+                      <span
+                        className="block min-w-0 flex-1 truncate text-left font-medium text-primary"
+                        title={record.name || ""}
+                      >
+                        {record.name || "-"}
+                      </span>
+                    )}
+                  />
                 </TableCell>
               )}
 
@@ -486,15 +539,76 @@ export const CasesTable = ({
                 </TableCell>
               )}
               {isColumnVisible("type") && (
-                <TableCell className={hostCellClass("type", recordId)} style={getWidthStyle("type", 110)}>
+                <TableCell className={flushHostCellClass("type", recordId)} style={getWidthStyle("type", 110)}>
                   {renderRowSelect("type", recordId)}
-                  {renderTypeTag(record.type)}
+                  <HoverEditableCell
+                    canEdit={canEditType}
+                    className={cellPaddingClass("type")}
+                    editLabel="编辑类型"
+                    compactPadding
+                  >
+                    {({ isEditing, closeEditing }) =>
+                      canEditType && isEditing ? (
+                        <CustomSelect
+                          value={record.type}
+                          onChange={(next: number) => {
+                            if (next !== record.type) void onInlineUpdateCase?.(record, { type: next });
+                          }}
+                          onClose={closeEditing}
+                          customButton={renderTypeTag(record.type)}
+                          customButtonClassName="h-full w-full !justify-start !bg-transparent !px-0"
+                          optionsClassName="z-[30] min-w-[120px]"
+                          className="w-full min-w-0"
+                        >
+                          {typeOptions?.map((option) => (
+                            <CustomSelect.Option key={option.value} value={option.value}>
+                              {option.label}
+                            </CustomSelect.Option>
+                          ))}
+                        </CustomSelect>
+                      ) : (
+                        renderTypeTag(record.type)
+                      )
+                    }
+                  </HoverEditableCell>
                 </TableCell>
               )}
               {isColumnVisible("priority") && (
-                <TableCell className={hostCellClass("priority", recordId)} style={getWidthStyle("priority", 100)}>
+                <TableCell className={flushHostCellClass("priority", recordId)} style={getWidthStyle("priority", 100)}>
                   {renderRowSelect("priority", recordId)}
-                  {renderPriorityTag(record.priority)}
+                  <HoverEditableCell
+                    canEdit={canEditPriority}
+                    className={cellPaddingClass("priority")}
+                    editLabel="编辑优先级"
+                    compactPadding
+                  >
+                    {({ isEditing, closeEditing }) =>
+                      canEditPriority && isEditing ? (
+                        <CustomSelect
+                          value={record.priority}
+                          onChange={(next: number) => {
+                            if (next !== record.priority) void onInlineUpdateCase?.(record, { priority: next });
+                          }}
+                          onClose={closeEditing}
+                          customButton={renderPriorityTag(record.priority)}
+                          customButtonClassName="h-full w-full !justify-start !bg-transparent !px-0"
+                          optionsClassName="z-[30] min-w-[100px]"
+                          className="w-full min-w-0"
+                        >
+                          {priorityOptions?.map((option) => (
+                            <CustomSelect.Option key={option.value} value={option.value}>
+                              <span className="flex items-center gap-2">
+                                {renderPriorityTag(option.value)}
+                                <span>{option.label}</span>
+                              </span>
+                            </CustomSelect.Option>
+                          ))}
+                        </CustomSelect>
+                      ) : (
+                        renderPriorityTag(record.priority)
+                      )
+                    }
+                  </HoverEditableCell>
                 </TableCell>
               )}
               {isColumnVisible("module") && (
@@ -514,27 +628,36 @@ export const CasesTable = ({
               )}
 
               {isColumnVisible("assignee") && (
-                <TableCell className={hostCellClass("assignee", recordId)} style={getWidthStyle("assignee", 150)}>
+                <TableCell className={flushHostCellClass("assignee", recordId)} style={getWidthStyle("assignee", 150)}>
                   {renderRowSelect("assignee", recordId)}
-                  {record.assignee?.id ? (
-                    <span
-                      className="flex min-w-0 items-center gap-1.5 text-sm text-secondary"
-                      title={record.assignee.display_name || record.assignee.first_name || ""}
-                    >
-                      <Avatar
-                        src={getFileURL(record.assignee.avatar_url ?? "")}
-                        name={record.assignee.display_name || record.assignee.first_name}
-                        size="md"
-                        showTooltip={false}
-                        fallbackBackgroundColor={getUserAvatarFallbackBackgroundColor(record.assignee)}
-                      />
-                      <span className="truncate">
-                        {record.assignee.display_name || record.assignee.first_name || "-"}
-                      </span>
-                    </span>
-                  ) : (
-                    "-"
-                  )}
+                  <HoverEditableCell
+                    canEdit={canInlineEditRow}
+                    className={cellPaddingClass("assignee")}
+                    editLabel="编辑维护人"
+                  >
+                    {({ isEditing, closeEditing }) =>
+                      canInlineEditRow && isEditing ? (
+                        <MemberDropdown
+                          multiple={false}
+                          value={record.assignee?.id ?? null}
+                          onChange={(memberId) => {
+                            const next = memberId ?? null;
+                            if (next !== (record.assignee?.id ?? null)) {
+                              void onInlineUpdateCase?.(record, { assignee: next });
+                            }
+                          }}
+                          onClose={closeEditing}
+                          buttonVariant="transparent-with-text"
+                          button={assigneeDisplay}
+                          buttonContainerClassName="flex h-full w-full min-w-0 items-center text-left"
+                          className="w-full min-w-0"
+                          showUserDetails
+                        />
+                      ) : (
+                        assigneeDisplay
+                      )
+                    }
+                  </HoverEditableCell>
                 </TableCell>
               )}
 
@@ -552,7 +675,9 @@ export const CasesTable = ({
               )}
 
               <TableCell
-                className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className="sticky right-0 z-[1] h-12 cursor-default border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
                 style={getWidthStyle("actions", 110)}
               >
                 {renderActions ? (

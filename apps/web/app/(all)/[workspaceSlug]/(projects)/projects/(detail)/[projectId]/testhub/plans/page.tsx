@@ -186,6 +186,16 @@ export default function TestPlanDetailPage() {
     setEditingPlan(plan);
     setShowEditModal(true);
   };
+  const handleRenamePlan = async (plan: TestPlan, name: string) => {
+    if (!canEditPlan || !workspaceSlug || !projectId) return;
+    const pid = Array.isArray(projectId) ? projectId[0] : projectId;
+    try {
+      await planService.updatePlan(workspaceSlug as string, pid, { id: plan.id, name });
+      setTestPlans((prev) => prev.map((item) => (item.id === plan.id ? { ...item, name } : item)));
+    } catch (e: unknown) {
+      qaCaseSetToastError(e, t, "更新计划名称失败");
+    }
+  };
   const handleEditSuccess = async () => {
     return;
   };
@@ -549,6 +559,7 @@ export default function TestPlanDetailPage() {
                           canDelete={canDeletePlan}
                           onOpen={openPlan}
                           onEdit={openEditModal}
+                          onRename={canEditPlan ? handleRenamePlan : undefined}
                           onDelete={confirmDelete}
                         />
                       )}

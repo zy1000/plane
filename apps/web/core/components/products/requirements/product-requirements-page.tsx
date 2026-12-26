@@ -22,8 +22,13 @@ import {
   RequirementModuleSidebar,
   toAssignableModuleId,
 } from "@/components/requirements/module-tree";
+import { pickBuiltinValues } from "@/components/requirements/requirement-builtin-fields";
 import { RequirementCreateModal } from "@/components/requirements/requirement-create-modal";
 import { RequirementGrid, type TRequirementGridHandle } from "@/components/requirements/requirement-grid";
+import {
+  notifyRequirementPlanningError,
+  type TRequirementContentPatch,
+} from "@/components/requirements/requirement-planning-inline-cells";
 import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
 import { useProductRequirements } from "@/hooks/store/use-product-requirements";
 import { useProductTemplate } from "@/hooks/store/use-product-template";
@@ -715,6 +720,44 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                             setPeekRefreshToken((token) => token + 1);
                           }
                           return res;
+                        }
+                      : undefined
+                  }
+                  onUpdateContent={
+                    canEdit
+                      ? async (requirement, patch: TRequirementContentPatch) => {
+                          try {
+                            await store.updateRequirement(requirement.id, {
+                              data: requirement.data,
+                              builtin: { ...pickBuiltinValues(requirement), ...patch },
+                              version: requirement.version,
+                            });
+                            if (peekRequirementId === requirement.id) {
+                              setPeekRefreshToken((token) => token + 1);
+                            }
+                          } catch (error) {
+                            notifyRequirementPlanningError(error, t("workspace_products.requirements.toast.failed"));
+                          }
+                        }
+                      : undefined
+                  }
+                  onModuleChange={
+                    canEdit
+                      ? async (requirement, moduleId, moduleName) => {
+                          try {
+                            await moduleStore.moveRequirements([requirement.id], moduleId);
+                            store.syncRequirements([
+                              { ...requirement, module_id: moduleId, module_name: moduleName },
+                            ]);
+                            if (selectedModuleId) {
+                              void store.fetchRequirements().catch(() => undefined);
+                            }
+                            if (peekRequirementId === requirement.id) {
+                              setPeekRefreshToken((token) => token + 1);
+                            }
+                          } catch (error) {
+                            notifyRequirementPlanningError(error, t("workspace_products.requirements.toast.failed"));
+                          }
                         }
                       : undefined
                   }

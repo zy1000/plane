@@ -16,6 +16,7 @@ export type ReviewCaseListItem = {
   priority: number;
   result: string;
   created_by: string | null;
+  repository_id?: string | null;
   repository?: string | null;
   module?: string | null;
   suggestion_count: number;

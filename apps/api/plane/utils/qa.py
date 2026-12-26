@@ -378,6 +378,7 @@ def build_review_case_rows(rows, current_user_id=None, include_assignees=True):
                 "created_by": str(created_by_id) if created_by_id else None,
                 "case_id": str(row["case_id"]),
                 "code": row["case__code"],
+                "repository_id": str(row["case__repository_id"]) if row.get("case__repository_id") else None,
                 "repository": row["case__repository__name"],
                 "module": row["case__module__name"],
                 "suggestion_count": suggestion_counts.get(crt_id, 0),

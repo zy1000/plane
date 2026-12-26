@@ -10,7 +10,10 @@ import { useParams } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 import { Avatar, CustomMenu } from "@plane/ui";
 import { cn, getFileURL, renderFormattedPayloadDate } from "@plane/utils";
+import { HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { ProductCompactName, ProductIdentifierBadge, ProductInfoTooltip } from "@/components/products/product-display";
@@ -74,16 +77,18 @@ const ViewOnlyPeople = observer(function ViewOnlyPeople({
 }) {
   if (userIds.length === 0) return <Empty />;
   return (
-    <MemberDropdown
-      multiple
-      value={userIds}
-      onChange={() => {}}
-      disabled
-      caption={caption}
-      button={<People userIds={userIds} />}
-      buttonContainerClassName="min-w-0 max-w-full overflow-hidden text-left p-0 cursor-pointer text-secondary"
-      optionsClassName="z-[60]"
-    />
+    <div data-row-click-ignore="true" onClick={(event) => event.stopPropagation()} className="min-w-0 max-w-full">
+      <MemberDropdown
+        multiple
+        value={userIds}
+        onChange={() => {}}
+        disabled
+        caption={caption}
+        button={<People userIds={userIds} />}
+        buttonContainerClassName="min-w-0 max-w-full overflow-hidden text-left p-0 cursor-pointer text-secondary"
+        optionsClassName="z-[60]"
+      />
+    </div>
   );
 });
 
@@ -93,13 +98,14 @@ type Props = {
   canDelete: boolean;
   onOpen: (plan: TPlanListRow) => void;
   onEdit: (plan: TPlanListRow) => void;
+  onRename?: (plan: TPlanListRow, name: string) => Promise<void>;
   onDelete: (plan: TPlanListRow) => void;
 };
 
 /**
  * 测试计划列表：点计划名称进计划用例页；编辑 / 删除收在名称格右端的「⋯」里，悬停该行才出现。
  */
-export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDelete }: Props) => {
+export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onRename, onDelete }: Props) => {
   const { workspaceSlug, projectId } = useParams();
   const { links: productLinks } = useProjectProducts({
     workspaceSlug: workspaceSlug?.toString(),
@@ -150,47 +156,59 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
         const assignees = (plan.assignee_ids ?? []).map(String);
         const reviewers = (plan.reviewers ?? []).map(String);
         const ruleLabel = getPlanReviewRuleLabel(plan);
-        const releaseText = (plan.release_names ?? []).join("、");
+        const releaseNames = plan.release_names ?? [];
+        const releaseIds = plan.releases ?? [];
+        const releaseText = releaseNames.join("、");
         const isLate = Boolean(plan.end_time) && String(plan.end_time) < today && plan.state !== "已完成";
+        const ws = workspaceSlug?.toString();
+        const pid = projectId?.toString();
         return (
           <div
             key={plan.id}
-            className="group/row grid h-[50px] border-b border-subtle transition-colors hover:bg-layer-1"
+            onClick={(event) => handleTableRowClick(event, () => onOpen(plan))}
+            className="group/row grid h-[50px] cursor-pointer border-b border-subtle transition-colors hover:bg-layer-1"
             style={{ gridTemplateColumns }}
           >
-            <span className={cn(CELL, "gap-2")}>
-              <button
-                type="button"
-                onClick={() => onOpen(plan)}
-                title={plan.name}
-                className="min-w-0 flex-1 truncate text-left text-13 font-medium text-primary hover:text-accent-primary hover:underline"
-              >
-                {plan.name}
-              </button>
+            <span className={cn(CELL, "gap-1 !px-0")}>
+              <HoverInlineTextCell
+                value={plan.name}
+                canEdit={Boolean(canEdit && onRename)}
+                onSave={(name) => onRename?.(plan, name)}
+                editLabel="编辑计划名称"
+                className={cn("min-w-0 flex-1 pl-3", !(canEdit && onRename) && "pr-3")}
+                inputClassName="text-13 font-medium"
+                renderDisplay={() => (
+                  <span title={plan.name} className="min-w-0 flex-1 truncate text-left text-13 font-medium text-primary">
+                    {plan.name}
+                  </span>
+                )}
+              />
               {showMenu && (
-                <CustomMenu
-                  ellipsis
-                  closeOnSelect
-                  placement="bottom-end"
-                  buttonClassName="opacity-0 transition-opacity group-hover/row:opacity-100 aria-expanded:opacity-100"
-                >
-                  {canEdit && (
-                    <CustomMenu.MenuItem onClick={() => onEdit(plan)}>
-                      <span className="flex items-center gap-2">
-                        <Pencil className="size-3.5" strokeWidth={1.75} />
-                        编辑
-                      </span>
-                    </CustomMenu.MenuItem>
-                  )}
-                  {canDelete && (
-                    <CustomMenu.MenuItem onClick={() => onDelete(plan)}>
-                      <span className="flex items-center gap-2 text-danger-primary">
-                        <Trash2 className="size-3.5" strokeWidth={1.75} />
-                        删除
-                      </span>
-                    </CustomMenu.MenuItem>
-                  )}
-                </CustomMenu>
+                <span data-row-click-ignore="true" onClick={(event) => event.stopPropagation()} className="shrink-0 pr-2">
+                  <CustomMenu
+                    ellipsis
+                    closeOnSelect
+                    placement="bottom-end"
+                    buttonClassName="opacity-0 transition-opacity group-hover/row:opacity-100 aria-expanded:opacity-100"
+                  >
+                    {canEdit && (
+                      <CustomMenu.MenuItem onClick={() => onEdit(plan)}>
+                        <span className="flex items-center gap-2">
+                          <Pencil className="size-3.5" strokeWidth={1.75} />
+                          编辑
+                        </span>
+                      </CustomMenu.MenuItem>
+                    )}
+                    {canDelete && (
+                      <CustomMenu.MenuItem onClick={() => onDelete(plan)}>
+                        <span className="flex items-center gap-2 text-danger-primary">
+                          <Trash2 className="size-3.5" strokeWidth={1.75} />
+                          删除
+                        </span>
+                      </CustomMenu.MenuItem>
+                    )}
+                  </CustomMenu>
+                </span>
               )}
             </span>
             <span className={cn(CELL, "text-13 tabular-nums text-secondary")}>{plan.case_count ?? 0}</span>
@@ -227,6 +245,14 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
                 const link = plan.product ? productById.get(String(plan.product)) : undefined;
                 const name = link?.product_name ?? plan.product_name ?? null;
                 if (!name && !link?.product_identifier) return <Empty />;
+                const content = (
+                  <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                    <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
+                    <span className="flex min-w-0 flex-1 overflow-hidden">
+                      <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
+                    </span>
+                  </span>
+                );
                 return (
                   <ProductInfoTooltip
                     products={{
@@ -238,25 +264,53 @@ export const PlanListTable = ({ plans, canEdit, canDelete, onOpen, onEdit, onDel
                       logoProps: link?.product_logo_props,
                     }}
                   >
-                    <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-                      <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
-                      <span className="flex min-w-0 flex-1 overflow-hidden">
-                        <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
-                      </span>
-                    </span>
+                    {ws && plan.product ? (
+                      <TableExternalLink href={`/${ws}/products/${plan.product}/overview`} className="text-13">
+                        {content}
+                      </TableExternalLink>
+                    ) : (
+                      content
+                    )}
                   </ProductInfoTooltip>
                 );
               })()}
             </span>
             <span className={cn(CELL, "text-13 text-secondary")}>
-              <span className="truncate" title={plan.cycle_name ?? undefined}>
-                {plan.cycle_name}
-              </span>
+              {ws && pid && plan.cycle && plan.cycle_name ? (
+                <TableExternalLink
+                  href={`/${ws}/projects/${pid}/cycles/${plan.cycle}/overview`}
+                  title={plan.cycle_name}
+                  className="text-13"
+                >
+                  <span className="truncate">{plan.cycle_name}</span>
+                </TableExternalLink>
+              ) : (
+                <span className="truncate" title={plan.cycle_name ?? undefined}>
+                  {plan.cycle_name}
+                </span>
+              )}
             </span>
             <span className={cn(CELL, "text-13 text-secondary")}>
-              <span className="truncate" title={releaseText || undefined}>
-                {releaseText}
-              </span>
+              {ws && pid && releaseNames.length > 0 && releaseIds.length === releaseNames.length ? (
+                <span className="flex min-w-0 items-center gap-1 overflow-hidden" title={releaseText}>
+                  {releaseNames.map((relName, idx) => (
+                    <span key={releaseIds[idx]} className="inline-flex min-w-0 items-center">
+                      {idx > 0 && <span className="mr-0.5 text-tertiary">、</span>}
+                      <TableExternalLink
+                        href={`/${ws}/projects/${pid}/releases/${releaseIds[idx]}/overview`}
+                        title={relName}
+                        className="text-13"
+                      >
+                        <span className="truncate">{relName}</span>
+                      </TableExternalLink>
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="truncate" title={releaseText || undefined}>
+                  {releaseText}
+                </span>
+              )}
             </span>
             <span className={cn(CELL, "text-13 tabular-nums", isLate ? "text-danger-primary" : "text-secondary")}>
               {plan.begin_time || plan.end_time

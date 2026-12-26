@@ -6,6 +6,7 @@ import { ERiskStatus } from "@plane/types";
 import { Avatar, CustomMenu } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
 import { PLAIN_TD } from "@/components/review-tailorings/plain-table";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { RiskLevelBadge, RiskStatusBadge } from "./badges";
 import { RISK_I18N, riskCategoryLabelKey } from "./constants";
 import { RiskCodeLabel } from "./risk-code-label";
@@ -61,7 +62,10 @@ export const RiskRow = observer(function RiskRow({
   const unassigned = t(`${RISK_I18N}.table.unassigned`);
 
   return (
-    <tr className={cn("group cursor-pointer hover:bg-layer-1", isActive && "bg-layer-1")} onClick={onOpen}>
+    <tr
+      className={cn("group cursor-pointer hover:bg-layer-1", isActive && "bg-layer-1")}
+      onClick={(event) => handleTableRowClick(event, onOpen)}
+    >
       <td className={cn(PLAIN_TD, "pl-6 whitespace-nowrap")}>
         <RiskCodeLabel risk={risk} />
       </td>

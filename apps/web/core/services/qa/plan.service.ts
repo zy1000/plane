@@ -104,6 +104,8 @@ export type TPlanListRow = {
   cycle?: string | null;
   /** 所属迭代名称（列表展示用） */
   cycle_name?: string | null;
+  /** 关联发布 ID 列表（与 release_names 同序） */
+  releases?: string[];
   /** 关联发布名称（列表展示用） */
   release_names?: string[];
   /** 被测产品（项目已关联产品之一）；存量计划可能为空 */

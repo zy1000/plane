@@ -118,6 +118,7 @@ def build_report_stats_map(report_ids):
     stats = {
         rid: {
             "plan_count": 0,
+            "plans": [],
             "case_count": 0,
             "success_count": 0,
             "pass_rate": dict(empty_pass_rate),
@@ -127,32 +128,20 @@ def build_report_stats_map(report_ids):
     if not report_ids:
         return stats
 
-    # 关联计划数
-    plan_rows = (
-        TestReport.plans.through.objects.filter(
-            testreport_id__in=report_ids,
-            testplan__deleted_at__isnull=True,
-        )
-        .values("testreport_id")
-        .annotate(cnt=Count("id"))
-    )
-    for row in plan_rows:
-        stats[row["testreport_id"]]["plan_count"] = row["cnt"]
-
-    # 各报告关联计划下的 PlanCase 状态计数
-    plan_ids = set(
-        TestReport.plans.through.objects.filter(
-            testreport_id__in=report_ids,
-            testplan__deleted_at__isnull=True,
-        )
-        .values_list("testplan_id", flat=True)
-    )
+    # 一次查询拿到每份报告的关联计划清单、计划数以及反查映射，避免列表页逐行 N+1
+    plan_ids = set()
     report_of_plan = {}
     for row in TestReport.plans.through.objects.filter(
         testreport_id__in=report_ids,
         testplan__deleted_at__isnull=True,
-    ).values("testreport_id", "testplan_id"):
-        report_of_plan.setdefault(row["testplan_id"], set()).add(row["testreport_id"])
+    ).values("testreport_id", "testplan_id", "testplan__name"):
+        rid = row["testreport_id"]
+        pid = row["testplan_id"]
+        plan_ids.add(pid)
+        report_of_plan.setdefault(pid, set()).add(rid)
+        entry = stats[rid]
+        entry["plans"].append({"id": str(pid), "name": row["testplan__name"]})
+        entry["plan_count"] += 1
 
     pc_rows = (
         PlanCase.objects.filter(
@@ -275,6 +264,7 @@ def build_report_plan_stats(report):
 class TestReportListSerializer(ModelSerializer):
     """测试报告列表：依赖 context['report_stats'] 注入批量聚合。"""
 
+    plans = serializers.SerializerMethodField()
     plan_names = serializers.SerializerMethodField()
     pass_rate = serializers.SerializerMethodField()
     module_name = serializers.SerializerMethodField()
@@ -292,8 +282,20 @@ class TestReportListSerializer(ModelSerializer):
             "pass_rate": {label: 0 for label in PlanCase.Result.values},
         }
 
+    def _resolve_plans(self, obj: TestReport):
+        report_stats = self.context.get("report_stats")
+        if report_stats is not None and obj.id in report_stats and "plans" in report_stats[obj.id]:
+            return report_stats[obj.id]["plans"]
+        return [
+            {"id": str(p["id"]), "name": p["name"]}
+            for p in obj.plans.filter(deleted_at__isnull=True).values("id", "name")
+        ]
+
+    def get_plans(self, obj: TestReport):
+        return self._resolve_plans(obj)
+
     def get_plan_names(self, obj: TestReport):
-        return list(obj.plans.filter(deleted_at__isnull=True).values_list("name", flat=True))
+        return [p["name"] for p in self._resolve_plans(obj)]
 
     def get_pass_rate(self, obj: TestReport):
         return dict(self._stats(obj)["pass_rate"])
@@ -318,6 +320,7 @@ class TestReportListSerializer(ModelSerializer):
             "project",
             "module",
             "module_name",
+            "plans",
             "plan_names",
             "pass_rate",
             "created_by_detail",

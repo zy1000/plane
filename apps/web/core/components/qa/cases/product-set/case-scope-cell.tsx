@@ -2,6 +2,7 @@
 
 import type { TProductSet } from "@plane/types";
 import { cn } from "@plane/utils";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
 
 /** 「使用范围」格里最多直接列出的开发编号个数，其余收成 +N */
 const MAX_SCOPE_CHIPS = 3;
@@ -9,7 +10,7 @@ const CHIP = "inline-flex h-[22px] shrink-0 items-center rounded-md px-2 text-12
 
 /**
  * 产品集用例的「使用范围」格：引用它的产品的开发编号；勾满显示「全部产品」，一个没勾显示「未设置」。
- * onEdit 传了才能点开改（与产品集需求的使用范围格同一样式）。
+ * onEdit 传了才允许编辑（悬停出编辑图标，点击图标打开使用范围弹窗）。
  */
 export function CaseScopeCell(props: {
   scopeProductIds: string[] | undefined;
@@ -39,16 +40,13 @@ export function CaseScopeCell(props: {
 
   if (!onEdit) return <span className="flex items-center gap-1.5 overflow-hidden">{content}</span>;
   return (
-    <button
-      type="button"
-      onClick={(event) => {
-        event.stopPropagation();
-        onEdit();
-      }}
-      aria-label="使用范围"
-      className="-mx-1.5 flex h-7 w-[calc(100%+12px)] items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left hover:bg-layer-transparent-hover"
+    <HoverEditableCell
+      canEdit
+      editLabel="设置使用范围"
+      onTriggerClick={onEdit}
+      className="-mx-page-x w-[calc(100%+2*var(--padding-page-x))] px-page-x"
     >
-      {content}
-    </button>
+      <span className="flex items-center gap-1.5 overflow-hidden">{content}</span>
+    </HoverEditableCell>
   );
 }

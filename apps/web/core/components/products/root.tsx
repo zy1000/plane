@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Eye, PackageOpen, Pencil, Settings, Trash2 } from "lucide-react";
 import { PaginationBar } from "@/components/common/pagination-bar";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import {
   PERMISSION_KEYS,
   PRODUCT_SETTINGS_DELETE_PERMISSION_KEY,
@@ -54,10 +56,9 @@ const COL_DIVIDER = "border-r border-subtle";
 const STICKY_COL_DIVIDER = "shadow-[inset_-1px_0_0_var(--border-subtle)]";
 /** 可拖宽的表头格：右缘热区靠 relative + group/header 定位和显示悬停线 */
 const RESIZABLE_TH = `${TABLE_HEADER_CELL_CLASS} ${COL_DIVIDER} group/header relative truncate`;
-/** 名称、产品简称、项目代号、开发编号四列整格可点击进入产品概览 */
-const NAVIGABLE_PRODUCT_COLUMN_KEYS = new Set<TProductColumnKey>(["short_name", "code", "identifier"]);
 
 export const ProductsRoot = observer(function ProductsRoot() {
+  const navigate = useNavigate();
   const { workspaceSlug } = useParams();
   const { t } = useTranslation();
   const { allowWorkspacePermissionKeys } = useUserPermissions();
@@ -271,40 +272,48 @@ export const ProductsRoot = observer(function ProductsRoot() {
                       const settingsPath = `/${slug}/settings/products/${product.id}`;
 
                       return (
-                        <tr key={product.id} className="group border-b border-subtle hover:bg-layer-1-hover">
+                        <tr
+                          key={product.id}
+                          onClick={(event) =>
+                            handleTableRowClick(event, () => navigate(productHref), { href: productHref })
+                          }
+                          className="group cursor-pointer border-b border-subtle hover:bg-layer-1-hover"
+                        >
                           <td
                             className={cn(
                               TABLE_STICKY_CELL_CLASS,
                               STICKY_COL_DIVIDER,
-                              "h-px bg-surface-1 p-0 group-hover:bg-layer-1-hover"
+                              "bg-surface-1 px-4 py-3 group-hover:bg-layer-1-hover"
                             )}
                           >
-                            <Link
-                              to={productHref}
-                              className="flex h-full w-full min-w-0 items-center gap-2 overflow-hidden px-4 py-3 text-primary"
-                            >
+                            <div className="flex min-w-0 items-center gap-2 overflow-hidden text-primary">
                               {/* 与产品集页签同一套图标块 */}
                               <ProductKindIcon isSet={false} logoProps={product.logo_props} />
                               <p className="min-w-0 flex-1 truncate text-sm font-medium text-primary">{product.name}</p>
-                            </Link>
+                            </div>
                           </td>
-                          {visibleColumns.map((column) =>
-                            NAVIGABLE_PRODUCT_COLUMN_KEYS.has(column.key) ? (
-                              <td key={column.key} className={`h-px p-0 ${COL_DIVIDER}`}>
-                                <Link
-                                  to={productHref}
-                                  className="flex h-full w-full min-w-0 items-center overflow-hidden px-4 py-3"
+                          {visibleColumns.map((column) => (
+                            <td key={column.key} className={`truncate px-4 py-3 ${COL_DIVIDER}`}>
+                              {column.key === "product_set" &&
+                              product.product_set &&
+                              product.product_set_detail?.name ? (
+                                <TableExternalLink
+                                  href={`/${slug}/products/${product.product_set}/overview`}
+                                  title={product.product_set_detail.name}
+                                  className="text-13"
                                 >
-                                  <div className="min-w-0 flex-1">{column.render(product)}</div>
-                                </Link>
-                              </td>
-                            ) : (
-                              <td key={column.key} className={`truncate px-4 py-3 ${COL_DIVIDER}`}>
-                                {column.render(product)}
-                              </td>
-                            )
-                          )}
-                          <td className="px-4 py-3">
+                                  <span className="truncate">{product.product_set_detail.name}</span>
+                                </TableExternalLink>
+                              ) : (
+                                column.render(product)
+                              )}
+                            </td>
+                          ))}
+                          <td
+                            data-row-click-ignore="true"
+                            onClick={(event) => event.stopPropagation()}
+                            className="cursor-default px-4 py-3"
+                          >
                             <div className="flex items-center justify-start gap-2">
                               <Tooltip
                                 tooltipContent={

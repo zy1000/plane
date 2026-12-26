@@ -185,6 +185,16 @@ export default function TestReportsPage() {
     }
   };
 
+  const handleRenameReport = async (record: TReportListItem, name: string) => {
+    if (!canEditReport || !ws || !pid) return;
+    try {
+      await reportService.updateReport(ws, pid, { id: record.id, name });
+      setReports((prev) => prev.map((item) => (item.id === record.id ? { ...item, name } : item)));
+    } catch (e: unknown) {
+      qaCaseSetToastError(e, t, "更新报告名称失败");
+    }
+  };
+
   const confirmDelete = (report: TReportListItem) => {
     if (!canDeleteReport) return;
     Modal.confirm({
@@ -265,6 +275,7 @@ export default function TestReportsPage() {
                   canDelete={canDeleteReport}
                   onOpen={goToDetail}
                   onEdit={openEditModal}
+                  onRename={canEditReport ? handleRenameReport : undefined}
                   onDelete={confirmDelete}
                 />
               </div>

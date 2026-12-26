@@ -2,16 +2,18 @@ import { memo, useMemo, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, MessageSquare, Paperclip } from "lucide-react";
-import { Link } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { Logo } from "@plane/propel/emoji-icon-picker";
 import type { TStageReview, TUpdateStageReviewPayload } from "@plane/types";
 import { EStageReviewResult, EStageReviewStatus } from "@plane/types";
 import { Checkbox } from "@plane/ui";
 import { cn, renderFormattedDate } from "@plane/utils";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
 import { useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { stageReviewsPath } from "@/components/reviews/routes";
 import { StageReviewKindBadge } from "@/components/template-management/reviews/stage-review-kind-badge";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { TStageReviewFlashedCells } from "./bulk/use-stage-review-bulk-edit";
 import type { TStageReviewColumn } from "./display/display-settings";
 import { StageReviewDatesCell } from "./dates-cell";
@@ -83,6 +85,8 @@ const RowCheckbox = ({
   <span
     className="absolute inset-y-0 left-1.5 z-[1] grid w-3.5 place-items-center"
     title={title}
+    data-row-click-ignore="true"
+    onClick={(event) => event.stopPropagation()}
   >
     <Checkbox
       className="size-3.5 !outline-none"
@@ -270,16 +274,16 @@ const renderCell = (
     case "project":
       // 点项目名去那个项目的阶段评审页并自动打开这一条
       return review.project_detail ? (
-        <Link
-          to={`${stageReviewsPath(workspaceSlug, review.project_id)}?review=${review.id}`}
+        <TableExternalLink
+          href={`${stageReviewsPath(workspaceSlug, review.project_id)}?review=${review.id}`}
           title={`${review.project_detail.name} · ${openInProject}`}
-          className="flex min-w-0 items-center gap-1.5 text-13 text-secondary hover:text-accent-primary hover:underline"
+          className="gap-1.5 text-13"
         >
           <span className="grid size-4 shrink-0 place-items-center">
             <Logo logo={review.project_detail.logo_props} size={14} />
           </span>
           <span className="truncate">{review.project_detail.name}</span>
-        </Link>
+        </TableExternalLink>
       ) : (
         <Empty />
       );
@@ -307,38 +311,51 @@ const renderCell = (
     case "leader":
     case "auditor": {
       const isLeader = column === "leader";
+      const editable = isEditable(review);
       return (
-        <RoleMemberSelect
-          variant="cell"
-          workspaceSlug={workspaceSlug}
-          projectId={review.project_id}
-          reviewId={review.id}
-          role={column}
-          value={isLeader ? review.leader_ids : review.auditor_ids}
-          valueDetail={isLeader ? review.leader_details : review.auditor_details}
-          placeholder={t(`${I18N}.display.property.${column}`)}
-          disabled={!isEditable(review)}
-          idle={!live}
-          onChange={(userIds) =>
-            onUpdateReview?.(review, isLeader ? { leader_ids: userIds } : { auditor_ids: userIds })
-          }
-        />
+        <HoverEditableCell canEdit={editable} className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+          {({ isEditing, closeEditing }) => (
+            <RoleMemberSelect
+              variant="cell"
+              workspaceSlug={workspaceSlug}
+              projectId={review.project_id}
+              reviewId={review.id}
+              role={column}
+              value={isLeader ? review.leader_ids : review.auditor_ids}
+              valueDetail={isLeader ? review.leader_details : review.auditor_details}
+              placeholder={t(`${I18N}.display.property.${column}`)}
+              disabled={!editable}
+              idle={!live && !isEditing}
+              onClose={closeEditing}
+              onChange={(userIds) =>
+                onUpdateReview?.(review, isLeader ? { leader_ids: userIds } : { auditor_ids: userIds })
+              }
+            />
+          )}
+        </HoverEditableCell>
       );
     }
-    case "dates":
+    case "dates": {
+      const editable = isEditable(review);
       return (
-        <StageReviewDatesCell
-          start={review.start_date}
-          end={review.end_date}
-          isLate={
-            Boolean(review.end_date) && review.end_date! < today && review.status !== EStageReviewStatus.COMPLETED
-          }
-          placeholder={t(`${I18N}.display.property.dates`)}
-          disabled={!isEditable(review)}
-          idle={!live}
-          onChange={(dates) => onUpdateReview?.(review, dates)}
-        />
+        <HoverEditableCell canEdit={editable} compactPadding className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+          {({ isEditing, closeEditing }) => (
+            <StageReviewDatesCell
+              start={review.start_date}
+              end={review.end_date}
+              isLate={
+                Boolean(review.end_date) && review.end_date! < today && review.status !== EStageReviewStatus.COMPLETED
+              }
+              placeholder={t(`${I18N}.display.property.dates`)}
+              disabled={!editable}
+              idle={!live && !isEditing}
+              onClose={closeEditing}
+              onChange={(dates) => onUpdateReview?.(review, dates)}
+            />
+          )}
+        </HoverEditableCell>
       );
+    }
     case "attachment_count":
       return <Count icon={<Paperclip className="size-3.5" />} value={review.attachment_count} />;
     case "comment_count":
@@ -399,16 +416,17 @@ const StageReviewTableRow = memo(function StageReviewTableRow({
   // 字号与文字色写成整串：过 cn() 会被当成同一组互相吞掉
   const codeClass = `${CODE_CLASS} ${isActivity ? "text-12 text-placeholder" : "text-13 text-tertiary"}`;
   const titleClass = isEmphasized
-    ? "min-w-0 cursor-pointer truncate text-left text-14 font-medium text-primary hover:text-accent-primary hover:underline"
+    ? "min-w-0 truncate text-left text-14 font-medium text-primary"
     : isActivity
-      ? "min-w-0 cursor-pointer truncate text-left text-13 text-secondary hover:text-accent-primary hover:underline"
-      : "min-w-0 cursor-pointer truncate text-left text-13 text-primary hover:text-accent-primary hover:underline";
+      ? "min-w-0 truncate text-left text-13 text-secondary"
+      : "min-w-0 truncate text-left text-13 text-primary";
   return (
     <div
       onMouseEnter={goLive}
       onFocusCapture={goLive}
+      onClick={(event) => handleTableRowClick(event, () => onOpen(review.id))}
       className={cn(
-        "group/row absolute top-0 left-0 grid w-full items-center border-b border-subtle transition-colors",
+        "group/row absolute top-0 left-0 grid w-full cursor-pointer items-center border-b border-subtle transition-colors",
         isActivity ? "h-10" : "h-12",
         // 评审活动落在所属评审下面的下沉区：浅灰底，第一行顶上压一道内阴影
         isActive || isSelected
@@ -437,7 +455,11 @@ const StageReviewTableRow = memo(function StageReviewTableRow({
             {expandable && (
               <button
                 type="button"
-                onClick={() => ctx.onToggleCollapse(review.id)}
+                data-row-click-ignore="true"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  ctx.onToggleCollapse(review.id);
+                }}
                 aria-expanded={!isCollapsed}
                 aria-label={t(`${I18N}.table.${isCollapsed ? "expand" : "collapse"}`)}
                 title={t(`${I18N}.table.${isCollapsed ? "expand" : "collapse"}`)}
@@ -456,10 +478,9 @@ const StageReviewTableRow = memo(function StageReviewTableRow({
           {parentTitle && (
             <span className="max-w-[40%] shrink-0 truncate text-13 text-placeholder">{parentTitle} ›</span>
           )}
-          {/* 只有点标题才开抽屉，行上其它地方点了不动 */}
-          <button type="button" onClick={() => onOpen(review.id)} className={titleClass} title={review.title}>
+          <span className={titleClass} title={review.title}>
             {title}
-          </button>
+          </span>
           {activities && <ActivityProgress stats={activities} />}
         </span>
       </span>

@@ -37,6 +37,7 @@ function CustomSelect(props: ICustomSelectProps) {
     maxHeight = "md",
     noChevron = false,
     onChange,
+    onClose,
     optionsClassName = "",
     value,
     tabIndex,
@@ -47,17 +48,24 @@ function CustomSelect(props: ICustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   // refs
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const isOpenRef = useRef(false);
 
   const { styles, attributes } = usePopper(referenceElement, popperElement, {
     placement: placement ?? "bottom-start",
   });
 
   const openDropdown = useCallback(() => {
+    isOpenRef.current = true;
     setIsOpen(true);
     if (referenceElement) referenceElement.focus();
   }, [referenceElement]);
 
-  const closeDropdown = useCallback(() => setIsOpen(false), []);
+  const closeDropdown = useCallback(() => {
+    if (!isOpenRef.current) return;
+    isOpenRef.current = false;
+    setIsOpen(false);
+    onClose?.();
+  }, [onClose]);
   const handleKeyDown = useDropdownKeyDown(openDropdown, closeDropdown, isOpen);
   useOutsideClickDetector(dropdownRef, closeDropdown);
 

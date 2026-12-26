@@ -12,9 +12,11 @@ import { Tag, Tooltip } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { cn } from "@plane/utils";
+import { HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { formatCNDateTime } from "@/components/qa/cases/util";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { TReviewDisplayProperties } from "./reviews-display-filters";
 
 export type TReviewTableRecord = {
@@ -41,6 +43,7 @@ type TReviewsTableProps = {
   loading?: boolean;
   onDelete: (record: TReviewTableRecord) => void;
   onEdit: (record: TReviewTableRecord) => void;
+  onRename?: (record: TReviewTableRecord, name: string) => Promise<void>;
   onOpen: (record: TReviewTableRecord) => void;
   reviewEnums: TReviewEnums;
   reviews: TReviewTableRecord[];
@@ -214,6 +217,7 @@ export const ReviewsTable = ({
   loading = false,
   onDelete,
   onEdit,
+  onRename,
   onOpen,
   reviewEnums,
   reviews,
@@ -285,17 +289,29 @@ export const ReviewsTable = ({
           </TableRow>
         ) : (
           reviews.map((record) => (
-            <TableRow key={record.id} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
+            <TableRow
+              key={record.id}
+              onClick={(event) => handleTableRowClick(event, () => onOpen(record))}
+              className="group h-12 cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
+            >
               {isColumnVisible("name") && (
-                <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
-                  <button
-                    type="button"
-                    className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
-                    title={record.name || ""}
-                    onClick={() => onOpen(record)}
-                  >
-                    {record.name || "-"}
-                  </button>
+                <TableCell className="h-12 overflow-hidden border-r border-b border-subtle p-0">
+                  <HoverInlineTextCell
+                    value={record.name}
+                    canEdit={Boolean(canEdit && onRename)}
+                    onSave={(name) => onRename?.(record, name)}
+                    editLabel="编辑评审名称"
+                    className="px-page-x"
+                    inputClassName="text-13 font-medium"
+                    renderDisplay={() => (
+                      <span
+                        className="block max-w-full truncate text-left font-medium text-primary"
+                        title={record.name || ""}
+                      >
+                        {record.name || "-"}
+                      </span>
+                    )}
+                  />
                 </TableCell>
               )}
               {isColumnVisible("case_count") && (
@@ -319,7 +335,11 @@ export const ReviewsTable = ({
                 </TableCell>
               )}
               {isColumnVisible("assignees") && (
-                <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
+                <TableCell
+                  data-row-click-ignore="true"
+                  onClick={(event) => event.stopPropagation()}
+                  className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0"
+                >
                   {Array.isArray(record.assignees) && record.assignees.length > 0 ? (
                     <MemberDropdown
                       multiple
@@ -356,7 +376,11 @@ export const ReviewsTable = ({
                   <span className="block truncate">{formatCNDateTime(record.created_at)}</span>
                 </TableCell>
               )}
-              <TableCell className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2">
+              <TableCell
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className="sticky right-0 z-[1] h-12 cursor-default border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
+              >
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

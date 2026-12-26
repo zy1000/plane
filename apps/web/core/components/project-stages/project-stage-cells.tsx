@@ -52,11 +52,13 @@ export const ProjectStageOwnerCell = ({
   projectId,
   unassigned,
   onChange,
+  onClose,
 }: {
   stage: TProjectStage;
   projectId: string;
   unassigned: string;
   onChange?: (ownerId: string | null) => void;
+  onClose?: () => void;
 }) => {
   const person = <Person user={stage.owner_detail} unassigned={unassigned} />;
   if (!onChange) return person;
@@ -66,6 +68,7 @@ export const ProjectStageOwnerCell = ({
       projectId={projectId}
       value={stage.owner_id}
       onChange={(next) => onChange(next === stage.owner_id ? null : next)}
+      onClose={onClose}
       button={person}
       buttonVariant="transparent-with-text"
       className="h-full w-full min-w-0"
@@ -86,6 +89,7 @@ export const ProjectStageDateCell = observer(function ProjectStageDateCell({
   maxDate,
   clearable,
   onChange,
+  onClose,
 }: {
   value: string | null;
   isLate?: boolean;
@@ -93,6 +97,7 @@ export const ProjectStageDateCell = observer(function ProjectStageDateCell({
   maxDate?: string | null;
   clearable: boolean;
   onChange?: (date: string | null) => void;
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const { data: profile } = useUserProfile();
@@ -103,6 +108,7 @@ export const ProjectStageDateCell = observer(function ProjectStageDateCell({
 
   const commit = (next: string | null) => {
     setIsOpen(false);
+    onClose?.();
     if (next === value || (next === null && !clearable)) return;
     onChange(next);
   };
@@ -113,7 +119,13 @@ export const ProjectStageDateCell = observer(function ProjectStageDateCell({
   if (max) disabledDays.push({ after: max });
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover
+      open={isOpen}
+      onOpenChange={(next) => {
+        setIsOpen(next);
+        if (!next) onClose?.();
+      }}
+    >
       <Popover.Button className={FILL_BUTTON}>{text}</Popover.Button>
       <Popover.Panel
         placement="bottom-start"
@@ -151,6 +163,7 @@ const InlineNumberCell = ({
   unit,
   step,
   onCommit,
+  onClose,
 }: {
   /** 进入编辑时输入框里的原文；没值是空串 */
   initial: string;
@@ -158,6 +171,7 @@ const InlineNumberCell = ({
   unit: string;
   step: string;
   onCommit: (text: string) => void;
+  onClose?: () => void;
 }) => {
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -186,6 +200,7 @@ const InlineNumberCell = ({
   const finish = () => {
     const text = draft.trim();
     setDraft(null);
+    onClose?.();
     if (!cancelledRef.current && text !== initial) onCommit(text);
   };
 
@@ -223,11 +238,13 @@ export const ProjectStageRatioCell = ({
   hasChildren,
   workloadRemaining,
   onChange,
+  onClose,
 }: {
   stage: TProjectStage;
   hasChildren: boolean;
   workloadRemaining: number;
   onChange?: (ratio: string | null) => void;
+  onClose?: () => void;
 }) => {
   const { t } = useTranslation();
   const value = stage.computed_workload_ratio;
@@ -244,6 +261,7 @@ export const ProjectStageRatioCell = ({
       display={display}
       unit="%"
       step="0.01"
+      onClose={onClose}
       onCommit={(text) => {
         if (text === "") return onChange(null);
         const ratio = Number(text);
@@ -264,9 +282,11 @@ export const ProjectStageRatioCell = ({
 export const ProjectStageDurationCell = ({
   stage,
   onChange,
+  onClose,
 }: {
   stage: TProjectStage;
   onChange?: (days: number | null) => void;
+  onClose?: () => void;
 }) => {
   const { t } = useTranslation();
   const display =
@@ -283,6 +303,7 @@ export const ProjectStageDurationCell = ({
       display={display}
       unit={t(`${I18N}.form.duration_unit`)}
       step="1"
+      onClose={onClose}
       onCommit={(text) => {
         const days = parseDurationDays(text);
         if (days === undefined) {

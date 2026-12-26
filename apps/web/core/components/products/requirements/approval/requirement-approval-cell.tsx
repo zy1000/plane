@@ -10,6 +10,7 @@ import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
 import type { TRequirement, TRequirementApprovalState } from "@plane/types";
 import { cn } from "@plane/utils";
+import { TableExternalLink } from "@/components/common/table-external-link";
 
 export const REQUIREMENT_APPROVAL_PILL: Record<TRequirementApprovalState, string> = {
   draft: "bg-layer-3 text-primary",
@@ -24,9 +25,16 @@ type TProps = {
   /** 编辑态下未保存的新行还没有 id，只显示草稿胶囊 */
   isStagedCreate?: boolean;
   onOpenChangeRequest?: (changeRequestId: string) => void;
+  /** 跨页打开变更单的路由地址（如项目研发需求列表跳产品变更单 Tab） */
+  changeRequestHref?: string;
 };
 
-export const RequirementApprovalCell = ({ requirement, isStagedCreate, onOpenChangeRequest }: TProps) => {
+export const RequirementApprovalCell = ({
+  requirement,
+  isStagedCreate,
+  onOpenChangeRequest,
+  changeRequestHref,
+}: TProps) => {
   const { t } = useTranslation();
 
   if (isStagedCreate || !requirement) {
@@ -63,17 +71,22 @@ export const RequirementApprovalCell = ({ requirement, isStagedCreate, onOpenCha
    * 靠左，不居中：一行的总宽随「有没有版本号 / 有没有圆点」而变，居中会让每行胶囊的
    * 左边缘各错开几像素，竖着扫一列时像没对齐。其余列也都是左对齐的。
    */
+  const hasChangeLink = Boolean(requirement.pending_change_request_id && (onOpenChangeRequest || changeRequestHref));
+
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      {requirement.pending_change_request_id && onOpenChangeRequest ? (
-        <button
-          type="button"
-          className="flex min-w-0 items-center"
-          onClick={() => onOpenChangeRequest(requirement.pending_change_request_id as string)}
+      {hasChangeLink ? (
+        <TableExternalLink
+          href={onOpenChangeRequest ? undefined : changeRequestHref}
+          onClick={
+            onOpenChangeRequest ? () => onOpenChangeRequest(requirement.pending_change_request_id as string) : undefined
+          }
           title={t("requirement_approval.open_change_request")}
+          className="text-12 font-medium"
         >
-          {pill}
-        </button>
+          {state === "pending_deletion" && <Trash2 className="size-2.5 shrink-0" />}
+          <span className="truncate">{t(`requirement_approval.state.${state}`)}</span>
+        </TableExternalLink>
       ) : (
         pill
       )}

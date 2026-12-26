@@ -6,9 +6,12 @@ import { Tag, Tooltip } from "antd";
 import { DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@plane/propel/table";
 import { cn } from "@plane/utils";
+import { HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { formatCNDateTime } from "@/components/qa/cases/util";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { TReportListItem, TReportPassRate } from "@/services/qa/report.service";
 
 type Props = {
@@ -18,6 +21,7 @@ type Props = {
   canDelete?: boolean;
   onOpen: (record: TReportListItem) => void;
   onEdit: (record: TReportListItem) => void;
+  onRename?: (record: TReportListItem, name: string) => Promise<void>;
   onDelete: (record: TReportListItem) => void;
 };
 
@@ -129,9 +133,10 @@ export const ReportListTable = ({
   canDelete = true,
   onOpen,
   onEdit,
+  onRename,
   onDelete,
 }: Props) => {
-  const { workspaceSlug } = useParams();
+  const { workspaceSlug, projectId } = useParams();
   const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
     COLUMN_WIDTHS,
     workspaceSlug ? `qa-report-list-widths:v1:${String(workspaceSlug)}` : undefined
@@ -198,19 +203,34 @@ export const ReportListTable = ({
         </TableRow>
       ) : (
         reports.map((record) => {
+          const planItems = Array.isArray(record.plans) ? record.plans : [];
           const planNames = Array.isArray(record.plan_names) ? record.plan_names.join("、") : "";
           const creator = record.created_by_detail;
+          const ws = workspaceSlug?.toString();
+          const pid = projectId?.toString();
           return (
-            <TableRow key={record.id} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
-              <TableCell className={CELL_CLASS}>
-                <button
-                  type="button"
-                  className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
-                  title={record.name || ""}
-                  onClick={() => onOpen(record)}
-                >
-                  {record.name || "-"}
-                </button>
+            <TableRow
+              key={record.id}
+              onClick={(event) => handleTableRowClick(event, () => onOpen(record))}
+              className="group h-12 cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
+            >
+              <TableCell className="h-12 overflow-hidden border-r border-b border-subtle p-0">
+                <HoverInlineTextCell
+                  value={record.name}
+                  canEdit={Boolean(canEdit && onRename)}
+                  onSave={(name) => onRename?.(record, name)}
+                  editLabel="编辑报告名称"
+                  className="px-4"
+                  inputClassName="text-13 font-medium"
+                  renderDisplay={() => (
+                    <span
+                      className="block max-w-full truncate text-left font-medium text-primary"
+                      title={record.name || ""}
+                    >
+                      {record.name || "-"}
+                    </span>
+                  )}
+                />
               </TableCell>
               <TableCell className={CELL_CLASS}>
                 <Tag color={REPORT_TYPE_COLOR[record.report_type] || "default"}>{record.report_type || "-"}</Tag>
@@ -221,7 +241,22 @@ export const ReportListTable = ({
                 </span>
               </TableCell>
               <TableCell className={CELL_CLASS}>
-                {planNames ? (
+                {ws && pid && planItems.length > 0 ? (
+                  <div className="flex min-w-0 items-center gap-1 overflow-hidden" title={planNames || undefined}>
+                    {planItems.map((plan, idx) => (
+                      <span key={plan.id} className="inline-flex min-w-0 items-center">
+                        {idx > 0 && <span className="mr-0.5 text-tertiary">、</span>}
+                        <TableExternalLink
+                          href={`/${ws}/projects/${pid}/testhub/plan-cases?planId=${encodeURIComponent(plan.id)}`}
+                          title={plan.name}
+                          className="text-13"
+                        >
+                          <span className="truncate">{plan.name}</span>
+                        </TableExternalLink>
+                      </span>
+                    ))}
+                  </div>
+                ) : planNames ? (
                   <span className="block truncate text-secondary" title={planNames}>
                     {planNames}
                   </span>
@@ -232,7 +267,11 @@ export const ReportListTable = ({
               <TableCell className={CELL_CLASS}>
                 <PassRateCell passRate={record.pass_rate} />
               </TableCell>
-              <TableCell className={CELL_CLASS}>
+              <TableCell
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className={CELL_CLASS}
+              >
                 {creator?.id ? (
                   <MemberDropdown
                     multiple
@@ -254,7 +293,11 @@ export const ReportListTable = ({
               <TableCell className={cn(CELL_CLASS, "text-secondary")}>
                 <span className="block truncate">{formatCNDateTime(record.created_at)}</span>
               </TableCell>
-              <TableCell className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-4 py-0 group-hover:bg-surface-2">
+              <TableCell
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className="sticky right-0 z-[1] h-12 cursor-default border-r border-b border-l border-subtle bg-surface-1 px-4 py-0 group-hover:bg-surface-2"
+              >
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

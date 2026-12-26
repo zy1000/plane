@@ -74,6 +74,8 @@ type TProps = {
   status: TRequirementItemStatus | string;
   /** 传了才是下拉；不传恒只读 */
   onChange?: (status: TRequirementItemStatus) => void;
+  /** 下拉关闭回调（配合 HoverEditableCell 退出编辑态） */
+  onClose?: () => void;
   /** 提交中等临时禁用 */
   disabled?: boolean;
   /** 允许选择的候选状态列表；不传则展示全部 5 个状态 */
@@ -91,6 +93,7 @@ type TProps = {
 export const RequirementStatusCell = ({
   status,
   onChange,
+  onClose,
   disabled = false,
   allowedStatuses,
   disabledStatuses,
@@ -148,6 +151,7 @@ export const RequirementStatusCell = ({
         </Tooltip>
       }
       value={status}
+      onClose={onClose}
       onChange={(next: TRequirementItemStatus) => {
         if (disabledSet.has(next)) return;
         if (next !== status) onChange(next);

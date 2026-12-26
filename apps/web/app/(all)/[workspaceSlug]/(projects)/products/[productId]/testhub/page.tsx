@@ -22,8 +22,11 @@ import { Breadcrumbs } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { HoverEditableCell, HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import { useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { PageHead } from "@/components/core/page-title";
 import { useProductsContext } from "@/components/products/context";
 import { RequirementSourceSwitcher } from "@/components/products/requirements/product-set/requirement-set-cells";
@@ -540,6 +543,33 @@ export default function TestManagementHomePage() {
       },
     }) as ThHTMLAttributes<HTMLTableCellElement>;
 
+  const updateRepositoryField = async (record: any, patch: { name?: string; description?: string }) => {
+    if (!workspaceSlug || !record?.id) return;
+    try {
+      const updated = await repositoryService.updateRepository(String(workspaceSlug), {
+        id: record.id,
+        ...patch,
+      });
+      if (updated) primeRepositoryMetaCache([updated], { persist: true });
+      setRepositories((prev) =>
+        prev.map((item) => (String(item.id) === String(record.id) ? { ...item, ...patch } : item))
+      );
+      void fetchRepositories(currentPage, pageSize, filters, selectedModuleId, source, { silent: true });
+    } catch (e: any) {
+      message.error(e?.message || e?.detail || e?.error || "更新失败，请稍后重试");
+    }
+  };
+
+  const handleEnterRepository = (record: any) => {
+    primeRepositoryMetaCache([record], { persist: true });
+    sessionStorage.setItem("selectedRepositoryId", record.id);
+    sessionStorage.setItem("selectedRepositoryName", record.name);
+    const ws = String(workspaceSlug || "");
+    const pid = String(productId || "");
+    const target = `/${ws}/products/${pid}/testhub/cases/?repositoryId=${encodeURIComponent(String(record.id))}`;
+    router.push(target);
+  };
+
   const columns: TableProps<any>["columns"] = [
     {
       title: "用例库",
@@ -552,6 +582,8 @@ export default function TestManagementHomePage() {
           {canManageRepositories && !record.is_reference && (
             <span
               draggable
+              data-row-click-ignore="true"
+              onClick={(event) => event.stopPropagation()}
               title="按住拖动到左侧目录可更换归属"
               onDragStart={(event) => {
                 const id = String(record.id);
@@ -575,20 +607,18 @@ export default function TestManagementHomePage() {
               <GripVertical className="size-3.5" />
             </span>
           )}
-          <a
-            onClick={() => {
-              primeRepositoryMetaCache([record], { persist: true });
-              sessionStorage.setItem("selectedRepositoryId", record.id);
-              sessionStorage.setItem("selectedRepositoryName", record.name);
-              const ws = String(workspaceSlug || "");
-              const pid = String(productId || "");
-              const target = `/${ws}/products/${pid}/testhub/cases/?repositoryId=${encodeURIComponent(String(record.id))}`;
-              router.push(target);
-            }}
-            className="block min-w-0 flex-1 cursor-pointer font-medium"
-          >
-            <span className="block truncate text-accent-primary hover:underline">{text || "-"}</span>
-          </a>
+          <HoverInlineTextCell
+            value={text}
+            canEdit={canManageRepositories && !record.is_reference}
+            editLabel="编辑用例库名称"
+            className="h-[46px] flex-1"
+            onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
+            renderDisplay={() => (
+              <span className="block min-w-0 flex-1 truncate font-medium text-primary" title={text || ""}>
+                {text || "-"}
+              </span>
+            )}
+          />
         </div>
       ),
       ...getColumnSearchProps("name"),
@@ -602,13 +632,14 @@ export default function TestManagementHomePage() {
             onHeaderCell: leftColumnHeader("source", 72),
             render: (_: any, record: any) =>
               record.is_reference ? (
-                <span
-                  title={`来自产品集「${parentSet.name}」，只读`}
-                  className="inline-flex h-[22px] items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
+                <TableExternalLink
+                  href={`/${String(workspaceSlug || "")}/products/${parentSet.id}/testhub`}
+                  title={`前往产品集「${parentSet.name}」用例库`}
+                  className="text-12 font-medium"
                 >
-                  <Layers className="size-3" />
-                  产品集
-                </span>
+                  <Layers className="size-3 shrink-0" />
+                  <span>产品集</span>
+                </TableExternalLink>
               ) : (
                 <span className="text-13 text-secondary">自有</span>
               ),
@@ -629,15 +660,26 @@ export default function TestManagementHomePage() {
       key: "module_id",
       width: widthOf("module_id"),
       onHeaderCell: leftColumnHeader("module_id", 110),
-      render: (moduleId: string | null, record: any) => (
-        <RepositoryModuleInlineSelect
-          modules={moduleStore.modules}
-          value={moduleId ?? null}
-          pathMap={modulePathMap}
-          disabled={Boolean(record.is_reference) || !canManageRepositories}
-          onChange={(nextModuleId) => moveRepositories([String(record.id)], nextModuleId, { notifySuccess: false })}
-        />
-      ),
+      render: (moduleId: string | null, record: any) => {
+        const canEditModule = !Boolean(record.is_reference) && canManageRepositories;
+        return (
+          <HoverEditableCell
+            canEdit={canEditModule}
+            className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+          >
+            {({ closeEditing }) => (
+              <RepositoryModuleInlineSelect
+                modules={moduleStore.modules}
+                value={moduleId ?? null}
+                pathMap={modulePathMap}
+                disabled={!canEditModule}
+                onClose={closeEditing}
+                onChange={(nextModuleId) => moveRepositories([String(record.id)], nextModuleId, { notifySuccess: false })}
+              />
+            )}
+          </HoverEditableCell>
+        );
+      },
     },
     {
       title: "描述",
@@ -645,15 +687,29 @@ export default function TestManagementHomePage() {
       key: "description",
       // 不设死 width：作为唯一弹性列自动贴合 100% 容器宽度，彻底消除横向滚动条并锁住右侧「操作」列紧凑宽度
       onHeaderCell: descriptionHeader,
-      render: (description: string) => {
+      render: (description: string, record: any) => {
         const descriptionText = String(description ?? "").trim();
-
-        if (!descriptionText) return null;
-
+        const canEditRepo = canManageRepositories && !record.is_reference;
         return (
-          <Tooltip title={descriptionText} placement="topLeft">
-            <span className="block w-full truncate">{descriptionText}</span>
-          </Tooltip>
+          <HoverInlineTextCell
+            value={descriptionText}
+            canEdit={canEditRepo}
+            allowEmpty
+            maxLength={500}
+            placeholder="添加描述"
+            editLabel="编辑描述"
+            className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+            onSave={(nextDescription) => updateRepositoryField(record, { description: nextDescription })}
+            renderDisplay={() =>
+              descriptionText ? (
+                <Tooltip title={descriptionText} placement="topLeft">
+                  <span className="block w-full truncate">{descriptionText}</span>
+                </Tooltip>
+              ) : (
+                <span className="text-placeholder">—</span>
+              )
+            }
+          />
         );
       },
     },
@@ -694,6 +750,10 @@ export default function TestManagementHomePage() {
       key: "actions",
       width: widthOf("actions"),
       align: "center",
+      onCell: () => ({
+        onClick: (event) => event.stopPropagation(),
+        className: "cursor-default",
+      }),
       render: (_: any, record: any) =>
         // 引用的库归产品集维护，或无用例库管理权限时不能编辑 / 删除
         record.is_reference || !canManageRepositories ? (
@@ -958,7 +1018,12 @@ export default function TestManagementHomePage() {
                     rowKey="id"
                     bordered={true}
                     tableLayout="fixed"
-                    rowClassName={(record) => (draggingRepoIdSet.has(String(record.id)) ? "repo-row-dragging" : "")}
+                    rowClassName={(record) =>
+                      cn("cursor-pointer", draggingRepoIdSet.has(String(record.id)) && "repo-row-dragging")
+                    }
+                    onRow={(record) => ({
+                      onClick: (event) => handleTableRowClick(event, () => handleEnterRepository(record)),
+                    })}
                     rowSelection={
                       canManageRepositories
                         ? {

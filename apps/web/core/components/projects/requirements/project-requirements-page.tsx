@@ -31,6 +31,12 @@ import { ContentWrapper } from "@/components/core/content-wrapper";
 import { ProductChip } from "@/components/products/product-chip";
 import { PageHead } from "@/components/core/page-title";
 import { isRequirementClosed } from "@/components/requirements";
+import {
+  notifyRequirementPlanningError,
+  notifyRequirementPlanningSkipped,
+  type TRequirementContentPatch,
+  type TRequirementPlanningPatch,
+} from "@/components/requirements/requirement-planning-inline-cells";
 import { ProjectRequirementModuleSidebar } from "@/components/requirements/module-tree";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
 import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
@@ -545,6 +551,47 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
     }
   };
 
+  const handleUpdatePlanning = async (requirement: TProjectRequirement, patch: TRequirementPlanningPatch) => {
+    try {
+      const response = await store.updateRequirementPlanning(requirement, patch);
+      notifyRequirementPlanningSkipped(response);
+      const updated = response.updated_rows?.[0];
+      if (updated) {
+        setFetchedPeekRow((current) => (current?.id === updated.id ? { ...current, ...updated } : current));
+      }
+    } catch (error) {
+      notifyRequirementPlanningError(error, t("project_requirements.toast.failed"));
+    }
+  };
+
+  const handleUpdateContent = async (requirement: TProjectRequirement, patch: TRequirementContentPatch) => {
+    try {
+      const updated = await store.updateRequirementContent(requirement, patch);
+      setFetchedPeekRow((current) => (current?.id === updated.id ? { ...current, ...updated } : current));
+    } catch (error) {
+      notifyRequirementPlanningError(error, t("project_requirements.toast.failed"));
+    }
+  };
+
+  const handleModuleChange = async (
+    requirement: TProjectRequirement,
+    moduleId: string | null,
+    moduleName: string | null
+  ) => {
+    try {
+      await store.updateRequirementModule(requirement, moduleId, moduleName);
+      setFetchedPeekRow((current) =>
+        current?.id === requirement.id ? { ...current, module_id: moduleId, module_name: moduleName } : current
+      );
+      void moduleStore.refresh().catch(() => undefined);
+      if (selectedModuleId) {
+        void store.fetchRequirements().catch(() => undefined);
+      }
+    } catch (error) {
+      notifyRequirementPlanningError(error, t("project_requirements.toast.failed"));
+    }
+  };
+
   if (!slug || !project) return null;
 
   // workspaceUserInfo 还没回来时不要抢先渲染 403：权限是异步取的，先渲染会闪一下
@@ -643,6 +690,9 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
               onCreate={canCreate ? () => setIsCreateOpen(true) : undefined}
               onUnlink={setIdsToUnlink}
               onStatusChange={(requirementId, status) => void handleStatusChange(requirementId, status)}
+              onUpdatePlanning={handleUpdatePlanning}
+              onUpdateContent={handleUpdateContent}
+              onModuleChange={handleModuleChange}
               toolbarPortalEl={dataToolbarHost}
               toolbarAfterSearch={<FiltersToggle filter={filter} />}
               hiddenColumns={hiddenColumns}

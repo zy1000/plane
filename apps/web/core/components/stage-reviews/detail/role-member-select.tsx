@@ -47,6 +47,7 @@ export const RoleMemberSelect = ({
   valueDetail,
   disabled,
   onChange,
+  onClose,
   variant = "field",
   placeholder,
   idle = false,
@@ -60,6 +61,7 @@ export const RoleMemberSelect = ({
   valueDetail: IUserLite[];
   disabled?: boolean;
   onChange: (userIds: string[]) => void;
+  onClose?: () => void;
   variant?: "field" | "cell";
   /** cell：没人时灰字显示的列名 */
   placeholder?: string;
@@ -167,6 +169,7 @@ export const RoleMemberSelect = ({
         if (!isOpenRef.current) return;
         isOpenRef.current = false;
         if (!isSameMembers(draftRef.current, value)) onChange(draftRef.current);
+        onClose?.();
       }}
       options={options}
       filterOptions={filterCustomSearchSelectOptions}

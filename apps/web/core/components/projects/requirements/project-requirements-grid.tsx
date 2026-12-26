@@ -21,7 +21,6 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
-import { Tooltip } from "@plane/propel/tooltip";
 import type {
   TProjectRequirement,
   TRequirementBatchSavePayload,
@@ -33,10 +32,12 @@ import type {
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
 import { ProductChip } from "@/components/products/product-chip";
-import { RequirementStatusCell } from "@/components/requirements";
+import { canEditRequirementContent, RequirementStatusCell } from "@/components/requirements";
 import { BuiltinCellValue, REQUIREMENT_BUILTIN_COLUMNS } from "@/components/requirements/requirement-builtin-fields";
 import { resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
@@ -72,13 +73,17 @@ import {
   useRequirementGridColumnResize,
   useRequirementGridScrollContainer,
 } from "@/components/requirements/requirement-grid-shared";
+import { RequirementListHeaderLabel } from "@/components/requirements/requirement-list-cells";
 import {
-  REQUIREMENT_LIST_DISPLAY_ID_CLASS,
-  RequirementListAssignee,
-  RequirementListHeaderLabel,
-  RequirementListModule,
-  RequirementListPriority,
-} from "@/components/requirements/requirement-list-cells";
+  RequirementInlineAssigneeCell,
+  RequirementInlineDateCell,
+  RequirementInlineDescriptionCell,
+  RequirementInlineModuleCell,
+  RequirementInlinePriorityCell,
+  RequirementInlineTitleCell,
+  type TRequirementContentPatch,
+  type TRequirementPlanningPatch,
+} from "@/components/requirements/requirement-planning-inline-cells";
 import { ProjectRequirementDisplayProperties } from "./project-requirement-display-properties";
 import {
   PROJECT_REQUIREMENT_ACTION_COLUMN_LABEL,
@@ -127,6 +132,16 @@ type TProps = {
   onUnlink: (requirementIds: string[]) => void;
   /** 改需求级交付状态。与关联/解除共用 canManage，不单设权限 key；不传则状态列恒只读 */
   onStatusChange?: (requirementId: string, status: TRequirementItemStatus) => void;
+  /** 总览表行内改排期列（优先级 / 负责人 / 起止日期）；仅对 editableProductIds 内且未锁定/未关闭的行生效 */
+  onUpdatePlanning?: (requirement: TProjectRequirement, patch: TRequirementPlanningPatch) => Promise<void>;
+  /** 总览表行内改标题 / 描述（走产品单条 PATCH）；仅对 editableProductIds 内且未锁定/未关闭的行生效 */
+  onUpdateContent?: (requirement: TProjectRequirement, patch: TRequirementContentPatch) => Promise<void>;
+  /** 总览表行内改模块（走产品 set-module 旁路端点）；仅对 editableProductIds 内且非引用行生效 */
+  onModuleChange?: (
+    requirement: TProjectRequirement,
+    moduleId: string | null,
+    moduleName: string | null
+  ) => Promise<void>;
   /** 与筛选行共用容器：换筛选/换页时右上角那排控件不该跟着卸载重建 */
   toolbarPortalEl?: HTMLElement | null;
   /** 插在搜索后面、其余操作前面，例如过滤按钮 */
@@ -186,6 +201,9 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     onCreate,
     onUnlink,
     onStatusChange,
+    onUpdatePlanning,
+    onUpdateContent,
+    onModuleChange,
     toolbarPortalEl,
     toolbarAfterSearch,
     hasAnyLinked,
@@ -519,15 +537,32 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     switch (key) {
       case "display_id":
         return requirement.display_id ? (
-          <button type="button" onClick={() => onOpenDetail(requirement.id)} className={REQUIREMENT_LIST_DISPLAY_ID_CLASS}>
+          <span className="min-w-0 flex-1 truncate text-left font-mono text-[12.5px] font-medium text-tertiary">
             {requirement.display_id}
-          </button>
+          </span>
         ) : (
           <span className="text-placeholder">—</span>
         );
-      case "module":
-        // 产品侧的模块挂靠，项目侧只读展示；无模块 = 只在「全部需求」里
-        return <RequirementListModule name={requirement.module_name} />;
+      case "module": {
+        const canEditModule = Boolean(
+          onModuleChange && requirement.product_id && editableProductIds.has(requirement.product_id) && !requirement.is_reference
+        );
+        return (
+          <RequirementInlineModuleCell
+            workspaceSlug={workspaceSlug}
+            productId={requirement.product_id ?? undefined}
+            moduleId={requirement.module_id}
+            moduleName={requirement.module_name}
+            canEdit={canEditModule}
+            className={selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"}
+            onChange={
+              onModuleChange
+                ? (moduleId, moduleName) => onModuleChange(requirement, moduleId, moduleName)
+                : undefined
+            }
+          />
+        );
+      }
       case "product":
         return requirement.product_id ? (
           <ProductChip
@@ -556,27 +591,101 @@ export const ProjectRequirementsGrid = (props: TProps) => {
         );
       }
       case "approval":
-        return <RequirementApprovalCell requirement={requirement} />;
+        return (
+          <RequirementApprovalCell
+            requirement={requirement}
+            changeRequestHref={
+              requirement.pending_change_request_id && requirement.product_id
+                ? `/${workspaceSlug}/products/${requirement.product_id}/requirements?tab=changes&cr=${requirement.pending_change_request_id}`
+                : undefined
+            }
+          />
+        );
       case "requirement_type":
         return (
           <span className="inline-flex max-w-full items-center rounded-md bg-layer-2 px-2 py-0.5 text-12 text-secondary">
             <span className="truncate">{requirementTypeNames[requirement.requirement_type_id] ?? "—"}</span>
           </span>
         );
-      case "status":
-        // 需求级交付状态，跨项目共享一份；有 canManage 才是下拉，否则只读胶囊
+      case "status": {
+        const canEditStatus = Boolean(canManage && onStatusChange);
         return (
-          <RequirementStatusCell
-            status={requirement.status}
-            pillDot
-            className="h-[22px] rounded-md px-2"
-            onChange={canManage && onStatusChange ? (next) => onStatusChange(requirement.id, next) : undefined}
+          <HoverEditableCell canEdit={canEditStatus} className="px-page-x">
+            {({ closeEditing }) => (
+              <RequirementStatusCell
+                status={requirement.status}
+                pillDot
+                className="h-[22px] rounded-md px-2"
+                onClose={closeEditing}
+                onChange={canEditStatus && onStatusChange ? (next) => onStatusChange(requirement.id, next) : undefined}
+              />
+            )}
+          </HoverEditableCell>
+        );
+      }
+      case "priority": {
+        const canEditPlanning = canEditRequirementContent(
+          requirement,
+          Boolean(onUpdatePlanning && requirement.product_id && editableProductIds.has(requirement.product_id))
+        );
+        return (
+          <RequirementInlinePriorityCell
+            priority={requirement.priority}
+            canEdit={canEditPlanning}
+            onChange={onUpdatePlanning ? (priority) => onUpdatePlanning(requirement, { priority }) : undefined}
           />
         );
-      case "priority":
-        return <RequirementListPriority priority={requirement.priority} />;
-      case "assignee_id":
-        return <RequirementListAssignee memberId={requirement.assignee_id} />;
+      }
+      case "assignee_id": {
+        const canEditPlanning = canEditRequirementContent(
+          requirement,
+          Boolean(onUpdatePlanning && requirement.product_id && editableProductIds.has(requirement.product_id))
+        );
+        return (
+          <RequirementInlineAssigneeCell
+            assigneeId={requirement.assignee_id}
+            canEdit={canEditPlanning}
+            onChange={onUpdatePlanning ? (assignee_id) => onUpdatePlanning(requirement, { assignee_id }) : undefined}
+          />
+        );
+      }
+      case "start_date":
+      case "target_date": {
+        const canEditPlanning = canEditRequirementContent(
+          requirement,
+          Boolean(onUpdatePlanning && requirement.product_id && editableProductIds.has(requirement.product_id))
+        );
+        return (
+          <RequirementInlineDateCell
+            columnKey={key}
+            value={requirement[key]}
+            startDate={requirement.start_date}
+            targetDate={requirement.target_date}
+            canEdit={canEditPlanning}
+            onChange={onUpdatePlanning ? (nextDate) => onUpdatePlanning(requirement, { [key]: nextDate }) : undefined}
+          />
+        );
+      }
+      case "description_html": {
+        const canEditDescription = canEditRequirementContent(
+          requirement,
+          Boolean(onUpdateContent && requirement.product_id && editableProductIds.has(requirement.product_id))
+        );
+        return (
+          <RequirementInlineDescriptionCell
+            workspaceSlug={workspaceSlug}
+            entityId={requirement.product_id ?? projectId}
+            requirementId={requirement.id}
+            value={requirement.description_html}
+            canEdit={canEditDescription}
+            onSave={
+              onUpdateContent
+                ? (description_html) => onUpdateContent(requirement, { description_html })
+                : undefined
+            }
+          />
+        );
+      }
       default:
         return <BuiltinCellValue columnKey={key} values={requirement} resolveParentTitle={resolveParentTitle} />;
     }
@@ -976,8 +1085,9 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                 return (
                   <tr
                     key={requirement.id}
+                    onClick={(event) => handleTableRowClick(event, () => onOpenDetail(requirement.id))}
                     className={cn(
-                      "group/requirement",
+                      "group/requirement cursor-pointer",
                       REQUIREMENT_GRID_ROW_CLASS,
                       isSelected && REQUIREMENT_GRID_ROW_SELECTED_CLASS
                     )}
@@ -1068,19 +1178,14 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                             maxWidth: moduleWidth,
                           })}
                         >
-                          <div
-                            className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5",
-                              selectHost === "module" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                            )}
-                          >
-                            <span className="min-w-0 flex-1 truncate">{renderCell("module", requirement)}</span>
+                          <div className="flex h-full w-full min-w-0 items-center">
+                            <div className="h-full min-w-0 flex-1">{renderCell("module", requirement)}</div>
                             {!isDisplayIdVisible && !isTitleVisible && (
                               <button
                                 type="button"
                                 onClick={() => onOpenDetail(requirement.id)}
                                 title={t("requirement_detail.open")}
-                                className="grid size-6 shrink-0 place-items-center rounded text-tertiary opacity-0 transition-opacity group-hover/requirement:opacity-100 hover:bg-layer-transparent-hover hover:text-primary focus-visible:opacity-100"
+                                className="mr-1.5 grid size-6 shrink-0 place-items-center rounded text-tertiary opacity-0 transition-opacity group-hover/requirement:opacity-100 hover:bg-layer-transparent-hover hover:text-primary focus-visible:opacity-100"
                               >
                                 <Maximize2 className="size-3.5" />
                               </button>
@@ -1097,6 +1202,10 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                     })()}
                     {isTitleVisible && (() => {
                       const pin = allPinning.getColumnPinState("title");
+                      const canEditTitle = canEditRequirementContent(
+                        requirement,
+                        Boolean(onUpdateContent && requirement.product_id && editableProductIds.has(requirement.product_id))
+                      );
                       return (
                         <td
                           className={cn(
@@ -1110,39 +1219,36 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                             maxWidth: titleColumnWidth,
                           })}
                         >
-                          <div
-                            className={cn(
-                              "flex h-full w-full min-w-0 items-center gap-1.5",
-                              selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"
-                            )}
-                          >
-                            {selectHost === "title" &&
-                              renderHoverSelect({
-                                checked: isSelected,
-                                hoverGroup: "requirement",
-                                onChange: () => toggleOne(requirement.id),
-                              })}
-                            <Tooltip tooltipContent={requirement.title}>
-                              <button
-                                type="button"
-                                onClick={() => onOpenDetail(requirement.id)}
-                                className="min-w-0 flex-1 truncate text-left font-medium hover:text-accent-primary"
-                              >
-                                <BuiltinCellValue columnKey="title" values={requirement} />
-                              </button>
-                            </Tooltip>
-                          </div>
+                          <RequirementInlineTitleCell
+                            title={requirement.title}
+                            canEdit={canEditTitle}
+                            onSave={onUpdateContent ? (title) => onUpdateContent(requirement, { title }) : undefined}
+                            className={selectHost === "title" ? REQUIREMENT_GRID_SELECT_HOST_PAD_CLASS : "px-page-x"}
+                          />
+                          {selectHost === "title" &&
+                            renderHoverSelect({
+                              checked: isSelected,
+                              hoverGroup: "requirement",
+                              onChange: () => toggleOne(requirement.id),
+                            })}
                         </td>
                       );
                     })()}
                     {propertyColumns.map((key) => {
                       const pin = allPinning.getColumnPinState(key);
+                      const isFlushEditable =
+                        key === "status" ||
+                        key === "priority" ||
+                        key === "assignee_id" ||
+                        key === "start_date" ||
+                        key === "target_date" ||
+                        key === "description_html";
                       return (
                         <td
                           key={key}
                           className={cn(
                             "truncate",
-                            REQUIREMENT_LIST_BODY_CELL_CLASS,
+                            isFlushEditable ? REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS : REQUIREMENT_LIST_BODY_CELL_CLASS,
                             getPinnedBodyClass(pin, { tone: pinnedRowTone })
                           )}
                           style={getPinnedCellStyle(pin)}

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import { FolderKanban, PackageOpen } from "lucide-react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { Logo } from "@plane/propel/emoji-icon-picker";
@@ -26,6 +27,7 @@ import { getProductProjectLinkManagePermissionKey, hasProductPermission } from "
 export const ProductProjectsPage = observer(function ProductProjectsPage() {
   const { t } = useTranslation();
   const { workspaceSlug, productId } = useParams();
+  const navigate = useNavigate();
   const { products } = useProductsContext();
   const { joinedProjectIds, getProjectById, loader } = useProject();
   const { currentWorkspaceDisplayFilters } = useProjectFilter();
@@ -285,21 +287,25 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
               <tbody>
                 {links.map((link) => {
                   const project = link.project_detail;
+                  const projectReqHref = `/${slug}/projects/${link.project}/requirements`;
                   return (
-                    <tr key={link.id} className="group border-b border-subtle hover:bg-layer-transparent-hover">
+                    <tr
+                      key={link.id}
+                      onClick={(event) =>
+                        handleTableRowClick(event, () => navigate(projectReqHref), { href: projectReqHref })
+                      }
+                      className="group cursor-pointer border-b border-subtle hover:bg-layer-transparent-hover"
+                    >
                       <td className="px-5 py-3">
-                        {/* 落到项目需求页而不是项目总览：从产品看过来，关心的是这个项目引了哪些需求 */}
-                        <Link
-                          to={`/${slug}/projects/${link.project}/requirements`}
-                          className="flex min-w-0 items-center gap-2"
-                        >
+                        {/* 整行点击落到项目需求页：从产品看过来，关心的是这个项目引了哪些需求 */}
+                        <div className="flex min-w-0 items-center gap-2">
                           <span className="grid size-4 shrink-0 place-items-center">
                             <Logo logo={project?.logo_props} size={14} />
                           </span>
-                          <span className="truncate text-13 font-medium text-primary group-hover:text-accent-primary">
+                          <span className="truncate text-13 font-medium text-primary">
                             {project?.name ?? link.project}
                           </span>
-                        </Link>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-13 text-secondary">
                         <span className="block truncate" title={project?.rd_project_no ?? undefined}>
@@ -324,7 +330,11 @@ export const ProductProjectsPage = observer(function ProductProjectsPage() {
                         {renderFormattedDate(link.created_at, "yyyy-MM-dd") ?? "-"}
                       </td>
                       {canManage && (
-                        <td className="px-4 py-3">
+                        <td
+                          data-row-click-ignore="true"
+                          onClick={(event) => event.stopPropagation()}
+                          className="cursor-default px-4 py-3"
+                        >
                           <CustomMenu
                             placement="bottom-end"
                             closeOnSelect

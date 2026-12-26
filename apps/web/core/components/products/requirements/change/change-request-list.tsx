@@ -13,6 +13,7 @@ import type { TRequirementChangeRequest, TRequirementChangeStatus } from "@plane
 import { Avatar, Loader } from "@plane/ui";
 import { getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { BaselinePagination } from "../baseline/baseline-pagination";
 import { ChangeStatusSegment } from "./change-status-segment";
@@ -297,7 +298,7 @@ export function ChangeRequestList(props: TProps) {
                   // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- An interactive table row cannot be replaced by a button without invalid table markup.
                   role="button"
                   tabIndex={0}
-                  onClick={() => onOpen(changeRequest)}
+                  onClick={(event) => handleTableRowClick(event, () => onOpen(changeRequest))}
                   onKeyDown={(event) => {
                     if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
                     event.preventDefault();
@@ -309,7 +310,7 @@ export function ChangeRequestList(props: TProps) {
                 >
                   <td className="pr-4 pl-6">
                     <span className="flex min-w-0 items-center gap-3">
-                      <span className="min-w-10 shrink-0 font-mono text-13 font-medium text-accent-primary">
+                      <span className="min-w-10 shrink-0 font-mono text-13 font-medium text-secondary">
                         CR-{changeRequest.sequence_id}
                       </span>
                       {changeRequest.reason ? (

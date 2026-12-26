@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ChevronRight, ClipboardCheck, Flag } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectStage, TUpdateProjectStagePayload } from "@plane/types";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { HoverEditableCell, HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { useCycleFilter } from "@/hooks/store/use-cycle-filter";
 import { useAppRouter } from "@/hooks/use-app-router";
 import type { TProjectStageFlashedCells } from "./bulk/use-project-stage-bulk-edit";
@@ -78,20 +80,12 @@ const DEFAULT_STAGE_COLUMN_WIDTHS: Record<string, number> = {
   actions: 184,
 };
 
-/** 「迭代 / 工作项」计数格：0 显示 —，大于 0 显示成链接，点了跳到对应列表 */
+/** 「迭代 / 工作项」计数格：0 显示 —，大于 0 显示成外链，点了跳到对应列表 */
 const CountCell = ({ count, title, onClick }: { count: number; title: string; onClick: () => void }) =>
   count > 0 ? (
-    <button
-      type="button"
-      title={title}
-      className="text-13 tabular-nums text-accent-primary hover:underline"
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick();
-      }}
-    >
+    <TableExternalLink title={title} onClick={onClick} className="text-13 tabular-nums">
       {count}
-    </button>
+    </TableExternalLink>
   ) : (
     <Empty />
   );
@@ -280,50 +274,79 @@ export const ProjectStageTable = ({
         return <span className="font-mono text-12 tabular-nums text-tertiary">{stage.code}</span>;
       case "owner":
         return (
-          <ProjectStageOwnerCell
-            stage={stage}
-            projectId={projectId}
-            unassigned={unassigned}
-            onChange={update && ((ownerId) => update({ owner_id: ownerId }))}
-          />
+          <HoverEditableCell canEdit={Boolean(update)} className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+            {({ closeEditing }) => (
+              <ProjectStageOwnerCell
+                stage={stage}
+                projectId={projectId}
+                unassigned={unassigned}
+                onClose={closeEditing}
+                onChange={update && ((ownerId) => update({ owner_id: ownerId }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "ratio":
         return (
-          <ProjectStageRatioCell
-            stage={stage}
-            hasChildren={hasChildren}
-            workloadRemaining={workloadRemaining}
-            onChange={update && ((ratio) => update({ workload_ratio: ratio }))}
-          />
+          <HoverEditableCell
+            canEdit={Boolean(update && !hasChildren)}
+            compactPadding
+            className="-mx-3 w-[calc(100%+1.5rem)] px-3"
+          >
+            {({ closeEditing }) => (
+              <ProjectStageRatioCell
+                stage={stage}
+                hasChildren={hasChildren}
+                workloadRemaining={workloadRemaining}
+                onClose={closeEditing}
+                onChange={update && ((ratio) => update({ workload_ratio: ratio }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "start_date":
         // 必填不可清空；有周期时结束会跟着顺延，开始不受当前结束限制（同编辑弹窗）
         return (
-          <ProjectStageDateCell
-            value={stage.start_date}
-            minDate={parent?.start_date}
-            maxDate={(stage.duration_days ? null : stage.end_date) ?? parent?.end_date}
-            clearable={false}
-            onChange={update && ((date) => date && update({ start_date: date }))}
-          />
+          <HoverEditableCell canEdit={Boolean(update)} compactPadding className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+            {({ closeEditing }) => (
+              <ProjectStageDateCell
+                value={stage.start_date}
+                minDate={parent?.start_date}
+                maxDate={(stage.duration_days ? null : stage.end_date) ?? parent?.end_date}
+                clearable={false}
+                onClose={closeEditing}
+                onChange={update && ((date) => date && update({ start_date: date }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "end_date":
         return (
-          <ProjectStageDateCell
-            value={stage.end_date}
-            isLate={stage.is_delayed}
-            minDate={stage.start_date ?? parent?.start_date}
-            maxDate={parent?.end_date}
-            clearable
-            onChange={update && ((date) => update({ end_date: date }))}
-          />
+          <HoverEditableCell canEdit={Boolean(update)} compactPadding className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+            {({ closeEditing }) => (
+              <ProjectStageDateCell
+                value={stage.end_date}
+                isLate={stage.is_delayed}
+                minDate={stage.start_date ?? parent?.start_date}
+                maxDate={parent?.end_date}
+                clearable
+                onClose={closeEditing}
+                onChange={update && ((date) => update({ end_date: date }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "duration_days":
         return (
-          <ProjectStageDurationCell
-            stage={stage}
-            onChange={update && ((days) => update({ duration_days: days }))}
-          />
+          <HoverEditableCell canEdit={Boolean(update)} compactPadding className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+            {({ closeEditing }) => (
+              <ProjectStageDurationCell
+                stage={stage}
+                onClose={closeEditing}
+                onChange={update && ((days) => update({ duration_days: days }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "actual_start":
         return stage.actual_start ? (
@@ -339,10 +362,15 @@ export const ProjectStageTable = ({
         );
       case "status":
         return (
-          <ProjectStageStatusCell
-            status={stage.status}
-            onChange={update && ((status) => update({ status }))}
-          />
+          <HoverEditableCell canEdit={Boolean(update)} className="-mx-3 w-[calc(100%+1.5rem)] px-3">
+            {({ closeEditing }) => (
+              <ProjectStageStatusCell
+                status={stage.status}
+                onClose={closeEditing}
+                onChange={update && ((status) => update({ status }))}
+              />
+            )}
+          </HoverEditableCell>
         );
       case "cycle_count":
         return (
@@ -425,11 +453,13 @@ export const ProjectStageTable = ({
       {rows.map(({ stage, depth, hasChildren, isExpanded }) => {
         const flashed = flashedCells?.ids.has(stage.id) ? flashedCells.columns : null;
         const selected = selection?.selectedSet.has(stage.id) ?? false;
+        const rowHref = stageHref(stage);
         return (
           <div
             key={stage.id}
+            onClick={(event) => handleTableRowClick(event, () => router.push(rowHref), { href: rowHref })}
             className={cn(
-              "group/row relative grid h-11 items-center border-b border-subtle transition-colors",
+              "group/row relative grid h-11 cursor-pointer items-center border-b border-subtle transition-colors",
               selected ? "bg-accent-subtle" : "hover:bg-layer-1"
             )}
             style={{ gridTemplateColumns }}
@@ -444,7 +474,7 @@ export const ProjectStageTable = ({
               />
             )}
             <span
-              className="relative flex h-full min-w-0 items-center gap-1.5 pr-3"
+              className="relative flex h-full min-w-0 items-center gap-1.5"
               style={{ paddingLeft: 24 + depth * 20 }}
             >
               {depth > 0 && (
@@ -457,52 +487,65 @@ export const ProjectStageTable = ({
               {hasChildren ? (
                 <button
                   type="button"
+                  data-row-click-ignore="true"
                   className="grid size-5 shrink-0 place-items-center rounded text-tertiary hover:bg-layer-transparent-hover hover:text-primary"
                   aria-expanded={isExpanded}
                   aria-label={t(isExpanded ? `${I18N}.table.collapse` : `${I18N}.table.expand`)}
-                  onClick={() => onToggleExpand(stage.id)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleExpand(stage.id);
+                  }}
                 >
                   <ChevronRight className={cn("size-3.5 transition-transform", isExpanded && "rotate-90")} />
                 </button>
               ) : (
                 <span className="size-5 shrink-0" aria-hidden />
               )}
-              <Link
-                href={stageHref(stage)}
-                className={cn(
-                  "truncate text-13 hover:text-accent-primary hover:underline",
-                  depth === 0 ? "font-medium text-primary" : "text-primary"
+              <HoverInlineTextCell
+                value={stage.name}
+                canEdit={Boolean(onUpdate)}
+                onSave={(name) => onUpdate?.(stage, { name })}
+                editLabel={t(`${I18N}.table.edit`)}
+                compactPadding
+                className={cn("min-w-0 flex-1 pl-0.5", !onUpdate && "pr-3")}
+                inputClassName="text-13"
+                renderDisplay={() => (
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                    <span
+                      className={cn("truncate text-13", depth === 0 ? "font-medium text-primary" : "text-primary")}
+                      title={stage.name}
+                    >
+                      {stage.name}
+                    </span>
+                    {stage.is_milestone && (
+                      <span
+                        className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-layer-3 px-1.5 text-11 font-medium text-secondary"
+                        title={t(`${I18N}.milestone`)}
+                      >
+                        <Flag className="size-3" />
+                        {t(`${I18N}.milestone`)}
+                      </span>
+                    )}
+                    {stage.is_delayed && stage.end_date && (
+                      <ProjectStageDelayedTag days={delayedDays(stage.end_date, today)} />
+                    )}
+                    {hasChildren && (
+                      <span className="shrink-0 text-11 text-placeholder">
+                        {t(`${I18N}.table.children`, { count: stage.children_count })}
+                      </span>
+                    )}
+                    {stage.review_count > 0 && (
+                      <span
+                        className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-layer-3 px-1.5 text-11 font-medium text-tertiary"
+                        title={t(`${I18N}.table.review_count_hint`)}
+                      >
+                        <ClipboardCheck className="size-3" />
+                        {t(`${I18N}.table.review_count`, { count: stage.review_count })}
+                      </span>
+                    )}
+                  </span>
                 )}
-                title={stage.name}
-              >
-                {stage.name}
-              </Link>
-              {stage.is_milestone && (
-                <span
-                  className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-layer-3 px-1.5 text-11 font-medium text-secondary"
-                  title={t(`${I18N}.milestone`)}
-                >
-                  <Flag className="size-3" />
-                  {t(`${I18N}.milestone`)}
-                </span>
-              )}
-              {stage.is_delayed && stage.end_date && (
-                <ProjectStageDelayedTag days={delayedDays(stage.end_date, today)} />
-              )}
-              {hasChildren && (
-                <span className="shrink-0 text-11 text-placeholder">
-                  {t(`${I18N}.table.children`, { count: stage.children_count })}
-                </span>
-              )}
-              {stage.review_count > 0 && (
-                <span
-                  className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-layer-3 px-1.5 text-11 font-medium text-tertiary"
-                  title={t(`${I18N}.table.review_count_hint`)}
-                >
-                  <ClipboardCheck className="size-3" />
-                  {t(`${I18N}.table.review_count`, { count: stage.review_count })}
-                </span>
-              )}
+              />
             </span>
             {columns.map((column) => (
               <span
@@ -513,7 +556,11 @@ export const ProjectStageTable = ({
               </span>
             ))}
             {actions ? (
-              <span className={cn(CELL_CLASS, "gap-3")}>
+              <span
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className={cn(CELL_CLASS, "cursor-default gap-3")}
+              >
                 <ActionButton onClick={() => actions.onEdit(stage)}>{t(`${I18N}.table.edit`)}</ActionButton>
                 <ActionButton onClick={() => actions.onAddChild(stage)}>{t(`${I18N}.table.add_child`)}</ActionButton>
                 <ActionButton

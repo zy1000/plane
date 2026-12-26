@@ -35,6 +35,7 @@ export const StageReviewDatesCell = observer(function StageReviewDatesCell({
   disabled,
   idle = false,
   onChange,
+  onClose,
 }: {
   start: string | null;
   end: string | null;
@@ -43,6 +44,7 @@ export const StageReviewDatesCell = observer(function StageReviewDatesCell({
   disabled: boolean;
   idle?: boolean;
   onChange: (next: { start_date: string | null; end_date: string | null }) => void;
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const { data: profile } = useUserProfile();
@@ -70,7 +72,10 @@ export const StageReviewDatesCell = observer(function StageReviewDatesCell({
 
   const handleOpenChange = (open: boolean) => {
     if (open) setDraft({ from: getDate(start) ?? undefined, to: getDate(end) ?? undefined });
-    else commit(draft);
+    else {
+      commit(draft);
+      onClose?.();
+    }
     setIsOpen(open);
   };
 
@@ -102,6 +107,7 @@ export const StageReviewDatesCell = observer(function StageReviewDatesCell({
               setDraft(undefined);
               commit(undefined);
               setIsOpen(false);
+              onClose?.();
             }}
           >
             {t("common.clear")}

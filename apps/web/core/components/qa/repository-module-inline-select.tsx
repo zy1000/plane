@@ -27,6 +27,7 @@ type TProps = {
   pathMap: Map<string, string>;
   disabled?: boolean;
   onChange: (moduleId: string | null) => Promise<void> | void;
+  onClose?: () => void;
 };
 
 /**
@@ -34,7 +35,7 @@ type TProps = {
  * - 只读 / 产品集引用库时退化为纯文本展示；
  * - 可编辑时点击弹出带搜索的目录树，点选目标目录或「未归类」立刻保存。
  */
-export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled = false, onChange }: TProps) {
+export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled = false, onChange, onClose }: TProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
@@ -64,6 +65,7 @@ export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled
   const handleSelect = async (key: string) => {
     const nextModuleId = key === UNASSIGNED_MODULE_KEY ? null : key;
     setOpen(false);
+    onClose?.();
     if ((value ?? null) === nextModuleId) return;
     setSaving(true);
     try {
@@ -107,7 +109,10 @@ export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (!saving) setOpen(next);
+        if (!saving) {
+          setOpen(next);
+          if (!next) onClose?.();
+        }
       }}
       trigger="click"
       placement="bottomLeft"

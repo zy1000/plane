@@ -5,12 +5,15 @@ import type {
   TProjectRequirementsResponse,
   TRequirementBatchSavePayload,
   TRequirementBatchSaveResponse,
+  TRequirementBulkUpdatePayload,
+  TRequirementBulkUpdateResponse,
   TRequirementFilter,
   TRequirementItemStatus,
   TRequirementProjectSubmitChangePayload,
   TRequirementTypeSchema,
 } from "@plane/types";
 import type { TProjectRequirementListQuery } from "@/components/projects/requirements/filters";
+import { pickBuiltinValues } from "@/components/requirements/requirement-builtin-fields";
 import type { TRequirementSort } from "@/components/requirements/requirement-column-header-menu";
 import { RequirementService, type TProjectRequirementConfiguration } from "@/services/requirement.service";
 
@@ -348,6 +351,84 @@ export const useProjectRequirements = ({
   );
 
   /**
+   * 总览表行内改排期列（优先级 / 负责人 / 起止日期）：直接打该行所属产品的 bulk-update，
+   * 按字段合并回当前页以保留项目侧字段（工作项数、产品名等）。
+   */
+  const updateRequirementPlanning = useCallback(
+    async (
+      requirement: Pick<TProjectRequirement, "id" | "product_id">,
+      patch: Partial<Pick<TRequirementBulkUpdatePayload, "priority" | "assignee_id" | "start_date" | "target_date">>
+    ): Promise<TRequirementBulkUpdateResponse> => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      if (!requirement.product_id) throw new Error("Product is required.");
+      const response = await requirementService.bulkUpdateRequirements(workspaceSlug, requirement.product_id, {
+        requirement_ids: [requirement.id],
+        visible_ids: [requirement.id],
+        ...patch,
+      });
+      const updated = response?.updated_rows ?? [];
+      if (updated.length) {
+        const byId = new Map(updated.map((row) => [row.id, row]));
+        setRequirementsPage((current) => ({
+          ...current,
+          results: current.results.map((item) => {
+            const saved = byId.get(item.id);
+            return saved ? { ...item, ...saved } : item;
+          }),
+        }));
+      }
+      return response;
+    },
+    [workspaceSlug]
+  );
+
+  /** 总览表行内改标题 / 描述：走所属产品的单条 PATCH，按字段合并回当前页以保留项目侧字段 */
+  const updateRequirementContent = useCallback(
+    async (
+      requirement: TProjectRequirement,
+      patch: { title?: string; description_html?: string | null }
+    ) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      if (!requirement.product_id) throw new Error("Product is required.");
+      const updated = await requirementService.updateRequirement(workspaceSlug, requirement.product_id, requirement.id, {
+        data: requirement.data,
+        builtin: { ...pickBuiltinValues(requirement), ...patch },
+        version: requirement.version,
+      });
+      setRequirementsPage((current) => ({
+        ...current,
+        results: current.results.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      }));
+      return updated;
+    },
+    [workspaceSlug]
+  );
+
+  /** 总览表行内改模块：走所属产品的 set-module 旁路端点（不触发审批），本地回写 module_id/module_name */
+  const updateRequirementModule = useCallback(
+    async (
+      requirement: Pick<TProjectRequirement, "id" | "product_id">,
+      moduleId: string | null,
+      moduleName: string | null
+    ) => {
+      if (!workspaceSlug) throw new Error("Workspace is required.");
+      if (!requirement.product_id) throw new Error("Product is required.");
+      await requirementService.setRequirementModule(
+        workspaceSlug,
+        { productId: requirement.product_id },
+        { requirement_ids: [requirement.id], module_id: moduleId }
+      );
+      setRequirementsPage((current) => ({
+        ...current,
+        results: current.results.map((item) =>
+          item.id === requirement.id ? { ...item, module_id: moduleId, module_name: moduleName } : item
+        ),
+      }));
+    },
+    [workspaceSlug]
+  );
+
+  /**
    * 人工改需求级交付状态。
    *
    * 只改这一行 + 分面计数，不重拉列表 —— 状态变化不改变结果集构成（除非当前正按
@@ -461,5 +542,8 @@ export const useProjectRequirements = ({
     updateStatus,
     syncRequirements,
     saveRequirementRow,
+    updateRequirementPlanning,
+    updateRequirementContent,
+    updateRequirementModule,
   };
 };

@@ -12,8 +12,11 @@ import { useParams } from "next/navigation";
 import { Popconfirm } from "antd";
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ProductCompactName, ProductIdentifierBadge, ProductInfoTooltip } from "@/components/products/product-display";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { useProjectProducts } from "@/hooks/store/use-project-products";
 import type { TPlanCaseItem } from "@/services/qa/plan.service";
 import type { TPlanCaseDisplayProperties, TPlanCaseDisplayPropertyKey } from "./plan-case-display-filters";
@@ -238,36 +241,34 @@ export const PlanCasesTable = ({
 
   const renderCellContent = (column: TColumnDef, record: TPlanCaseItem) => {
     const recordId = String(record.id);
-    const caseId = record.case?.id ? String(record.case.id) : undefined;
+    const ws = workspaceSlug?.toString();
 
     switch (column.key) {
       case "code":
         return (
-          <button
-            type="button"
-            className="truncate text-left text-13 text-secondary transition-colors hover:text-accent-primary hover:underline"
-            title={record.case?.code || ""}
-            onClick={() => onOpenCase(caseId)}
-          >
+          <span className="truncate text-left text-13 text-secondary" title={record.case?.code || ""}>
             {record.case?.code || ""}
-          </button>
+          </span>
         );
       case "name":
         return (
-          <button
-            type="button"
-            className="truncate text-left text-13 text-primary transition-colors hover:text-accent-primary hover:underline"
-            title={record.case?.name || ""}
-            onClick={() => onOpenCase(caseId)}
-          >
+          <span className="truncate text-left text-13 font-medium text-primary" title={record.case?.name || ""}>
             {record.case?.name || ""}
-          </button>
+          </span>
         );
       case "product": {
         const prodId = record.case?.product ? String(record.case.product) : undefined;
         const link = prodId ? productById.get(prodId) : undefined;
         const name = link?.product_name ?? record.case?.product_name ?? null;
         if (!name && !link?.product_identifier) return null;
+        const content = (
+          <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-13">
+            <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
+            <span className="flex min-w-0 flex-1 overflow-hidden">
+              <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
+            </span>
+          </span>
+        );
         return (
           <ProductInfoTooltip
             products={{
@@ -279,21 +280,37 @@ export const PlanCasesTable = ({
               logoProps: link?.product_logo_props,
             }}
           >
-            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-13 text-secondary">
-              <ProductIdentifierBadge identifier={link?.product_identifier} size="xs" />
-              <span className="flex min-w-0 flex-1 overflow-hidden">
-                <ProductCompactName name={name} shortName={link?.product_short_name} tailChars={8} />
-              </span>
-            </span>
+            {ws && prodId ? (
+              <TableExternalLink href={`/${ws}/products/${prodId}/overview`} className="text-13">
+                {content}
+              </TableExternalLink>
+            ) : (
+              <span className="text-secondary">{content}</span>
+            )}
           </ProductInfoTooltip>
         );
       }
-      case "repository":
-        return (
-          <span className="truncate text-13 text-secondary" title={record.case?.repository_name || ""}>
-            {record.case?.repository_name || ""}
+      case "repository": {
+        const repoId = record.case?.repository ? String(record.case.repository) : undefined;
+        const repoName = record.case?.repository_name || "";
+        const prodId = record.case?.product ? String(record.case.product) : undefined;
+        if (!repoName) return null;
+        const repoHref =
+          ws && prodId && repoId
+            ? projectId && productById.has(prodId)
+              ? `/${ws}/projects/${projectId}/testhub/products/${prodId}/cases?repositoryId=${encodeURIComponent(repoId)}`
+              : `/${ws}/products/${prodId}/testhub/cases?repositoryId=${encodeURIComponent(repoId)}`
+            : undefined;
+        return repoHref ? (
+          <TableExternalLink href={repoHref} title={repoName} className="text-13">
+            <span className="truncate">{repoName}</span>
+          </TableExternalLink>
+        ) : (
+          <span className="truncate text-13 text-secondary" title={repoName}>
+            {repoName}
           </span>
         );
+      }
       case "module":
         return (
           <span className="truncate text-13 text-secondary" title={record.case?.module || ""}>
@@ -302,20 +319,28 @@ export const PlanCasesTable = ({
         );
       case "assignee":
         return (
-          <MemberDropdown
-            multiple={false}
-            value={record?.assignee ? String(record.assignee) : null}
-            onChange={(value) => onAssigneeChange(recordId, value ? String(value) : null)}
-            disabled={bulkAssigneeUpdating}
-            projectId={projectId}
-            placeholder="未分配"
-            className="w-full text-13"
-            buttonContainerClassName="w-full text-left p-0"
-            buttonVariant="transparent-with-text"
-            buttonClassName="text-13 p-0 hover:bg-transparent hover:bg-inherit"
-            showUserDetails
-            optionsClassName="z-[80]"
-          />
+          <HoverEditableCell
+            canEdit={!bulkAssigneeUpdating}
+            className="-mx-3 w-[calc(100%+24px)] px-3"
+          >
+            {({ closeEditing }) => (
+              <MemberDropdown
+                multiple={false}
+                value={record?.assignee ? String(record.assignee) : null}
+                onChange={(value) => onAssigneeChange(recordId, value ? String(value) : null)}
+                onClose={closeEditing}
+                disabled={bulkAssigneeUpdating}
+                projectId={projectId}
+                placeholder="未分配"
+                className="w-full text-13"
+                buttonContainerClassName="w-full text-left p-0"
+                buttonVariant="transparent-with-text"
+                buttonClassName="text-13 p-0 hover:bg-transparent hover:bg-inherit"
+                showUserDetails
+                optionsClassName="z-[80]"
+              />
+            )}
+          </HoverEditableCell>
         );
       case "type":
         return renderTypeTag(record.case?.type);
@@ -387,6 +412,7 @@ export const PlanCasesTable = ({
         ) : (
           cases.map((record) => {
             const recordId = String(record.id);
+            const caseId = record.case?.id ? String(record.case.id) : undefined;
             const assigneeId = record?.assignee ? String(record.assignee) : null;
             const isAssignedToCurrentUser = Boolean(currentUserId) && assigneeId === String(currentUserId);
             const actionLabel = isAssignedToCurrentUser ? "执行" : "查看";
@@ -396,11 +422,14 @@ export const PlanCasesTable = ({
             return (
               <div
                 key={recordId}
-                className="group grid h-[50px] bg-surface-1 transition-colors hover:bg-surface-2"
+                onClick={(event) => handleTableRowClick(event, () => onOpenCase(caseId))}
+                className="group grid h-[50px] cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
                 style={{ gridTemplateColumns }}
               >
                 <div
-                  className={cn(CELL_CLASS, "sticky z-[2] justify-center bg-inherit px-0")}
+                  data-row-click-ignore="true"
+                  onClick={(event) => event.stopPropagation()}
+                  className={cn(CELL_CLASS, "sticky z-[2] cursor-default justify-center bg-inherit px-0")}
                   style={getFrozenLeftStyle("select")}
                 >
                   <Checkbox
@@ -420,7 +449,9 @@ export const PlanCasesTable = ({
                 ))}
 
                 <div
-                  className={cn(CELL_CLASS, "sticky right-0 z-[2] gap-3 border-r-0 border-l border-subtle bg-inherit")}
+                  data-row-click-ignore="true"
+                  onClick={(event) => event.stopPropagation()}
+                  className={cn(CELL_CLASS, "sticky right-0 z-[2] cursor-default gap-3 border-r-0 border-l border-subtle bg-inherit")}
                   style={frozenRightStyle}
                 >
                   <button

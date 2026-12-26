@@ -7,9 +7,10 @@
 import React from "react";
 // ui
 import { Tooltip } from "@plane/propel/tooltip";
-import { ControlLink, Row } from "@plane/ui";
+import { Row } from "@plane/ui";
 // helpers
 import { cn } from "@plane/utils";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 // hooks
 import { useAppRouter } from "@/hooks/use-app-router";
 
@@ -17,7 +18,7 @@ interface IListItemProps {
   id?: string;
   title: string;
   itemLink: string;
-  onItemClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+  onItemClick?: (e: React.MouseEvent<any>) => void;
   prependTitleElement?: React.ReactNode;
   appendTitleElement?: React.ReactNode;
   actionableItems?: React.ReactNode;
@@ -62,28 +63,33 @@ export function ListItem(props: IListItemProps) {
   const router = useAppRouter();
 
   // handlers
-  const handleControlLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (onItemClick) onItemClick(e);
-    else router.push(itemLink);
+  const handleRowClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (disableLink) return;
+    handleTableRowClick(
+      e,
+      () => {
+        if (onItemClick) onItemClick(e);
+        else router.push(itemLink);
+      },
+      { href: itemLink }
+    );
   };
 
   return (
     <div ref={parentRef} className="relative">
       <Row
+        onClick={handleRowClick}
         className={cn(
           "group flex min-h-[52px] w-full flex-col items-center justify-between gap-3 border-b border-subtle bg-layer-transparent py-4 text-13 hover:bg-layer-transparent-hover",
+          !disableLink && "cursor-pointer",
           { "xl:flex-row xl:gap-5 xl:py-0": isSidebarOpen, "lg:flex-row lg:gap-5 lg:py-0": !isSidebarOpen },
           className
         )}
       >
         <div className={cn("relative flex w-full items-center justify-between gap-3 truncate", itemClassName)}>
-          <ControlLink
+          <div
             id={id}
             className="relative flex w-full min-w-0 items-center gap-3 overflow-hidden"
-            href={itemLink}
-            target="_self"
-            onClick={handleControlLinkClick}
-            disabled={disableLink}
             data-prevent-progress={preventDefaultProgress}
           >
             <div className={cn("flex items-center gap-4 min-w-0 truncate", leftElementClassName)}>
@@ -102,13 +108,19 @@ export function ListItem(props: IListItemProps) {
             {appendTitleElement && (
               <span className={cn("flex flex-shrink-0 items-center", rightElementClassName)}>{appendTitleElement}</span>
             )}
-          </ControlLink>
-          {quickActionElement && quickActionElement}
+          </div>
+          {quickActionElement && (
+            <div data-row-click-ignore="true" onClick={(e) => e.stopPropagation()} className="flex shrink-0 items-center">
+              {quickActionElement}
+            </div>
+          )}
         </div>
         {actionableItems && (
           <div
+            data-row-click-ignore="true"
+            onClick={(e) => e.stopPropagation()}
             className={cn(
-              "relative flex w-full flex-shrink-0 flex-wrap items-center justify-start gap-4",
+              "relative flex w-full flex-shrink-0 flex-wrap items-center justify-start gap-4 cursor-default",
               {
                 "xl:w-auto xl:flex-shrink-0 xl:flex-nowrap": isSidebarOpen,
                 "lg:w-auto lg:flex-shrink-0 lg:flex-nowrap": !isSidebarOpen,

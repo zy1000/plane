@@ -34,6 +34,7 @@ export type TReportListItem = {
   project: string | null;
   module: string | null;
   module_name: string | null;
+  plans?: Array<{ id: string; name: string }>;
   plan_names: string[];
   pass_rate: TReportPassRate;
   case_count: number;

@@ -19,8 +19,11 @@ import { Button as PlaneButton } from "@plane/propel/button";
 import type { TRequirementSource } from "@plane/types";
 import { cn } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
+import { HoverEditableCell, HoverInlineTextCell } from "@/components/common/hover-editable-cell";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import { useColumnWidths } from "@/components/common/resizable-table-head";
+import { TableExternalLink } from "@/components/common/table-external-link";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { PageHead } from "@/components/core/page-title";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { RequirementSourceSwitcher } from "@/components/products/requirements/product-set/requirement-set-cells";
@@ -574,6 +577,19 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
     });
   };
 
+  const updateRepositoryField = async (
+    row: TProjectRepositoryRow,
+    patch: { name?: string; description?: string }
+  ) => {
+    try {
+      const updated = await repositoryService.updateRepository(workspaceSlug, { id: row.id, ...patch });
+      if (updated) primeRepositoryMetaCache([updated], { persist: true });
+      await refresh();
+    } catch (e: any) {
+      message.error(e?.message || e?.detail || e?.error || "更新失败，请稍后重试");
+    }
+  };
+
   const handleEnterRepository = (row: TProjectRepositoryRow) => {
     primeRepositoryMetaCache(
       [
@@ -621,6 +637,8 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
           {record.canManage && (
             <span
               draggable
+              data-row-click-ignore="true"
+              onClick={(event) => event.stopPropagation()}
               title="按住拖动到左侧同产品目录可更换归属"
               onDragStart={(event) => {
                 const sameProductSelected = selectedRows.filter(
@@ -647,12 +665,18 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
               <GripVertical className="size-3.5" />
             </span>
           )}
-          <a
-            onClick={() => handleEnterRepository(record)}
-            className="block min-w-0 flex-1 cursor-pointer font-medium"
-          >
-            <span className="block truncate text-accent-primary hover:underline">{text || "-"}</span>
-          </a>
+          <HoverInlineTextCell
+            value={text}
+            canEdit={record.canManage}
+            editLabel="编辑用例库名称"
+            className="h-[46px] flex-1"
+            onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
+            renderDisplay={() => (
+              <span className="block min-w-0 flex-1 truncate font-medium text-primary" title={text || ""}>
+                {text || "-"}
+              </span>
+            )}
+          />
         </div>
       ),
     },
@@ -664,17 +688,18 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
             width: widthOf("product"),
             onHeaderCell: leftColumnHeader("product", 120),
             render: (_: unknown, record: TProjectRepositoryRow) => (
-              <div
-                className="flex min-w-0 items-center gap-1.5"
+              <TableExternalLink
+                href={`/${workspaceSlug}/products/${record.productId}/overview`}
                 title={`${record.productIdentifier ? `${record.productIdentifier} ` : ""}${record.productName}`}
+                className="text-13"
               >
                 {record.productIdentifier && (
-                  <span className="shrink-0 rounded bg-layer-1 px-1 font-mono text-11 font-semibold leading-[17px] text-secondary">
+                  <span className="shrink-0 rounded bg-layer-1 px-1 font-mono text-11 font-semibold leading-[17px] text-accent-primary">
                     {record.productIdentifier}
                   </span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-13 text-primary">{record.productName}</span>
-              </div>
+                <span className="min-w-0 flex-1 truncate">{record.productName}</span>
+              </TableExternalLink>
             ),
           },
         ]
@@ -686,13 +711,24 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
       onHeaderCell: leftColumnHeader("source", 74),
       render: (_: unknown, record: TProjectRepositoryRow) =>
         record.isReference ? (
-          <span
-            title={record.sourceSetName ? `产品集「${record.sourceSetName}」引用用例库，只读` : "产品集引用用例库，只读"}
-            className="inline-flex h-[22px] items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
-          >
-            <Layers className="size-3" />
-            产品集
-          </span>
+          record.sourceSetId ? (
+            <TableExternalLink
+              href={`/${workspaceSlug}/products/${record.sourceSetId}/testhub`}
+              title={record.sourceSetName ? `前往产品集「${record.sourceSetName}」用例库` : "前往产品集用例库"}
+              className="text-12 font-medium"
+            >
+              <Layers className="size-3 shrink-0" />
+              <span>产品集</span>
+            </TableExternalLink>
+          ) : (
+            <span
+              title={record.sourceSetName ? `产品集「${record.sourceSetName}」引用用例库，只读` : "产品集引用用例库，只读"}
+              className="inline-flex h-[22px] items-center gap-1 rounded-md bg-accent-subtle px-2 text-12 font-medium text-accent-primary"
+            >
+              <Layers className="size-3" />
+              产品集
+            </span>
+          )
         ) : (
           <span className="text-13 text-secondary">自有</span>
         ),
@@ -708,13 +744,21 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
         const prodGroup = groupById.get(record.productId);
         const pathMap = modulePathMapByProduct.get(record.productId) ?? new Map<string, string>();
         return (
-          <RepositoryModuleInlineSelect
-            modules={prodGroup?.repositoryModules ?? []}
-            value={moduleId ?? null}
-            pathMap={pathMap}
-            disabled={!record.canManage}
-            onChange={(nextModuleId) => moveRepositories([record], nextModuleId, { notifySuccess: false })}
-          />
+          <HoverEditableCell
+            canEdit={record.canManage}
+            className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+          >
+            {({ closeEditing }) => (
+              <RepositoryModuleInlineSelect
+                modules={prodGroup?.repositoryModules ?? []}
+                value={moduleId ?? null}
+                pathMap={pathMap}
+                disabled={!record.canManage}
+                onClose={closeEditing}
+                onChange={(nextModuleId) => moveRepositories([record], nextModuleId, { notifySuccess: false })}
+              />
+            )}
+          </HoverEditableCell>
         );
       },
     },
@@ -732,13 +776,28 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
       dataIndex: "description",
       key: "description",
       onHeaderCell: descriptionHeader,
-      render: (description: string) => {
+      render: (description: string, record) => {
         const text = String(description ?? "").trim();
-        if (!text) return null;
         return (
-          <Tooltip title={text} placement="topLeft">
-            <span className="block w-full truncate text-secondary">{text}</span>
-          </Tooltip>
+          <HoverInlineTextCell
+            value={text}
+            canEdit={record.canManage}
+            allowEmpty
+            maxLength={500}
+            placeholder="添加描述"
+            editLabel="编辑描述"
+            className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+            onSave={(nextDescription) => updateRepositoryField(record, { description: nextDescription })}
+            renderDisplay={() =>
+              text ? (
+                <Tooltip title={text} placement="topLeft">
+                  <span className="block w-full truncate text-secondary">{text}</span>
+                </Tooltip>
+              ) : (
+                <span className="text-placeholder">—</span>
+              )
+            }
+          />
         );
       },
     },
@@ -785,6 +844,10 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
       key: "actions",
       width: widthOf("actions"),
       fixed: "right",
+      onCell: () => ({
+        onClick: (event) => event.stopPropagation(),
+        className: "cursor-default",
+      }),
       render: (_: unknown, record) =>
         !record.canManage ? (
           <span className="text-placeholder">—</span>
@@ -1025,7 +1088,12 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
                     rowKey="rowKey"
                     bordered={true}
                     tableLayout="fixed"
-                    rowClassName={(record) => (draggingRepoIdSet.has(record.rowKey) ? "repo-row-dragging" : "")}
+                    rowClassName={(record) =>
+                      cn("cursor-pointer", draggingRepoIdSet.has(record.rowKey) && "repo-row-dragging")
+                    }
+                    onRow={(record) => ({
+                      onClick: (event) => handleTableRowClick(event, () => handleEnterRepository(record)),
+                    })}
                     rowSelection={
                       hasAnyManageableRow
                         ? {

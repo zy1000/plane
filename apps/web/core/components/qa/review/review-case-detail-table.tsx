@@ -14,8 +14,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
+import { TableExternalLink } from "@/components/common/table-external-link";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { CasePriorityBadge } from "@/components/qa/shared/case-priority-badge";
+import { tmCaseBasePath } from "@/components/qa/shared/testhub/route-helpers";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { ReviewCaseListItem } from "@/services/qa/review.service";
 import type { TReviewCaseDisplayProperties } from "./review-case-display-filters";
 
@@ -138,7 +142,7 @@ export const ReviewCaseDetailTable = ({
     onRowSelectChange(nextSelected);
   };
 
-  const { workspaceSlug } = useParams();
+  const { workspaceSlug, productId, projectId } = useParams();
   const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
     COLUMN_WIDTHS,
     workspaceSlug ? `qa-review-case-detail-widths:v1:${String(workspaceSlug)}` : undefined
@@ -220,8 +224,16 @@ export const ReviewCaseDetailTable = ({
             const recordId = String(record.id);
 
             return (
-              <TableRow key={recordId} className="group h-12 bg-surface-1 transition-colors hover:bg-surface-2">
-                <TableCell className="h-12 w-10 min-w-10 border-r border-b border-subtle px-0 py-0">
+              <TableRow
+                key={recordId}
+                onClick={(event) => handleTableRowClick(event, () => onOpenCase(record))}
+                className="group h-12 cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
+              >
+                <TableCell
+                  data-row-click-ignore="true"
+                  onClick={(event) => event.stopPropagation()}
+                  className="h-12 w-10 min-w-10 cursor-default border-r border-b border-subtle px-0 py-0"
+                >
                   <div className="flex h-12 w-full items-center justify-center">
                     <Checkbox
                       checked={selectedKeySet.has(recordId)}
@@ -232,35 +244,35 @@ export const ReviewCaseDetailTable = ({
 
                 {isColumnVisible("code") && (
                   <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
-                    <button
-                      type="button"
-                      className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
-                      title={record.code || ""}
-                      onClick={() => onOpenCase(record)}
-                    >
+                    <span className="block max-w-full truncate text-left text-secondary" title={record.code || ""}>
                       {record.code || "-"}
-                    </button>
+                    </span>
                   </TableCell>
                 )}
 
                 {isColumnVisible("name") && (
                   <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
-                    <button
-                      type="button"
-                      className="block max-w-full truncate text-left text-primary hover:text-accent-primary hover:underline"
-                      title={record.name || ""}
-                      onClick={() => onOpenCase(record)}
-                    >
+                    <span className="block max-w-full truncate text-left font-medium text-primary" title={record.name || ""}>
                       {record.name || "-"}
-                    </button>
+                    </span>
                   </TableCell>
                 )}
 
                 {isColumnVisible("repository") && (
                   <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
-                    <span className="block truncate" title={record.repository || ""}>
-                      {record.repository || "-"}
-                    </span>
+                    {record.repository && record.repository_id && workspaceSlug && productId ? (
+                      <TableExternalLink
+                        href={`${tmCaseBasePath(String(workspaceSlug), String(productId), projectId ? String(projectId) : null)}/cases?repositoryId=${encodeURIComponent(record.repository_id)}`}
+                        title={record.repository}
+                        className="text-13"
+                      >
+                        <span className="truncate">{record.repository}</span>
+                      </TableExternalLink>
+                    ) : (
+                      <span className="block truncate" title={record.repository || ""}>
+                        {record.repository || "-"}
+                      </span>
+                    )}
                   </TableCell>
                 )}
 
@@ -279,21 +291,28 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("assignees") && (
-                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
-                    <MemberDropdown
-                      multiple
-                      value={Array.isArray(record.assignees) ? record.assignees : []}
-                      onChange={(val) => onAssigneesChange(record, Array.isArray(val) ? val : [])}
-                      onClose={onAssigneesEditClose}
-                      disabled={!canEditReview}
-                      placeholder={canEditReview ? "设置评审人" : "-"}
-                      className="w-full text-sm"
-                      buttonContainerClassName={cn("w-full text-left p-0", !canEditReview && "cursor-default")}
-                      buttonVariant="transparent-with-text"
-                      buttonClassName="text-sm p-0 hover:bg-transparent hover:bg-inherit"
-                      showUserDetails
-                      optionsClassName="z-[60]"
-                    />
+                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle p-0">
+                    <HoverEditableCell canEdit={canEditReview} className="px-page-x">
+                      {({ closeEditing }) => (
+                        <MemberDropdown
+                          multiple
+                          value={Array.isArray(record.assignees) ? record.assignees : []}
+                          onChange={(val) => onAssigneesChange(record, Array.isArray(val) ? val : [])}
+                          onClose={() => {
+                            closeEditing();
+                            onAssigneesEditClose();
+                          }}
+                          disabled={!canEditReview}
+                          placeholder={canEditReview ? "设置评审人" : "-"}
+                          className="w-full text-sm"
+                          buttonContainerClassName={cn("w-full text-left p-0", !canEditReview && "cursor-default")}
+                          buttonVariant="transparent-with-text"
+                          buttonClassName="text-sm p-0 hover:bg-transparent hover:bg-inherit"
+                          showUserDetails
+                          optionsClassName="z-[60]"
+                        />
+                      )}
+                    </HoverEditableCell>
                   </TableCell>
                 )}
 
@@ -304,7 +323,11 @@ export const ReviewCaseDetailTable = ({
                 )}
 
                 {isColumnVisible("created_by") && (
-                  <TableCell className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0">
+                  <TableCell
+                    data-row-click-ignore="true"
+                    onClick={(event) => event.stopPropagation()}
+                    className="h-12 overflow-hidden border-r border-b border-subtle px-page-x py-0"
+                  >
                     {record.created_by ? (
                       <MemberDropdown
                         multiple={false}
@@ -325,7 +348,11 @@ export const ReviewCaseDetailTable = ({
                   </TableCell>
                 )}
 
-                <TableCell className="sticky right-0 z-[1] h-12 border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2">
+                <TableCell
+                  data-row-click-ignore="true"
+                  onClick={(event) => event.stopPropagation()}
+                  className="sticky right-0 z-[1] h-12 cursor-default border-r border-b border-l border-subtle bg-surface-1 px-page-x py-0 group-hover:bg-surface-2"
+                >
                   <div className="flex items-center gap-2">
                     <button
                       type="button"

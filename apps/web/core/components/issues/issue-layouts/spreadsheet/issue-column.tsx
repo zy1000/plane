@@ -9,9 +9,27 @@ import { observer } from "mobx-react";
 // types
 import type { IIssueDisplayProperties, TIssue } from "@plane/types";
 // components
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
 import { SPREADSHEET_COLUMNS } from "@/plane-web/components/issues/issue-layouts/utils";
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
+
+/** 工作项表格中支持行内编辑的属性列（其余为只读/外链列） */
+const EDITABLE_SPREADSHEET_PROPERTIES = new Set<keyof IIssueDisplayProperties>([
+  "state",
+  "priority",
+  "assignee",
+  "start_date",
+  "due_date",
+  "cycle",
+  "release",
+  "modules",
+  "product",
+  "product_module",
+  "stage",
+  "estimate",
+  "labels",
+]);
 
 type Props = {
   displayProperties: IIssueDisplayProperties;
@@ -40,6 +58,16 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
     if (updateIssue) await updateIssue(issue.project_id, issue.id, data);
   };
 
+  const isEditableProperty = EDITABLE_SPREADSHEET_PROPERTIES.has(property);
+  // 产品模块在未选单产品（为空或多产品缺陷）时不可编辑，不显示无效的编辑图标
+  const canEditCell =
+    isEditableProperty &&
+    !disableUserActions &&
+    !(
+      property === "product_module" &&
+      (!issueDetail.product_id || (issueDetail.product_ids && issueDetail.product_ids.length > 1))
+    );
+
   return (
     <WithDisplayPropertiesHOC
       displayProperties={displayProperties}
@@ -48,7 +76,7 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
     >
       <td
         tabIndex={0}
-        className="h-11 border-r-[1px] border-subtle text-13 after:absolute after:bottom-[-1px] after:w-full after:border after:border-subtle"
+        className="relative h-11 border-r-[1px] border-subtle text-13 after:absolute after:bottom-[-1px] after:w-full after:border after:border-subtle"
         style={
           isFiller
             ? { minWidth: columnWidth }
@@ -56,12 +84,28 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
         }
         ref={tableCellRef}
       >
-        <Column
-          issue={issueDetail}
-          onChange={handleUpdateIssue}
-          disabled={disableUserActions}
-          onClose={() => tableCellRef?.current?.focus()}
-        />
+        {isEditableProperty ? (
+          <HoverEditableCell canEdit={canEditCell} contentClassName="block w-full">
+            {({ closeEditing }) => (
+              <Column
+                issue={issueDetail}
+                onChange={handleUpdateIssue}
+                disabled={disableUserActions}
+                onClose={() => {
+                  closeEditing();
+                  tableCellRef?.current?.focus();
+                }}
+              />
+            )}
+          </HoverEditableCell>
+        ) : (
+          <Column
+            issue={issueDetail}
+            onChange={handleUpdateIssue}
+            disabled={disableUserActions}
+            onClose={() => tableCellRef?.current?.focus()}
+          />
+        )}
       </td>
     </WithDisplayPropertiesHOC>
   );

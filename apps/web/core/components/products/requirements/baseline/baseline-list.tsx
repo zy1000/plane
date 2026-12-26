@@ -15,6 +15,7 @@ import type { TRequirementBaseline } from "@plane/types";
 import { Avatar, CustomMenu, Loader } from "@plane/ui";
 import { cn, getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
 import { BaselinePagination } from "./baseline-pagination";
 
@@ -231,11 +232,16 @@ export function BaselineList(props: TProps) {
               return (
                 <tr
                   key={baseline.id}
-                  className={`h-[68px] border-b border-subtle text-14 text-primary transition-colors ${
+                  onClick={(event) => handleTableRowClick(event, () => onOpen(baseline))}
+                  className={`h-[68px] cursor-pointer border-b border-subtle text-14 text-primary transition-colors ${
                     isSelected ? "bg-accent-subtle/50" : "hover:bg-layer-transparent-hover"
                   }`}
                 >
-                  <td className="pr-2 pl-5">
+                  <td
+                    className="cursor-default pr-2 pl-5"
+                    data-row-click-ignore="true"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -245,11 +251,7 @@ export function BaselineList(props: TProps) {
                     />
                   </td>
                   <td className="px-4">
-                    <button
-                      type="button"
-                      onClick={() => onOpen(baseline)}
-                      className="flex w-full min-w-0 items-center gap-3 text-left"
-                    >
+                    <div className="flex w-full min-w-0 items-center gap-3 text-left">
                       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-subtle text-accent-primary">
                         <Layers className="size-4" />
                       </span>
@@ -259,7 +261,7 @@ export function BaselineList(props: TProps) {
                           <span className="truncate text-12 text-tertiary">{baseline.description}</span>
                         )}
                       </span>
-                    </button>
+                    </div>
                   </td>
                   <td className="px-4 text-13 text-secondary tabular-nums">
                     {t("workspace_products.requirements.baseline.entry_count", { count: baseline.entry_count })}
@@ -278,7 +280,11 @@ export function BaselineList(props: TProps) {
                     {`${renderFormattedDate(baseline.created_at, "MM-dd")} ${renderFormattedTime(baseline.created_at)}`}
                   </td>
                   {canManage && (
-                    <td className="pr-4 pl-2">
+                    <td
+                      className="cursor-default pr-4 pl-2"
+                      data-row-click-ignore="true"
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <CustomMenu
                         ellipsis
                         closeOnSelect

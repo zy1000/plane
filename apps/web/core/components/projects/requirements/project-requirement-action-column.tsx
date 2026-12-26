@@ -28,7 +28,9 @@ export const ProjectRequirementActionCell = ({ cellClassName, rowClassName, rowS
   return (
     <td
       rowSpan={rowSpan}
-      className={cn(cellClassName, "right-0 z-10 border-l bg-surface-1 md:sticky")}
+      data-row-click-ignore="true"
+      onClick={(event) => event.stopPropagation()}
+      className={cn(cellClassName, "right-0 z-10 cursor-default border-l bg-surface-1 md:sticky")}
       style={{ width: PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH }}
     >
       <div

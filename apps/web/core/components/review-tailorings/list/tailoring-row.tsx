@@ -4,6 +4,7 @@ import type { TReviewTailoring } from "@plane/types";
 import { EReviewTailoringStatus } from "@plane/types";
 import { cn, renderFormattedDate, renderFormattedDateTime } from "@plane/utils";
 import { PLAIN_ACTION, PLAIN_ACTION_DANGER, PLAIN_TD, formatMinute } from "../plain-table";
+import { handleTableRowClick } from "@/helpers/table-interaction";
 import { ReviewTailoringStatusText } from "../status-text";
 
 /** 短日期：中文界面「9月8日」（跨年才带年份），其它语言沿用 renderFormattedDate */
@@ -40,9 +41,12 @@ export const TailoringRow = observer(function TailoringRow({
   const { t } = useTranslation();
 
   return (
-    <tr className="group cursor-pointer hover:bg-layer-1" onClick={onOpen}>
+    <tr
+      className="group cursor-pointer hover:bg-layer-1"
+      onClick={(event) => handleTableRowClick(event, onOpen)}
+    >
       <td className={cn(PLAIN_TD, "max-w-0 pl-6")}>
-        <span className="block truncate font-medium text-accent-primary group-hover:underline" title={item.title}>
+        <span className="block truncate font-medium text-primary" title={item.title}>
           {item.title}
         </span>
       </td>

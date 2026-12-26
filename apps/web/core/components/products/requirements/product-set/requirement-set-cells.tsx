@@ -2,6 +2,7 @@ import { Layers } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import type { TProductSet, TRequirement, TRequirementSource } from "@plane/types";
 import { cn } from "@plane/utils";
+import { HoverEditableCell } from "@/components/common/hover-editable-cell";
 
 const I18N = "workspace_product_sets.requirements";
 /** 「使用范围」格里最多直接列出的开发编号个数，其余收成 +N */
@@ -38,14 +39,14 @@ export function RequirementScopeCell(props: {
 
   if (!onEdit) return <span className="flex items-center gap-1.5 overflow-hidden">{content}</span>;
   return (
-    <button
-      type="button"
-      onClick={() => onEdit(requirement)}
-      aria-label={t(`${I18N}.scope`)}
-      className="-mx-1.5 flex h-7 w-[calc(100%+12px)] items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left hover:bg-layer-transparent-hover"
+    <HoverEditableCell
+      canEdit
+      editLabel={t(`${I18N}.scope`)}
+      onTriggerClick={() => onEdit(requirement)}
+      className="-mx-page-x w-[calc(100%+2*var(--padding-page-x))] px-page-x"
     >
-      {content}
-    </button>
+      <span className="flex items-center gap-1.5 overflow-hidden">{content}</span>
+    </HoverEditableCell>
   );
 }
 
