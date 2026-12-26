@@ -69,6 +69,7 @@ type TFormValue = {
   closeDate: string | null;
   productCategoryIds: string[];
   refDoc: string;
+  pageSection: string;
 };
 
 const NO_PLACEHOLDER = () => "";
@@ -111,6 +112,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
     closeDate: null,
     productCategoryIds: initialSeed?.productCategoryIds ?? [],
     refDoc: "",
+    pageSection: "",
   }));
   const [selectedDevReqs, setSelectedDevReqs] = useState<TLinkSelectionItem[]>(() => initialSeed?.devRequirements ?? []);
   const [selectedCustReqs, setSelectedCustReqs] = useState<TLinkSelectionItem[]>(
@@ -138,6 +140,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
       closeDate: null,
       productCategoryIds: initialSeed?.productCategoryIds ?? [],
       refDoc: "",
+      pageSection: "",
     });
     setSelectedDevReqs(initialSeed?.devRequirements ?? []);
     setSelectedCustReqs(initialSeed?.customerRequirements ?? []);
@@ -161,9 +164,6 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   const handleSubmit = async () => {
     if (isSubmitting) return;
     const nextErrors: Record<string, string> = {};
-    if (isClarificationHtmlEmpty(value.originalRequirementHtml)) {
-      nextErrors.originalRequirementHtml = `请填写 ${CLARIFICATION_FIELD_LABELS.original_requirement}`;
-    }
     if (isClarificationHtmlEmpty(value.questionHtml)) {
       nextErrors.questionHtml = `请填写 ${CLARIFICATION_FIELD_LABELS.question}`;
     }
@@ -189,6 +189,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
         status: value.status,
         close_date: value.closeDate,
         ref_doc: value.refDoc.trim(),
+        page_section: value.pageSection.trim(),
         original_requirement_html: value.originalRequirementHtml,
         question_html: value.questionHtml,
         answer_html: value.answerHtml,
@@ -255,7 +256,7 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
             {/* 左栏：Original Requirement / Question / Reply / Comments / 附件 */}
             <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
               <div className="flex flex-col gap-1.5">
-                <ModalFieldLabel required>{CLARIFICATION_FIELD_LABELS.original_requirement}</ModalFieldLabel>
+                <ModalFieldLabel>{CLARIFICATION_FIELD_LABELS.original_requirement}</ModalFieldLabel>
                 <ClarificationRichTextEditor
                   editorId="create-orig"
                   workspaceSlug={workspaceSlug}
@@ -263,13 +264,10 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                   value={value.originalRequirementHtml}
                   onChange={(html) => {
                     setValue((prev) => ({ ...prev, originalRequirementHtml: html }));
-                    if (errors.originalRequirementHtml) setErrors((e) => ({ ...e, originalRequirementHtml: "" }));
                   }}
                   placeholder={NO_PLACEHOLDER}
-                  hasError={Boolean(errors.originalRequirementHtml)}
                   minHeightClassName="min-h-[120px]"
                 />
-                {errors.originalRequirementHtml && <ModalInlineError message={errors.originalRequirementHtml} />}
               </div>
 
               <div className="flex flex-col gap-1.5">
@@ -439,6 +437,16 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
                     value={value.refDoc}
                     onChange={(e) => setValue((prev) => ({ ...prev, refDoc: e.target.value }))}
                     placeholder="文档名称"
+                    className="-ml-2.5 h-8 w-[calc(100%+0.625rem)] rounded-lg border border-transparent bg-transparent px-2.5 text-14 text-primary outline-none placeholder:text-placeholder hover:border-subtle hover:bg-surface-1 focus:border-accent-strong focus:bg-surface-1"
+                  />
+                </PropertyRailRow>
+
+                <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.page_section} className={RAIL_ROW_CLASS}>
+                  <input
+                    type="text"
+                    value={value.pageSection}
+                    onChange={(e) => setValue((prev) => ({ ...prev, pageSection: e.target.value }))}
+                    placeholder="例如 P12 / 3.4"
                     className="-ml-2.5 h-8 w-[calc(100%+0.625rem)] rounded-lg border border-transparent bg-transparent px-2.5 text-14 text-primary outline-none placeholder:text-placeholder hover:border-subtle hover:bg-surface-1 focus:border-accent-strong focus:bg-surface-1"
                   />
                 </PropertyRailRow>

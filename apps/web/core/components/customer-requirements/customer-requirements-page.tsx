@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams, useSearchParams } from "react-router";
+import { PERMISSION_KEYS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { EmptyStateDetailed } from "@plane/propel/empty-state";
@@ -35,7 +36,14 @@ import {
   resolveRequirementDataView,
   type TRequirementDataView,
 } from "@/components/products/requirements/requirement-data-views";
-import { RequirementDefaultViewGrid } from "@/components/products/requirements/requirement-default-view-grid";
+import {
+  RequirementDefaultViewGrid,
+  type TRequirementExtraColumn,
+} from "@/components/products/requirements/requirement-default-view-grid";
+import {
+  RequirementClarificationCountCell,
+  RequirementClarifyModal,
+} from "@/components/requirement-clarifications";
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
 import {
   findRequirementModuleName,
@@ -100,7 +108,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const project = projectId?.toString() ?? "";
 
   const { getProjectById } = useProject();
-  const { workspaceUserInfo } = useUserPermissions();
+  const { workspaceUserInfo, allowProjectPermissionKeys } = useUserPermissions();
   const permissions = useCustomerRequirementPermissions(slug, project);
   const {
     getUserDetails,
@@ -151,6 +159,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [moveIds, setMoveIds] = useState<string[]>([]);
+  const [clarifyTargets, setClarifyTargets] = useState<TRequirement[]>([]);
   const [pendingCloseRow, setPendingCloseRow] = useState<TRequirement | null>(null);
   const pendingCloseConfirmRef = useRef<((payload: TRequirementStatusUpdatePayload) => Promise<boolean>) | null>(null);
   const [isClosing, setIsClosing] = useState(false);
@@ -246,7 +255,46 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const canExport = store.configuration ? store.canExport : permissions.canExport;
   const canManageModules = store.configuration ? store.canManageModules : permissions.canManageModules;
   const canSubmitReview = store.configuration ? store.canSubmitReview : permissions.canSubmit;
+  const canCreateClarification = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_CREATE], slug, project);
   const pendingCount = store.pendingChangeRequestCount;
+
+  const clarificationCountColumn: TRequirementExtraColumn = {
+    key: "clarifications",
+    label: t("workspace_products.requirements.tabs.clarifications"),
+    width: 104,
+    position: "after-title",
+    render: (requirement) => <RequirementClarificationCountCell count={requirement.clarification_count} />,
+  };
+  const customerDefaultExtraColumns: TRequirementExtraColumn[] = [
+    clarificationCountColumn,
+    ...(canCreateClarification
+      ? [
+          {
+            key: "clarify_action",
+            label: "操作",
+            width: 104,
+            position: "end" as const,
+            render: (requirement: TRequirement) =>
+              requirement.status !== "closed" ? (
+                <button
+                  type="button"
+                  data-row-click-ignore="true"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setClarifyTargets([requirement]);
+                  }}
+                  className="text-13 whitespace-nowrap text-accent-primary transition-opacity hover:opacity-80"
+                >
+                  发起澄清
+                </button>
+              ) : (
+                <span className="text-placeholder">—</span>
+              ),
+          },
+        ]
+      : []),
+  ];
+  const customerTypeExtraColumns: TRequirementExtraColumn[] = [clarificationCountColumn];
 
   const { saveRequirementBatch, deleteRequirements } = store;
   const { refresh: refreshModules } = moduleStore;
@@ -668,6 +716,8 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
                   toolbarPortalEl={dataToolbarHost}
                   onMoveToModule={canEdit ? setMoveIds : undefined}
                   filterModules={moduleStore.modules}
+                  extraColumns={customerDefaultExtraColumns}
+                  onClarify={canCreateClarification ? setClarifyTargets : undefined}
                   onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
                   onBulkUpdateProperties={
                     canEdit
@@ -772,6 +822,8 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
                   createModuleName={selectedModuleName}
                   onMoveToModule={canEdit ? setMoveIds : undefined}
                   filterModules={moduleStore.modules}
+                  extraColumns={customerTypeExtraColumns}
+                  onClarify={canCreateClarification ? setClarifyTargets : undefined}
                   onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
                   onBulkUpdateProperties={
                     canEdit
@@ -914,6 +966,18 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
         }}
         onSettled={refreshLayer}
       />
+
+      {canCreateClarification && project && (
+        <RequirementClarifyModal
+          isOpen={clarifyTargets.length > 0}
+          workspaceSlug={slug}
+          scope={{ kind: "project", projectId: project }}
+          targetKind="customer"
+          requirements={clarifyTargets}
+          onClose={() => setClarifyTargets([])}
+          onCreated={() => void store.fetchRequirements().catch(() => undefined)}
+        />
+      )}
     </>
   );
 });

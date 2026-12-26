@@ -30,6 +30,7 @@ import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { ProductChip } from "@/components/products/product-chip";
 import { PageHead } from "@/components/core/page-title";
+import { RequirementClarifyModal } from "@/components/requirement-clarifications";
 import { isRequirementClosed } from "@/components/requirements";
 import {
   notifyRequirementPlanningError,
@@ -109,6 +110,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   /** 待确认解除的行；非空即弹确认框，单行与批量共用同一条链路 */
   const [idsToUnlink, setIdsToUnlink] = useState<string[]>([]);
+  const [clarifyTargets, setClarifyTargets] = useState<TProjectRequirement[]>([]);
   const [dataToolbarHost, setDataToolbarHost] = useState<HTMLDivElement | null>(null);
   const [initialListQuery] = useState(() => parseListQueryFromSearchParams(searchParams));
   const [initialExpression] = useState(() => listQueryToExpression(initialListQuery));
@@ -689,6 +691,7 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
               onLink={() => setIsLinkModalOpen(true)}
               onCreate={canCreate ? () => setIsCreateOpen(true) : undefined}
               onUnlink={setIdsToUnlink}
+              onClarify={canCreate ? setClarifyTargets : undefined}
               onStatusChange={(requirementId, status) => void handleStatusChange(requirementId, status)}
               onUpdatePlanning={handleUpdatePlanning}
               onUpdateContent={handleUpdateContent}
@@ -808,6 +811,18 @@ export const ProjectRequirementsPage = observer(function ProjectRequirementsPage
         handleClose={() => setIdsToUnlink([])}
         handleSubmit={() => void handleUnlink()}
       />
+
+      {canCreate && project && (
+        <RequirementClarifyModal
+          isOpen={clarifyTargets.length > 0}
+          workspaceSlug={slug}
+          scope={{ kind: "project", projectId: project }}
+          targetKind="dev"
+          requirements={clarifyTargets}
+          onClose={() => setClarifyTargets([])}
+          onCreated={() => void store.fetchRequirements().catch(() => undefined)}
+        />
+      )}
     </>
   );
 });

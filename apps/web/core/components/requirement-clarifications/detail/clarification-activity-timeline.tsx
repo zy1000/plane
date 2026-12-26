@@ -39,6 +39,7 @@ const FIELD_LABELS: Record<string, string> = {
   close_date: CLARIFICATION_FIELD_LABELS.close_date,
   product_categories: CLARIFICATION_FIELD_LABELS.product_categories,
   ref_doc: CLARIFICATION_FIELD_LABELS.ref_doc,
+  page_section: CLARIFICATION_FIELD_LABELS.page_section,
   original_requirement: CLARIFICATION_FIELD_LABELS.original_requirement,
   question: CLARIFICATION_FIELD_LABELS.question,
   answer: CLARIFICATION_FIELD_LABELS.answer,

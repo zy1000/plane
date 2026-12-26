@@ -8,7 +8,7 @@
  * 显隐偏好按项目存 localStorage，与产品网格的自定义字段显隐是同一套做法
  * （requirement-grid.tsx 的 hiddenFieldIds + storageKey）。
  */
-import { FolderOpenDot, Hash, Layers, ListTodo, Package, ShieldCheck } from "lucide-react";
+import { FolderOpenDot, Hash, Layers, ListTodo, MessageCircleQuestion, Package, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { TRequirementBuiltinKey } from "@plane/types";
 
@@ -18,6 +18,7 @@ export type TProjectRequirementColumnKey =
   | "module"
   | "product"
   | "issues"
+  | "clarifications"
   | "approval"
   | "requirement_type"
   | TRequirementBuiltinKey;
@@ -30,6 +31,7 @@ export const DEFAULT_VISIBLE_COLUMNS: TProjectRequirementColumnKey[] = [
   "product",
   "status",
   "issues",
+  "clarifications",
   "approval",
   "priority",
   "assignee_id",
@@ -47,6 +49,7 @@ export const TOGGLEABLE_COLUMNS: TProjectRequirementColumnKey[] = [
   "product",
   "status",
   "issues",
+  "clarifications",
   "approval",
   "priority",
   "assignee_id",
@@ -64,6 +67,7 @@ export const COLUMN_LABEL_KEYS: Partial<Record<TProjectRequirementColumnKey, str
   product: "project_requirements.product_column",
   status: "requirement_fields.builtin.status",
   issues: "project_requirements.issues.column",
+  clarifications: "workspace_products.requirements.tabs.clarifications",
   approval: "requirement_approval.column",
   requirement_type: "requirement_detail.requirement_type",
 };
@@ -74,6 +78,7 @@ export const COLUMN_ICONS: Partial<Record<TProjectRequirementColumnKey, LucideIc
   module: FolderOpenDot,
   product: Package,
   issues: ListTodo,
+  clarifications: MessageCircleQuestion,
   approval: ShieldCheck,
   requirement_type: Layers,
 };

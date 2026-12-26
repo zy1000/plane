@@ -94,6 +94,7 @@ class RequirementClarificationListSerializer(BaseSerializer):
             "status",
             "close_date",
             "ref_doc",
+            "page_section",
             "original_requirement_stripped",
             "question_stripped",
             "answer_stripped",
@@ -222,7 +223,8 @@ class RequirementClarificationWriteSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=RequirementClarificationStatus.choices, required=False)
     close_date = serializers.DateField(required=False, allow_null=True)
     ref_doc = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
-    original_requirement_html = serializers.CharField(required=False, allow_blank=True)
+    page_section = serializers.CharField(max_length=200, required=False, allow_blank=True, allow_null=True)
+    original_requirement_html = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     question_html = serializers.CharField(required=False, allow_blank=True)
     answer_html = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     remark = serializers.CharField(required=False, allow_blank=True, allow_null=True)
@@ -255,8 +257,6 @@ class RequirementClarificationWriteSerializer(serializers.Serializer):
 
         # 必填检查
         if is_create:
-            if "original_requirement_html" not in attrs:
-                raise serializers.ValidationError({"original_requirement_html": "原始需求不能为空。"})
             if "question_html" not in attrs:
                 raise serializers.ValidationError({"question_html": "问题不能为空。"})
             if "assignee_id" not in attrs:
@@ -264,7 +264,7 @@ class RequirementClarificationWriteSerializer(serializers.Serializer):
 
         if "original_requirement_html" in attrs:
             attrs["original_requirement_html"] = self._validate_html_field(
-                attrs["original_requirement_html"], "原始需求", required_non_blank=True
+                attrs["original_requirement_html"], "原始需求", required_non_blank=False
             )
         if "question_html" in attrs:
             attrs["question_html"] = self._validate_html_field(

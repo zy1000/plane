@@ -61,7 +61,7 @@ type TUseProjectRequirementTypeColumnLayoutParams = {
   onPinnedIdsChange: (columnIds: string[]) => void;
   containerWidth: number;
   showProductColumn: boolean;
-  canManage: boolean;
+  showActionColumn: boolean;
   editableProductIds: Set<string>;
 };
 
@@ -77,7 +77,7 @@ export const useProjectRequirementTypeColumnLayout = ({
   onPinnedIdsChange,
   containerWidth,
   showProductColumn: showProductColumnProp,
-  canManage,
+  showActionColumn,
   editableProductIds,
 }: TUseProjectRequirementTypeColumnLayoutParams) => {
   const { t } = useTranslation();
@@ -122,6 +122,7 @@ export const useProjectRequirementTypeColumnLayout = ({
   const showFallbackLeadingColumn = !showDisplayIdColumn && !showModuleColumn && !showTitleColumn;
   const showProductColumn = showProductColumnProp && !isHidden("product");
   const showIssuesColumn = !isHidden("issues");
+  const showClarificationsColumn = !isHidden("clarifications");
   const showApprovalColumn = !isHidden("approval");
   const leadingActionHost: "display_id" | "module" | "title" | "fallback" = showDisplayIdColumn
     ? "display_id"
@@ -130,7 +131,7 @@ export const useProjectRequirementTypeColumnLayout = ({
       : showTitleColumn
         ? "title"
         : "fallback";
-  const selectHost = canManage ? leadingActionHost : null;
+  const selectHost = showActionColumn ? leadingActionHost : null;
   const fallbackLeadingWidth = showFallbackLeadingColumn ? REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH : 0;
   /** 子表单行首的序号 / 拖拽把手与末尾的 + ⋯：整页只读时收起 */
   const showActionGutter = requirements.some(
@@ -145,8 +146,8 @@ export const useProjectRequirementTypeColumnLayout = ({
       field.children.length && showActionGutter ? sum + FORM_ROW_NUMBER_COLUMN_WIDTH : sum,
     0
   );
-  /** 行尾「操作」列（解除关联），与勾选同一个权限 */
-  const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
+  /** 行尾「操作」列（发起澄清 / 解除关联），与勾选同门控 */
+  const actionColumnWidth = showActionColumn ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
   const defaultNonTitleWidth =
     fallbackLeadingWidth +
     (showDisplayIdColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
@@ -160,6 +161,7 @@ export const useProjectRequirementTypeColumnLayout = ({
     }, 0) +
     gutterWidth +
     (showIssuesColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
+    (showClarificationsColumn ? 104 : 0) +
     (showApprovalColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
     actionColumnWidth;
   const defaultTitleColumnWidth = resolveRequirementTitleColumnWidth(containerWidth, defaultNonTitleWidth);
@@ -185,12 +187,14 @@ export const useProjectRequirementTypeColumnLayout = ({
       });
     });
     if (showIssuesColumn) snapshot.issues = REQUIREMENT_GRID_COLUMN_WIDTH;
+    if (showClarificationsColumn) snapshot.clarifications = 104;
     if (showApprovalColumn) snapshot.approval = REQUIREMENT_GRID_COLUMN_WIDTH;
     return snapshot;
   }, [
     defaultTitleColumnWidth,
     orderedColumns,
     showApprovalColumn,
+    showClarificationsColumn,
     showDisplayIdColumn,
     showIssuesColumn,
     showModuleColumn,
@@ -268,6 +272,13 @@ export const useProjectRequirementTypeColumnLayout = ({
         width: getWidth("issues", REQUIREMENT_GRID_COLUMN_WIDTH),
       });
     }
+    if (showClarificationsColumn) {
+      cols.push({
+        id: "clarifications",
+        label: t(COLUMN_LABEL_KEYS.clarifications ?? ""),
+        width: getWidth("clarifications", 104),
+      });
+    }
     if (showApprovalColumn) {
       cols.push({
         id: "approval",
@@ -275,21 +286,22 @@ export const useProjectRequirementTypeColumnLayout = ({
         width: getWidth("approval", REQUIREMENT_GRID_COLUMN_WIDTH),
       });
     }
-    if (canManage) {
+    if (showActionColumn) {
       cols.push({ id: "actions", width: actionColumnWidth, pinnable: false });
     }
     return cols;
   }, [
     actionColumnWidth,
-    canManage,
     displayIdWidth,
     fallbackLeadingWidth,
     getWidth,
     moduleWidth,
     orderedColumns,
     requirementType,
+    showActionColumn,
     showActionGutter,
     showApprovalColumn,
+    showClarificationsColumn,
     showDisplayIdColumn,
     showFallbackLeadingColumn,
     showIssuesColumn,
@@ -317,6 +329,7 @@ export const useProjectRequirementTypeColumnLayout = ({
     showFallbackLeadingColumn,
     showProductColumn,
     showIssuesColumn,
+    showClarificationsColumn,
     showApprovalColumn,
     leadingActionHost,
     selectHost,

@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleDot, FileText, Inbox, Search, SearchX, User, UserRound, X } from "lucide-react";
+import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirementClarification } from "@plane/types";
 import { Avatar, Checkbox, EModalPosition, EModalWidth, Loader, ModalCore } from "@plane/ui";
@@ -43,6 +44,8 @@ type TProps = {
   targetLabel?: string;
   onClose: () => void;
   onSubmit: (clarificationIds: string[], rows: TRequirementClarification[]) => Promise<void>;
+  /** 传了则在页签行右侧常驻「新建需求澄清」主按钮 */
+  onCreateNew?: () => void;
 };
 
 const PickerTable = ({
@@ -125,7 +128,7 @@ const PickerTable = ({
 function ClarificationPickerContent(
   props: Omit<TProps, "isOpen"> & { searchInputRef: React.MutableRefObject<HTMLInputElement | null> }
 ) {
-  const { workspaceSlug, mode, targetLabel, onClose, onSubmit, searchInputRef } = props;
+  const { workspaceSlug, mode, targetLabel, onClose, onSubmit, onCreateNew, searchInputRef } = props;
   const [candidates, setCandidates] = useState<TRequirementClarification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -305,7 +308,11 @@ function ClarificationPickerContent(
           {query ? `没有找到「${query}」` : "没有可关联的需求澄清"}
         </h3>
         <p className="text-13 leading-[22px] text-tertiary">
-          {hasFilters ? "请尝试放宽筛选条件" : "当前范围内所有需求澄清均已关联，或尚未创建需求澄清"}
+          {hasFilters
+            ? "请尝试放宽筛选条件"
+            : onCreateNew
+              ? "当前范围内暂无未关联记录，可直接点击右上角「新建需求澄清」"
+              : "当前范围内所有需求澄清均已关联，或尚未创建需求澄清"}
         </p>
       </div>
     );
@@ -329,20 +336,30 @@ function ClarificationPickerContent(
         name={targetLabel}
         onClose={onClose}
       />
-      <div role="tablist" className="flex h-11.5 shrink-0 items-stretch gap-3 border-b border-subtle px-5 sm:px-7">
-        <PickerTabButton
-          active={tab === "available"}
-          label="可关联"
-          count={filtered.length}
-          onClick={() => setTab("available")}
-        />
-        <PickerTabButton
-          active={tab === "selected"}
-          label="已选"
-          count={selectedCount}
-          strong={selectedCount > 0}
-          onClick={() => setTab("selected")}
-        />
+      <div
+        role="tablist"
+        className="flex h-11.5 shrink-0 items-center justify-between gap-3 border-b border-subtle px-5 sm:px-7"
+      >
+        <div className="flex h-full items-stretch gap-3">
+          <PickerTabButton
+            active={tab === "available"}
+            label="可关联"
+            count={filtered.length}
+            onClick={() => setTab("available")}
+          />
+          <PickerTabButton
+            active={tab === "selected"}
+            label="已选"
+            count={selectedCount}
+            strong={selectedCount > 0}
+            onClick={() => setTab("selected")}
+          />
+        </div>
+        {onCreateNew && (
+          <Button variant="primary" size="lg" onClick={onCreateNew}>
+            新建需求澄清
+          </Button>
+        )}
       </div>
 
       {tab === "available" ? (

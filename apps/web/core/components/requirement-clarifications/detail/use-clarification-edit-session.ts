@@ -8,6 +8,7 @@ export type TClarificationDraft = {
   answer_html: string;
   remark: string;
   ref_doc: string;
+  page_section: string;
 };
 
 const toDraft = (detail: TRequirementClarificationDetail): TClarificationDraft => ({
@@ -16,6 +17,7 @@ const toDraft = (detail: TRequirementClarificationDetail): TClarificationDraft =
   answer_html: detail.answer_html ?? "",
   remark: detail.remark ?? "",
   ref_doc: detail.ref_doc ?? "",
+  page_section: detail.page_section ?? "",
 });
 
 /**
@@ -65,6 +67,9 @@ export const useClarificationEditSession = (detail: TRequirementClarificationDet
     }
     if (draft.ref_doc.trim() !== (detail.ref_doc ?? "")) {
       payload.ref_doc = draft.ref_doc.trim();
+    }
+    if (draft.page_section.trim() !== (detail.page_section ?? "")) {
+      payload.page_section = draft.page_section.trim();
     }
     return payload;
   }, [detail, draft]);

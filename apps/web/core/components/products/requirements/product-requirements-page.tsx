@@ -53,7 +53,11 @@ import {
   resolveRequirementDataView,
   type TRequirementDataView,
 } from "./requirement-data-views";
-import { ProductRequirementClarificationsTab } from "@/components/requirement-clarifications";
+import {
+  ProductRequirementClarificationsTab,
+  RequirementClarificationCountCell,
+  RequirementClarifyModal,
+} from "@/components/requirement-clarifications";
 import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
 import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
 import { RequirementDefaultViewGrid, type TRequirementExtraColumn } from "./requirement-default-view-grid";
@@ -138,6 +142,7 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
    */
   const urlPeekRequirementId = searchParams.get("peek");
   const [peekRequirementId, setPeekRequirement] = useState<string | null>(urlPeekRequirementId);
+  const [clarifyTargets, setClarifyTargets] = useState<TRequirement[]>([]);
   /** 能不能录入/修改需求条目。行级的锁由每一行自己的 is_locked 决定 */
   const canEdit = store.canEdit;
   /** 产品集的需求勾选多行后批量设置使用范围 */
@@ -415,7 +420,38 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
     ? (requirementId: string, status: TRequirementItemStatus) => void store.updateStatus(requirementId, status)
     : undefined;
 
-  const extraColumns: TRequirementExtraColumn[] | undefined = isProductSet
+  const clarificationCountColumn: TRequirementExtraColumn = {
+    key: "clarifications",
+    label: t("workspace_products.requirements.tabs.clarifications"),
+    width: 104,
+    position: "after-title",
+    render: (requirement) => <RequirementClarificationCountCell count={requirement.clarification_count} />,
+  };
+  const clarifyActionColumn: TRequirementExtraColumn | null = canCreate
+    ? {
+        key: "clarify_action",
+        label: "操作",
+        width: 104,
+        position: "end",
+        render: (requirement) =>
+          requirement.status !== "closed" && !requirement.is_reference ? (
+            <button
+              type="button"
+              data-row-click-ignore="true"
+              onClick={(event) => {
+                event.stopPropagation();
+                setClarifyTargets([requirement]);
+              }}
+              className="text-13 whitespace-nowrap text-accent-primary transition-opacity hover:opacity-80"
+            >
+              发起澄清
+            </button>
+          ) : (
+            <span className="text-placeholder">—</span>
+          ),
+      }
+    : null;
+  const baseExtraColumns: TRequirementExtraColumn[] = isProductSet
     ? [
         {
           key: "scope",
@@ -444,7 +480,13 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
             ),
           },
         ]
-      : undefined;
+      : [];
+  const defaultViewExtraColumns: TRequirementExtraColumn[] = [
+    ...baseExtraColumns,
+    clarificationCountColumn,
+    ...(clarifyActionColumn ? [clarifyActionColumn] : []),
+  ];
+  const typeViewExtraColumns: TRequirementExtraColumn[] = [...baseExtraColumns, clarificationCountColumn];
   const referencedTotal = moduleStore.referenced?.total ?? 0;
 
   if (isNotAuthorized) return <NotAuthorizedView section="general" className="h-full" />;
@@ -707,9 +749,10 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   toolbarPortalEl={dataToolbarHost}
                   onMoveToModule={canEdit ? setMoveIds : undefined}
                   filterModules={moduleStore.modules}
-                  extraColumns={extraColumns}
+                  extraColumns={defaultViewExtraColumns}
                   onConvertReference={parentSet && canCreate ? openConvert : undefined}
                   onConvertReferences={parentSet && canCreate ? setConvertTargets : undefined}
+                  onClarify={canCreate ? setClarifyTargets : undefined}
                   onSetScope={onSetScope}
                   onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
                   onBulkUpdateProperties={
@@ -820,9 +863,10 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
                   createModuleName={selectedModuleName}
                   onMoveToModule={canEdit ? setMoveIds : undefined}
                   filterModules={moduleStore.modules}
-                  extraColumns={extraColumns}
+                  extraColumns={typeViewExtraColumns}
                   onConvertReference={parentSet && canCreate ? openConvert : undefined}
                   onConvertReferences={parentSet && canCreate ? setConvertTargets : undefined}
+                  onClarify={canCreate ? setClarifyTargets : undefined}
                   onSetScope={onSetScope}
                   onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
                   onBulkUpdateProperties={
@@ -891,7 +935,11 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
          * 产品侧抽屉的关联区与整页同一套（操作条 + 折叠块）。拆分/挂工作项要先落到具体项目
          * （需求未进项目时按钮会提示）；用例关联仍是需求级，不需要项目。
          */
-        relations={{ canManage: canEdit, canCreate }}
+        relations={{
+          canManage: canEdit,
+          canCreate,
+          onChanged: () => void store.fetchRequirements().catch(() => undefined),
+        }}
         pagination={{
           totalCount: store.requirementsPage.total_count ?? 0,
           pageOffset:
@@ -1024,6 +1072,18 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
           else navigate(`/${workspaceSlug}/products/${item.product_id}/requirements?tab=changes&cr=${item.id}`);
         }}
       />
+
+      {canCreate && productId && (
+        <RequirementClarifyModal
+          isOpen={clarifyTargets.length > 0}
+          workspaceSlug={workspaceSlug ?? ""}
+          scope={{ kind: "product", productId }}
+          targetKind="dev"
+          requirements={clarifyTargets}
+          onClose={() => setClarifyTargets([])}
+          onCreated={() => void store.fetchRequirements().catch(() => undefined)}
+        />
+      )}
     </>
   );
 });

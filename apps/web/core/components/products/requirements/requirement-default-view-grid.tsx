@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { observer } from "mobx-react";
-import { Copy, History, Maximize2, Send, Trash2, Undo2 } from "lucide-react";
+import { Copy, History, Maximize2, MessageCircleQuestion, Send, Trash2, Undo2 } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
@@ -180,6 +180,8 @@ type TProps = {
   onConvertReference?: (requirement: TRequirement) => void;
   /** 勾选行里有产品集引用的行时，批量条多一个「转为自有」 */
   onConvertReferences?: (requirements: TRequirement[]) => void;
+  /** 单行或批量发起需求澄清（转为 Q&A）；有澄清创建权限时传 */
+  onClarify?: (requirements: TRequirement[]) => void;
   /** 跨页「选择全部 N 条」：按当前筛选拉取全部匹配需求轻量摘要 */
   onFetchAllIds?: () => Promise<import("@/services/requirement.service").TRequirementSelectionSummary[]>;
   /** 批量修改属性写入口 */
@@ -249,6 +251,7 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     extraColumns = NO_EXTRA_COLUMNS,
     onConvertReference,
     onConvertReferences,
+    onClarify,
     onFetchAllIds,
     onBulkUpdateProperties,
     onUpdateContent,
@@ -613,6 +616,14 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     () => requirements.filter((item) => item.is_reference && selectedIds.includes(item.id)),
     [requirements, selectedIds]
   );
+  /** 选中行里未关闭且非产品集引用的可发起澄清行（只认当前页） */
+  const clarifiableSelectedRows = useMemo(
+    () =>
+      requirements.filter(
+        (item) => item.status !== "closed" && !item.is_reference && selectedIds.includes(item.id)
+      ),
+    [requirements, selectedIds]
+  );
 
   const filtersSignature = useMemo(() => JSON.stringify(filters), [filters]);
   useEffect(() => {
@@ -706,10 +717,12 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
     });
   };
 
-  const renderRowActionMenu = (requirement: TRequirement) =>
-    // 从产品集引用的行：复制 / 提审 / 删除都不归本产品，行菜单只有「转为自有」
-    requirement.is_reference ? (
-      onConvertReference ? (
+  const renderRowActionMenu = (requirement: TRequirement) => {
+    const canClarifyRow = Boolean(onClarify && requirement.status !== "closed" && !requirement.is_reference);
+    // 从产品集引用的行：复制 / 提审 / 删除 / 发起澄清都不归本产品，行菜单只有「转为自有」
+    if (requirement.is_reference) {
+      if (!onConvertReference) return null;
+      return (
         <span
           data-row-click-ignore="true"
           onClick={(e) => e.stopPropagation()}
@@ -726,20 +739,26 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
             </CustomMenu.MenuItem>
           </CustomMenu>
         </span>
-      ) : null
-    ) : (
+      );
+    }
+    return (
     <span
       data-row-click-ignore="true"
       onClick={(e) => e.stopPropagation()}
       className="shrink-0 opacity-0 transition-opacity group-hover/requirement:opacity-100 focus-within:opacity-100"
     >
-      {/* 总览视图只给复制与删除：改字段值要回到对应的类型视图 */}
+      {/* 总览视图只给发起澄清、复制与删除：改字段值要回到对应的类型视图 */}
       <CustomMenu
         ellipsis
         placement="bottom-end"
         buttonClassName="text-tertiary hover:text-primary"
         portalElement={menuPortalEl}
       >
+        {canClarifyRow && (
+          <CustomMenu.MenuItem onClick={() => onClarify!([requirement])}>
+            <MenuRowLabel icon={MessageCircleQuestion} label="发起澄清" />
+          </CustomMenu.MenuItem>
+        )}
         <CustomMenu.MenuItem onClick={() => void handleDuplicate(requirement)} disabled={isMutating}>
           <MenuRowLabel icon={Copy} label={t("requirement_grid.data.copy")} />
         </CustomMenu.MenuItem>
@@ -781,7 +800,8 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
         )}
       </CustomMenu>
     </span>
-  );
+    );
+  };
 
   if (isLoading && !requirements.length) {
     return (
@@ -1604,6 +1624,15 @@ export const RequirementDefaultViewGrid = observer(function RequirementDefaultVi
               onConvertReferences
                 ? () => {
                     onConvertReferences(referenceSelectedRows);
+                    setSelectedIds([]);
+                  }
+                : undefined
+            }
+            clarifyCount={clarifiableSelectedRows.length}
+            onClarify={
+              onClarify && clarifiableSelectedRows.length > 0
+                ? () => {
+                    onClarify(clarifiableSelectedRows);
                     setSelectedIds([]);
                   }
                 : undefined

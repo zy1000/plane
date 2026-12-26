@@ -5,8 +5,8 @@ import uuid
 from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
-from django.db.models import IntegerField, Max, Prefetch, Q
-from django.db.models.functions import Cast, Substr
+from django.db.models import Count, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models.functions import Cast, Coalesce, Substr
 from django.utils import timezone
 
 from plane.db.models import (
@@ -376,6 +376,7 @@ def create_clarification(*, workspace, actor, data, project=None, product=None, 
             status=status_val,
             close_date=close_date,
             ref_doc=(data.get("ref_doc") or "").strip(),
+            page_section=(data.get("page_section") or "").strip(),
             original_requirement_html=orig_html,
             original_requirement_stripped=html_to_text(orig_html),
             question_html=q_html,
@@ -529,6 +530,14 @@ def update_clarification(clarification, *, actor, data, batch_key=None):
                 clarification.ref_doc = new_ref
                 dirty.append("ref_doc")
                 activity_rows.append(dict(verb="updated", field="ref_doc", old_value=old_ref, new_value=new_ref))
+
+        if "page_section" in data:
+            new_ps = (data["page_section"] or "").strip()
+            if new_ps != (clarification.page_section or ""):
+                old_ps = clarification.page_section or ""
+                clarification.page_section = new_ps
+                dirty.append("page_section")
+                activity_rows.append(dict(verb="updated", field="page_section", old_value=old_ps, new_value=new_ps))
 
         if "remark" in data:
             new_remark = data["remark"] or ""
@@ -701,3 +710,39 @@ def delete_attachment(clarification, asset_id, *, actor):
             extra={"asset_id": str(asset.id), "filename": name},
         )
         return asset
+
+
+def annotate_dev_requirement_clarification_count(queryset):
+    """给研发需求 queryset 注解未软删的关联需求澄清数量 ``clarification_count``。"""
+    subquery = (
+        RequirementClarificationDevRequirement.objects.filter(
+            requirement_id=OuterRef("pk"),
+            deleted_at__isnull=True,
+            clarification__deleted_at__isnull=True,
+        )
+        .order_by()
+        .values("requirement_id")
+        .annotate(c=Count("id"))
+        .values("c")[:1]
+    )
+    return queryset.annotate(
+        clarification_count=Coalesce(Subquery(subquery), Value(0), output_field=IntegerField())
+    )
+
+
+def annotate_customer_requirement_clarification_count(queryset):
+    """给项目客户需求 queryset 注解未软删的关联需求澄清数量 ``clarification_count``。"""
+    subquery = (
+        RequirementClarificationCustomerRequirement.objects.filter(
+            customer_requirement_id=OuterRef("pk"),
+            deleted_at__isnull=True,
+            clarification__deleted_at__isnull=True,
+        )
+        .order_by()
+        .values("customer_requirement_id")
+        .annotate(c=Count("id"))
+        .values("c")[:1]
+    )
+    return queryset.annotate(
+        clarification_count=Coalesce(Subquery(subquery), Value(0), output_field=IntegerField())
+    )

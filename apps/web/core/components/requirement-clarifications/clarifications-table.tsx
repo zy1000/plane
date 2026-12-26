@@ -197,6 +197,14 @@ export function ClarificationsTable(props: Props) {
         ) : (
           <span className="text-placeholder">—</span>
         );
+      case "page_section":
+        return row.page_section ? (
+          <span className="block truncate text-secondary" title={row.page_section}>
+            {row.page_section}
+          </span>
+        ) : (
+          <span className="text-placeholder">—</span>
+        );
       case "linked_requirements": {
         const chips = [
           ...row.dev_requirements.map((r) => ({

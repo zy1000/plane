@@ -31,6 +31,7 @@ import { AlertModalCore, CustomMenu } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ProductChip } from "@/components/products/product-chip";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
+import { RequirementClarificationCountCell } from "@/components/requirement-clarifications";
 import {
   BuiltinCellEditor,
   BuiltinCellValue,
@@ -108,6 +109,8 @@ type TProps = {
   onToggleAll: () => void;
   /** 行尾「操作」列的解除关联（先弹确认，由页面负责） */
   onUnlink: (requirementId: string) => void;
+  /** 行尾「操作」列的发起澄清（转为 Q&A） */
+  onClarify?: (requirement: TProjectRequirement) => void;
   isMutating?: boolean;
   /** 当前用户能改需求内容的产品 */
   editableProductIds: Set<string>;
@@ -142,6 +145,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     onToggleOne,
     onToggleAll,
     onUnlink,
+    onClarify,
     isMutating,
     editableProductIds,
     onSaveRow,
@@ -203,6 +207,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
     showFallbackLeadingColumn,
     showProductColumn,
     showIssuesColumn,
+    showClarificationsColumn,
     showApprovalColumn,
     leadingActionHost,
     selectHost,
@@ -874,6 +879,23 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   </td>
                 );
               })()}
+              {isFirstRow && showClarificationsColumn && (() => {
+                const pin = pinning.getColumnPinState("clarifications");
+                return (
+                  <td
+                    rowSpan={totalRows}
+                    className={cn(
+                      "truncate",
+                      REQUIREMENT_GRID_BODY_CELL_CLASS,
+                      groupCellClass,
+                      getPinnedBodyClass(pin, { tone: pinnedRowTone })
+                    )}
+                    style={getPinnedCellStyle(pin)}
+                  >
+                    <RequirementClarificationCountCell count={requirement.clarification_count} />
+                  </td>
+                );
+              })()}
               {isFirstRow && showApprovalColumn && (() => {
                 const pin = pinning.getColumnPinState("approval");
                 return (
@@ -890,13 +912,14 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   </td>
                 );
               })()}
-              {isFirstRow && canManage && (
+              {isFirstRow && (canManage || Boolean(onClarify)) && (
                 <ProjectRequirementActionCell
                   rowSpan={totalRows}
                   cellClassName={cn(REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS, groupCellClass)}
                   rowClassName={rowStateClass}
                   disabled={isMutating}
-                  onUnlink={() => onUnlink(key)}
+                  onClarify={onClarify && !isRequirementClosed(requirement) ? () => onClarify(requirement) : undefined}
+                  onUnlink={canManage ? () => onUnlink(key) : undefined}
                 />
               )}
             </tr>
@@ -936,8 +959,9 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                 ];
           })}
           {showIssuesColumn && <col style={{ width: getWidth("issues", REQUIREMENT_GRID_COLUMN_WIDTH) }} />}
+          {showClarificationsColumn && <col style={{ width: getWidth("clarifications", 104) }} />}
           {showApprovalColumn && <col style={{ width: getWidth("approval", REQUIREMENT_GRID_COLUMN_WIDTH) }} />}
-          {canManage && <col style={{ width: actionColumnWidth }} />}
+          {(canManage || Boolean(onClarify)) && <col style={{ width: actionColumnWidth }} />}
         </colgroup>
         <RequirementGridHeader
           rootFields={visibleRootFields}
@@ -1070,6 +1094,23 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   },
                 ]
               : []),
+            ...(showClarificationsColumn
+              ? [
+                  {
+                    key: "clarifications",
+                    sortKey: false as const,
+                    className: REQUIREMENT_GRID_HEADER_CELL_FLUSH_CLASS,
+                    content: (
+                      <RequirementGridHeaderLabel
+                        icon={COLUMN_ICONS.clarifications}
+                        label={t(COLUMN_LABEL_KEYS.clarifications ?? "")}
+                      />
+                    ),
+                    onResize: (event: ReactMouseEvent<HTMLDivElement>) =>
+                      startResize("clarifications", columnSnapshot, event),
+                  },
+                ]
+              : []),
             ...(showApprovalColumn
               ? [
                   {
@@ -1080,7 +1121,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   },
                 ]
               : []),
-            ...(canManage
+            ...(canManage || Boolean(onClarify)
               ? [
                   {
                     key: "actions",

@@ -35,6 +35,9 @@ type TProps = {
   /** 选中行里从产品集引用的条数；为 0 或不传则不显示「转为自有」 */
   convertCount?: number;
   onConvertReferences?: () => void;
+  /** 选中行里可发起澄清（未关闭）的条数；为 0 或不传则不显示「发起澄清」 */
+  clarifyCount?: number;
+  onClarify?: () => void;
   className?: string;
 };
 
@@ -66,6 +69,8 @@ export function RequirementBulkOperationsBar(props: TProps) {
     onSetScope,
     convertCount = 0,
     onConvertReferences,
+    clarifyCount = 0,
+    onClarify,
     className,
   } = props;
   const { t } = useTranslation();
@@ -167,6 +172,18 @@ export function RequirementBulkOperationsBar(props: TProps) {
         >
           <Copy className="size-3.5" />
           转为自有
+        </Button>
+      )}
+      {onClarify && clarifyCount > 0 && (
+        <Button
+          variant="ghost"
+          size="lg"
+          className="text-accent-primary"
+          disabled={disabled}
+          onClick={onClarify}
+          title={`基于选中的 ${clarifyCount} 条需求发起需求澄清`}
+        >
+          发起澄清
         </Button>
       )}
       {onDelete && (

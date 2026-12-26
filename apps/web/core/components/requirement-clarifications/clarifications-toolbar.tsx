@@ -26,6 +26,7 @@ export const clarificationMatchesKeyword = (row: TRequirementClarification, rawK
     row.original_requirement_stripped.toLowerCase().includes(kw) ||
     row.answer_stripped.toLowerCase().includes(kw) ||
     row.ref_doc.toLowerCase().includes(kw) ||
+    (row.page_section ?? "").toLowerCase().includes(kw) ||
     row.remark.toLowerCase().includes(kw)
   ) {
     return true;

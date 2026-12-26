@@ -5,11 +5,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
-import { BookText, FileText, Link2, MessageCircleQuestion, MessageSquarePlus, Split } from "lucide-react";
+import { FileText, MessageCircleQuestion, Split } from "lucide-react";
 import { PERMISSION_KEYS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Tooltip } from "@plane/propel/tooltip";
 import type {
   ISearchIssueResponse,
   TDataDictionary,
@@ -21,7 +20,6 @@ import type {
 import { AddWorkItemsModal } from "@/components/core/modals/add-work-items-modal";
 import { EntityLinkedDocumentsList } from "@/components/documents/entity-linked-documents-list";
 import { DocumentPickerModal } from "@/components/documents/modals/document-picker-modal";
-import { IssueDetailWidgetButton } from "@/components/issues/issue-detail-widgets/widget-button";
 import { WorkItemRequirementsCollapsibleContent } from "@/components/issues/issue-detail-widgets/work-item-requirements";
 import { IssuePeekOverview } from "@/components/issues/peek-overview";
 import {
@@ -32,6 +30,7 @@ import {
   type TClarificationFormSeed,
 } from "@/components/requirement-clarifications";
 import { RequirementIssueRow } from "@/components/requirements/requirement-detail/requirement-issues-section";
+import { SECTION_ACTION_BUTTON } from "@/components/requirements/requirement-detail/requirement-detail-section";
 import { RequirementRelationCollapsible } from "@/components/requirements/requirement-detail/requirement-relation-collapsible";
 import { RequirementPickerModal } from "@/components/requirements/requirement-picker-modal";
 import {
@@ -48,16 +47,10 @@ import { RequirementClarificationService } from "@/services/requirement-clarific
 const clarificationService = new RequirementClarificationService();
 
 const WIDGET_GROUP_LAYOUT =
-  "inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
+  "inline-flex w-fit max-w-full flex-wrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
 const WIDGET_GROUP_SEGMENT = "flex min-w-0 shrink-0 items-stretch";
 const WIDGET_GROUP_TRIGGER_CLASS =
-  "inline-flex h-7 w-auto min-w-0 items-center justify-center gap-1 rounded-none !border-0 !bg-transparent !px-2 text-secondary !shadow-none hover:bg-layer-2-hover";
-
-const GroupTooltip = ({ content, children }: { content: string; children: React.ReactElement }) => (
-  <Tooltip tooltipContent={content} position="top" openDelay={200}>
-    <div className="inline-flex h-full items-stretch">{children}</div>
-  </Tooltip>
-);
+  "inline-flex h-7.5 w-auto min-w-0 items-center justify-center gap-1 rounded-none !border-0 !bg-transparent px-3 text-12 font-medium whitespace-nowrap text-secondary !shadow-none hover:bg-layer-2-hover hover:text-primary";
 
 type Props = {
   workspaceSlug: string;
@@ -264,67 +257,33 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
       {editable && (
         <div className={WIDGET_GROUP_LAYOUT} role="group" aria-label="关联">
           <div className={WIDGET_GROUP_SEGMENT}>
-            <GroupTooltip content="关联工作项">
-              <IssueDetailWidgetButton
-                title="关联工作项"
-                showLabel={false}
-                variant="ghost"
-                className={WIDGET_GROUP_TRIGGER_CLASS}
-                icon={<Link2 className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
-                onClick={() => setIsIssuePickerOpen(true)}
-              />
-            </GroupTooltip>
+            <button type="button" className={WIDGET_GROUP_TRIGGER_CLASS} onClick={() => setIsIssuePickerOpen(true)}>
+              关联工作项
+            </button>
           </div>
           <div className={WIDGET_GROUP_SEGMENT}>
-            <GroupTooltip content="关联研发需求">
-              <IssueDetailWidgetButton
-                title="关联研发需求"
-                showLabel={false}
-                variant="ghost"
-                className={WIDGET_GROUP_TRIGGER_CLASS}
-                icon={<FileText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
-                onClick={() => setIsRequirementPickerOpen(true)}
-              />
-            </GroupTooltip>
+            <button
+              type="button"
+              className={WIDGET_GROUP_TRIGGER_CLASS}
+              onClick={() => setIsRequirementPickerOpen(true)}
+            >
+              关联研发需求
+            </button>
           </div>
-          {canCreateClarification && (
-            <div className={WIDGET_GROUP_SEGMENT}>
-              <GroupTooltip content="新建需求澄清">
-                <IssueDetailWidgetButton
-                  title="新建需求澄清"
-                  showLabel={false}
-                  variant="ghost"
-                  className={WIDGET_GROUP_TRIGGER_CLASS}
-                  icon={<MessageSquarePlus className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
-                  onClick={() => setIsClarificationCreateOpen(true)}
-                />
-              </GroupTooltip>
-            </div>
-          )}
           <div className={WIDGET_GROUP_SEGMENT}>
-            <GroupTooltip content="关联需求澄清">
-              <IssueDetailWidgetButton
-                title="关联需求澄清"
-                showLabel={false}
-                variant="ghost"
-                className={WIDGET_GROUP_TRIGGER_CLASS}
-                icon={<MessageCircleQuestion className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
-                onClick={() => setIsClarificationPickerOpen(true)}
-              />
-            </GroupTooltip>
+            <button
+              type="button"
+              className={WIDGET_GROUP_TRIGGER_CLASS}
+              onClick={() => setIsClarificationPickerOpen(true)}
+            >
+              需求澄清
+            </button>
           </div>
           {canManageDocs && (
             <div className={WIDGET_GROUP_SEGMENT}>
-              <GroupTooltip content={t("project_page.actions.link")}>
-                <IssueDetailWidgetButton
-                  title={t("project_page.actions.link")}
-                  showLabel={false}
-                  variant="ghost"
-                  className={WIDGET_GROUP_TRIGGER_CLASS}
-                  icon={<BookText className="h-3.5 w-3.5 flex-shrink-0" strokeWidth={2} />}
-                  onClick={() => setIsDocPickerOpen(true)}
-                />
-              </GroupTooltip>
+              <button type="button" className={WIDGET_GROUP_TRIGGER_CLASS} onClick={() => setIsDocPickerOpen(true)}>
+                {t("project_page.actions.link")}
+              </button>
             </div>
           )}
         </div>
@@ -366,6 +325,30 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
           title="需求澄清"
           icon={MessageCircleQuestion}
           count={clarifications.length}
+          actions={
+            editable || canCreateClarification ? (
+              <>
+                {canCreateClarification && (
+                  <button
+                    type="button"
+                    className={SECTION_ACTION_BUTTON}
+                    onClick={() => setIsClarificationCreateOpen(true)}
+                  >
+                    新建
+                  </button>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    className={SECTION_ACTION_BUTTON}
+                    onClick={() => setIsClarificationPickerOpen(true)}
+                  >
+                    关联
+                  </button>
+                )}
+              </>
+            ) : undefined
+          }
         >
           <ClarificationLinkRows
             workspaceSlug={workspaceSlug}
@@ -432,6 +415,14 @@ export const CustomerRequirementRelations = observer(function CustomerRequiremen
         targetLabel={targetLabel}
         onClose={() => setIsClarificationPickerOpen(false)}
         onSubmit={handleLinkClarifications}
+        onCreateNew={
+          canCreateClarification
+            ? () => {
+                setIsClarificationPickerOpen(false);
+                setIsClarificationCreateOpen(true);
+              }
+            : undefined
+        }
       />
       <DocumentPickerModal
         workspaceSlug={workspaceSlug}

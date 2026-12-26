@@ -21,6 +21,7 @@ import {
   FolderOpenDot,
   Hash,
   Maximize2,
+  MessageCircleQuestion,
   History,
   MoreHorizontal,
   Plus,
@@ -241,6 +242,8 @@ type TProps = {
   onConvertReference?: (requirement: TRequirement) => void;
   /** 勾选行里有产品集引用的行时，批量条多一个「转为自有」 */
   onConvertReferences?: (requirements: TRequirement[]) => void;
+  /** 单行或批量发起需求澄清（转为 Q&A）；有澄清创建权限时传 */
+  onClarify?: (requirements: TRequirement[]) => void;
   /** 库 / 产品的模块树：传了筛选里才有「模块」属性 */
   filterModules?: TRequirementModule[];
   /** 页面追加的只读列（产品集页的「使用范围」、产品页的「来源」），紧跟标题列 */
@@ -316,6 +319,7 @@ export const RequirementGrid = observer(
       onSetScope,
       onConvertReference,
       onConvertReferences,
+      onClarify,
       filterModules,
       extraColumns = NO_EXTRA_COLUMNS,
       onFetchAllIds,
@@ -1043,9 +1047,11 @@ export const RequirementGrid = observer(
      */
     const renderRowActionMenu = (requirement: TRequirement, isRowEditable: boolean) => {
       const addableForms = isRowEditable ? formFields.filter((form) => form.children.length > 0) : [];
-      // 从产品集引用的行：插入 / 复制 / 提审 / 删除都不归本产品，行菜单只有「转为自有」（同总览表格）
-      return requirement.is_reference ? (
-        onConvertReference ? (
+      const canClarifyRow = Boolean(onClarify && requirement.status !== "closed" && !requirement.is_reference);
+      // 从产品集引用的行：插入 / 复制 / 提审 / 删除 / 发起澄清都不归本产品，行菜单只有「转为自有」（同总览表格）
+      if (requirement.is_reference) {
+        if (!onConvertReference) return null;
+        return (
           <div className="flex justify-center">
             <CustomMenu
               ellipsis
@@ -1058,8 +1064,9 @@ export const RequirementGrid = observer(
               </CustomMenu.MenuItem>
             </CustomMenu>
           </div>
-        ) : null
-      ) : (
+        );
+      }
+      return (
       <div className="flex justify-center">
         <CustomMenu
           ellipsis
@@ -1067,6 +1074,11 @@ export const RequirementGrid = observer(
           buttonClassName="text-tertiary hover:text-primary"
           portalElement={menuPortalEl}
         >
+          {canClarifyRow && (
+            <CustomMenu.MenuItem onClick={() => onClarify!([requirement])}>
+              <MenuRowLabel icon={MessageCircleQuestion} label="发起澄清" />
+            </CustomMenu.MenuItem>
+          )}
           {addableForms.map((form) => (
             <CustomMenu.MenuItem key={`add-child-${form.id}`} onClick={() => insertFormRow(requirement.id, form)}>
               <MenuRowLabel icon={Plus} label={t("requirement_grid.data.add_form_child", { name: form.name })} />
@@ -1133,7 +1145,7 @@ export const RequirementGrid = observer(
           )}
         </CustomMenu>
       </div>
-    );
+      );
     };
 
     const renderRequirementRows = (requirement: TRequirement) => {
@@ -1886,6 +1898,14 @@ export const RequirementGrid = observer(
       () => requirements.filter((item) => item.is_reference && selectedIds.includes(item.id)),
       [requirements, selectedIds]
     );
+    /** 选中行里未关闭且非产品集引用的可发起澄清行（只认当前页） */
+    const clarifiableSelectedRows = useMemo(
+      () =>
+        requirements.filter(
+          (item) => item.status !== "closed" && !item.is_reference && selectedIds.includes(item.id)
+        ),
+      [requirements, selectedIds]
+    );
     const useExternalToolbar = Boolean(toolbarPortalEl);
 
     const toolbarActions: ReactNode = (
@@ -2419,6 +2439,15 @@ export const RequirementGrid = observer(
                   onConvertReferences
                     ? () => {
                         onConvertReferences(referenceSelectedRows);
+                        setSelectedIds([]);
+                      }
+                    : undefined
+                }
+                clarifyCount={clarifiableSelectedRows.length}
+                onClarify={
+                  onClarify && clarifiableSelectedRows.length > 0
+                    ? () => {
+                        onClarify(clarifiableSelectedRows);
                         setSelectedIds([]);
                       }
                     : undefined

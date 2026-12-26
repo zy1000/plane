@@ -79,6 +79,7 @@ export type TRequirementClarification = {
   status: TRequirementClarificationStatus;
   close_date: string | null;
   ref_doc: string;
+  page_section: string;
   original_requirement_stripped: string;
   question_stripped: string;
   answer_stripped: string;
@@ -122,6 +123,7 @@ export type TRequirementClarificationWritePayload = {
   status?: TRequirementClarificationStatus;
   close_date?: string | null;
   ref_doc?: string;
+  page_section?: string;
   original_requirement_html?: string;
   question_html?: string;
   answer_html?: string;

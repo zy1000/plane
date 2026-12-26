@@ -183,10 +183,6 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
 
   const handleSaveEdit = async () => {
     if (!detail || !editSession.draft) return;
-    if (isClarificationHtmlEmpty(editSession.draft.original_requirement_html)) {
-      setToast({ type: TOAST_TYPE.ERROR, title: "原始需求不能为空" });
-      return;
-    }
     if (isClarificationHtmlEmpty(editSession.draft.question_html)) {
       setToast({ type: TOAST_TYPE.ERROR, title: "问题不能为空" });
       return;
@@ -368,7 +364,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* 左主内容区 */}
         <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
-          <Section title={CLARIFICATION_FIELD_LABELS.original_requirement} required={editSession.isEditing}>
+          <Section title={CLARIFICATION_FIELD_LABELS.original_requirement}>
             {editSession.isEditing && editSession.draft ? (
               <ClarificationRichTextEditor
                 editorId={`detail-orig-${detail.id}`}
@@ -728,6 +724,24 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               ) : (
                 <span className={cn("px-2 text-13 break-all", detail.ref_doc ? "text-primary" : "text-placeholder")}>
                   {detail.ref_doc || "未设置"}
+                </span>
+              )}
+            </PropertyRailRow>
+
+            <PropertyRailRow label={CLARIFICATION_FIELD_LABELS.page_section} className={RAIL_ROW_CLASS}>
+              {editSession.isEditing && editSession.draft ? (
+                <input
+                  type="text"
+                  value={editSession.draft.page_section}
+                  onChange={(e) => editSession.patchDraft({ page_section: e.target.value })}
+                  placeholder="例如 P12 / 3.4"
+                  className="h-8 w-full rounded-md border border-subtle bg-surface-1 px-2 text-13 text-primary outline-none focus:border-accent-strong"
+                />
+              ) : (
+                <span
+                  className={cn("px-2 text-13 break-all", detail.page_section ? "text-primary" : "text-placeholder")}
+                >
+                  {detail.page_section || "未设置"}
                 </span>
               )}
             </PropertyRailRow>

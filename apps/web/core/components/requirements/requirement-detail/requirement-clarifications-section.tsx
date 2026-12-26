@@ -20,6 +20,7 @@ import {
 } from "@/components/requirement-clarifications";
 import { useDevRequirementClarifications } from "@/hooks/store/use-requirement-clarification-links";
 import { RequirementClarificationService } from "@/services/requirement-clarification.service";
+import { SECTION_ACTION_BUTTON } from "./requirement-detail-section";
 import { RequirementRelationCollapsible } from "./requirement-relation-collapsible";
 
 const clarificationService = new RequirementClarificationService();
@@ -31,6 +32,8 @@ type TProps = {
   /** 项目侧传本项目 ID；产品侧不传 */
   projectId?: string;
   canManage: boolean;
+  canCreate?: boolean;
+  onChanged?: () => void;
   createModalOpen: boolean;
   onCreateModalOpenChange: (open: boolean) => void;
   linkModalOpen: boolean;
@@ -43,6 +46,8 @@ export function RequirementClarificationsSection({
   requirement,
   projectId,
   canManage,
+  canCreate = false,
+  onChanged,
   createModalOpen,
   onCreateModalOpenChange,
   linkModalOpen,
@@ -98,13 +103,45 @@ export function RequirementClarificationsSection({
   const handleCreate = async (payload: TRequirementClarificationWritePayload) => {
     const created = await clarificationService.create(workspaceSlug, detailScope, payload);
     await mutate();
+    onChanged?.();
     return created;
   };
 
   const handleSubmit = async (ids: string[]) => {
     await linkClarifications(ids);
+    onChanged?.();
     setToast({ type: TOAST_TYPE.SUCCESS, title: `已关联 ${ids.length} 条需求澄清` });
   };
+
+  const handleUnlink = async (id: string) => {
+    await unlinkClarification(id);
+    onChanged?.();
+  };
+
+  const canLink = canManage && requirement.status !== "closed";
+  const headerActions =
+    canCreate || canLink ? (
+      <>
+        {canCreate && (
+          <button
+            type="button"
+            className={SECTION_ACTION_BUTTON}
+            onClick={() => onCreateModalOpenChange(true)}
+          >
+            新建
+          </button>
+        )}
+        {canLink && (
+          <button
+            type="button"
+            className={SECTION_ACTION_BUTTON}
+            onClick={() => onLinkModalOpenChange(true)}
+          >
+            关联
+          </button>
+        )}
+      </>
+    ) : undefined;
 
   return (
     <>
@@ -113,12 +150,13 @@ export function RequirementClarificationsSection({
           title="需求澄清"
           icon={MessageCircleQuestion}
           count={clarifications.length}
+          actions={headerActions}
         >
           <ClarificationLinkRows
             workspaceSlug={workspaceSlug}
             scope={detailScope}
             items={clarifications}
-            onUnlink={canManage ? unlinkClarification : undefined}
+            onUnlink={canManage ? handleUnlink : undefined}
           />
         </RequirementRelationCollapsible>
       )}
@@ -145,6 +183,14 @@ export function RequirementClarificationsSection({
         targetLabel={[requirement.display_id, requirement.title].filter(Boolean).join(" ")}
         onClose={() => onLinkModalOpenChange(false)}
         onSubmit={handleSubmit}
+        onCreateNew={
+          canCreate
+            ? () => {
+                onLinkModalOpenChange(false);
+                onCreateModalOpenChange(true);
+              }
+            : undefined
+        }
       />
     </>
   );

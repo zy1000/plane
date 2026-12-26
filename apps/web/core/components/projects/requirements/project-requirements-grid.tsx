@@ -37,7 +37,8 @@ import { handleTableRowClick } from "@/helpers/table-interaction";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
 import { ProductChip } from "@/components/products/product-chip";
-import { canEditRequirementContent, RequirementStatusCell } from "@/components/requirements";
+import { RequirementClarificationCountCell } from "@/components/requirement-clarifications";
+import { canEditRequirementContent, isRequirementClosed, RequirementStatusCell } from "@/components/requirements";
 import { BuiltinCellValue, REQUIREMENT_BUILTIN_COLUMNS } from "@/components/requirements/requirement-builtin-fields";
 import { resolveBuiltinColumns } from "@/components/requirements/requirement-builtin-layout";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
@@ -130,6 +131,8 @@ type TProps = {
   /** 「提研发需求」：建在所选产品下，产品和需求一并关联进本项目。不传就不出这个按钮（个人页只读复用） */
   onCreate?: () => void;
   onUnlink: (requirementIds: string[]) => void;
+  /** 单行或批量发起需求澄清（转为 Q&A）；有创建权限时传 */
+  onClarify?: (requirements: TProjectRequirement[]) => void;
   /** 改需求级交付状态。与关联/解除共用 canManage，不单设权限 key；不传则状态列恒只读 */
   onStatusChange?: (requirementId: string, status: TRequirementItemStatus) => void;
   /** 总览表行内改排期列（优先级 / 负责人 / 起止日期）；仅对 editableProductIds 内且未锁定/未关闭的行生效 */
@@ -200,6 +203,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     onLink,
     onCreate,
     onUnlink,
+    onClarify,
     onStatusChange,
     onUpdatePlanning,
     onUpdateContent,
@@ -292,6 +296,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             : [{ id: field.id, name: field.name }]
         ),
       { id: "issues", name: columnLabel("issues") },
+      { id: "clarifications", name: columnLabel("clarifications") },
       { id: "approval", name: columnLabel("approval") },
     ];
   }, [activeRequirementType, columnLabel, showProductColumn, t]);
@@ -358,19 +363,22 @@ export const ProjectRequirementsGrid = (props: TProps) => {
   const { setScrollContainer, containerWidth } = useRequirementGridScrollContainer();
   const { getWidth, startResize } = useRequirementGridColumnResize();
 
-  /** 每列的默认宽度：内置列各有自己的宽度定义，本页特有列一律 144px */
+  /** 每列的默认宽度：内置列各有自己的宽度定义，本页特有列按需定宽 */
   const defaultColumnWidth = useCallback(
-    (key: TProjectRequirementColumnKey) =>
-      builtinByKey[key] ? getRequirementColumnWidth(key) : REQUIREMENT_GRID_COLUMN_WIDTH,
+    (key: TProjectRequirementColumnKey) => {
+      if (key === "clarifications") return 104;
+      return builtinByKey[key] ? getRequirementColumnWidth(key) : REQUIREMENT_GRID_COLUMN_WIDTH;
+    },
     [builtinByKey]
   );
   const defaultPropertyColumnsWidth = propertyColumns.reduce((total, key) => total + defaultColumnWidth(key), 0);
   const defaultDisplayIdWidth = isDisplayIdVisible ? defaultColumnWidth("display_id") : 0;
   const defaultModuleWidth = isModuleVisible ? defaultColumnWidth("module") : 0;
   const fallbackLeadingWidth = showFallbackLeadingColumn ? REQUIREMENT_GRID_FALLBACK_LEADING_WIDTH : 0;
-  const showSelectColumn = canManage;
-  /** 行尾「操作」列（解除关联），与勾选同一个权限 */
-  const actionColumnWidth = canManage ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
+  const showActionColumn = canManage || Boolean(onClarify);
+  const showSelectColumn = showActionColumn;
+  /** 行尾「操作」列（发起澄清 / 解除关联），与勾选同门控 */
+  const actionColumnWidth = showActionColumn ? PROJECT_REQUIREMENT_ACTION_COLUMN_WIDTH : 0;
   const leadingActionHost: "display_id" | "module" | "title" | "fallback" = isDisplayIdVisible
     ? "display_id"
     : isModuleVisible
@@ -431,11 +439,10 @@ export const ProjectRequirementsGrid = (props: TProps) => {
         width: getWidth(key, defaultColumnWidth(key)),
       });
     });
-    if (canManage) cols.push({ id: "actions", width: actionColumnWidth, pinnable: false });
+    if (showActionColumn) cols.push({ id: "actions", width: actionColumnWidth, pinnable: false });
     return cols;
   }, [
     actionColumnWidth,
-    canManage,
     columnLabel,
     defaultColumnWidth,
     displayIdWidth,
@@ -446,6 +453,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     isTitleVisible,
     moduleWidth,
     propertyColumns,
+    showActionColumn,
     showFallbackLeadingColumn,
     t,
     titleColumn?.labelKey,
@@ -475,7 +483,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
     onPinnedIdsChange: typeColumns.setPinnedIds,
     containerWidth,
     showProductColumn,
-    canManage,
+    showActionColumn,
     editableProductIds: effectiveEditableProductIds,
   });
 
@@ -590,6 +598,8 @@ export const ProjectRequirementsGrid = (props: TProps) => {
           </span>
         );
       }
+      case "clarifications":
+        return <RequirementClarificationCountCell count={requirement.clarification_count} />;
       case "approval":
         return (
           <RequirementApprovalCell
@@ -858,6 +868,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
             onToggleAll={toggleAll}
             isMutating={isMutating}
             onUnlink={(requirementId) => onUnlink([requirementId])}
+            onClarify={onClarify ? (req) => onClarify([req]) : undefined}
             editableProductIds={effectiveEditableProductIds}
             onSaveRow={onSaveRow ?? rejectSaveRow}
             onOpenDetail={onOpenDetail}
@@ -875,7 +886,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
               {propertyColumns.map((key) => (
                 <col key={key} style={{ width: getWidth(key, defaultColumnWidth(key)) }} />
               ))}
-              {canManage && <col style={{ width: actionColumnWidth }} />}
+              {showActionColumn && <col style={{ width: actionColumnWidth }} />}
             </colgroup>
             <thead className="sticky top-0 z-[12] text-13 font-medium">
               <tr>
@@ -1055,7 +1066,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                       style={getPinnedCellStyle(pin)}
                     >
                       <RequirementColumnHeaderMenu
-                        sortable
+                        sortable={key !== "clarifications"}
                         sortKey={key}
                         sort={sort}
                         onSortChange={onSortChange}
@@ -1068,7 +1079,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                     </th>
                   );
                 })}
-                {canManage && (
+                {showActionColumn && (
                   <th
                     className={cn(REQUIREMENT_LIST_HEADER_CELL_CLASS, PROJECT_REQUIREMENT_ACTION_HEADER_CLASS)}
                     style={{ width: actionColumnWidth }}
@@ -1257,7 +1268,7 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                         </td>
                       );
                     })}
-                    {canManage && (
+                    {showActionColumn && (
                       <ProjectRequirementActionCell
                         cellClassName={REQUIREMENT_LIST_BODY_CELL_FLUSH_CLASS}
                         rowClassName={
@@ -1266,7 +1277,10 @@ export const ProjectRequirementsGrid = (props: TProps) => {
                             : "group-hover/requirement:bg-layer-transparent-hover"
                         }
                         disabled={isMutating}
-                        onUnlink={() => onUnlink([requirement.id])}
+                        onClarify={
+                          onClarify && !isRequirementClosed(requirement) ? () => onClarify([requirement]) : undefined
+                        }
+                        onUnlink={canManage ? () => onUnlink([requirement.id]) : undefined}
                       />
                     )}
                   </tr>
@@ -1283,24 +1297,41 @@ export const ProjectRequirementsGrid = (props: TProps) => {
       */}
       <div className="relative shrink-0">
         {/* 勾选后的批量操作：与产品需求页同一种底部浅色浮条 */}
-        {canManage && (
-          <BulkOperationsBar
-            selectedCount={selectedIds.length}
-            selectedLabel={t("requirement_grid.data.selected_count", { count: selectedIds.length })}
-            onClearSelection={() => setSelectedIds([])}
-          >
-            <Button
-              variant="ghost"
-              size="lg"
-              className="text-danger-primary"
-              disabled={isMutating}
-              onClick={() => onUnlink(selectedIds)}
+        {showSelectColumn && (() => {
+          const selectedReqs = requirements.filter((req) => selectedIds.includes(req.id));
+          const clarifiableReqs = selectedReqs.filter((req) => !isRequirementClosed(req));
+          return (
+            <BulkOperationsBar
+              selectedCount={selectedIds.length}
+              selectedLabel={t("requirement_grid.data.selected_count", { count: selectedIds.length })}
+              onClearSelection={() => setSelectedIds([])}
             >
-              <Unlink className="size-3.5" />
-              {t("project_requirements.unlink")}
-            </Button>
-          </BulkOperationsBar>
-        )}
+              {onClarify && clarifiableReqs.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="text-accent-primary"
+                  disabled={isMutating}
+                  onClick={() => onClarify(clarifiableReqs)}
+                >
+                  发起澄清
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="text-danger-primary"
+                  disabled={isMutating}
+                  onClick={() => onUnlink(selectedIds)}
+                >
+                  <Unlink className="size-3.5" />
+                  {t("project_requirements.unlink")}
+                </Button>
+              )}
+            </BulkOperationsBar>
+          );
+        })()}
         {!error && (!isEmpty || totalCount > 0) && (
           <RequirementGridPagination
             totalCount={totalCount}

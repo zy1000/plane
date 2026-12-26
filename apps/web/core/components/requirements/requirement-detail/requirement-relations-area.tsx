@@ -213,9 +213,13 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         onLinkCustomerRequirement={
           canLinkCustomerRequirements ? (pickedId) => actions.beginIssueAction("customer", pickedId) : undefined
         }
-        onCreateClarification={canCreateClarification ? () => actions.setIsCreateClarificationOpen(true) : undefined}
         onLinkClarification={
-          canManage && requirement.status !== "closed" ? () => actions.setIsLinkClarificationOpen(true) : undefined
+          (canManage || canCreateClarification) && requirement.status !== "closed"
+            ? () =>
+                canManage
+                  ? actions.setIsLinkClarificationOpen(true)
+                  : actions.setIsCreateClarificationOpen(true)
+            : undefined
         }
         onLinkDocument={canLinkDocuments ? (pickedId) => actions.beginIssueAction("document", pickedId) : undefined}
         attachmentUploads={readOnly ? undefined : uploads}
@@ -312,6 +316,8 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
           requirement={requirement}
           projectId={relations.projectId}
           canManage={relations.canManage}
+          canCreate={canCreateClarification}
+          onChanged={relations.onChanged}
           createModalOpen={actions.isCreateClarificationOpen}
           onCreateModalOpenChange={actions.setIsCreateClarificationOpen}
           linkModalOpen={actions.isLinkClarificationOpen}

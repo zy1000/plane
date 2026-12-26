@@ -35,6 +35,7 @@ from plane.db.models import (
     Requirement,
     RequirementApprovalState,
     RequirementChangeType,
+    RequirementClarificationDevRequirement,
     RequirementCycle,
     RequirementIssue,
     RequirementItemStatus,
@@ -517,6 +518,21 @@ def linked_requirements_queryset(*, slug, project_id):
                 .values("requirement_id")
                 .annotate(c=Count("id"))
                 .values("c")[:1]
+            ),
+            clarification_count=Coalesce(
+                Subquery(
+                    RequirementClarificationDevRequirement.objects.filter(
+                        requirement_id=OuterRef("pk"),
+                        deleted_at__isnull=True,
+                        clarification__deleted_at__isnull=True,
+                    )
+                    .order_by()
+                    .values("requirement_id")
+                    .annotate(c=Count("id"))
+                    .values("c")[:1]
+                ),
+                Value(0),
+                output_field=IntegerField(),
             ),
             # 复用有效迭代口径（未删未取消），照 annotate_project_ids 的
             # ArrayAgg + Coalesce 空数组范式

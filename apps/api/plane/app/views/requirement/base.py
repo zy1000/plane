@@ -58,6 +58,10 @@ from plane.utils.requirement import (
     requirement_types_field_payload_from_specs,
     scope_row_filter,
 )
+from plane.utils.requirement_clarification import (
+    annotate_customer_requirement_clarification_count,
+    annotate_dev_requirement_clarification_count,
+)
 from plane.utils.requirement_project import (
     annotate_project_ids,
     set_requirement_status,
@@ -385,8 +389,8 @@ class RequirementViewSet(
     has_extra_annotations = True
 
     def annotate_extra(self, queryset):
-        # 需求详情的「所属项目」多选要拿到这条需求进了哪些项目
-        return annotate_project_ids(queryset)
+        # 需求详情的「所属项目」多选与列表「需求澄清」计数
+        return annotate_dev_requirement_clarification_count(annotate_project_ids(queryset))
 
     def get_queryset(self):
         return (
@@ -740,6 +744,11 @@ class ProjectCustomerRequirementViewSet(
 
     def excel_filename_stem(self, owner, layer):
         return f"{owner.project.name}-客户需求" if owner.project.name else "客户需求"
+
+    has_extra_annotations = True
+
+    def annotate_extra(self, queryset):
+        return annotate_customer_requirement_clarification_count(queryset)
 
     def get_queryset(self):
         return (

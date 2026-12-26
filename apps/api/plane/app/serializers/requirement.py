@@ -925,6 +925,8 @@ ROW_FIELDS = [
     # 这条需求被哪些项目引用（RequirementProject）。只有产品需求列表会注解它，
     # 别处拿不到注解时返回 []，见 utils/requirement_project.annotate_project_ids。
     "project_ids",
+    # 关联的需求澄清（Q&A）数量；由研发需求（产品/项目）与项目客户需求列表注解，别处默认 0
+    "clarification_count",
     "created_at",
     "updated_at",
     "created_by",
@@ -954,6 +956,7 @@ class RequirementSerializer(BaseSerializer):
     scope_product_ids = serializers.SerializerMethodField()
     is_reference = serializers.SerializerMethodField()
     project_ids = serializers.SerializerMethodField()
+    clarification_count = serializers.SerializerMethodField()
     module_name = serializers.SerializerMethodField()
     close_reason_detail = serializers.SerializerMethodField()
 
@@ -1005,6 +1008,9 @@ class RequirementSerializer(BaseSerializer):
         # 没注解就是 [] 而不是 None —— 前端直接 map，
         # 少一处 ?? [] 就少一处忘了写的机会
         return [str(item) for item in getattr(obj, "project_ids", None) or []]
+
+    def get_clarification_count(self, obj):
+        return int(getattr(obj, "clarification_count", 0) or 0)
 
     def get_module_name(self, obj):
         if not obj.module_id:

@@ -24,6 +24,7 @@ export const CLARIFICATION_FIELD_LABELS = {
   proposer: "Open By 提出人",
   product_categories: "Product 产品",
   ref_doc: "Ref. Doc 参考文档",
+  page_section: "Page / Section",
   original_requirement: "Original Requirement 原始需求",
   question: "Question 问题",
   answer: "Reply 回复",
@@ -101,16 +102,25 @@ const escapeHtml = (text: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
-/** 从研发需求或客户需求创建澄清时，将标题与描述组装为「Original Requirement 原始需求」默认富文本 */
-export const buildOriginalRequirementHtmlFromSource = (source: {
+export type TClarificationRequirementSource = {
   display_id?: string | null;
   code?: string | null;
   title?: string | null;
   description_html?: string | null;
-}): string => {
+};
+
+/** 从单条研发需求或客户需求组装「Original Requirement 原始需求」默认富文本 */
+export const buildOriginalRequirementHtmlFromSource = (source: TClarificationRequirementSource): string => {
   const heading = [source.display_id || source.code, source.title].filter(Boolean).join(" ").trim();
   const desc = (source.description_html || "").trim();
   const headingHtml = heading ? `<p><strong>${escapeHtml(heading)}</strong></p>` : "";
   if (headingHtml && desc) return `${headingHtml}${desc}`;
   return desc || headingHtml;
 };
+
+/** 从多条需求（批量发起澄清）组装「Original Requirement 原始需求」默认富文本 */
+export const buildOriginalRequirementHtmlFromSources = (sources: TClarificationRequirementSource[]): string =>
+  sources
+    .map((source) => buildOriginalRequirementHtmlFromSource(source))
+    .filter(Boolean)
+    .join("");

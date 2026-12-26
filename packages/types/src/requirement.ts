@@ -252,6 +252,8 @@ export type TRequirement = TRequirementBuiltinValues & {
    * 不是 undefined，所以调用方不必到处补 ?? []。
    */
   project_ids: string[];
+  /** 关联的需求澄清（Q&A）数量；研发需求与项目客户需求列表返回，未注解时默认 0 */
+  clarification_count?: number;
   created_at: string;
   updated_at: string;
   created_by: string | null;

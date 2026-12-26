@@ -1,17 +1,17 @@
 """需求澄清 Excel 模板生成、标准导出、Tracking List 模板导出、校验预览与批量导入（新增 + 按编号修改）。
 
 设计约定：
-1. 标准模板 / 标准导出：13 列中英文表头（严格遵循 PMS-65 命名，附件不出列）。
+1. 标准模板 / 标准导出：14 列中英文表头（严格遵循 PMS-65/78 命名，含 Page / Section，附件不出列）。
    导入时同时兼容中英文表头、旧版纯中文表头及简道云双语表头，并自动探测前 5 行的表头行。
 2. 「ID 编号」为空走新增（自动分配 RQYYMM001）；非空则在当前作用域互通可编辑集合内按编号更新。
 3. 三个富文本字段（Original Requirement 原始需求 / Question 问题 / Reply 回复）：导出转为纯文本；
    按编号更新时，若规范化纯文本与数据库已有 HTML 提取出的纯文本完全一致，则视为未改动，原样保留
-   库内 HTML 与内嵌图片/表格；仅在纯文本发生变化时转为段落 HTML 覆盖。
+   库内 HTML 与内嵌图片/表格；仅在纯文本发生变化时转为段落 HTML 覆盖。其中 Original Requirement 与 Reply 为非必填。
 4. 状态值导出为英文（Open / Pending / Closed），导入同时兼容英文（含 Close）与中文（待处理 / 待确认 / 已关闭等）。
 5. 提出人支持多选（多项以「、」或「,」等分隔，导出以「、」或 Tracking List 中「, 」拼接）。
 6. Tracking List 模板导出（format=tracking_list，参考 PMS-78 简道云样表）：
    - Sheet 名「Tracking List」，含 KAIFA Logo + 标题行 + 研发项目编号行 + 绿底 11 列双语表头；
-   - 含空的「Page / Section」列（不入库，仅导出占位）；
+   - 「Page / Section」列直接输出入库的页数/段落字段；
    - 最后一列「图片」将富文本内嵌图与图片附件从对象存储拉取并直接嵌入单元格（纯标准库解析尺寸，零 Pillow 依赖）。
 7. 校验结果 JSON 结构与 ``TRequirementExcelValidation`` 完全同构，前端可直接复用校验对比组件。
 """
@@ -101,7 +101,8 @@ COLUMNS = (
     ("proposer", "Open By 提出人", 18, "填写成员姓名或邮箱，支持多人以「、」或「,」分隔；新增留空默认当前导入人。"),
     ("product_categories", "Product 产品", 24, "匹配系统数据字典「产品类别」，多项用「、」分隔。"),
     ("ref_doc", "Ref. Doc 参考文档", 24, "原始需求文档名称。"),
-    ("original_requirement", "Original Requirement 原始需求", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
+    ("page_section", "Page / Section 页数/段落", 18, "需求文档中的页码或章节段落，如 P12 / 3.4。"),
+    ("original_requirement", "Original Requirement 原始需求", 36, "非必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
     ("question", "Question 问题", 36, "必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
     ("answer", "Reply 回复", 36, "非必填；按编号修改时若纯文本未改动，将保留原富文本格式与图片。"),
     ("assignee", "Assigned to 负责人", 18, "必填；填写成员姓名或邮箱。"),
@@ -126,6 +127,7 @@ _RAW_HEADER_ALIASES = {
     "proposer": ("Open By 提出人", "提出人", "问题提出人", "Open By"),
     "product_categories": ("Product 产品", "产品类别", "产品"),
     "ref_doc": ("Ref. Doc 参考文档", "参考文档", "Ref. Doc"),
+    "page_section": ("Page / Section 页数/段落", "Page / Section", "页数/段落", "页数/章节", "Page/Section"),
     "original_requirement": ("Original Requirement 原始需求", "原始需求", "Original Requirement"),
     "question": ("Question 问题", "问题", "Question"),
     "answer": ("Reply 回复", "回复", "Answer 回复", "Reply", "Answer"),
@@ -360,6 +362,7 @@ def build_export_workbook(clarifications, *, visible_project_ids=None, scoped_de
                 proposer_names,
                 MULTI_VALUE_JOINER.join(cats),
                 item.ref_doc or "",
+                item.page_section or "",
                 html_to_text(item.original_requirement_html),
                 html_to_text(item.question_html),
                 html_to_text(item.answer_html),
@@ -566,7 +569,7 @@ def build_tracking_list_workbook(
             item.open_date.isoformat() if item.open_date else "",
             open_by_text,
             item.ref_doc or "",
-            "",  # Page / Section：不入库，仅导出增加空列
+            item.page_section or "",
             orig_text,
             q_text,
             _user_display_name(item.assignee),
@@ -641,6 +644,7 @@ def build_tracking_list_workbook(
             [
                 (open_by_text, 16),
                 (item.ref_doc or "", 22),
+                (item.page_section or "", 15),
                 (orig_text, 38),
                 (q_text, 44),
                 (reply_text, 42),
@@ -941,15 +945,17 @@ def parse_and_validate_excel(
             if not errors or matched_items or not labels:
                 payload["product_categories"] = matched_items
 
-        # 7. Ref. Doc 参考文档 & Comments 备注
+        # 7. Ref. Doc 参考文档、Page / Section 页数/段落 & Comments 备注
         if "ref_doc" in col_index_by_key:
             payload["ref_doc"] = _cell_text(get_raw("ref_doc"))
+        if "page_section" in col_index_by_key:
+            payload["page_section"] = _cell_text(get_raw("page_section"))
         if "remark" in col_index_by_key:
             payload["remark"] = _cell_text(get_raw("remark"))
 
         # 8. 三个富文本字段（按编号更新时未改动纯文本保留原 HTML 与图片，含纯图片/表格场景）
         rich_specs = (
-            ("original_requirement", "original_requirement_html", True),
+            ("original_requirement", "original_requirement_html", False),
             ("question", "question_html", True),
             ("answer", "answer_html", False),
         )
@@ -1104,6 +1110,16 @@ def parse_and_validate_excel(
                             "label": COLUMN_KEY_TO_LABEL["ref_doc"],
                             "before": existing.ref_doc or "",
                             "after": payload["ref_doc"],
+                        }
+                    )
+                if "page_section" in payload and payload["page_section"] != (existing.page_section or ""):
+                    changes.append(
+                        {
+                            "kind": "scalar",
+                            "field_key": "page_section",
+                            "label": COLUMN_KEY_TO_LABEL["page_section"],
+                            "before": existing.page_section or "",
+                            "after": payload["page_section"],
                         }
                     )
                 if "remark" in payload and payload["remark"] != (existing.remark or ""):
