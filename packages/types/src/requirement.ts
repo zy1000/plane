@@ -723,6 +723,8 @@ export type TProductProject = {
   project_lead_detail?: IUserLite | null;
   /** 本产品有多少需求进了这个项目 */
   requirement_count: number;
+  /** 产品自身的总需求数（含产品集成员的引用需求，与产品「需求」页一致；仅项目侧列表返回） */
+  product_requirement_count?: number | null;
   /**
    * 各状态各多少（需求级状态，跨项目共享一份 —— 同一条需求进了几个项目就在几个项目
    * 的桶里各计一次）。全部状态的键恒存在（含 0）

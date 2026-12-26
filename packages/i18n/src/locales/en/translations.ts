@@ -4435,13 +4435,14 @@ export default {
     columns: {
       product: "Product",
       code: "Project code",
-      requirement_count: "Requirements",
+      requirement_count: "Requirements (linked/total)",
       status_distribution: "Status distribution",
       completion: "Done",
       linked_at: "Linked on",
       identifier: "Development ID",
       status: "Status",
     },
+    requirement_count_hint: "{linked} linked to this project / {total} total in product",
     completion_hint:
       "With linked work items: completed / (work items − cancelled). Otherwise by requirement status: Released / (total − Closed).",
     error_title: "Unable to load linked products",

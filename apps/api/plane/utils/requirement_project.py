@@ -40,6 +40,7 @@ from plane.db.models import (
     RequirementIssue,
     RequirementItemStatus,
     RequirementPriority,
+    RequirementProductScope,
     RequirementProject,
     RequirementRelease,
     StateGroup,
@@ -731,6 +732,45 @@ def status_counts_by_product(*, project_id, product_ids):
         keys=product_ids,
         scope={"project_id": project_id, "requirement__product_id__in": product_ids},
     )
+
+
+def product_requirement_counts(*, products):
+    """按 product_id 统计各产品在「产品需求页」可见的总需求数。
+
+    与 RequirementViewSet.list_base_queryset 口径一致：
+    - 独立产品与产品集：自有需求（Requirement.product_id = product.id）
+    - 所属产品集非空的成员产品：自有需求 + 使用范围含本产品的产品集引用需求
+      （RequirementProductScope.product_id = product.id）
+    """
+    products = list(products)
+    counts = {str(product.id): 0 for product in products}
+    if not products:
+        return counts
+
+    product_ids = [product.id for product in products]
+    for row in (
+        Requirement.objects.filter(product_id__in=product_ids)
+        .order_by()
+        .values("product_id")
+        .annotate(count=Count("id"))
+    ):
+        counts[str(row["product_id"])] = row["count"]
+
+    member_ids = [product.id for product in products if product.product_set_id]
+    if member_ids:
+        for row in (
+            RequirementProductScope.objects.filter(
+                product_id__in=member_ids,
+                requirement__deleted_at__isnull=True,
+            )
+            .exclude(requirement__product_id=F("product_id"))
+            .order_by()
+            .values("product_id")
+            .annotate(count=Count("requirement_id", distinct=True))
+        ):
+            counts[str(row["product_id"])] += row["count"]
+
+    return counts
 
 
 def resolve_linkable_requirements(*, user, slug, requirement_ids):

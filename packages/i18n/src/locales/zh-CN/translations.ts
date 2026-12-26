@@ -4628,13 +4628,14 @@ export default {
     columns: {
       product: "产品",
       code: "项目代号",
-      requirement_count: "需求数",
+      requirement_count: "需求（已关联/总计）",
       status_distribution: "状态分布",
       completion: "完成率",
       linked_at: "关联时间",
       identifier: "开发编号",
       status: "状态",
     },
+    requirement_count_hint: "本项目已关联 {linked} 条 / 产品总计 {total} 条需求",
     completion_hint:
       "有关联工作项时按工作项完成率计算：已完成 / (工作项数 − 已取消)；否则按需求状态计算：已发布 / (总数 − 已关闭)。",
     error_title: "无法加载关联产品",

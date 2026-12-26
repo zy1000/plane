@@ -25,6 +25,7 @@ from plane.utils.product import (
 )
 from plane.utils.requirement_project import (
     RequirementLinkError,
+    product_requirement_counts,
     resolve_linkable_products,
     resolve_linkable_projects,
     status_counts_by_product,
@@ -88,6 +89,9 @@ class ProjectProductViewSet(BaseViewSet):
         status_counts = status_counts_by_product(
             project_id=project_id, product_ids=[row.product_id for row in rows]
         )
+        total_requirement_counts = product_requirement_counts(
+            products=[row.product for row in rows]
+        )
         set_ids = [row.product_id for row in rows if row.product.is_set]
         set_member_counts = {}
         if set_ids:
@@ -114,6 +118,7 @@ class ProjectProductViewSet(BaseViewSet):
                 context={
                     "status_counts": status_counts,
                     "status_counts_by": "product",
+                    "product_requirement_counts": total_requirement_counts,
                     "set_member_counts": set_member_counts,
                 },
             ).data,

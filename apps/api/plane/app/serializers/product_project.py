@@ -56,6 +56,8 @@ class ProductProjectSerializer(BaseSerializer):
     project_lead_detail = UserLiteSerializer(source="project.project_lead", read_only=True)
     status_counts = serializers.SerializerMethodField()
     requirement_count = serializers.SerializerMethodField()
+    # 产品自身的需求总数（仅项目侧列表注入 product_requirement_counts 时返回，与产品需求页同口径）
+    product_requirement_count = serializers.SerializerMethodField()
 
     class Meta:
         model = ProductProject
@@ -78,6 +80,7 @@ class ProductProjectSerializer(BaseSerializer):
             "project_detail",
             "project_lead_detail",
             "requirement_count",
+            "product_requirement_count",
             "status_counts",
             "created_at",
             "created_by",
@@ -120,3 +123,9 @@ class ProductProjectSerializer(BaseSerializer):
         # 只累计五个状态键：bucket 里另有 issue_total 等工作项聚合键（见
         # status_counts_by_project），对整个 dict 求和会把工作项数算进需求数
         return sum(counts.get(value, 0) for value in RequirementItemStatus.values)
+
+    def get_product_requirement_count(self, obj):
+        counts = self.context.get("product_requirement_counts")
+        if counts is None:
+            return None
+        return counts.get(str(obj.product_id), 0)

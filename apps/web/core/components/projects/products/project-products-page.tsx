@@ -136,7 +136,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
       product: 300,
       short_name: 160,
       code: 176,
-      requirement_count: 112,
+      requirement_count: 164,
       status_distribution: 240,
       completion: 112,
       linked_at: 144,
@@ -319,6 +319,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
    * 本就包含「可见项目所关联的产品」，所以产品名不用再按权限降级成纯文本
    */
   const productHref = (productId: string) => `/${slug}/products/${productId}`;
+  const productRequirementsHref = (productId: string) => `/${slug}/products/${productId}/requirements`;
   const requirementsHref = (productId: string) => `/${slug}/projects/${project}/requirements?product=${productId}`;
 
   if (!slug || !project) return null;
@@ -443,7 +444,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                   >
                     <RequirementListHeaderLabel label={t("project_products.columns.requirement_count")} />
                     <ColumnResizeHandle
-                      minWidth={76}
+                      minWidth={120}
                       onResizeStart={lockPrecedingColumns}
                       onResize={(w) => setWidth("requirement_count", w)}
                     />
@@ -640,15 +641,42 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                         </span>
                       </td>
                       <td className={cellClass}>
-                        <span className="tabular-nums">
-                          {link.requirement_count > 0 ? (
-                            <TableExternalLink href={requirementsHref(link.product)} className="tabular-nums">
-                              {link.requirement_count}
-                            </TableExternalLink>
-                          ) : (
-                            link.requirement_count
-                          )}
-                        </span>
+                        <Tooltip
+                          tooltipContent={
+                            link.product_requirement_count != null
+                              ? t("project_products.requirement_count_hint", {
+                                  linked: link.requirement_count,
+                                  total: link.product_requirement_count,
+                                })
+                              : undefined
+                          }
+                          disabled={link.product_requirement_count == null}
+                        >
+                          <span className="inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums">
+                            {link.requirement_count > 0 ? (
+                              <TableExternalLink href={requirementsHref(link.product)} className="font-medium tabular-nums">
+                                {link.requirement_count}
+                              </TableExternalLink>
+                            ) : (
+                              <span className="text-secondary">{link.requirement_count}</span>
+                            )}
+                            {link.product_requirement_count != null && (
+                              <>
+                                <span className="text-placeholder">/</span>
+                                {link.product_requirement_count > 0 ? (
+                                  <TableExternalLink
+                                    href={productRequirementsHref(link.product)}
+                                    className="text-tertiary tabular-nums hover:text-accent-primary"
+                                  >
+                                    {link.product_requirement_count}
+                                  </TableExternalLink>
+                                ) : (
+                                  <span className="text-tertiary">{link.product_requirement_count}</span>
+                                )}
+                              </>
+                            )}
+                          </span>
+                        </Tooltip>
                       </td>
                       <td className={cellClass}>
                         <ProductProjectStatusBar statusCounts={link.status_counts} total={link.requirement_count} />
