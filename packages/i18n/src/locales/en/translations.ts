@@ -4435,7 +4435,7 @@ export default {
     columns: {
       product: "Product",
       code: "Project code",
-      requirement_count: "Requirements (linked/total)",
+      requirement_count: "Linked / total reqs",
       status_distribution: "Status distribution",
       completion: "Done",
       linked_at: "Linked on",

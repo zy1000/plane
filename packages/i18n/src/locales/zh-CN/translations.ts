@@ -4628,7 +4628,7 @@ export default {
     columns: {
       product: "产品",
       code: "项目代号",
-      requirement_count: "需求（已关联/总计）",
+      requirement_count: "已关联/总需求",
       status_distribution: "状态分布",
       completion: "完成率",
       linked_at: "关联时间",

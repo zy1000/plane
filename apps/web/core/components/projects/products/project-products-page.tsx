@@ -134,12 +134,12 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
   const { hasWidth, widthOf, setWidth, lockPrecedingColumns } = useColumnWidths(
     {
       product: 300,
-      short_name: 160,
-      code: 176,
-      requirement_count: 164,
-      status_distribution: 240,
-      completion: 112,
-      linked_at: 144,
+      short_name: 128,
+      code: 168,
+      requirement_count: 136,
+      status_distribution: 188,
+      completion: 92,
+      linked_at: 132,
       actions: 56,
     },
     slug ? `project-products-widths:v1:${slug}` : undefined
@@ -177,6 +177,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
     isSet: (link) => link.product_is_set,
     getSetId: (link) => link.product_set_id,
   });
+  const hasSetRows = linkTree.groups.length > 0;
   /**
    * 能改产品集的人，展开的产品集末尾多一行「添加产品」（kind "add"，link 仍是产品集那条），
    * 接在子行连线上：新加的产品就出现在这个位置。产品集下还没有子行时，它是唯一的子行
@@ -400,7 +401,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
           ) : (
             <table
               className="w-full table-fixed border-collapse text-left"
-              style={productLocked ? { minWidth: tableMinWidth } : undefined}
+              style={{ minWidth: tableMinWidth }}
             >
               <colgroup>
                 <col style={productLocked ? { width: widthOf("product") } : undefined} />
@@ -444,7 +445,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                   >
                     <RequirementListHeaderLabel label={t("project_products.columns.requirement_count")} />
                     <ColumnResizeHandle
-                      minWidth={120}
+                      minWidth={112}
                       onResizeStart={lockPrecedingColumns}
                       onResize={(w) => setWidth("requirement_count", w)}
                     />
@@ -554,7 +555,7 @@ export const ProjectProductsPage = observer(function ProjectProductsPage() {
                             >
                               {isCollapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                             </button>
-                          ) : kind === "product" ? (
+                          ) : kind === "product" && hasSetRows ? (
                             <span className="size-[22px] shrink-0" />
                           ) : null}
                           <ProductKindIcon isSet={isSetRow} />
