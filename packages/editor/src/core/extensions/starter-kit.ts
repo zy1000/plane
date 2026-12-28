@@ -4,10 +4,16 @@
  * See the LICENSE file for details.
  */
 
+import { mergeAttributes } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 
 type TArgs = {
   enableHistory: boolean;
+};
+
+const normalizeOrderedListStart = (value: unknown): number => {
+  const parsed = typeof value === "number" ? value : parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
 };
 
 export const CustomStarterKitExtension = (args: TArgs) => {
@@ -48,5 +54,35 @@ export const CustomStarterKitExtension = (args: TArgs) => {
         "text-tertiary transition-all motion-reduce:transition-none motion-reduce:hover:transform-none duration-200 ease-[cubic-bezier(0.165, 0.84, 0.44, 1)]",
     },
     ...(enableHistory ? {} : { history: false }),
+  }).extend({
+    addExtensions() {
+      const baseExtensions = this.parent?.() ?? [];
+      return baseExtensions.map((ext) => {
+        if (ext.name !== "orderedList") return ext;
+        return ext.extend({
+          addAttributes() {
+            const parentAttrs = (this.parent?.() ?? {}) as Record<string, any>;
+            return {
+              ...parentAttrs,
+              start: {
+                ...parentAttrs.start,
+                default: 1,
+                parseHTML: (element: HTMLElement) => {
+                  if (!element.hasAttribute("start")) return 1;
+                  return normalizeOrderedListStart(element.getAttribute("start"));
+                },
+              },
+            };
+          },
+          renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, any> }) {
+            const { start, ...attributesWithoutStart } = HTMLAttributes;
+            const safeStart = normalizeOrderedListStart(start);
+            return safeStart === 1
+              ? ["ol", mergeAttributes(this.options.HTMLAttributes, attributesWithoutStart), 0]
+              : ["ol", mergeAttributes(this.options.HTMLAttributes, { ...attributesWithoutStart, start: safeStart }), 0];
+          },
+        });
+      });
+    },
   });
 };

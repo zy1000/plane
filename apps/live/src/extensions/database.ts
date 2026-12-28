@@ -9,6 +9,7 @@ import { Database as HocuspocusDatabase } from "@hocuspocus/extension-database";
 import {
   getAllDocumentFormatsFromDocumentEditorBinaryData,
   getBinaryDataFromDocumentEditorHTMLString,
+  sanitizeDocumentBinary,
 } from "@plane/editor";
 import type { TDocumentPayload } from "@plane/types";
 import { logger } from "@plane/logger";
@@ -56,6 +57,25 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
         }
         return convertedBinaryData;
       }
+    }
+    // 防御存量/异常文档中 orderedList.start 为 NaN 等非法值，避免前端打开卡死
+    const { binary: sanitizedBinary, changed: wasSanitized } = sanitizeDocumentBinary(binaryData);
+    if (wasSanitized) {
+      logger.warn(`Sanitized invalid orderedList start attribute in document ${pageId}`);
+      if (!context?.isReadOnly) {
+        try {
+          const { contentBinaryEncoded, contentHTML, contentJSON } =
+            getAllDocumentFormatsFromDocumentEditorBinaryData(sanitizedBinary, true);
+          await service.updateDescriptionBinary(pageId, {
+            description_binary: contentBinaryEncoded,
+            description_html: contentHTML,
+            description_json: contentJSON,
+          });
+        } catch (e) {
+          logger.error("Failed to persist sanitized document binary:", new AppError(e));
+        }
+      }
+      return sanitizedBinary;
     }
     // return binary data
     return binaryData;

@@ -252,3 +252,59 @@ export const extractTextFromHTML = (html: string): string => {
   const sanitizedText = sanitizeHTML(html); // sanitize the string to remove all HTML tags
   return sanitizedText.trim() || ""; // trim the string to remove leading and trailing whitespaces
 };
+
+const isInvalidOrderedListStart = (value: unknown): boolean =>
+  value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 1);
+
+/**
+ * 原地修复 Y.Doc 中 orderedList 的非法 start 属性（如 NaN），
+ * 防止 ProseMirror/y-prosemirror 因 NaN !== NaN 陷入微任务死循环。
+ * 采用原地 setAttribute 以保证与离线 IndexedDB 缓存合并时 CRDT 幂等、不重复节点。
+ */
+export const sanitizeYDocOrderedListStart = (yDoc: Y.Doc): boolean => {
+  const fragment = yDoc.getXmlFragment("default");
+  const brokenElements: Y.XmlElement<any>[] = [];
+
+  const collectBroken = (node: Y.XmlElement<any> | Y.XmlFragment | Y.XmlText | Y.XmlHook) => {
+    if (node instanceof Y.XmlElement) {
+      if (node.nodeName === "orderedList" && isInvalidOrderedListStart(node.getAttribute("start"))) {
+        brokenElements.push(node);
+      }
+      for (const child of node.toArray()) {
+        collectBroken(child);
+      }
+    } else if (node instanceof Y.XmlFragment) {
+      for (const child of node.toArray()) {
+        collectBroken(child);
+      }
+    }
+  };
+
+  collectBroken(fragment);
+  if (brokenElements.length === 0) {
+    return false;
+  }
+
+  yDoc.transact(() => {
+    for (const element of brokenElements) {
+      element.setAttribute("start", 1);
+    }
+  });
+  return true;
+};
+
+/**
+ * 检查并修复文档二进制中的非法 orderedList.start；正常文档原样返回。
+ */
+export const sanitizeDocumentBinary = (binaryData: Uint8Array): { binary: Uint8Array; changed: boolean } => {
+  if (binaryData.byteLength === 0) {
+    return { binary: binaryData, changed: false };
+  }
+  const yDoc = new Y.Doc();
+  Y.applyUpdate(yDoc, binaryData);
+  const changed = sanitizeYDocOrderedListStart(yDoc);
+  if (!changed) {
+    return { binary: binaryData, changed: false };
+  }
+  return { binary: Y.encodeStateAsUpdate(yDoc), changed: true };
+};

@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { IndexeddbPersistence } from "y-indexeddb";
 // yjs
 import type * as Y from "yjs";
+// helpers
+import { sanitizeYDocOrderedListStart } from "@/helpers/yjs-utils";
 // types
 import type { CollaborationState, CollabStage, CollaborationError } from "@/types/collaboration";
 
@@ -98,6 +100,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
       },
       onSynced: () => {
         if (isDisposedRef.current) return;
+        sanitizeYDocOrderedListStart(provider.document);
         retryCountRef.current = 0;
         // Document sync complete
         const newStage = { kind: "synced" as const };
@@ -283,6 +286,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
     const idbPersistence = new IndexeddbPersistence(docId, yjsSession.provider.document);
 
     const onIdbSynced = () => {
+      sanitizeYDocOrderedListStart(idbPersistence.doc);
       const yFragment = idbPersistence.doc.getXmlFragment("default");
       const docLength = yFragment?.length ?? 0;
       setIsCacheReady(true);
