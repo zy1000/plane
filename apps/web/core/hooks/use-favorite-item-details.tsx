@@ -26,9 +26,10 @@ import { useAdditionalFavoriteItemDetails } from "@/plane-web/hooks/use-addition
 export const useFavoriteItemDetails = (workspaceSlug: string, favorite: IFavorite) => {
   const {
     entity_identifier: favoriteItemId,
-    entity_data: { logo_props: favoriteItemLogoProps },
+    entity_data,
     entity_type: favoriteItemEntityType,
   } = favorite;
+  const favoriteItemLogoProps = entity_data?.logo_props;
   const favoriteItemName = favorite?.entity_data?.name || favorite?.name;
   const { t } = useTranslation();
   // store hooks

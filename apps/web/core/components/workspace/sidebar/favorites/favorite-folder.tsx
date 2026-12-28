@@ -31,7 +31,6 @@ import { CustomMenu, DropIndicator, DragHandle } from "@plane/ui";
 // helpers
 import { cn } from "@plane/utils";
 // hooks
-import { useFavorite } from "@/hooks/store/use-favorite";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
 import { FavoriteRoot } from "./favorite-items";
@@ -49,7 +48,6 @@ type Props = {
 export function FavoriteFolder(props: Props) {
   const { favorite, handleRemoveFromFavorites, isLastChild, handleDrop } = props;
   // store hooks
-  const { fetchGroupedFavorites } = useFavorite();
   const { isMobile } = usePlatformOS();
   const { workspaceSlug } = useParams();
   // states
@@ -62,12 +60,6 @@ export function FavoriteFolder(props: Props) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   // translation
   const { t } = useTranslation();
-
-  useEffect(() => {
-    if (favorite.children === undefined && workspaceSlug) {
-      fetchGroupedFavorites(workspaceSlug.toString(), favorite.id);
-    }
-  }, [favorite.id, favorite.children, workspaceSlug, fetchGroupedFavorites]);
 
   useEffect(() => {
     const element = elementRef.current;

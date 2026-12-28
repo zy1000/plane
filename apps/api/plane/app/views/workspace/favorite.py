@@ -15,7 +15,15 @@ from plane.app.views.base import BaseAPIView
 from plane.db.models import UserFavorite, Workspace
 from plane.app.serializers import UserFavoriteSerializer
 from plane.app.permissions import allow_workspace_member
+from plane.app.permissions.base import _get_workspace
 from plane.utils.visibility import visible_projects_q
+
+
+def _workspace_favorites_queryset(request, workspace):
+    return UserFavorite.objects.filter(user=request.user, workspace_id=workspace.id).filter(
+        (Q(project__isnull=True) & ~Q(entity_type="page"))
+        | (Q(project__isnull=False) & visible_projects_q(request.user, workspace, "project"))
+    )
 
 
 class WorkspaceFavoriteEndpoint(BaseAPIView):
@@ -23,14 +31,12 @@ class WorkspaceFavoriteEndpoint(BaseAPIView):
 
     @allow_workspace_member
     def get(self, request, slug):
-        # the second filter is to check if the user is a member of the project
-        favorites = UserFavorite.objects.filter(user=request.user, workspace__slug=slug, parent__isnull=True).filter(
-            Q(project__isnull=True) & ~Q(entity_type="page")
-            | (
-                Q(project__isnull=False)
-                & visible_projects_q(request.user, slug, "project")
-            )
-        )
+        workspace = _get_workspace(slug, request.user)
+        if workspace is None:
+            return Response([], status=status.HTTP_200_OK)
+        favorites = _workspace_favorites_queryset(request, workspace)
+        if str(request.GET.get("all", "")).lower() != "true":
+            favorites = favorites.filter(parent__isnull=True)
         serializer = UserFavoriteSerializer(favorites, many=True, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -107,14 +113,13 @@ class WorkspaceFavoriteEndpoint(BaseAPIView):
 
 
 class WorkspaceFavoriteGroupEndpoint(BaseAPIView):
+    use_read_replica = True
+
     @allow_workspace_member
     def get(self, request, slug, favorite_id):
-        favorites = UserFavorite.objects.filter(user=request.user, workspace__slug=slug, parent_id=favorite_id).filter(
-            Q(project__isnull=True)
-            | (
-                Q(project__isnull=False)
-                & visible_projects_q(request.user, slug, "project")
-            )
-        )
-        serializer = UserFavoriteSerializer(favorites, many=True)
+        workspace = _get_workspace(slug, request.user)
+        if workspace is None:
+            return Response([], status=status.HTTP_200_OK)
+        favorites = _workspace_favorites_queryset(request, workspace).filter(parent_id=favorite_id)
+        serializer = UserFavoriteSerializer(favorites, many=True, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)

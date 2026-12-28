@@ -112,6 +112,12 @@ export class FavoriteStore implements IFavoriteStore {
     const data: { [favoriteId: string]: IFavorite } = JSON.parse(JSON.stringify(this.currentWorkspaceFavorites));
 
     Object.values(data).forEach((fav) => {
+      if (fav.is_folder && !fav.children) {
+        fav.children = [];
+      }
+    });
+
+    Object.values(data).forEach((fav) => {
       if (fav.parent && data[fav.parent]) {
         if (data[fav.parent].children) {
           if (!data[fav.parent].children.some((f) => f.id === fav.id)) {
@@ -303,7 +309,7 @@ export class FavoriteStore implements IFavoriteStore {
   deleteFavorite = async (workspaceSlug: string, favoriteId: string) => {
     if (!this.favoriteMap[favoriteId]) return;
     const parent = this.favoriteMap[favoriteId].parent;
-    const children = this.groupedFavorites[favoriteId].children;
+    const children = this.groupedFavorites[favoriteId]?.children;
     const entity_identifier = this.favoriteMap[favoriteId].entity_identifier;
     const initialState = this.favoriteMap[favoriteId];
 
@@ -330,7 +336,9 @@ export class FavoriteStore implements IFavoriteStore {
     } catch (error) {
       console.error("Failed to delete favorite from favorite store", error);
       runInAction(() => {
-        if (parent) set(this.favoriteMap, [parent, "children"], [...this.favoriteMap[parent].children, initialState]);
+        if (parent) {
+          set(this.favoriteMap, [parent, "children"], [...(this.favoriteMap[parent]?.children ?? []), initialState]);
+        }
         set(this.favoriteMap, [favoriteId], initialState);
         if (entity_identifier) {
           set(this.entityMap, [entity_identifier], initialState);
@@ -439,6 +447,7 @@ export class FavoriteStore implements IFavoriteStore {
             }
           }
         });
+        this.favoriteIds = uniqBy(this.favoriteIds, (id) => id);
       });
       return favorites;
     } catch (error) {
