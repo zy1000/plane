@@ -1,4 +1,5 @@
 import type { MouseEvent } from "react";
+import { observer } from "mobx-react";
 import Link from "next/link";
 import { Archive, ArchiveRestoreIcon, CircleCheck, Globe2, Link as LinkIcon, RotateCcw, Settings, Star } from "lucide-react";
 import { Tooltip } from "@plane/propel/tooltip";
@@ -52,7 +53,7 @@ type Props = {
 };
 
 /** 项目列表每行末尾的一排图标按钮：复制链接 / 收藏 / 发布 / 关闭或重新开启 / 归档或恢复 / 设置 */
-export const ProjectRowActions = (props: Props) => {
+export const ProjectRowActions = observer(function ProjectRowActions(props: Props) {
   const {
     project,
     isClosed,
@@ -69,6 +70,7 @@ export const ProjectRowActions = (props: Props) => {
     onRestore,
   } = props;
   const isArchived = !!project.archived_at;
+  const isFavorite = !!project.is_favorite;
 
   return (
     <div className="flex items-center justify-start gap-2">
@@ -81,12 +83,16 @@ export const ProjectRowActions = (props: Props) => {
         <LinkIcon className="h-3 w-3" />
       </ActionButton>
       <ActionButton
-        label="收藏"
+        label={isFavorite ? "取消收藏" : "收藏"}
         disabled={isArchived}
         disabledLabel="已归档不可收藏"
         onClick={(e) => onToggleFavorite(e, project.id)}
       >
-        <Star className="h-3 w-3 transition-all" fill={project.is_favorite ? "currentColor" : "none"} />
+        <Star
+          className={cn("h-3 w-3 transition-all", {
+            "fill-(--color-label-yellow-icon) stroke-(--color-label-yellow-icon)": isFavorite && !isArchived,
+          })}
+        />
       </ActionButton>
       <ActionButton
         label="发布项目"
@@ -147,4 +153,4 @@ export const ProjectRowActions = (props: Props) => {
       </Tooltip>
     </div>
   );
-};
+});
