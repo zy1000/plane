@@ -257,7 +257,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
               to={clarificationDetailPath(workspaceSlug, scope, detail.id)}
               onClick={() => {
                 if (navContextKey) recordNavigation?.persistForFullPage?.(navContextKey);
-                onClose?.();
+                // 不要在这里调用 onClose：列表页的 ?rq= 同步副作用会触发 setSearchParams(replace)，覆盖 Link 正在进行的路由跳转；跳转后抽屉会随列表页卸载自动关闭
               }}
               className={HEAD_ICON_CLASS}
               aria-label="在新页面中打开"
