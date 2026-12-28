@@ -110,11 +110,18 @@ export const usePlanCaseFiltersConfig = ({
   } = useMember();
   const operatorConfigs = useFiltersOperatorConfigs({ workspaceSlug });
 
-  const memberIds = useMemo(() => getProjectMemberIds(projectId, false) ?? [], [getProjectMemberIds, projectId]);
-  const members = useMemo(
-    () => memberIds.map((memberId) => getUserDetails(memberId)).filter((member) => member) as IUserLite[],
-    [getUserDetails, memberIds]
-  );
+  // getProjectMemberIds / getUserDetails 都是引用不变的 MobX computedFn：
+  // 必须在渲染期直接读取以建立 observer 依赖，再按实际解析出的成员键稳定化数组引用，
+  // 避免项目成员或工作区通讯录晚于首帧返回时被 useMemo 永久锁死为空数组
+  const memberIds = getProjectMemberIds(projectId, false) ?? [];
+  const resolvedMembers = memberIds
+    .map((memberId) => getUserDetails(memberId))
+    .filter((member): member is IUserLite => Boolean(member));
+  const membersKey = resolvedMembers
+    .map((member) => `${member.id}:${member.display_name ?? ""}:${member.avatar_url ?? ""}`)
+    .join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const members = useMemo(() => resolvedMembers, [membersKey]);
 
   const resultOptions = useMemo<TPlanCaseFilterSelectOption[]>(() => {
     return Object.entries(planCaseResultEnums || {}).map(([value]) => ({
@@ -292,9 +299,8 @@ export const usePlanCaseFiltersConfig = ({
     });
   }, [moduleOptions, operatorConfigs.allowNegative, operatorConfigs.allowedOperators]);
 
-  return {
-    areAllConfigsInitialized: true,
-    configs: [
+  const configs = useMemo(
+    () => [
       resultFilterConfig,
       reviewStatusFilterConfig,
       typeFilterConfig,
@@ -303,5 +309,19 @@ export const usePlanCaseFiltersConfig = ({
       repositoryFilterConfig,
       moduleFilterConfig,
     ],
+    [
+      resultFilterConfig,
+      reviewStatusFilterConfig,
+      typeFilterConfig,
+      priorityFilterConfig,
+      assigneeFilterConfig,
+      repositoryFilterConfig,
+      moduleFilterConfig,
+    ]
+  );
+
+  return {
+    areAllConfigsInitialized: true,
+    configs,
   };
 };

@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { observer } from "mobx-react";
 import { PageHead } from "@/components/core/page-title";
 import { Breadcrumbs } from "@plane/ui";
 import { isProjectFeatureEnabled } from "@plane/utils";
@@ -130,7 +131,7 @@ function getTreeNodeKey(node: any): string {
   return id;
 }
 
-export default function PlanCasesPage() {
+function PlanCasesPage() {
   const { t } = useTranslation();
   const { getProjectById } = useProject();
   const { workspaceSlug, projectId } = useParams();
@@ -1275,3 +1276,5 @@ export default function PlanCasesPage() {
     </div>
   );
 }
+
+export default observer(PlanCasesPage);
