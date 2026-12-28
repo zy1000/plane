@@ -43,6 +43,11 @@ import type {
   TDataScope,
   TDataScopeEntry,
   TDataScopePreview,
+  TMemberProjectAccessResponse,
+  TMemberProjectAccessRow,
+  TMemberSingleProjectAccessPayload,
+  TMemberBulkProjectAccessPayload,
+  TMemberBulkProjectAccessResponse,
 } from "@plane/types";
 import type { TNetworkZone } from "@plane/types";
 // services
@@ -286,6 +291,45 @@ export class WorkspaceService extends APIService {
     return this.put(`/api/workspaces/${workspaceSlug}/members/${memberId}/groups/`, {
       group_ids: groupIds,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 查询成员在各活跃可见项目中的角色与权限组；memberId 是 WorkspaceMember 主键 */
+  async fetchWorkspaceMemberProjectAccess(
+    workspaceSlug: string,
+    memberId: string
+  ): Promise<TMemberProjectAccessResponse> {
+    return this.get(`/api/workspaces/${workspaceSlug}/members/${memberId}/project-access/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 更新成员在单个活跃项目里的角色与直绑权限组（标准权限组 + 本项目自定义权限组） */
+  async updateWorkspaceMemberSingleProjectAccess(
+    workspaceSlug: string,
+    memberId: string,
+    projectId: string,
+    payload: TMemberSingleProjectAccessPayload
+  ): Promise<TMemberProjectAccessRow> {
+    return this.put(`/api/workspaces/${workspaceSlug}/members/${memberId}/project-access/${projectId}/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 跨多个活跃项目批量设置成员的项目角色或项目标准权限组 */
+  async bulkUpdateWorkspaceMemberProjectAccess(
+    workspaceSlug: string,
+    memberId: string,
+    payload: TMemberBulkProjectAccessPayload
+  ): Promise<TMemberBulkProjectAccessResponse> {
+    return this.post(`/api/workspaces/${workspaceSlug}/members/${memberId}/project-access/bulk/`, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

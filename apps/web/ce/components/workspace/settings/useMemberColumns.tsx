@@ -10,8 +10,10 @@ import { useParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import useSWR from "swr";
 import {
+  PERMISSION_KEYS,
   WORKSPACE_MEMBER_EDIT_PERMISSION_KEY,
   WORKSPACE_MEMBER_LEAVE_PERMISSION_KEY,
+  WORKSPACE_MEMBER_READ_PERMISSION_KEYS,
   WORKSPACE_MEMBER_REMOVE_PERMISSION_KEY,
 } from "@plane/constants";
 import type { TMemberOrderByOptions } from "@plane/constants";
@@ -105,6 +107,7 @@ export const useMemberColumns = (options?: TUseMemberColumnsOptions) => {
   // states
   const [removeMemberModal, setRemoveMemberModal] = useState<RowData | null>(null);
   const [editingMember, setEditingMember] = useState<RowData | null>(null);
+  const [projectAccessMember, setProjectAccessMember] = useState<RowData | null>(null);
 
   const { workspaceSlug } = useParams();
   const slug = workspaceSlug?.toString() ?? "";
@@ -123,6 +126,10 @@ export const useMemberColumns = (options?: TUseMemberColumnsOptions) => {
 
   // derived values
   const canEditMember = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_EDIT_PERMISSION_KEY], slug);
+  const canViewProjectAccess = allowWorkspacePermissionKeys(
+    [...WORKSPACE_MEMBER_READ_PERMISSION_KEYS, PERMISSION_KEYS.WORKSPACE_TEAM_MANAGE],
+    slug
+  );
   const canRemoveMember = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_REMOVE_PERMISSION_KEY], slug);
   const canLeaveWorkspace = allowWorkspacePermissionKeys([WORKSPACE_MEMBER_LEAVE_PERMISSION_KEY], slug);
   const ownerId = currentWorkspace?.owner?.id;
@@ -240,7 +247,7 @@ export const useMemberColumns = (options?: TUseMemberColumnsOptions) => {
   const actionsColumn: TMemberTableColumn = {
     key: "Actions",
     content: "操作",
-    width: 92,
+    width: 148,
     thRender: () => <span className="block text-right">操作</span>,
     tdRender: (rowData: RowData) => (
       <MemberActionsColumn
@@ -248,9 +255,11 @@ export const useMemberColumns = (options?: TUseMemberColumnsOptions) => {
         isCurrentUser={rowData.member.id === currentUser?.id}
         isOwner={Boolean(ownerId && rowData.member.id === ownerId)}
         canEditMember={canEditMember}
+        canViewProjectAccess={canViewProjectAccess}
         canRemoveMember={canRemoveMember}
         canLeaveWorkspace={canLeaveWorkspace}
         onEdit={setEditingMember}
+        onProjectAccess={setProjectAccessMember}
         onRemove={setRemoveMemberModal}
       />
     ),
@@ -389,7 +398,11 @@ export const useMemberColumns = (options?: TUseMemberColumnsOptions) => {
     setRemoveMemberModal,
     editingMember,
     setEditingMember,
+    projectAccessMember,
+    setProjectAccessMember,
     jobRoles,
+    jobRoleMap,
+    isColored,
     groups: roles,
     groupMap,
   };

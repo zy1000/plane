@@ -46,6 +46,12 @@ from plane.db.models import (
 )
 from plane.utils.cache import invalidate_cache
 from plane.utils.job_role import member_job_role_map, set_member_job_roles, validate_job_role_ids
+from plane.utils.member_project_access import (
+    MemberProjectAccessError,
+    build_member_project_access,
+    bulk_update_member_project_access,
+    update_member_single_project_access,
+)
 from plane.utils.workspace_access import build_project_my_access, build_workspace_my_access
 
 from .. import BaseViewSet
@@ -813,3 +819,98 @@ class WorkspaceMemberBulkNetworkZoneAPIView(BaseAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+def _get_active_workspace_member(slug, pk):
+    return (
+        WorkspaceMember.objects.filter(
+            pk=pk,
+            workspace__slug=slug,
+            is_active=True,
+            deleted_at__isnull=True,
+        )
+        .select_related("workspace", "member")
+        .first()
+    )
+
+
+class WorkspaceMemberProjectAccessAPIView(BaseAPIView):
+    """查询某工作区成员在各活跃可见项目中的角色与权限组。"""
+
+    use_read_replica = True
+
+    @allow_fine_permission(*WORKSPACE_MEMBER_LOOKUP_PERMISSIONS, level="WORKSPACE")
+    def get(self, request, slug, pk):
+        workspace_member = _get_active_workspace_member(slug, pk)
+        if not workspace_member:
+            return Response({"error": "Workspace member not found."}, status=status.HTTP_404_NOT_FOUND)
+        payload = build_member_project_access(workspace_member.workspace, workspace_member, request.user)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class WorkspaceMemberSingleProjectAccessAPIView(BaseAPIView):
+    """修改某工作区成员在单个活跃项目里的角色与直绑权限组（项目标准组 + 本项目自定义组）。"""
+
+    @allow_fine_permission(*WORKSPACE_MEMBER_LOOKUP_PERMISSIONS, level="WORKSPACE")
+    def put(self, request, slug, pk, project_id):
+        workspace_member = _get_active_workspace_member(slug, pk)
+        if not workspace_member:
+            return Response({"error": "Workspace member not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        id_list = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=True)
+        try:
+            job_role_ids = id_list.run_validation(request.data.get("job_role_ids", []))
+            standard_group_ids = id_list.run_validation(request.data.get("standard_group_ids", []))
+            custom_group_ids = id_list.run_validation(request.data.get("custom_group_ids", []))
+        except drf_serializers.ValidationError:
+            return Response({"error": "角色或权限组 ID 列表格式无效。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            updated_row = update_member_single_project_access(
+                workspace_member.workspace,
+                workspace_member,
+                project_id,
+                request.user,
+                job_role_ids=job_role_ids,
+                standard_group_ids=standard_group_ids,
+                custom_group_ids=custom_group_ids,
+            )
+        except MemberProjectAccessError as exc:
+            return Response({"error": exc.message}, status=exc.status_code)
+
+        return Response(updated_row, status=status.HTTP_200_OK)
+
+
+class WorkspaceMemberBulkProjectAccessAPIView(BaseAPIView):
+    """跨多个活跃项目批量修改某工作区成员的角色或项目标准权限组（追加 / 替换 / 移除）。"""
+
+    @allow_fine_permission(*WORKSPACE_MEMBER_LOOKUP_PERMISSIONS, level="WORKSPACE")
+    def post(self, request, slug, pk):
+        workspace_member = _get_active_workspace_member(slug, pk)
+        if not workspace_member:
+            return Response({"error": "Workspace member not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        target = request.data.get("target")
+        mode = request.data.get("mode", "append")
+        project_id_list = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=False)
+        target_id_list = drf_serializers.ListField(child=drf_serializers.UUIDField(), allow_empty=True)
+        try:
+            project_ids = list(dict.fromkeys(project_id_list.run_validation(request.data.get("project_ids"))))
+            target_ids = list(dict.fromkeys(target_id_list.run_validation(request.data.get("ids", []))))
+        except drf_serializers.ValidationError:
+            return Response({"error": "项目或目标项 ID 列表格式无效。"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            result = bulk_update_member_project_access(
+                workspace_member.workspace,
+                workspace_member,
+                request.user,
+                project_ids=project_ids,
+                target=target,
+                mode=mode,
+                ids=target_ids,
+            )
+        except MemberProjectAccessError as exc:
+            return Response({"error": exc.message}, status=exc.status_code)
+
+        return Response(result, status=status.HTTP_200_OK)

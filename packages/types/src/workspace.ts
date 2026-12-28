@@ -512,3 +512,78 @@ export interface IProjectGroupMember {
   is_project_member: boolean;
 }
 
+export type TMemberProjectCustomGroup = {
+  id: string;
+  name: string;
+  job_role_ids: string[];
+};
+
+export type TMemberProjectTeamGroup = {
+  group_id: string;
+  group_name: string;
+  is_standard: boolean;
+  team_id: string;
+  team_name: string;
+};
+
+export type TMemberProjectStandardGroup = {
+  id: string;
+  name: string;
+  job_role_ids: string[];
+};
+
+export type TMemberProjectAccessRow = {
+  project_id: string;
+  project_member_id: string;
+  name: string;
+  identifier: string;
+  code: string;
+  rd_project_no: string;
+  is_lead: boolean;
+  can_manage: boolean;
+  readonly_reason: string;
+  job_role_ids: string[];
+  direct_standard_group_ids: string[];
+  direct_custom_group_ids: string[];
+  excluded_standard_group_ids: string[];
+  custom_groups: TMemberProjectCustomGroup[];
+  team_inherited_groups: TMemberProjectTeamGroup[];
+};
+
+export type TMemberProjectAccessResponse = {
+  member_id: string;
+  user_id: string;
+  workspace_job_role_ids: string[];
+  workspace_project_groups: { id: string; name: string }[];
+  standard_groups: TMemberProjectStandardGroup[];
+  projects: TMemberProjectAccessRow[];
+};
+
+export type TMemberSingleProjectAccessPayload = {
+  job_role_ids: string[];
+  standard_group_ids: string[];
+  custom_group_ids: string[];
+};
+
+export type TMemberBulkProjectAccessTarget = "job_role" | "standard_group";
+export type TMemberBulkProjectAccessMode = "append" | "replace" | "remove";
+
+export type TMemberBulkProjectAccessPayload = {
+  project_ids: string[];
+  target: TMemberBulkProjectAccessTarget;
+  mode: TMemberBulkProjectAccessMode;
+  ids: string[];
+};
+
+export type TMemberBulkProjectAccessSkipped = {
+  project_id: string;
+  project_name: string;
+  excluded_group_names: string[];
+};
+
+export type TMemberBulkProjectAccessResponse = {
+  updated_count: number;
+  skipped: TMemberBulkProjectAccessSkipped[];
+  projects: TMemberProjectAccessRow[];
+};
+

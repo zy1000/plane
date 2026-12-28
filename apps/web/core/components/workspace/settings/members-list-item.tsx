@@ -22,6 +22,7 @@ import { MemberAccessModal } from "@/components/workspace/settings/member-access
 import type { TBulkAccessMode, TBulkOption } from "@/components/workspace/settings/member-bulk-access-modal";
 import { MemberBulkAccessModal } from "@/components/workspace/settings/member-bulk-access-modal";
 import { MemberBulkNetworkZoneModal } from "@/components/workspace/settings/member-bulk-network-zone-modal";
+import { MemberProjectAccessModal } from "@/components/workspace/settings/member-project-access";
 import type { TBulkAccessTarget } from "@/components/workspace/settings/members-bulk-bar";
 import { MembersBulkBar } from "@/components/workspace/settings/members-bulk-bar";
 import type { TMembersViewMode } from "@/components/workspace/settings/members-node-header";
@@ -85,7 +86,11 @@ export const WorkspaceMembersListItem = observer(function WorkspaceMembersListIt
     setRemoveMemberModal,
     editingMember,
     setEditingMember,
+    projectAccessMember,
+    setProjectAccessMember,
     jobRoles,
+    jobRoleMap,
+    isColored,
     groups,
   } = useMemberColumns({ viewMode, showDepartment });
 
@@ -232,11 +237,19 @@ export const WorkspaceMembersListItem = observer(function WorkspaceMembersListIt
 
   const showSelectionColumn = canEditMember;
   const minTableWidth =
-    (viewMode === "access" ? (showDepartment ? 920 : 820) : showDepartment ? 880 : 780) +
+    (viewMode === "access" ? (showDepartment ? 976 : 876) : showDepartment ? 936 : 836) +
     (showSelectionColumn ? 40 : 0);
 
   return (
     <>
+      <MemberProjectAccessModal
+        workspaceSlug={workspaceSlug}
+        member={projectAccessMember}
+        jobRoles={jobRoles}
+        jobRoleMap={jobRoleMap}
+        isColored={isColored}
+        onClose={() => setProjectAccessMember(null)}
+      />
       <MemberAccessModal
         member={editingMember}
         jobRoles={jobRoles}

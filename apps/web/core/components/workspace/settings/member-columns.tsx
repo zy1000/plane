@@ -81,23 +81,35 @@ export const PermissionGroupsColumn = observer(function PermissionGroupsColumn(p
   );
 });
 
-/** 操作列：「编辑」改角色与权限组，「移出 / 退出」。按钮常显，没权限时置灰 */
+/** 操作列：「编辑」改工作区角色与权限组，「项目权限」管理跨项目角色与权限组，「移出 / 退出」。按钮常显，没权限时置灰 */
 export function MemberActionsColumn(props: {
   rowData: RowData;
   isCurrentUser: boolean;
   isOwner: boolean;
   canEditMember: boolean;
+  canViewProjectAccess: boolean;
   canRemoveMember: boolean;
   canLeaveWorkspace: boolean;
   onEdit: (rowData: RowData) => void;
+  onProjectAccess: (rowData: RowData) => void;
   onRemove: (rowData: RowData) => void;
 }) {
-  const { rowData, isCurrentUser, isOwner, canEditMember, canRemoveMember, canLeaveWorkspace, onEdit, onRemove } =
-    props;
+  const {
+    rowData,
+    isCurrentUser,
+    isOwner,
+    canEditMember,
+    canViewProjectAccess,
+    canRemoveMember,
+    canLeaveWorkspace,
+    onEdit,
+    onProjectAccess,
+    onRemove,
+  } = props;
   if (rowData.is_active === false) return null;
   const canRemove = !isOwner && (isCurrentUser ? canLeaveWorkspace : canRemoveMember);
   const button =
-    "text-13 hover:underline disabled:cursor-not-allowed disabled:text-placeholder disabled:no-underline";
+    "whitespace-nowrap text-13 hover:underline disabled:cursor-not-allowed disabled:text-placeholder disabled:no-underline";
   return (
     <span className="flex items-center justify-end gap-3">
       <button
@@ -108,6 +120,14 @@ export function MemberActionsColumn(props: {
         onClick={() => onEdit(rowData)}
       >
         编辑
+      </button>
+      <button
+        type="button"
+        className={cn(button, "text-accent-primary")}
+        disabled={!canViewProjectAccess}
+        onClick={() => onProjectAccess(rowData)}
+      >
+        项目权限
       </button>
       <button
         type="button"
