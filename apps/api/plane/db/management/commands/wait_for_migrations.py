@@ -11,6 +11,7 @@ from django.db import connections, DEFAULT_DB_ALIAS
 
 class Command(BaseCommand):
     help = "Wait for database migrations to complete before starting Celery worker/beat"
+    requires_system_checks = []
 
     def handle(self, *args, **kwargs):
         while self._pending_migrations():

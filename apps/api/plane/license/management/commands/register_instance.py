@@ -20,6 +20,7 @@ from plane.license.bgtasks.tracer import instance_traces
 
 class Command(BaseCommand):
     help = "Check if instance in registered else register"
+    requires_system_checks = []
 
     def add_arguments(self, parser):
         # Positional argument
@@ -38,10 +39,13 @@ class Command(BaseCommand):
             return "v0.1.0"
 
     def check_for_latest_version(self, fallback_version):
+        if os.environ.get("CHECK_LATEST_VERSION", "0") != "1":
+            return fallback_version
+
         try:
             response = requests.get(
                 "https://api.github.com/repos/makeplane/plane/releases/latest",
-                timeout=10,
+                timeout=5,
             )
             response.raise_for_status()
             data = response.json()

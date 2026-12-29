@@ -9,6 +9,7 @@ from django.core.management import BaseCommand
 
 class Command(BaseCommand):
     help = "Clear Cache before starting the server to remove stale values"
+    requires_system_checks = []
 
     def add_arguments(self, parser):
         # Positional argument

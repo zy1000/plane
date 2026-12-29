@@ -181,6 +181,7 @@ docs/需求功能设计gpt.md
 
 output/*
 .*
+!apps/api/.dockerignore
 auth.txt
 .playwright*
 .claude*

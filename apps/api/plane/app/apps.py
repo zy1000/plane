@@ -9,4 +9,4 @@ class AppApiConfig(AppConfig):
     name = "plane.app"
 
     def ready(self):
-        import plane.app.views.issue.signals
+        import plane.app.signals  # noqa: F401

@@ -15,6 +15,7 @@ from plane.utils.instance_config_variables import instance_config_variables
 
 class Command(BaseCommand):
     help = "Configure instance variables"
+    requires_system_checks = []
 
     def handle(self, *args, **options):
         from plane.license.utils.encryption import encrypt_data

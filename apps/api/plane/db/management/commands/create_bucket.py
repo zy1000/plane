@@ -13,6 +13,7 @@ from django.core.management import BaseCommand
 
 class Command(BaseCommand):
     help = "Create the default bucket for the instance"
+    requires_system_checks = []
 
     def handle(self, *args, **options):
         # Create a session using the credentials from Django settings

@@ -57,6 +57,15 @@ COPY ./bin ./bin/
 RUN mkdir -p /code/plane/logs
 RUN chmod +x ./bin/*
 
+# Pre-collect static assets and pre-compile Python bytecode at build time
+RUN SECRET_KEY="collectstatic-build-key" \
+    CORS_ALLOWED_ORIGINS="http://localhost" \
+    POSTGRES_HOST="127.0.0.1" \
+    POSTGRES_PORT="1" \
+    REDIS_URL="redis://127.0.0.1:1/0" \
+    python manage.py collectstatic --noinput && \
+    PYTHONDONTWRITEBYTECODE=0 python -m compileall -q -f manage.py plane
+
 # Expose container port and run entry point script
 EXPOSE 8000
 

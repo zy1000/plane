@@ -1,11 +1,5 @@
 #!/bin/bash
 set -e
-python manage.py wait_for_db
-# Wait for migrations
-python manage.py wait_for_migrations
-
-# Create the default bucket
-#!/bin/bash
 
 # Collect system information
 HOSTNAME=$(hostname)
@@ -20,15 +14,7 @@ SIGNATURE=$(echo "$HOSTNAME$MAC_ADDRESS$CPU_INFO$MEMORY_INFO$DISK_INFO" | sha256
 # Export the variables
 export MACHINE_SIGNATURE=$SIGNATURE
 
-# Register instance
-python manage.py register_instance "$MACHINE_SIGNATURE"
-# Load the configuration variable
-python manage.py configure_instance
-
-# Create the default bucket
-python manage.py create_bucket
-
-# Clear Cache before starting to remove stale values
-python manage.py clear_cache
+# Run all pre-start bootstrap checks and initialization in a single Django process
+python manage.py bootstrap_api "$MACHINE_SIGNATURE"
 
 python manage.py runserver 0.0.0.0:8000 --settings=plane.settings.local

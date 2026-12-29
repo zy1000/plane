@@ -1,0 +1,15 @@
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+plane/logs/*
+plane/static-assets/collected-static/
+.env
+.env.*
+!.env.example
+local.env
+celerybeat-schedule*
