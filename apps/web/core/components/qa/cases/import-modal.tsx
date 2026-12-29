@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Table, Tabs, message } from "antd";
 import { AppModal as Modal } from "@/components/common/app-modal";
 import type { ColumnsType, TableRowSelection } from "antd/es/table";
-import { DownloadOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
 import { CaseService } from "@/services/qa/case.service";
 
 type ValidationRow = {
@@ -12,6 +11,8 @@ type ValidationRow = {
   title: string;
   /** 这一行导入到的「产品 / 测试库」（Excel「所属产品」「所属测试库」两列决定，都空 = 当前库） */
   target?: string;
+  /** 本行执行方式：新增或更新已有用例 */
+  action?: "create" | "update" | "";
   passed: boolean;
   error_reason: string;
 };
@@ -20,6 +21,7 @@ type ValidationResponse = {
   total_count: number;
   passed_count: number;
   all_passed: boolean;
+  ignored_readonly_headers?: string[];
   results: ValidationRow[];
 };
 
@@ -38,6 +40,8 @@ type Props = {
 };
 
 const caseService = new CaseService();
+
+const escapeCsvCell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
 export function ImportCaseModal(props: Props) {
   const { isOpen, handleClose, workspaceSlug, repositoryId, targetLabel, templateMode, defaultModule, onSuccess } = props;
@@ -67,23 +71,38 @@ export function ImportCaseModal(props: Props) {
 
   const columns: ColumnsType<ValidationRow> = useMemo(
     () => [
-      { title: "行数", dataIndex: "row_number", key: "row_number", width: 90 },
+      { title: "行号", dataIndex: "row_number", key: "row_number", width: 76 },
       { title: "标题", dataIndex: "title", key: "title", ellipsis: true },
       {
         title: "导入到",
         dataIndex: "target",
         key: "target",
-        width: 200,
+        width: 180,
         ellipsis: true,
         render: (v?: string) => v || <span className="text-placeholder">-</span>,
+      },
+      {
+        title: "导入方式",
+        dataIndex: "action",
+        key: "action",
+        width: 96,
+        render: (v?: string) => {
+          if (v === "update") {
+            return <span className="font-medium text-warning-primary">更新</span>;
+          }
+          if (v === "create") {
+            return <span className="font-medium text-accent-primary">新增</span>;
+          }
+          return <span className="text-placeholder">-</span>;
+        },
       },
       {
         title: "验证结果",
         dataIndex: "passed",
         key: "passed",
-        width: 120,
+        width: 96,
         render: (v: boolean) => (
-          <span className={v ? "text-success-primary font-medium" : "text-danger-primary font-medium"}>
+          <span className={v ? "font-medium text-success-primary" : "font-medium text-danger-primary"}>
             {v ? "通过" : "不通过"}
           </span>
         ),
@@ -104,6 +123,9 @@ export function ImportCaseModal(props: Props) {
       onChange: (keys: React.Key[]) => {
         setSelectedRowKeys(keys as number[]);
       },
+      getCheckboxProps: (record) => ({
+        disabled: !record.passed,
+      }),
       preserveSelectedRowKeys: true,
     }),
     [selectedRowKeys]
@@ -129,12 +151,15 @@ export function ImportCaseModal(props: Props) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("repository_id", repositoryId);
+    if (defaultModule) formData.append("module_id", defaultModule.id);
 
     setValidating(true);
     try {
       const res = await caseService.validateImportCase(workspaceSlug, formData);
-      setValidation(res?.data ?? null);
-      setSelectedRowKeys(res?.data?.results?.map((r: ValidationRow) => r.row_number) ?? []);
+      const data: ValidationResponse | null = res?.data ?? null;
+      setValidation(data);
+      const passedKeys = (data?.results ?? []).filter((r) => r.passed).map((r) => r.row_number);
+      setSelectedRowKeys(passedKeys);
       setResultTab("all");
       setCurrentStep(1);
     } catch (err: any) {
@@ -147,8 +172,8 @@ export function ImportCaseModal(props: Props) {
   const downloadFailureCsv = (rows: Array<{ name?: string; error?: string }>) => {
     const headers = ["用例名称", "失败原因"];
     const csvContent = [
-      headers.join(","),
-      ...rows.map((item: any) => `"${item.name || ""}","${item.error || ""}"`),
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((item) => [escapeCsvCell(item.name), escapeCsvCell(item.error)].join(",")),
     ].join("\n");
     const blob = new Blob(["\ufeff" + csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
@@ -159,17 +184,18 @@ export function ImportCaseModal(props: Props) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const downloadTemplate = async () => {
     setDownloadingTemplate(true);
     try {
-      const res = await caseService.downloadImportTemplate(workspaceSlug);
+      const res = await caseService.downloadImportTemplate(workspaceSlug, templateMode);
       const blob = res?.data as Blob;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "测试用例导入模板-V1.0.xlsx";
+      link.download = "测试用例导入模板.xlsx";
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -187,7 +213,7 @@ export function ImportCaseModal(props: Props) {
       return;
     }
     if (selectedRowKeys.length === 0) {
-      message.error("请至少选择一行进行导入");
+      message.error("请至少选择一行通过校验的数据进行导入");
       return;
     }
     const allSelectedPassed = validation?.results
@@ -223,8 +249,34 @@ export function ImportCaseModal(props: Props) {
     }
   };
 
+  const validationBadge = useMemo(() => {
+    if (!validation) return null;
+    if (validation.total_count === 0) {
+      return {
+        className: "bg-layer-2 text-secondary",
+        text: "文件中无数据行，请返回重新上传",
+      };
+    }
+    if (validation.all_passed) {
+      return {
+        className: "bg-success-subtle text-success-primary",
+        text: "全部通过，可开始导入",
+      };
+    }
+    if (validation.passed_count > 0) {
+      return {
+        className: "bg-warning-subtle text-warning-primary",
+        text: "部分通过，可直接导入已通过项或返回修改",
+      };
+    }
+    return {
+      className: "bg-danger-subtle text-danger-primary",
+      text: "存在未通过项，请返回修改后重新上传",
+    };
+  }, [validation]);
+
   const footer = (
-    <div className="flex items-center justify-between w-full">
+    <div className="flex w-full items-center justify-between">
       <Button onClick={handleClose}>取消</Button>
       <div className="flex items-center gap-2">
         {currentStep === 1 && (
@@ -243,7 +295,7 @@ export function ImportCaseModal(props: Props) {
           </Button>
         )}
         {currentStep === 1 && (
-          <Button type="primary" onClick={handleImport} disabled={!validation?.all_passed || importing || selectedRowKeys.length === 0} loading={importing}>
+          <Button type="primary" onClick={handleImport} disabled={importing || selectedRowKeys.length === 0} loading={importing}>
             开始导入
           </Button>
         )}
@@ -252,23 +304,16 @@ export function ImportCaseModal(props: Props) {
   );
 
   return (
-    <Modal
-      open={isOpen}
-      onCancel={handleClose}
-      title="导入用例"
-      footer={footer}
-      width={920}
-      destroyOnHidden
-    >
+    <Modal open={isOpen} onCancel={handleClose} title="导入用例" footer={footer} width={960} destroyOnHidden>
       {currentStep === 0 && (
         <div className="rounded-lg border border-subtle bg-surface-1 p-4">
           <div className="flex flex-col gap-4">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="text-base font-medium text-primary">1. 下载模板</div>
-                <div className="mt-1 text-sm text-secondary">请先下载模板并按模板格式填写测试用例。</div>
+                <div className="mt-1 text-sm text-secondary">可下载标准模板填写，或直接使用系统导出的 .xlsx 用例文件。</div>
               </div>
-              <Button icon={<DownloadOutlined />} onClick={downloadTemplate} loading={downloadingTemplate}>
+              <Button onClick={downloadTemplate} loading={downloadingTemplate}>
                 下载模板
               </Button>
             </div>
@@ -277,7 +322,9 @@ export function ImportCaseModal(props: Props) {
 
             <div>
               <div className="text-base font-medium text-primary">2. 上传文件</div>
-              <div className="mt-1 text-sm text-secondary">支持 .xlsx 文件（与模板保持一致）。</div>
+              <div className="mt-1 text-sm text-secondary">
+                仅支持 .xlsx 文件；用例编号留空表示新增，填写目标测试库已有编号表示更新，不存在的编号将被拒绝。
+              </div>
               {!templateMode && (
                 <div className="mt-1 text-sm text-secondary">
                   「所属产品」「所属测试库」两列可逐行指定导入到哪个测试库，都留空的行导入到
@@ -286,7 +333,7 @@ export function ImportCaseModal(props: Props) {
               )}
               {defaultModule && (
                 <div className="mt-1 text-sm text-secondary">
-                  模块列留空、导入到当前测试库的行，放到「{defaultModule.name}」。
+                  模块列留空、导入到当前测试库的新增用例，将放到「{defaultModule.name}」。
                 </div>
               )}
 
@@ -296,14 +343,14 @@ export function ImportCaseModal(props: Props) {
                   <div className="mt-1 truncate text-sm text-secondary">{file ? file.name : "-"}</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button type="primary" icon={<UploadOutlined />} onClick={openPicker}>
-                    选择上传
+                  <Button type="primary" onClick={openPicker}>
+                    选择文件
                   </Button>
                   <input
                     ref={fileInputRef}
                     type="file"
                     style={{ display: "none" }}
-                    accept=".xlsx,.xls"
+                    accept=".xlsx"
                     onChange={onFileChange}
                   />
                 </div>
@@ -319,35 +366,46 @@ export function ImportCaseModal(props: Props) {
             <div>
               <div className="text-base font-medium text-primary">校验结果</div>
               <div className="mt-1 text-sm text-secondary">
-                {validation
-                  ? `通过 ${validation.passed_count}/${validation.total_count} 行`
-                  : "暂无结果"}
+                {validation ? `通过 ${validation.passed_count}/${validation.total_count} 行` : "暂无结果"}
               </div>
             </div>
-            {validation && (
-              <div
-                className={
-                  validation.all_passed
-                    ? "px-3 py-1 rounded-full bg-success-subtle text-success-primary text-sm font-medium"
-                    : "px-3 py-1 rounded-full bg-danger-subtle text-danger-primary text-sm font-medium"
-                }
-              >
-                {validation.all_passed ? "全部通过，可开始导入" : "存在未通过项，请返回重新上传"}
+            {validationBadge && (
+              <div className={`rounded-full px-3 py-1 text-sm font-medium ${validationBadge.className}`}>
+                {validationBadge.text}
               </div>
             )}
           </div>
+
+          {((validation?.ignored_readonly_headers?.length ?? 0) > 0 ||
+            validation?.results?.some((r) => r.action === "update")) && (
+            <div className="mt-3 rounded-md border border-subtle bg-layer-1/60 px-3 py-2 text-xs text-secondary space-y-1">
+              {(validation?.ignored_readonly_headers?.length ?? 0) > 0 && (
+                <div>
+                  已自动忽略只读列：{validation?.ignored_readonly_headers?.join("、")}（系统字段不会被修改）。
+                </div>
+              )}
+              {validation?.results?.some((r) => r.action === "update") && (
+                <div>
+                  更新已有用例仅修改内容与属性字段，不会修改编号、创建时间、创建人、维护人、关联缺陷等系统字段；无变动的用例将自动跳过。
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="mt-4">
             <Tabs
               activeKey={resultTab}
               onChange={(k) => setResultTab(k as "all" | "failed")}
               items={[
-                { key: "all", label: "全部" },
-                { key: "failed", label: "未通过" },
+                { key: "all", label: `全部 (${validation?.total_count ?? 0})` },
+                {
+                  key: "failed",
+                  label: `未通过 (${(validation?.total_count ?? 0) - (validation?.passed_count ?? 0)})`,
+                },
               ]}
             />
             <div className="mb-2 text-sm text-secondary">
-              已选择 {selectedRowKeys.length} / {validation?.total_count ?? 0} 行
+              已选择 {selectedRowKeys.length} / {validation?.passed_count ?? 0} 条可导入用例
             </div>
             <Table
               rowSelection={rowSelection}

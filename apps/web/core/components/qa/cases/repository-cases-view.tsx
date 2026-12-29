@@ -48,7 +48,12 @@ import { tmCaseBasePath } from "@/components/qa/shared/testhub/route-helpers";
 import { ChevronDownIcon } from "@plane/propel/icons";
 import { isProjectPermissionError } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { qaCaseSetToastError, qaCaseSetToastSuccess, qaCaseSetToastWarning } from "@/utils/qa-case-error";
+import {
+  qaCaseSetToastError,
+  qaCaseSetToastErrorFromAxios,
+  qaCaseSetToastSuccess,
+  qaCaseSetToastWarning,
+} from "@/utils/qa-case-error";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { useTemplatePermissions } from "@/components/template-management/permissions";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
@@ -76,7 +81,6 @@ const ImportCaseModal = lazy(() => import("./import-modal").then((m) => ({ defau
 const ImportFromTemplateModal = lazy(() =>
   import("./import-from-template-modal").then((m) => ({ default: m.ImportFromTemplateModal }))
 );
-const CasesExportModal = lazy(() => import("./cases-export-modal"));
 const UpdateModal = lazy(() => import("./update-modal"));
 const MoveCaseModal = lazy(() => import("./move-modal").then((m) => ({ default: m.MoveCaseModal })));
 const CopyCaseModal = lazy(() => import("./copy-modal").then((m) => ({ default: m.CopyCaseModal })));
@@ -309,7 +313,7 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
   const [isTemplateImportOpen, setIsTemplateImportOpen] = useState<boolean>(false);
-  const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
+  const [exportingCases, setExportingCases] = useState<boolean>(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [activeCase, setActiveCase] = useState<any | null>(null);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
@@ -1283,14 +1287,35 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
       {!isReference && (
         <button
           type="button"
-          onClick={() => {
-            if (!repositoryId || !canExportCase) return;
-            setIsExportModalOpen(true);
+          onClick={async () => {
+            if (!repositoryId || !canExportCase || exportingCases || !workspaceSlugString) return;
+            try {
+              setExportingCases(true);
+              const payload: { repository_id?: string; module_id?: string; ids?: string[] } = {
+                repository_id: String(repositoryId),
+              };
+              if (selectedModuleId) payload.module_id = String(selectedModuleId);
+              if (selectedCaseIds.length > 0) payload.ids = selectedCaseIds.map(String);
+              const res = await caseService.exportCases(workspaceSlugString, payload);
+              const blob = res?.data as Blob;
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `用例导出_${new Date().getTime()}.xlsx`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+            } catch (e: unknown) {
+              await qaCaseSetToastErrorFromAxios(e, t, "导出失败");
+            } finally {
+              setExportingCases(false);
+            }
           }}
-          disabled={!repositoryId || !canExportCase}
+          disabled={!repositoryId || !canExportCase || exportingCases}
           className="flex items-center justify-center gap-1.5 rounded border border-accent-strong bg-transparent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-accent-primary transition-all hover:bg-accent-subtle focus:bg-accent-subtle-hover focus:text-accent-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
-          导出
+          {exportingCases ? "导出中..." : "导出"}
         </button>
       )}
     </div>
@@ -1579,16 +1604,6 @@ export const RepositoryCasesView = (props: TRepositoryCasesViewProps) => {
             fetchCases(1, pageSize, filters);
             createScope?.onCreated?.();
           }}
-        />
-      )}
-      {isExportModalOpen && repositoryId && (
-        <CasesExportModal
-          open={isExportModalOpen}
-          onClose={() => setIsExportModalOpen(false)}
-          workspaceSlug={workspaceSlug as string}
-          repositoryId={repositoryId as string}
-          moduleId={selectedModuleId || undefined}
-          selectedCaseIds={selectedCaseIds}
         />
       )}
       {isUpdateModalOpen && activeCase?.id && (

@@ -720,12 +720,25 @@ export class CaseService extends APIService {
       });
   }
 
-  async downloadImportTemplate(workspaceSlug: string): Promise<any> {
-    return this.get(`/api/workspaces/${workspaceSlug}/test/case/import-template/`, {}, { responseType: "blob" })
+  async downloadImportTemplate(workspaceSlug: string, templateMode?: boolean): Promise<any> {
+    return this.get(
+      `/api/workspaces/${workspaceSlug}/test/case/import-template/`,
+      templateMode ? { params: { template_mode: "true" } } : {},
+      { responseType: "blob" }
+    )
       .then((response) => response)
       .catch((error) => {
         throw error?.response?.data;
       });
+  }
+
+  async exportCases(
+    workspaceSlug: string,
+    payload: { repository_id?: string; module_id?: string; ids?: string[]; fields?: string[] }
+  ): Promise<any> {
+    return this.post(`/api/workspaces/${workspaceSlug}/test/case/export/`, payload, {
+      responseType: "blob",
+    });
   }
 
   async getCaseLabels(workspaceSlug: string, repositoryId: string): Promise<{ id: string; name: string }[]> {

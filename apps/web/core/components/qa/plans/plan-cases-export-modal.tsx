@@ -34,12 +34,13 @@ const EXPORT_FIELD_GROUPS: TExportFieldGroup[] = [
     fields: [
       { key: "code", label: "编号" },
       { key: "name", label: "名称" },
-      { key: "repository_name", label: "用例库" },
-      { key: "module_name", label: "模块" },
+      { key: "product_name", label: "所属产品" },
+      { key: "repository_name", label: "所属测试库" },
+      { key: "module_name", label: "功能模块" },
       { key: "type", label: "类型" },
       { key: "priority", label: "优先级" },
       { key: "test_type", label: "测试类型" },
-      { key: "state", label: "状态" },
+      { key: "labels", label: "标签" },
     ],
   },
   {
@@ -53,8 +54,10 @@ const EXPORT_FIELD_GROUPS: TExportFieldGroup[] = [
   {
     label: "内容",
     fields: [
+      { key: "mode", label: "步骤类型" },
       { key: "precondition", label: "前置条件" },
-      { key: "steps", label: "步骤" },
+      { key: "step_description", label: "测试步骤" },
+      { key: "step_result", label: "预期结果" },
       { key: "text_description", label: "文本描述" },
       { key: "text_result", label: "文本结果" },
       { key: "remark", label: "备注" },
@@ -63,6 +66,7 @@ const EXPORT_FIELD_GROUPS: TExportFieldGroup[] = [
   {
     label: "其他",
     fields: [
+      { key: "issues", label: "关联缺陷" },
       { key: "assignee", label: "维护人" },
       { key: "created_at", label: "创建时间" },
       { key: "updated_at", label: "更新时间" },
@@ -140,7 +144,7 @@ export default function PlanCasesExportModal({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `计划用例导出_${new Date().getTime()}.csv`;
+      a.download = `计划用例导出_${new Date().getTime()}.xlsx`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -155,12 +159,12 @@ export default function PlanCasesExportModal({
 
   const scopeHint =
     scope === "selected"
-      ? `导出为 CSV，含已勾选的 ${selectedCount} 条用例`
+      ? `导出为 Excel（.xlsx），含已勾选的 ${selectedCount} 条用例`
       : scope === "plan"
-        ? "导出为 CSV，含本计划的全部用例"
+        ? "导出为 Excel（.xlsx），含本计划的全部用例"
         : typeof filteredCount === "number"
-          ? `导出为 CSV，含当前筛选下的 ${filteredCount} 条用例`
-          : "导出为 CSV，含当前筛选下的用例";
+          ? `导出为 Excel（.xlsx），含当前筛选下的 ${filteredCount} 条用例`
+          : "导出为 Excel（.xlsx），含当前筛选下的用例";
 
   return (
     <ModalCore
@@ -286,7 +290,7 @@ export default function PlanCasesExportModal({
             disabled={selectedExportFields.length === 0}
             onClick={handleExport}
           >
-            导出 CSV
+            导出 Excel
           </Button>
         </div>
       </div>

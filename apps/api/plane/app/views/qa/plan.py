@@ -141,8 +141,13 @@ from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.bgtasks.test_case_activities_task import test_case_activity
 from django.conf import settings
 from django.http import HttpResponseRedirect, FileResponse, StreamingHttpResponse
-import csv
-import io
+from plane.utils.case_excel import (
+    PLAN_EXPORT_FIELDS,
+    XLSX_CONTENT_TYPE,
+    build_module_path_lookup,
+    build_plan_case_export_workbook,
+    normalize_export_fields,
+)
 
 from urllib.parse import quote
 import uuid
@@ -1414,31 +1419,8 @@ class PlanView(ActionOnlyViewSet):
         repository_id = request.data.get("repository_id")
         module_id = request.data.get("module_id")
 
-        allowed = {
-            "code": "用例编号",
-            "name": "用例名称",
-            "repository_name": "用例库",
-            "module_name": "模块",
-            "type": "类型",
-            "priority": "优先级",
-            "test_type": "测试类型",
-            "state": "状态",
-            "precondition": "前置条件",
-            "steps": "步骤",
-            "text_description": "文本描述",
-            "text_result": "文本结果",
-            "remark": "备注",
-            "labels": "标签",
-            "issues": "关联缺陷",
-            "assignee": "维护人",
-            "created_at": "创建时间",
-            "updated_at": "更新时间",
-            "result": "执行结果",
-            "plan_assignee": "执行人",
-            "review_status": "复核状态",
-        }
-        fields = [f for f in fields if f in allowed.keys()]
-        if not fields:
+        normalized_fields = normalize_export_fields(fields, PLAN_EXPORT_FIELDS)
+        if not normalized_fields:
             return Response(
                 {"error": "no valid fields selected"},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1448,11 +1430,15 @@ class PlanView(ActionOnlyViewSet):
             PlanCase.objects.select_related(
                 "case",
                 "case__repository",
+                "case__repository__product",
                 "case__module",
                 "case__assignee",
                 "assignee",
             )
-            .prefetch_related("case__labels", "case__issues")
+            .prefetch_related(
+                "case__labels",
+                Prefetch("case__issues", queryset=Issue.objects.select_related("project")),
+            )
             .filter(
                 plan_id=plan_id,
                 plan__project__workspace__slug=slug,
@@ -1468,91 +1454,14 @@ class PlanView(ActionOnlyViewSet):
         if module_q is not None:
             qs = qs.filter(module_q)
 
-        header = [allowed[f] for f in fields]
-        buffer = io.StringIO()
-        writer = csv.writer(buffer, delimiter=",", quoting=csv.QUOTE_ALL)
-        writer.writerow(header)
+        plan_cases = list(qs)
+        module_path_of = build_module_path_lookup(pc.case.repository_id for pc in plan_cases)
+        buf = build_plan_case_export_workbook(plan_cases, normalized_fields, module_path_of)
 
-        def val(pc, key):
-            c = pc.case
-            if key == "code":
-                return c.code or ""
-            if key == "name":
-                return c.name or ""
-            if key == "repository_name":
-                return getattr(getattr(c, "repository", None), "name", "") or ""
-            if key == "module_name":
-                return getattr(getattr(c, "module", None), "name", "") or ""
-            if key == "type":
-                return c.get_type_display() if hasattr(c, "get_type_display") else ""
-            if key == "priority":
-                return (
-                    c.get_priority_display()
-                    if hasattr(c, "get_priority_display")
-                    else ""
-                )
-            if key == "test_type":
-                return (
-                    c.get_test_type_display()
-                    if hasattr(c, "get_test_type_display")
-                    else ""
-                )
-            if key == "state":
-                return c.get_state_display() if hasattr(c, "get_state_display") else ""
-            if key == "precondition":
-                return c.precondition or ""
-            if key == "steps":
-                return c.steps or ""
-            if key == "text_description":
-                return c.text_description or ""
-            if key == "text_result":
-                return c.text_result or ""
-            if key == "remark":
-                return c.remark or ""
-            if key == "labels":
-                return (
-                    ",".join([l.name for l in c.labels.all()])
-                    if hasattr(c, "labels")
-                    else ""
-                )
-            if key == "issues":
-                return (
-                    ",".join([str(i.id) for i in c.issues.all()])
-                    if hasattr(c, "issues")
-                    else ""
-                )
-            if key == "assignee":
-                return getattr(getattr(c, "assignee", None), "display_name", "") or ""
-            if key == "created_at":
-                return (
-                    timezone.localtime(c.created_at).strftime("%Y-%m-%d %H:%M:%S")
-                    if c.created_at
-                    else ""
-                )
-            if key == "updated_at":
-                return (
-                    timezone.localtime(c.updated_at).strftime("%Y-%m-%d %H:%M:%S")
-                    if c.updated_at
-                    else ""
-                )
-            if key == "result":
-                return pc.result or ""
-            if key == "plan_assignee":
-                return getattr(getattr(pc, "assignee", None), "display_name", "") or ""
-            if key == "review_status":
-                return pc.review_status or ""
-            return ""
-
-        for pc in qs.iterator():
-            row = [val(pc, f) for f in fields]
-            writer.writerow(row)
-
-        content = "\ufeff" + buffer.getvalue()
-        resp = FileResponse(
-            io.BytesIO(content.encode("utf-8")), content_type="text/csv; charset=utf-8"
-        )
-        filename = f"plan-cases-export-{timezone.now().strftime('%Y%m%d%H%M%S')}.csv"
+        filename = f"plan-cases-export-{timezone.now().strftime('%Y%m%d%H%M%S')}.xlsx"
+        resp = FileResponse(buf, content_type=XLSX_CONTENT_TYPE)
         resp["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+        resp["Access-Control-Expose-Headers"] = "Content-Disposition"
         return resp
 
     @action(detail=False, methods=["get"], url_path="case-detail")

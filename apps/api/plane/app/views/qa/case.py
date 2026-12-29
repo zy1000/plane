@@ -1,8 +1,4 @@
-from pathlib import Path
-
 from collections import defaultdict
-import csv
-import io
 import json
 from urllib.parse import quote
 
@@ -48,7 +44,22 @@ from plane.app.serializers.qa.case import CaseExecuteRecordSerializer
 from plane.app.views import ActionOnlyViewSet, BaseAPIView, BaseViewSet
 from plane.app.views.qa.utils import UNASSIGNED_MODULE_ID, build_module_filter_q, expand_module_subtree_ids
 from plane.app.views.qa.case_import_target import CaseImportTargetResolver, default_module_for, repository_label
-from plane.utils.import_export import parser_case_file
+from plane.utils.case_excel import (
+    CASE_EXPORT_FIELDS,
+    DEFAULT_CASE_EXPORT_FIELDS,
+    XLSX_CONTENT_TYPE,
+    build_case_export_workbook,
+    build_case_import_template_workbook,
+    build_module_path_lookup,
+    is_rich_text_unchanged,
+    normalize_export_fields,
+    normalize_steps_for_compare,
+    parse_bool_flag,
+    parse_case_import_files,
+    parse_case_import_files_with_meta,
+    sync_case_labels_from_names,
+    text_to_case_html,
+)
 from plane.db.models import TestCase, FileAsset, TestCaseComment, TestCaseActivity, PlanCase, Issue, CaseModule, \
     CaseLabel, CaseReview, CaseReviewThrough, CaseReviewRecord, TestCaseRepository, TestPlan, TestCaseVersion, \
     PlanCaseRecord, PlanCaseReviewRecord, ProductProject
@@ -523,15 +534,17 @@ class CaseAPI(ActionOnlyViewSet):
     def import_template(self, request, slug):
         if not is_workspace_member(request.user, slug):
             return Response({"error": "You must be an active workspace member."}, status=status.HTTP_403_FORBIDDEN)
-        template_path = Path(__file__).resolve().parents[4] / '测试用例导入模板-V1.0.xlsx'
-        if not template_path.exists():
-            return Response({'error': 'template file not found'}, status=status.HTTP_404_NOT_FOUND)
-        return FileResponse(
-            open(template_path, 'rb'),
+        template_mode = parse_bool_flag(request.query_params.get('template_mode'))
+        buf = build_case_import_template_workbook(template_mode=template_mode)
+        filename = '测试用例导入模板.xlsx'
+        resp = FileResponse(
+            buf,
             as_attachment=True,
-            filename='测试用例导入模板-V1.0.xlsx',
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            filename=filename,
+            content_type=XLSX_CONTENT_TYPE,
         )
+        resp["Access-Control-Expose-Headers"] = "Content-Disposition"
+        return resp
 
     @action(detail=False, methods=['get'], url_path='execute-record')
     def execute_record(self, request, slug):
@@ -568,9 +581,13 @@ class CaseAPI(ActionOnlyViewSet):
 
     @action(detail=False, methods=['post'], url_path='export')
     def export(self, request, slug):
-        fields = request.data.get('fields') or []
-        if not isinstance(fields, list) or not fields:
-            return Response({"error": "fields must be a non-empty list"}, status=status.HTTP_400_BAD_REQUEST)
+        raw_fields = request.data.get('fields')
+        if raw_fields is None:
+            fields = list(DEFAULT_CASE_EXPORT_FIELDS)
+        elif isinstance(raw_fields, list):
+            fields = raw_fields or list(DEFAULT_CASE_EXPORT_FIELDS)
+        else:
+            return Response({"error": "fields must be a list"}, status=status.HTTP_400_BAD_REQUEST)
 
         ids = request.data.get('ids') or []
         repository_id = request.data.get('repository_id')
@@ -588,35 +605,17 @@ class CaseAPI(ActionOnlyViewSet):
         if error is not None:
             return error
 
-        allowed = {
-            "code": "用例编号",
-            "name": "用例名称",
-            "repository_name": "用例库",
-            "module_name": "模块",
-            "type": "类型",
-            "priority": "优先级",
-            "test_type": "测试类型",
-            "state": "状态",
-            "precondition": "前置条件",
-            "steps": "步骤",
-            "mode": "步骤类型",
-            "text_description": "文本描述",
-            "text_result": "文本结果",
-            "remark": "备注",
-            "labels": "标签",
-            "issues": "关联缺陷",
-            "assignee": "维护人",
-            "created_at": "创建时间",
-            "updated_at": "更新时间",
-        }
-        fields = [f for f in fields if f in allowed.keys()]
-        if not fields:
+        normalized_fields = normalize_export_fields(fields, CASE_EXPORT_FIELDS)
+        if not normalized_fields:
             return Response({"error": "no valid fields selected"}, status=status.HTTP_400_BAD_REQUEST)
 
         qs = (
             TestCase.objects.filter(deleted_at__isnull=True, repository__workspace__slug=slug)
-            .select_related("repository", "module", "assignee")
-            .prefetch_related("labels", "issues")
+            .select_related("repository", "repository__product", "module", "assignee")
+            .prefetch_related(
+                "labels",
+                Prefetch("issues", queryset=Issue.objects.select_related("project")),
+            )
         )
         if ids:
             qs = qs.filter(id__in=ids)
@@ -626,60 +625,14 @@ class CaseAPI(ActionOnlyViewSet):
         if module_q is not None:
             qs = qs.filter(module_q)
 
-        header = [allowed[f] for f in fields]
-        buffer = io.StringIO()
-        writer = csv.writer(buffer, delimiter=",", quoting=csv.QUOTE_ALL)
-        writer.writerow(header)
+        cases = list(qs)
+        module_path_of = build_module_path_lookup(c.repository_id for c in cases)
+        buf = build_case_export_workbook(cases, normalized_fields, module_path_of)
 
-        def val(c, key):
-            if key == "code":
-                return c.code or ""
-            if key == "name":
-                return c.name or ""
-            if key == "repository_name":
-                return getattr(getattr(c, "repository", None), "name", "") or ""
-            if key == "module_name":
-                return getattr(getattr(c, "module", None), "name", "") or ""
-            if key == "type":
-                return c.get_type_display() if hasattr(c, "get_type_display") else ""
-            if key == "priority":
-                return c.get_priority_display() if hasattr(c, "get_priority_display") else ""
-            if key == "test_type":
-                return c.get_test_type_display() if hasattr(c, "get_test_type_display") else ""
-            if key == "state":
-                return c.get_state_display() if hasattr(c, "get_state_display") else ""
-            if key == "precondition":
-                return c.precondition or ""
-            if key == "steps":
-                return c.steps or ""
-            if key == "mode":
-                return c.get_mode_display() if hasattr(c, "get_mode_display") else ""
-            if key == "text_description":
-                return c.text_description or ""
-            if key == "text_result":
-                return c.text_result or ""
-            if key == "remark":
-                return c.remark or ""
-            if key == "labels":
-                return ",".join([l.name for l in c.labels.all()]) if hasattr(c, "labels") else ""
-            if key == "issues":
-                return ",".join([str(i.id) for i in c.issues.all()]) if hasattr(c, "issues") else ""
-            if key == "assignee":
-                return getattr(getattr(c, "assignee", None), "display_name", "") or ""
-            if key == "created_at":
-                return timezone.localtime(c.created_at).strftime("%Y-%m-%d %H:%M:%S") if c.created_at else ""
-            if key == "updated_at":
-                return timezone.localtime(c.updated_at).strftime("%Y-%m-%d %H:%M:%S") if c.updated_at else ""
-            return ""
-
-        for c in qs.iterator():
-            row = [val(c, f) for f in fields]
-            writer.writerow(row)
-
-        content = "\ufeff" + buffer.getvalue()
-        resp = FileResponse(io.BytesIO(content.encode("utf-8")), content_type="text/csv; charset=utf-8")
-        filename = f"test-cases-export-{timezone.now().strftime('%Y%m%d%H%M%S')}.csv"
+        filename = f"test-cases-export-{timezone.now().strftime('%Y%m%d%H%M%S')}.xlsx"
+        resp = FileResponse(buf, content_type=XLSX_CONTENT_TYPE)
         resp["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+        resp["Access-Control-Expose-Headers"] = "Content-Disposition"
         return resp
 
     @action(detail=False, methods=['get'], url_path='plan-case-tree')
@@ -1763,7 +1716,7 @@ class CaseAPI(ActionOnlyViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product__product_template'),
+            TestCaseRepository.objects.select_related('product', 'product__product_template'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
         # 逐行目标库与「模块列留空」的默认模块，规则见 case_import_target
@@ -1776,9 +1729,9 @@ class CaseAPI(ActionOnlyViewSet):
         if not files:
             return Response({'error': 'file is required'}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            case_data = parser_case_file(files)
+            case_data = parse_case_import_files(files)
         except Exception as e:
-            return Response({'error': f'用例导入失败:{str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': f'用例导入失败：{str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
         selected_row_numbers_raw = request.data.get('row_numbers')
         if selected_row_numbers_raw is not None:
@@ -1786,8 +1739,8 @@ class CaseAPI(ActionOnlyViewSet):
                 selected_row_numbers = json.loads(selected_row_numbers_raw)
                 selected_set = set(selected_row_numbers)
                 filtered = [
-                    data for idx, data in enumerate(case_data, start=1)
-                    if idx in selected_set
+                    data for data in case_data
+                    if data.get('row_number') in selected_set
                 ]
                 if not filtered:
                     return Response(
@@ -1800,82 +1753,228 @@ class CaseAPI(ActionOnlyViewSet):
                     {'error': 'row_numbers 参数格式错误'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+        name_max_length = TestCase._meta.get_field('name').max_length
+        code_max_length = TestCase._meta.get_field('code').max_length
         module_name_max_length = CaseModule._meta.get_field('name').max_length
+        label_name_max_length = CaseLabel._meta.get_field('name').max_length
+
         total_count = len(case_data)
         success_count = 0
         fail_list = []
         request_user_id = getattr(request.user, 'id', None)
+
+        def _rich_value(raw_val, is_plain_text):
+            if is_plain_text:
+                return text_to_case_html(raw_val)
+            return raw_val if raw_val not in (None, '') else '<p></p>'
+
         for data in case_data:
+            row_name = (data.get('name') or '').strip() if isinstance(data, dict) else ''
             try:
+                parse_errors = data.get('parse_errors') or []
+                if parse_errors:
+                    raise ValueError('; '.join(parse_errors))
+
                 target, target_error = target_resolver.resolve(data)
                 if target_error:
                     raise ValueError(target_error)
-                code_key = data.get('code') or ''
-                defaults = dict(
-                    name=data['name'],
-                    repository_id=target.id,
-                )
-                if request_user_id is not None:
-                    defaults['assignee_id'] = request_user_id
-                remark = data.get('remark')
-                if remark not in (None, ''):
-                    defaults['remark'] = remark
 
-                precondition = data.get('precondition')
-                if precondition not in (None, ''):
-                    defaults['precondition'] = precondition
+                if not row_name:
+                    raise ValueError('标题不能为空')
+                if name_max_length and len(row_name) > name_max_length:
+                    raise ValueError(f'标题长度不能超过{name_max_length}')
 
-                steps = data.get('steps')
-                if steps not in (None, ''):
-                    defaults['steps'] = steps
+                code_key = (data.get('code') or '').strip()
+                if code_key and code_max_length and len(code_key) > code_max_length:
+                    raise ValueError(f'编号长度不能超过{code_max_length}')
 
-                priority_key = data.get('priority')
-                if priority_key not in (None, ''):
-                    defaults['priority'] = TestCase.Priority[priority_key].value
+                present = data.get('present_fields') or set()
+                is_plain_text = bool(data.get('is_plain_text', True))
 
-                instance, _ = TestCase.objects.update_or_create(
-                    code=code_key,
-                    repository_id=target.id,
-                    defaults=defaults
-                )
+                if 'labels' in present:
+                    for label_name in data.get('labels') or []:
+                        if label_name_max_length and len(label_name) > label_name_max_length:
+                            raise ValueError(f'标签长度不能超过{label_name_max_length}：{label_name}')
 
-                # 创建模块
+                module_names = None
                 if data.get('module'):
-                    module_path = str(data['module']).strip()
+                    module_path = str(data['module']).strip().strip('/')
                     if module_path:
-                        module_path = module_path.strip("/")
-                        module_names = [name.strip() for name in module_path.split("/")]
-                        if not module_names or any(not name for name in module_names):
+                        module_names = [seg.strip() for seg in module_path.split('/')]
+                        if not module_names or any(not seg for seg in module_names):
                             raise ValueError(f"模块路径格式错误:{data['module']}")
-                        if module_name_max_length and any(len(name) > module_name_max_length for name in module_names):
-                            raise ValueError(f"模块名称长度不能超过{module_name_max_length}")
+                        if module_name_max_length and any(len(seg) > module_name_max_length for seg in module_names):
+                            raise ValueError(f'模块名称长度不能超过{module_name_max_length}')
 
-                        parent = None
-                        for name in module_names:
-                            module = get_or_create_case_module(target.id, name, parent, repository=target)
-                            parent = module
-                        instance.module = parent
-                elif default_module is not None and target.id == repository.id:
-                    instance.module = default_module
-                # 创建标签
-                # if data.get('label'):
-                #     for label in data['label']:
-                #         label_instance, _ = CaseLabel.objects.get_or_create(repository_id=repository_id, name=label)
-                #         instance.labels.add(label_instance)
-                instance.save()
+                with transaction.atomic():
+                    existing = None
+                    if code_key:
+                        existing = TestCase.objects.filter(
+                            repository_id=target.id,
+                            code=code_key,
+                            deleted_at__isnull=True,
+                        ).first()
+                        if existing is None:
+                            raise ValueError(f'目标测试库中不存在编号「{code_key}」（新增用例请将编号留空）')
 
-                # 创建历史版本
-                TestCaseVersion.create_from_case(instance)
-            except IntegrityError as e:
-                fail_list.append(dict(name=data['name'], error='case name already exists'))
+                    if existing is not None:
+                        # 更新已有用例：严格只允许修改可编辑内容与属性字段，严禁改写
+                        # created_at / created_by / code / repository / assignee / issues / origin_case 等系统字段；
+                        # 仅保存实际发生变化的字段，整条用例无实质改动时跳过保存（不刷新 updated_at、不建空版本）。
+                        instance = existing
+                        changed_fields: list[str] = []
+
+                        if instance.name != row_name:
+                            instance.name = row_name
+                            changed_fields.append('name')
+
+                        if 'precondition' in present and not is_rich_text_unchanged(
+                            instance.precondition, data.get('precondition'), is_plain_text=is_plain_text
+                        ):
+                            instance.precondition = _rich_value(data.get('precondition'), is_plain_text)
+                            changed_fields.append('precondition')
+
+                        if 'remark' in present and not is_rich_text_unchanged(
+                            instance.remark, data.get('remark'), is_plain_text=is_plain_text
+                        ):
+                            instance.remark = _rich_value(data.get('remark'), is_plain_text)
+                            changed_fields.append('remark')
+
+                        effective_mode = (
+                            data['mode']
+                            if ('mode' in present and data.get('mode') is not None)
+                            else instance.mode
+                        )
+
+                        if 'text_description' in present:
+                            incoming_td = data.get('text_description')
+                            if not (effective_mode == TestCase.StepType.STEP.value and not incoming_td):
+                                if not is_rich_text_unchanged(
+                                    instance.text_description, incoming_td, is_plain_text=is_plain_text
+                                ):
+                                    instance.text_description = _rich_value(incoming_td, is_plain_text)
+                                    changed_fields.append('text_description')
+
+                        if 'text_result' in present:
+                            incoming_tr = data.get('text_result')
+                            if not (effective_mode == TestCase.StepType.STEP.value and not incoming_tr):
+                                if not is_rich_text_unchanged(
+                                    instance.text_result, incoming_tr, is_plain_text=is_plain_text
+                                ):
+                                    instance.text_result = _rich_value(incoming_tr, is_plain_text)
+                                    changed_fields.append('text_result')
+
+                        if 'steps' in present:
+                            incoming_steps = data.get('steps') or []
+                            if not (effective_mode == TestCase.StepType.TEXT.value and not incoming_steps):
+                                if normalize_steps_for_compare(instance.steps) != normalize_steps_for_compare(incoming_steps):
+                                    instance.steps = incoming_steps
+                                    changed_fields.append('steps')
+
+                        if 'priority' in present and data.get('priority'):
+                            new_priority = TestCase.Priority[data['priority']].value
+                            if instance.priority != new_priority:
+                                instance.priority = new_priority
+                                changed_fields.append('priority')
+
+                        if 'type' in present and data.get('type') is not None:
+                            if instance.type != data['type']:
+                                instance.type = data['type']
+                                changed_fields.append('type')
+
+                        if 'test_type' in present and data.get('test_type') is not None:
+                            if instance.test_type != data['test_type']:
+                                instance.test_type = data['test_type']
+                                changed_fields.append('test_type')
+
+                        if 'mode' in present and data.get('mode') is not None:
+                            if instance.mode != data['mode']:
+                                instance.mode = data['mode']
+                                changed_fields.append('mode')
+
+                        if module_names:
+                            parent = None
+                            for seg in module_names:
+                                module = get_or_create_case_module(target.id, seg, parent, repository=target)
+                                parent = module
+                            if instance.module_id != parent.id:
+                                instance.module = parent
+                                changed_fields.append('module')
+
+                        labels_changed = False
+                        incoming_labels = data.get('labels') or []
+                        if 'labels' in present:
+                            existing_label_names = set(instance.labels.values_list('name', flat=True))
+                            if existing_label_names != set(incoming_labels):
+                                labels_changed = True
+
+                        if changed_fields:
+                            instance.save(update_fields=[*changed_fields, 'updated_at', 'updated_by'])
+
+                        if labels_changed:
+                            sync_case_labels_from_names(instance, target.id, incoming_labels)
+
+                        if changed_fields or labels_changed:
+                            TestCaseVersion.create_from_case(instance)
+                    else:
+                        # 编号为空：始终新建，由 TestCase.save() 自动生成编号
+                        create_kwargs = dict(
+                            repository=target,
+                            code='',
+                            name=row_name,
+                        )
+                        if request_user_id is not None:
+                            create_kwargs['assignee_id'] = request_user_id
+                        if 'precondition' in present:
+                            create_kwargs['precondition'] = _rich_value(data.get('precondition'), is_plain_text)
+                        if 'remark' in present:
+                            create_kwargs['remark'] = _rich_value(data.get('remark'), is_plain_text)
+                        if 'text_description' in present:
+                            create_kwargs['text_description'] = _rich_value(data.get('text_description'), is_plain_text)
+                        if 'text_result' in present:
+                            create_kwargs['text_result'] = _rich_value(data.get('text_result'), is_plain_text)
+                        if 'steps' in present:
+                            create_kwargs['steps'] = data.get('steps') or []
+                        if 'priority' in present and data.get('priority'):
+                            create_kwargs['priority'] = TestCase.Priority[data['priority']].value
+                        if 'type' in present and data.get('type') is not None:
+                            create_kwargs['type'] = data['type']
+                        if 'test_type' in present and data.get('test_type') is not None:
+                            create_kwargs['test_type'] = data['test_type']
+                        if 'mode' in present and data.get('mode') is not None:
+                            create_kwargs['mode'] = data['mode']
+                        instance = TestCase(**create_kwargs)
+
+                        # 解析并绑定模块
+                        if module_names:
+                            parent = None
+                            for seg in module_names:
+                                module = get_or_create_case_module(target.id, seg, parent, repository=target)
+                                parent = module
+                            instance.module = parent
+                        elif default_module is not None and target.id == repository.id:
+                            instance.module = default_module
+
+                        instance.save()
+
+                        if 'labels' in present and data.get('labels'):
+                            sync_case_labels_from_names(instance, target.id, data.get('labels') or [])
+
+                        # 创建历史版本
+                        TestCaseVersion.create_from_case(instance)
+            except IntegrityError:
+                fail_list.append(dict(name=row_name, error='用例编号或名称冲突'))
                 continue
             except Exception as e:
-                fail_list.append(dict(name=data['name'], error=str(e).replace('\n', '')))
+                fail_list.append(dict(name=row_name, error=str(e).replace('\n', ' ')))
                 continue
             success_count += 1
 
-        return Response(data={'total_count': total_count, 'success_count': success_count, 'fail': fail_list},
-                        status=status.HTTP_200_OK)
+        return Response(
+            data={'total_count': total_count, 'success_count': success_count, 'fail': fail_list},
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=['post'], url_path='validate-import-case')
     def validate_import_case(self, request, slug):
@@ -1888,39 +1987,75 @@ class CaseAPI(ActionOnlyViewSet):
         if error is not None:
             return error
         repository = get_object_or_404(
-            TestCaseRepository.objects.select_related('product__product_template'),
+            TestCaseRepository.objects.select_related('product', 'product__product_template'),
             id=repository_id, workspace__slug=slug, deleted_at__isnull=True,
         )
         target_resolver = CaseImportTargetResolver(request, slug, repository)
+        _, module_error = default_module_for(repository, request.data.get('module_id'))
+        if module_error:
+            return Response({'error': module_error}, status=status.HTTP_400_BAD_REQUEST)
 
         files: list[InMemoryUploadedFile] = request.FILES.getlist('file')
         if not files:
             return Response({'error': 'file is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            case_data = parser_case_file(files)
+            case_data, ignored_readonly_headers = parse_case_import_files_with_meta(files)
         except Exception as e:
-            return Response({'error': f'用例校验失败:{str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': f'用例校验失败：{str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
         name_max_length = TestCase._meta.get_field('name').max_length
         module_max_length = CaseModule._meta.get_field('name').max_length
         code_max_length = TestCase._meta.get_field('code').max_length
+        label_max_length = CaseLabel._meta.get_field('name').max_length
+
+        # 预先解析每行目标库并一次批量查询已有编号，判断新增 / 更新及同文件重号
+        resolved_targets = []
+        code_counts = defaultdict(int)
+        candidate_repo_ids = set()
+        candidate_codes = set()
+        for data in case_data:
+            if isinstance(data, dict):
+                target, target_error = target_resolver.resolve(data)
+            else:
+                target, target_error = None, '行数据格式错误'
+            resolved_targets.append((target, target_error))
+            if target is not None and isinstance(data, dict):
+                code = (data.get('code') or '').strip() if isinstance(data.get('code'), str) else ''
+                if code:
+                    code_counts[(target.id, code)] += 1
+                    candidate_repo_ids.add(target.id)
+                    candidate_codes.add(code)
+
+        existing_code_pairs = set()
+        if candidate_repo_ids and candidate_codes:
+            existing_code_pairs = set(
+                TestCase.objects.filter(
+                    repository_id__in=candidate_repo_ids,
+                    code__in=candidate_codes,
+                    deleted_at__isnull=True,
+                ).values_list('repository_id', 'code')
+            )
 
         results = []
         passed_count = 0
 
-        for row_number, data in enumerate(case_data, start=1):
-            title = ""
-            target_label = ""
+        for idx, data in enumerate(case_data):
+            row_number = data.get('row_number', idx + 1) if isinstance(data, dict) else idx + 1
+            title = ''
+            target_label = ''
+            action_label = ''
             errors: list[str] = []
 
             if not isinstance(data, dict):
                 errors.append('行数据格式错误')
             else:
-                target, target_error = target_resolver.resolve(data)
+                errors.extend(data.get('parse_errors') or [])
+
+                target, target_error = resolved_targets[idx]
                 if target_error:
                     errors.append(target_error)
-                else:
+                elif target is not None:
                     target_label = repository_label(target)
 
                 name = data.get('name')
@@ -1932,22 +2067,32 @@ class CaseAPI(ActionOnlyViewSet):
                     errors.append(f'标题长度不能超过{name_max_length}')
 
                 code = data.get('code')
-                if code not in (None, ''):
-                    if not isinstance(code, str):
-                        errors.append('编号格式错误')
-                    elif code_max_length and len(code) > code_max_length:
+                code_str = code.strip() if isinstance(code, str) else ''
+                if code not in (None, '') and not isinstance(code, str):
+                    errors.append('编号格式错误')
+                elif code_str:
+                    if code_max_length and len(code_str) > code_max_length:
                         errors.append(f'编号长度不能超过{code_max_length}')
+                    elif target is not None:
+                        if code_counts[(target.id, code_str)] > 1:
+                            errors.append(f'文件内存在重复编号：{code_str}')
+                        if (target.id, code_str) not in existing_code_pairs:
+                            errors.append(f'目标测试库中不存在编号「{code_str}」（新增用例请将编号留空）')
+                        else:
+                            action_label = 'update'
+                elif target is not None:
+                    action_label = 'create'
 
                 module = data.get('module')
                 if module not in (None, ''):
                     if not isinstance(module, str):
                         errors.append('模块格式错误')
                     else:
-                        module_path = module.strip().strip("/")
-                        module_names = [name.strip() for name in module_path.split("/")] if module_path else []
-                        if not module_names or any(not name for name in module_names):
+                        module_path = module.strip().strip('/')
+                        module_names = [seg.strip() for seg in module_path.split('/')] if module_path else []
+                        if not module_names or any(not seg for seg in module_names):
                             errors.append('模块路径格式错误')
-                        elif module_max_length and any(len(name) > module_max_length for name in module_names):
+                        elif module_max_length and any(len(seg) > module_max_length for seg in module_names):
                             errors.append(f'模块名称长度不能超过{module_max_length}')
 
                 steps = data.get('steps')
@@ -1955,21 +2100,32 @@ class CaseAPI(ActionOnlyViewSet):
                     if not isinstance(steps, list):
                         errors.append('步骤格式错误')
                     else:
-                        for idx, step in enumerate(steps, start=1):
+                        for step_idx, step in enumerate(steps, start=1):
                             if not isinstance(step, dict):
-                                errors.append(f'步骤{idx}格式错误')
+                                errors.append(f'步骤{step_idx}格式错误')
                                 continue
                             if 'description' not in step:
-                                errors.append(f'步骤{idx}缺少描述')
+                                errors.append(f'步骤{step_idx}缺少描述')
                             if 'result' not in step:
-                                errors.append(f'步骤{idx}缺少预期结果')
+                                errors.append(f'步骤{step_idx}缺少预期结果')
 
                 priority_key = data.get('priority')
                 if priority_key not in (None, ''):
                     if not isinstance(priority_key, str):
                         errors.append('优先级格式错误')
                     elif priority_key not in TestCase.Priority.__members__:
-                        errors.append(f'优先级不合法:{priority_key}')
+                        # 避免与 parse_errors 里的优先级错误重复
+                        if not any('优先级不合法' in err for err in errors):
+                            errors.append(f'优先级不合法：{priority_key}')
+
+                labels = data.get('labels')
+                if labels:
+                    if not isinstance(labels, list):
+                        errors.append('标签格式错误')
+                    else:
+                        overlong = [lb for lb in labels if label_max_length and len(lb) > label_max_length]
+                        if overlong:
+                            errors.append(f'标签长度不能超过{label_max_length}：{"、".join(overlong)}')
 
             passed = len(errors) == 0
             if passed:
@@ -1980,6 +2136,7 @@ class CaseAPI(ActionOnlyViewSet):
                     'row_number': row_number,
                     'title': title,
                     'target': target_label,
+                    'action': action_label,
                     'passed': passed,
                     'error_reason': '; '.join(errors),
                 }
@@ -1989,7 +2146,8 @@ class CaseAPI(ActionOnlyViewSet):
             data={
                 'total_count': len(results),
                 'passed_count': passed_count,
-                'all_passed': passed_count == len(results),
+                'all_passed': len(results) > 0 and passed_count == len(results),
+                'ignored_readonly_headers': ignored_readonly_headers,
                 'results': results,
             },
             status=status.HTTP_200_OK,
