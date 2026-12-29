@@ -46,11 +46,16 @@ from plane.utils.folder_ops import (
     FILESTORE_ROOT_ENTITY_TYPE,
     USER_FOLDER_ENTITY_TYPE,
     copy_assets,
+    copy_folders,
     create_user_folder,
     delete_user_folder,
+    detect_asset_conflicts,
+    detect_folder_conflicts,
     ensure_filestore_root,
     is_folder_in_filestore_scope,
     move_assets,
+    move_folders,
+    prune_nested_selection,
     rename_asset_file,
     rename_user_folder,
 )
@@ -179,8 +184,8 @@ class FilestoreExplorerViewSet(BaseViewSet):
             raise ValueError("Filestore root can not be modified")
         return project, folder
 
-    def _serialize_tree(self, root: FilePath) -> dict:
-        nodes = (
+    def _serialize_tree(self, root: FilePath, project: Project | None = None) -> dict:
+        nodes = list(
             root.get_descendants(include_self=True)
             .filter(
                 entity_type__in=[FILESTORE_ROOT_ENTITY_TYPE, USER_FOLDER_ENTITY_TYPE]
@@ -191,15 +196,44 @@ class FilestoreExplorerViewSet(BaseViewSet):
         for node in nodes:
             payload = _serialize_folder(node)
             payload["children"] = []
+            payload["file_count"] = 0
             payload_by_id[node.pk] = payload
+
+        if project is not None and payload_by_id:
+            direct_counts = dict(
+                FileAsset.objects.filter(
+                    workspace_id=project.workspace_id,
+                    project_id=project.id,
+                    entity_type=FILESTORE_ENTITY_TYPE,
+                    is_deleted=False,
+                    is_uploaded=True,
+                    path_id__in=payload_by_id.keys(),
+                )
+                .values_list("path_id")
+                .annotate(file_count=Count("id"))
+            )
+            for folder_id, count in direct_counts.items():
+                if folder_id in payload_by_id:
+                    payload_by_id[folder_id]["file_count"] = int(count or 0)
 
         for node in nodes:
             if node.parent_id and node.parent_id in payload_by_id:
                 payload_by_id[node.parent_id]["children"].append(payload_by_id[node.pk])
 
+        # 按后序自底向上汇总每个目录的递归文件数，并按名称排序同级子节点
+        def _accumulate(item: dict) -> int:
+            children = item.get("children", [])
+            children.sort(key=lambda child: (child.get("name") or "").lower())
+            total = int(item.get("file_count") or 0)
+            for child in children:
+                total += _accumulate(child)
+            item["file_count"] = total
+            return total
+
         root_payload = payload_by_id.get(root.pk) or (
-            _serialize_folder(root) | {"children": []}
+            _serialize_folder(root) | {"children": [], "file_count": 0}
         )
+        _accumulate(root_payload)
         return root_payload
 
     @staticmethod
@@ -372,8 +406,11 @@ class FilestoreExplorerViewSet(BaseViewSet):
     @action(detail=False, methods=["get"], url_path="tree")
     @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_VIEW)
     def folder_tree(self, request, slug, project_id):
-        _, root = self._root_folder(slug=slug, project_id=project_id)
-        return Response({"tree": self._serialize_tree(root)}, status=status.HTTP_200_OK)
+        project, root = self._root_folder(slug=slug, project_id=project_id)
+        return Response(
+            {"tree": self._serialize_tree(root, project=project)},
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=["get"], url_path="breadcrumb")
     @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_VIEW)
@@ -791,6 +828,48 @@ class FilestoreExplorerViewSet(BaseViewSet):
 
         return Response({"deleted_ids": deleted_ids}, status=status.HTTP_200_OK)
 
+    def _resolve_user_folders_for_batch(
+        self,
+        *,
+        slug: str,
+        project_id,
+        folder_ids: list[int],
+    ) -> list[FilePath]:
+        folders: list[FilePath] = []
+        seen: set[int] = set()
+        for fid in folder_ids:
+            if fid in seen:
+                continue
+            seen.add(fid)
+            _, folder = self._resolve_folder(
+                slug=slug,
+                project_id=project_id,
+                folder_id=fid,
+                allow_root=False,
+            )
+            if folder.entity_type != USER_FOLDER_ENTITY_TYPE:
+                raise ValueError("只能操作用户创建的文件夹")
+            folders.append(folder)
+        return folders
+
+    def _active_onlyoffice_assets_in_batch(
+        self,
+        *,
+        folders: list[FilePath],
+        assets: list[FileAsset],
+        project: Project,
+    ) -> list[str]:
+        active_ids: list[str] = list(self._active_onlyoffice_asset_ids(assets))
+        seen = set(active_ids)
+        for folder in folders:
+            for aid in self._active_onlyoffice_assets_in_folder(
+                folder=folder, project=project
+            ):
+                if aid not in seen:
+                    seen.add(aid)
+                    active_ids.append(aid)
+        return active_ids
+
     @action(detail=False, methods=["post"], url_path="batch-copy")
     @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_EDIT)
     def batch_copy(self, request, slug, project_id):
@@ -802,39 +881,112 @@ class FilestoreExplorerViewSet(BaseViewSet):
             folder_id=serializer.validated_data["target_folder_id"],
         )
 
-        assets = list(
-            FileAsset.objects.filter(
-                id__in=serializer.validated_data["asset_ids"],
-                workspace_id=project.workspace_id,
-                project_id=project.id,
-                entity_type=FILESTORE_ENTITY_TYPE,
-                is_deleted=False,
-                is_uploaded=True,
-            ).select_related("path")
-        )
-        assets = [
-            asset
-            for asset in assets
-            if self._asset_in_scope(
-                asset,
-                workspace_id=str(project.workspace_id),
-                project_id=str(project.id),
+        asset_ids = serializer.validated_data.get("asset_ids") or []
+        folder_ids = serializer.validated_data.get("folder_ids") or []
+        on_conflict = serializer.validated_data.get("on_conflict", "rename")
+
+        try:
+            folders = self._resolve_user_folders_for_batch(
+                slug=slug, project_id=project_id, folder_ids=folder_ids
             )
-        ]
-        active_asset_ids = self._active_onlyoffice_asset_ids(assets)
+        except FilePath.DoesNotExist:
+            return Response(
+                {"error": "文件夹不存在或不属于当前项目"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        assets = []
+        if asset_ids:
+            raw_assets = list(
+                FileAsset.objects.filter(
+                    id__in=asset_ids,
+                    workspace_id=project.workspace_id,
+                    project_id=project.id,
+                    entity_type=FILESTORE_ENTITY_TYPE,
+                    is_deleted=False,
+                    is_uploaded=True,
+                ).select_related("path")
+            )
+            assets = [
+                asset
+                for asset in raw_assets
+                if self._asset_in_scope(
+                    asset,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                )
+            ]
+
+        folders, assets = prune_nested_selection(folders, assets)
+        active_asset_ids = self._active_onlyoffice_assets_in_batch(
+            folders=folders, assets=assets, project=project
+        )
         if active_asset_ids:
             return self._editing_conflict(active_asset_ids)
 
+        if on_conflict == "cancel":
+            conflicts = [
+                *detect_folder_conflicts(
+                    folders=folders, target_folder=target_folder, mode="copy"
+                ),
+                *detect_asset_conflicts(
+                    assets=assets, target_folder=target_folder, mode="copy"
+                ),
+            ]
+            if conflicts:
+                return Response(
+                    {
+                        "copied_ids": [],
+                        "copied_folder_ids": [],
+                        "conflicts": conflicts,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+
         storage = S3Storage(request=request)
-        result = copy_assets(
-            assets=assets,
-            target_folder=target_folder,
-            storage=storage,
-            workspace_id=str(project.workspace_id),
-            project_id=str(project.id),
-            created_by_id=request.user.id,
+        copied_folder_ids: list[int] = []
+        copied_ids: list[str] = []
+        try:
+            if folders:
+                folder_res = copy_folders(
+                    folders=folders,
+                    target_folder=target_folder,
+                    storage=storage,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                    on_conflict="rename",
+                    created_by_id=request.user.id,
+                )
+                copied_folder_ids.extend(folder_res.get("copied_folder_ids", []))
+                copied_ids.extend(folder_res.get("copied_asset_ids", []))
+            if assets:
+                asset_res = copy_assets(
+                    assets=assets,
+                    target_folder=target_folder,
+                    storage=storage,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                    on_conflict="rename",
+                    created_by_id=request.user.id,
+                )
+                copied_ids.extend(asset_res.get("copied_ids", []))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except RuntimeError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        return Response(
+            {
+                "copied_ids": copied_ids,
+                "copied_folder_ids": copied_folder_ids,
+                "conflicts": [],
+            },
+            status=status.HTTP_200_OK,
         )
-        return Response(result, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="batch-move")
     @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_EDIT)
@@ -847,32 +999,90 @@ class FilestoreExplorerViewSet(BaseViewSet):
             folder_id=serializer.validated_data["target_folder_id"],
         )
 
-        assets = list(
-            FileAsset.objects.filter(
-                id__in=serializer.validated_data["asset_ids"],
-                workspace_id=project.workspace_id,
-                project_id=project.id,
-                entity_type=FILESTORE_ENTITY_TYPE,
-                is_deleted=False,
-                is_uploaded=True,
-            ).select_related("path")
-        )
-        assets = [
-            asset
-            for asset in assets
-            if self._asset_in_scope(
-                asset,
-                workspace_id=str(project.workspace_id),
-                project_id=str(project.id),
+        asset_ids = serializer.validated_data.get("asset_ids") or []
+        folder_ids = serializer.validated_data.get("folder_ids") or []
+        on_conflict = serializer.validated_data.get("on_conflict", "rename")
+
+        try:
+            folders = self._resolve_user_folders_for_batch(
+                slug=slug, project_id=project_id, folder_ids=folder_ids
             )
-        ]
-        active_asset_ids = self._active_onlyoffice_asset_ids(assets)
+        except FilePath.DoesNotExist:
+            return Response(
+                {"error": "文件夹不存在或不属于当前项目"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        for folder in folders:
+            if target_folder.pk == folder.pk or target_folder.is_descendant_of(folder):
+                return Response(
+                    {"error": "不能将文件夹移动到自身或其子目录下"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        assets = []
+        if asset_ids:
+            raw_assets = list(
+                FileAsset.objects.filter(
+                    id__in=asset_ids,
+                    workspace_id=project.workspace_id,
+                    project_id=project.id,
+                    entity_type=FILESTORE_ENTITY_TYPE,
+                    is_deleted=False,
+                    is_uploaded=True,
+                ).select_related("path")
+            )
+            assets = [
+                asset
+                for asset in raw_assets
+                if self._asset_in_scope(
+                    asset,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                )
+            ]
+
+        folders, assets = prune_nested_selection(folders, assets)
+        active_asset_ids = self._active_onlyoffice_assets_in_batch(
+            folders=folders, assets=assets, project=project
+        )
         if active_asset_ids:
             return self._editing_conflict(active_asset_ids)
 
-        storage = S3Storage(request=request)
-        on_conflict = serializer.validated_data.get("on_conflict", "rename")
-        if on_conflict == "overwrite":
+        folder_conflicts = (
+            detect_folder_conflicts(
+                folders=folders, target_folder=target_folder, mode="move"
+            )
+            if folders
+            else []
+        )
+        asset_conflicts = (
+            detect_asset_conflicts(
+                assets=assets, target_folder=target_folder, mode="move"
+            )
+            if assets
+            else []
+        )
+
+        if on_conflict == "cancel" and (folder_conflicts or asset_conflicts):
+            return Response(
+                {
+                    "moved_ids": [],
+                    "moved_folder_ids": [],
+                    "conflicts": [*folder_conflicts, *asset_conflicts],
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if on_conflict == "overwrite" and folder_conflicts:
+            return Response(
+                {"error": "文件夹同名时仅支持自动重命名"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if on_conflict == "overwrite" and assets:
             source_names = {
                 asset.filename
                 or (asset.attributes or {}).get("name")
@@ -892,18 +1102,48 @@ class FilestoreExplorerViewSet(BaseViewSet):
             )
             if active_overwritten_ids:
                 return self._editing_conflict(active_overwritten_ids)
-        result = move_assets(
-            assets=assets,
-            target_folder=target_folder,
-            storage=storage,
-            workspace_id=str(project.workspace_id),
-            project_id=str(project.id),
-            on_conflict=on_conflict,
-            updated_by_id=request.user.id,
+
+        storage = S3Storage(request=request)
+        moved_folder_ids: list[int] = []
+        moved_ids: list[str] = []
+        try:
+            if folders:
+                folder_res = move_folders(
+                    folders=folders,
+                    target_folder=target_folder,
+                    storage=storage,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                    on_conflict="rename",
+                    updated_by_id=request.user.id,
+                )
+                moved_folder_ids = folder_res.get("moved_folder_ids", [])
+            if assets:
+                asset_res = move_assets(
+                    assets=assets,
+                    target_folder=target_folder,
+                    storage=storage,
+                    workspace_id=str(project.workspace_id),
+                    project_id=str(project.id),
+                    on_conflict=on_conflict,
+                    updated_by_id=request.user.id,
+                )
+                moved_ids = asset_res.get("moved_ids", [])
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except RuntimeError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        return Response(
+            {
+                "moved_ids": moved_ids,
+                "moved_folder_ids": moved_folder_ids,
+                "conflicts": [],
+            },
+            status=status.HTTP_200_OK,
         )
-        if result.get("conflicts") and on_conflict == "cancel":
-            return Response(result, status=status.HTTP_409_CONFLICT)
-        return Response(result, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="batch-download")
     @allow_fine_permission(PermissionKey.PROJECT_FILESTORE_VIEW)

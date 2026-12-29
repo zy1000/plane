@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
 import { AppModal as Modal } from "@/components/common/app-modal";
-import { FolderPlus } from "lucide-react";
 
 type TCreateFolderModalProps = {
   open: boolean;
+  title?: string;
   loading?: boolean;
   onCancel: () => void;
   onSubmit: (folderName: string) => Promise<void> | void;
 };
 
-export const CreateFolderModal = ({ open, loading, onCancel, onSubmit }: TCreateFolderModalProps) => {
+export const CreateFolderModal = ({
+  open,
+  title = "新建文件夹",
+  loading,
+  onCancel,
+  onSubmit,
+}: TCreateFolderModalProps) => {
   const [folderName, setFolderName] = useState("");
 
   useEffect(() => {
@@ -31,33 +37,25 @@ export const CreateFolderModal = ({ open, loading, onCancel, onSubmit }: TCreate
   return (
     <Modal
       open={open}
-      title={null}
-      closable={false}
+      title={title}
       onCancel={handleCancel}
       onOk={() => void handleOk()}
-      okText="创建"
+      okText="确定"
       cancelText="取消"
       confirmLoading={loading}
       okButtonProps={{ disabled: !folderName.trim() }}
       width={420}
     >
-      <div className="flex flex-col gap-4 pb-1">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-primary/10 text-accent-primary">
-            <FolderPlus className="size-4" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-[15px] font-semibold tracking-tight text-primary">新建文件夹</span>
-            <span className="text-[12px] text-tertiary">将在当前目录下创建</span>
-          </div>
-        </div>
-
+      <div className="flex flex-col gap-1.5 pt-1 pb-1">
+        <label className="text-[13px] font-medium text-primary">
+          文件夹名称<span className="ml-0.5 text-danger-primary">*</span>
+        </label>
         <input
           autoFocus
           value={folderName}
           onChange={(e) => setFolderName(e.target.value)}
           maxLength={255}
-          placeholder="文件夹名称"
+          placeholder="请输入文件夹名称"
           onKeyDown={(e) => {
             if (e.key === "Enter") void handleOk();
           }}

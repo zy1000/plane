@@ -18,6 +18,10 @@ export const GROUP_SIDEBAR_WIDTH_STORAGE_KEY = "group_sidebar_width";
 export const PROFILE_RAIL_WIDTH_STORAGE_KEY = "profile_rail_width";
 /** 项目文档左侧目录树宽度 */
 export const DOCUMENT_TREE_WIDTH_STORAGE_KEY = "document_tree_width";
+/** 项目文件按需左侧目录树宽度 */
+export const FILESTORE_TREE_WIDTH_STORAGE_KEY = "filestore_folder_tree_width";
+/** 项目文件按需左侧目录树开关状态（默认关闭） */
+export const FILESTORE_TREE_OPEN_STORAGE_KEY = "filestore_folder_tree_open";
 /** 工作区成员左侧部门树宽度 */
 export const DEPARTMENT_TREE_WIDTH_STORAGE_KEY = "department_tree_width";
 /** 模板中心内部页面左侧列表宽度（数据字典、产品模板、工作项类型库、阶段评审模板） */

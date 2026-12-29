@@ -82,6 +82,21 @@ export type TAssetListResponse = {
 
 export type TFolderTreeNode = TAssetFolder & {
   children: TFolderTreeNode[];
+  file_count?: number;
+};
+
+export type TBatchConflictItem = {
+  kind?: "folder" | "file";
+  folder_id?: number;
+  asset_id?: string;
+  filename?: string;
+  name?: string;
+  suggested_name?: string;
+};
+
+export type TBatchTransferPayload = {
+  assetIds?: string[];
+  folderIds?: number[];
 };
 
 export type TFolderTreeResponse = {
@@ -308,34 +323,58 @@ export class AssetExplorerService extends APIService {
   async batchCopy(
     workspaceSlug: string,
     projectId: string,
-    assetIds: string[],
-    targetFolderId: number
-  ): Promise<{ copied_ids: string[] }> {
+    payload: TBatchTransferPayload | string[],
+    targetFolderId: number,
+    onConflict: "rename" | "cancel" = "rename"
+  ): Promise<{ copied_ids: string[]; copied_folder_ids: number[]; conflicts: TBatchConflictItem[] }> {
+    const assetIds = Array.isArray(payload) ? payload : (payload.assetIds ?? []);
+    const folderIds = Array.isArray(payload) ? [] : (payload.folderIds ?? []);
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/filestore/explorer/batch-copy/`, {
       asset_ids: assetIds,
+      folder_ids: folderIds,
       target_folder_id: targetFolderId,
+      on_conflict: onConflict,
     })
-      .then((response) => response?.data ?? { copied_ids: [] })
+      .then((response) => response?.data ?? { copied_ids: [], copied_folder_ids: [], conflicts: [] })
       .catch((error) => {
-        throw error?.response?.data;
+        const data = error?.response?.data;
+        const status = Number(error?.response?.status ?? 0) || undefined;
+        if (data && typeof data === "object") {
+          if (status !== undefined && (data as Record<string, any>).status === undefined) {
+            (data as Record<string, any>).status = status;
+          }
+          throw data;
+        }
+        throw { error: typeof data === "string" ? data : error?.message || "复制失败", status };
       });
   }
 
   async batchMove(
     workspaceSlug: string,
     projectId: string,
-    assetIds: string[],
+    payload: TBatchTransferPayload | string[],
     targetFolderId: number,
     onConflict: "overwrite" | "rename" | "cancel" = "rename"
-  ): Promise<{ moved_ids: string[]; conflicts: Array<{ asset_id: string; filename: string }> }> {
+  ): Promise<{ moved_ids: string[]; moved_folder_ids: number[]; conflicts: TBatchConflictItem[] }> {
+    const assetIds = Array.isArray(payload) ? payload : (payload.assetIds ?? []);
+    const folderIds = Array.isArray(payload) ? [] : (payload.folderIds ?? []);
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/filestore/explorer/batch-move/`, {
       asset_ids: assetIds,
+      folder_ids: folderIds,
       target_folder_id: targetFolderId,
       on_conflict: onConflict,
     })
-      .then((response) => response?.data ?? { moved_ids: [], conflicts: [] })
+      .then((response) => response?.data ?? { moved_ids: [], moved_folder_ids: [], conflicts: [] })
       .catch((error) => {
-        throw error?.response?.data;
+        const data = error?.response?.data;
+        const status = Number(error?.response?.status ?? 0) || undefined;
+        if (data && typeof data === "object") {
+          if (status !== undefined && (data as Record<string, any>).status === undefined) {
+            (data as Record<string, any>).status = status;
+          }
+          throw data;
+        }
+        throw { error: typeof data === "string" ? data : error?.message || "移动失败", status };
       });
   }
 

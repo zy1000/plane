@@ -1,4 +1,4 @@
-import { Download, Eye, Link2, Pencil, SquarePen, Trash2, Upload, X } from "lucide-react";
+import { Copy, Download, Eye, FolderInput, Link2, Pencil, SquarePen, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
@@ -21,6 +21,8 @@ type TDetailsPanelProps = {
   onPreviewFile: (file: TAssetExplorerFile) => void | Promise<void>;
   onEditFile: (file: TAssetExplorerFile) => void | Promise<void>;
   onRenameFile: (file: TAssetExplorerFile) => void | Promise<void>;
+  onMoveFile: (file: TAssetExplorerFile) => void;
+  onCopyFile: (file: TAssetExplorerFile) => void;
   onDownloadFile: (file: TAssetExplorerFile) => void | Promise<void>;
   onCopyFileLink: (file: TAssetExplorerFile) => void;
   onDeleteFile: (assetId: string) => void | Promise<void>;
@@ -89,6 +91,8 @@ export const DetailsPanel = ({
   onPreviewFile,
   onEditFile,
   onRenameFile,
+  onMoveFile,
+  onCopyFile,
   onDownloadFile,
   onCopyFileLink,
   onDeleteFile,
@@ -209,6 +213,18 @@ export const DetailsPanel = ({
                   label="重命名"
                   disabled={!permissions.canEdit}
                   onClick={() => void onRenameFile(file)}
+                />
+                <ActionRow
+                  icon={<FolderInput className="size-4" strokeWidth={1.75} />}
+                  label="移动到"
+                  disabled={!permissions.canEdit}
+                  onClick={() => onMoveFile(file)}
+                />
+                <ActionRow
+                  icon={<Copy className="size-4" strokeWidth={1.75} />}
+                  label="复制到"
+                  disabled={!permissions.canEdit}
+                  onClick={() => onCopyFile(file)}
                 />
                 <ActionRow
                   icon={<Download className="size-4" strokeWidth={1.75} />}

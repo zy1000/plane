@@ -1,8 +1,10 @@
-import { Copy, Download, FolderInput, Trash2, X } from "lucide-react";
+import { X } from "lucide-react";
 
 type TSelectionBarProps = {
   open: boolean;
   count: number;
+  folderCount?: number;
+  fileCount?: number;
   canUpload: boolean;
   canDownload: boolean;
   /** 下载置灰的原因（大网 / 小网隔离），悬停显示 */
@@ -33,7 +35,7 @@ const Pill = ({
     onClick={onClick}
     disabled={disabled}
     title={title}
-    className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+    className={`flex items-center rounded-md px-2.5 py-1.5 text-[12.5px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
       danger
         ? "text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 disabled:hover:bg-transparent disabled:hover:text-rose-300"
         : "text-zinc-200 hover:bg-white/[0.08] hover:text-white disabled:hover:bg-transparent disabled:hover:text-zinc-200"
@@ -46,6 +48,8 @@ const Pill = ({
 export const SelectionBar = ({
   open,
   count,
+  folderCount = 0,
+  fileCount = 0,
   canUpload,
   canDownload,
   downloadDisabledTitle,
@@ -56,6 +60,11 @@ export const SelectionBar = ({
   onBatchMove,
   onBatchDelete,
 }: TSelectionBarProps) => {
+  const detailParts: string[] = [];
+  if (folderCount > 0) detailParts.push(`${folderCount} 个文件夹`);
+  if (fileCount > 0) detailParts.push(`${fileCount} 个文件`);
+  const summaryLabel = detailParts.length > 0 ? `已选（${detailParts.join("、")}）` : "项已选";
+
   return (
     <div
       className={`pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 transition-all duration-300 ease-out ${
@@ -68,27 +77,23 @@ export const SelectionBar = ({
           open ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
-        <div className="flex items-center gap-2 pl-2 pr-1 text-[12px]">
+        <div className="flex items-center gap-2 pl-2 pr-1 text-[12px] whitespace-nowrap">
           <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-accent-primary px-1.5 text-[11px] font-semibold text-on-color tabular-nums">
             {count}
           </span>
-          <span className="tracking-tight text-zinc-300">项已选</span>
+          <span className="tracking-tight text-zinc-300">{summaryLabel}</span>
         </div>
         <div className="mx-1 h-5 w-px bg-white/15" />
         <Pill onClick={onBatchDownload} disabled={!canDownload} title={canDownload ? undefined : downloadDisabledTitle}>
-          <Download className="size-3.5" />
           下载
         </Pill>
         <Pill onClick={onBatchCopy} disabled={!canUpload}>
-          <Copy className="size-3.5" />
           复制到
         </Pill>
         <Pill onClick={onBatchMove} disabled={!canUpload}>
-          <FolderInput className="size-3.5" />
           移动到
         </Pill>
         <Pill onClick={onBatchDelete} danger disabled={!canDelete}>
-          <Trash2 className="size-3.5" />
           删除
         </Pill>
         <div className="mx-1 h-5 w-px bg-white/15" />

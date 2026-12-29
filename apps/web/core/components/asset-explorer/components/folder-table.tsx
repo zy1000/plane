@@ -1,14 +1,26 @@
 import { Checkbox, Dropdown } from "antd";
 import type { MenuProps } from "antd";
-import { Check, ChevronRight, Link2, MoreHorizontal, Pencil, SquarePen, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Eye,
+  FolderInput,
+  Link2,
+  MoreHorizontal,
+  Pencil,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@plane/ui";
 import { getFileURL } from "@plane/utils";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
 import type { TAssetExplorerFile, TAssetFolder } from "@/services/asset-explorer.service";
-import type { TAssetExplorerPermissions, TExplorerRow } from "../types";
+import type { TAssetExplorerPermissions, TDragTransferPayload, TExplorerRow } from "../types";
 import { formatBytes, formatMinIODate } from "../utils/format";
-import { confirmDeleteFolder } from "./confirm-delete";
+import { FILESTORE_DRAG_MIME } from "../utils/tree";
+import { confirmDeleteFiles, confirmDeleteFolder } from "./confirm-delete";
 import {
   DEFAULT_FILESTORE_COLUMN_WIDTHS,
   FILESTORE_COLUMNS,
@@ -23,15 +35,28 @@ type TFolderTableProps = {
   permissions: TAssetExplorerPermissions;
   displayProperties: Record<TFilestoreDisplayPropertyKey, boolean>;
   activeFileId: string | null;
+  hasPreviewCapability?: boolean;
+  selectedFolderIds: Set<number>;
+  selectedAssetIds: Set<string>;
   isRowSelected: (row: TExplorerRow) => boolean;
   onToggleRow: (row: TExplorerRow) => void;
   onToggleAll: (rows: TExplorerRow[]) => void;
   onActivateFile: (file: TAssetExplorerFile) => void;
+  onPreviewFile?: (file: TAssetExplorerFile) => void;
   onOpenFolder: (folderId: number) => void;
   onRenameFile: (file: TAssetExplorerFile) => void;
+  onMoveFile: (file: TAssetExplorerFile) => void;
+  onCopyFile: (file: TAssetExplorerFile) => void;
   onCopyFileLink: (file: TAssetExplorerFile) => void;
+  onDeleteFile: (assetId: string) => void | Promise<void>;
   onRenameFolder: (folder: TAssetFolder) => void;
+  onMoveFolder: (folder: TAssetFolder) => void;
+  onCopyFolder: (folder: TAssetFolder) => void;
   onDeleteFolder: (folderId: number) => void | Promise<void>;
+  onDragStartTransfer?: (payload: TDragTransferPayload) => void;
+  onDragEndTransfer?: () => void;
+  canDropToFolder?: (targetFolderId: number) => boolean;
+  onDropMoveToFolder?: (targetFolderId: number) => void;
 };
 
 const EmptyCell = ({ align = "left" }: { align?: "left" | "right" }) => (
@@ -62,16 +87,50 @@ export const FolderTable = ({
   permissions,
   displayProperties,
   activeFileId,
+  hasPreviewCapability = false,
+  selectedFolderIds,
+  selectedAssetIds,
   isRowSelected,
   onToggleRow,
   onToggleAll,
   onActivateFile,
+  onPreviewFile,
   onOpenFolder,
   onRenameFile,
+  onMoveFile,
+  onCopyFile,
   onCopyFileLink,
+  onDeleteFile,
   onRenameFolder,
+  onMoveFolder,
+  onCopyFolder,
   onDeleteFolder,
+  onDragStartTransfer,
+  onDragEndTransfer,
+  canDropToFolder,
+  onDropMoveToFolder,
 }: TFolderTableProps) => {
+  const clickTimerRef = useRef<number | null>(null);
+  const [draggingRowKey, setDraggingRowKey] = useState<string | null>(null);
+  const [dropFolderId, setDropFolderId] = useState<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
+    },
+    []
+  );
+
+  const clearPendingRowClick = () => {
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+  };
+
   const allChecked = useMemo(() => rows.length > 0 && rows.every(isRowSelected), [rows, isRowSelected]);
   const partialChecked = useMemo(
     () => !allChecked && rows.some(isRowSelected),
@@ -116,6 +175,27 @@ export const FolderTable = ({
       },
     });
     items.push({
+      key: "move",
+      label: "移动到",
+      icon: <FolderInput className="size-3.5" />,
+      disabled: !permissions.canEdit,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        onMoveFolder(folder);
+      },
+    });
+    items.push({
+      key: "copy",
+      label: "复制到",
+      icon: <Copy className="size-3.5" />,
+      disabled: !permissions.canEdit,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        onCopyFolder(folder);
+      },
+    });
+    items.push({ type: "divider" });
+    items.push({
       key: "delete",
       danger: true,
       label: "删除",
@@ -133,6 +213,17 @@ export const FolderTable = ({
 
   const buildFileMenu = (file: TAssetExplorerFile): MenuProps["items"] => {
     const items: NonNullable<MenuProps["items"]> = [];
+    if (hasPreviewCapability && onPreviewFile) {
+      items.push({
+        key: "preview",
+        label: "预览",
+        icon: <Eye className="size-3.5" />,
+        onClick: ({ domEvent }) => {
+          domEvent.stopPropagation();
+          onPreviewFile(file);
+        },
+      });
+    }
     items.push({
       key: "rename",
       label: "重命名",
@@ -144,12 +235,46 @@ export const FolderTable = ({
       },
     });
     items.push({
+      key: "move",
+      label: "移动到",
+      icon: <FolderInput className="size-3.5" />,
+      disabled: !permissions.canEdit,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        onMoveFile(file);
+      },
+    });
+    items.push({
+      key: "copy",
+      label: "复制到",
+      icon: <Copy className="size-3.5" />,
+      disabled: !permissions.canEdit,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        onCopyFile(file);
+      },
+    });
+    items.push({
       key: "copy-link",
       label: "复制链接",
       icon: <Link2 className="size-3.5" />,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();
         onCopyFileLink(file);
+      },
+    });
+    items.push({ type: "divider" });
+    items.push({
+      key: "delete",
+      danger: true,
+      label: "删除",
+      icon: <Trash2 className="size-3.5" />,
+      disabled: !permissions.canDelete,
+      onClick: ({ domEvent }) => {
+        domEvent.stopPropagation();
+        confirmDeleteFiles(1, () => {
+          void onDeleteFile(file.id);
+        });
       },
     });
     return items;
@@ -160,7 +285,8 @@ export const FolderTable = ({
       const displayName =
         row.kind === "folder" ? row.folder.name : row.file.name || row.file.filename || "未命名";
       const path = row.kind === "folder" ? row.folder.path : row.file.path;
-      const pathDisplay = path === undefined ? null : path ? `filestore/${path}` : "filestore";
+      const pathDisplay =
+        path === undefined ? null : path ? `全部文件 / ${path.split("/").join(" / ")}` : "全部文件";
 
       return (
         <div key={col.key} className="flex min-w-0 items-center gap-2.5">
@@ -169,15 +295,35 @@ export const FolderTable = ({
           ) : (
             <FileTypeIcon filename={row.file.name || row.file.filename} size="sm" />
           )}
-          <div className="flex min-w-0 flex-col">
-            <span
-              className={`truncate font-medium ${active ? "text-accent-primary" : "text-primary"}`}
-              title={displayName}
-            >
-              {displayName}
-            </span>
+          <div className="flex min-w-0 flex-col items-start">
+            {row.kind === "file" && hasPreviewCapability && onPreviewFile ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  clearPendingRowClick();
+                  onPreviewFile(row.file);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                }}
+                className={`max-w-full cursor-pointer truncate bg-transparent text-left font-medium transition-colors hover:text-accent-primary hover:underline hover:underline-offset-2 ${
+                  active ? "text-accent-primary" : "text-primary"
+                }`}
+                title={displayName}
+              >
+                {displayName}
+              </button>
+            ) : (
+              <span
+                className={`max-w-full truncate font-medium ${active ? "text-accent-primary" : "text-primary"}`}
+                title={displayName}
+              >
+                {displayName}
+              </span>
+            )}
             {pathDisplay && (
-              <span className="truncate text-[11px] text-tertiary" title={pathDisplay}>
+              <span className="max-w-full truncate text-[11px] text-tertiary" title={pathDisplay}>
                 {pathDisplay}
               </span>
             )}
@@ -330,23 +476,103 @@ export const FolderTable = ({
             const fileMenu = isFile ? buildFileMenu(row.file) : undefined;
             const hasFolderMenu = Boolean(folderMenu && folderMenu.length > 0);
             const hasFileMenu = Boolean(fileMenu && fileMenu.length > 0);
+            const isFolderDropTarget = !isFile && dropFolderId === row.folder.id;
+            const isDragging = draggingRowKey === row.key;
 
             const handleRowClick = () => {
-              if (row.kind === "folder") onOpenFolder(row.folder.id);
-              else onActivateFile(row.file);
+              if (row.kind === "folder") {
+                clearPendingRowClick();
+                onOpenFolder(row.folder.id);
+                return;
+              }
+              if (hasPreviewCapability && onPreviewFile) {
+                clearPendingRowClick();
+                clickTimerRef.current = window.setTimeout(() => {
+                  clickTimerRef.current = null;
+                  onActivateFile(row.file);
+                }, 180);
+              } else {
+                onActivateFile(row.file);
+              }
+            };
+
+            const handleRowDoubleClick = () => {
+              clearPendingRowClick();
+              if (row.kind === "folder") {
+                onOpenFolder(row.folder.id);
+                return;
+              }
+              if (hasPreviewCapability && onPreviewFile) {
+                onPreviewFile(row.file);
+              } else {
+                onActivateFile(row.file);
+              }
             };
 
             return (
               <div
                 key={row.key}
+                draggable={permissions.canEdit}
                 onClick={handleRowClick}
+                onDoubleClick={handleRowDoubleClick}
+                onDragStart={(e) => {
+                  if (!permissions.canEdit) return;
+                  e.stopPropagation();
+                  const payload: TDragTransferPayload = selected
+                    ? {
+                        folderIds: Array.from(selectedFolderIds),
+                        assetIds: Array.from(selectedAssetIds),
+                      }
+                    : row.kind === "folder"
+                      ? { folderIds: [row.folder.id], assetIds: [] }
+                      : { folderIds: [], assetIds: [row.file.id] };
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData(FILESTORE_DRAG_MIME, JSON.stringify(payload));
+                  e.dataTransfer.setData(
+                    "text/plain",
+                    row.kind === "folder" ? row.folder.name : row.file.name || row.file.filename || "file"
+                  );
+                  setDraggingRowKey(row.key);
+                  onDragStartTransfer?.(payload);
+                }}
+                onDragEnd={() => {
+                  setDraggingRowKey(null);
+                  setDropFolderId(null);
+                  onDragEndTransfer?.();
+                }}
+                onDragOver={(e) => {
+                  if (row.kind !== "folder" || !canDropToFolder?.(row.folder.id)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dropFolderId !== row.folder.id) setDropFolderId(row.folder.id);
+                }}
+                onDragLeave={(e) => {
+                  if (
+                    row.kind === "folder" &&
+                    !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                    dropFolderId === row.folder.id
+                  ) {
+                    setDropFolderId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (row.kind !== "folder") return;
+                  setDropFolderId(null);
+                  if (!canDropToFolder?.(row.folder.id)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onDropMoveToFolder?.(row.folder.id);
+                }}
                 className={`group relative grid cursor-pointer items-center gap-3 border-b border-subtle/50 px-5 py-2.5 transition-colors ${
-                  active
-                    ? "bg-accent-primary/[0.10] hover:bg-accent-primary/[0.12]"
-                    : selected
-                      ? "bg-accent-primary/[0.05] hover:bg-accent-primary/[0.08]"
-                      : "hover:bg-layer-1-hover"
-                }`}
+                  isFolderDropTarget
+                    ? "bg-accent-subtle ring-1 ring-accent-strong ring-inset"
+                    : active
+                      ? "bg-accent-primary/[0.10] hover:bg-accent-primary/[0.12]"
+                      : selected
+                        ? "bg-accent-primary/[0.05] hover:bg-accent-primary/[0.08]"
+                        : "hover:bg-layer-1-hover"
+                } ${isDragging ? "opacity-45" : ""}`}
                 style={{ gridTemplateColumns: gridCols }}
               >
                 {active && (
@@ -363,6 +589,7 @@ export const FolderTable = ({
                     e.stopPropagation();
                     onToggleRow(row);
                   }}
+                  onDoubleClick={(e) => e.stopPropagation()}
                 >
                   <span
                     className={`relative flex h-4 w-4 items-center justify-center rounded border transition-all ${
@@ -378,7 +605,11 @@ export const FolderTable = ({
                 {visibleColumns.map((col) => renderCell(col, row, active))}
 
                 {/* Row context menu (hidden until hover) */}
-                <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                <div
+                  className="flex items-center justify-center"
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
                   {isFile && hasFileMenu && (
                     <Dropdown
                       menu={{ items: fileMenu }}

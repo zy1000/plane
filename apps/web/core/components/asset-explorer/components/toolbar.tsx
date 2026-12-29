@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderPlus, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Button } from "@plane/propel/button";
 import { IconButton } from "@plane/propel/icon-button";
 import type { TListDisplay } from "@/components/products/use-list-display-properties";
@@ -94,7 +94,6 @@ export const Toolbar = ({
         disabled={!permissions.canCreateFolder}
         variant="secondary"
         size="lg"
-        prependIcon={<FolderPlus className="size-3.5" />}
       >
         新建文件夹
       </Button>

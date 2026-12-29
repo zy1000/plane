@@ -58,10 +58,25 @@ class BatchDeleteSerializer(serializers.Serializer):
 class BatchCopySerializer(serializers.Serializer):
     asset_ids = serializers.ListField(
         child=serializers.UUIDField(),
-        required=True,
-        allow_empty=False,
+        required=False,
+        default=list,
+    )
+    folder_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
     )
     target_folder_id = serializers.IntegerField(required=True)
+    on_conflict = serializers.ChoiceField(
+        choices=["rename", "cancel"],
+        required=False,
+        default="rename",
+    )
+
+    def validate(self, attrs):
+        if not attrs.get("asset_ids") and not attrs.get("folder_ids"):
+            raise serializers.ValidationError("请至少选择一个文件或文件夹")
+        return attrs
 
 
 class BatchMoveSerializer(BatchCopySerializer):

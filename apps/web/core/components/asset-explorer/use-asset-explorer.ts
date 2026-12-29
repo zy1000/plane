@@ -10,10 +10,12 @@ import type {
   TAssetExplorerFile,
   TAssetFolder,
   TFolderStatsResponse,
+  TFolderTreeNode,
 } from "@/services/asset-explorer.service";
 import { AssetExplorerService } from "@/services/asset-explorer.service";
 import { isImageSupported } from "@/utils/onlyoffice";
-import type { TAssetExplorerProps, TExplorerRow, TMoveConflictItem } from "./types";
+import type { TAssetExplorerProps, TExplorerRow, TMoveConflictItem, TTransferSelection } from "./types";
+import { collectDisabledMoveTargets, findFolderNode } from "./utils/tree";
 
 type TUseAssetExplorer = TAssetExplorerProps;
 
@@ -49,6 +51,8 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
 
   const [rootFolder, setRootFolder] = useState<TAssetFolder | null>(null);
   const [currentFolder, setCurrentFolder] = useState<TAssetFolder | null>(null);
+  const [folderTree, setFolderTree] = useState<TFolderTreeNode | null>(null);
+  const [folderTreeLoading, setFolderTreeLoading] = useState(false);
   const [folders, setFolders] = useState<TAssetFolder[]>([]);
   const [files, setFiles] = useState<TAssetExplorerFile[]>([]);
   const [breadcrumbs, setBreadcrumbs] = useState<TAssetFolder[]>([]);
@@ -64,6 +68,7 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
   const [selectedFolderIds, setSelectedFolderIds] = useState<Set<number>>(() => new Set());
 
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [createFolderParentId, setCreateFolderParentId] = useState<number | null>(null);
   const [renameFolderOpen, setRenameFolderOpen] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState<TAssetFolder | null>(null);
   const [renameFileOpen, setRenameFileOpen] = useState(false);
@@ -72,10 +77,15 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerMode, setPickerMode] = useState<"copy" | "move">("copy");
+  const [pickerSelection, setPickerSelection] = useState<TTransferSelection | null>(null);
 
   const [moveConflicts, setMoveConflicts] = useState<TMoveConflictItem[]>([]);
   const [conflictOpen, setConflictOpen] = useState(false);
-  const [pendingMoveTargetFolderId, setPendingMoveTargetFolderId] = useState<number | null>(null);
+  const [pendingConflict, setPendingConflict] = useState<{
+    mode: "copy" | "move";
+    targetFolderId: number;
+    selection: TTransferSelection;
+  } | null>(null);
 
   const [folderStats, setFolderStats] = useState<TFolderStatsResponse | null>(null);
   const [folderStatsLoading, setFolderStatsLoading] = useState(false);
@@ -149,6 +159,19 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
       return allSelected ? new Set() : new Set(allFolderIds);
     });
   }, []);
+
+  const loadFolderTree = useCallback(async () => {
+    if (!workspaceSlug || !projectId) return;
+    setFolderTreeLoading(true);
+    try {
+      const res = await service.getFolderTree(workspaceSlug, projectId);
+      setFolderTree(res?.tree ?? null);
+    } catch {
+      // 左侧目录树加载失败时不阻断主列表
+    } finally {
+      setFolderTreeLoading(false);
+    }
+  }, [projectId, service, workspaceSlug]);
 
   const loadBreadcrumb = useCallback(
     async (folderId: number) => {
@@ -285,13 +308,14 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
         return;
       }
       setRootFolder(root);
+      void loadFolderTree();
       await loadFolder({ folderId: root.id, page: 1, size: pageSize });
     } catch (error: any) {
       message.error(error?.detail || error?.error || error?.message || "初始化文件目录失败");
     } finally {
       setLoading(false);
     }
-  }, [loadFolder, pageSize, projectId, service, workspaceSlug]);
+  }, [loadFolder, loadFolderTree, pageSize, projectId, service, workspaceSlug]);
 
   useEffect(() => {
     void initialize();
@@ -300,13 +324,14 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
   const refresh = useCallback(async () => {
     const folderId = currentFolder?.id ?? rootFolder?.id;
     if (!folderId) return;
+    void loadFolderTree();
     const trimmed = keyword.trim();
     if (trimmed) {
       await loadSearch({ folderId, page: currentPage, size: pageSize, keyword: trimmed });
     } else {
       await loadFolder({ folderId, page: currentPage, size: pageSize });
     }
-  }, [currentFolder?.id, currentPage, keyword, loadFolder, loadSearch, pageSize, rootFolder?.id]);
+  }, [currentFolder?.id, currentPage, keyword, loadFolder, loadFolderTree, loadSearch, pageSize, rootFolder?.id]);
 
   /**
    * 点击文件夹进入下一层时主动清掉搜索词，避免新目录里残留旧搜索状态。
@@ -340,14 +365,24 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     [currentFolder?.id, projectId, refresh, service, trackUpload, workspaceSlug]
   );
 
+  const openCreateFolderModal = useCallback(
+    (parentFolderId?: number) => {
+      setCreateFolderParentId(parentFolderId ?? currentFolder?.id ?? rootFolder?.id ?? null);
+      setCreateFolderOpen(true);
+    },
+    [currentFolder?.id, rootFolder?.id]
+  );
+
   const onCreateFolder = useCallback(
     async (name: string) => {
-      if (!currentFolder?.id) return;
-      await service.createFolder(workspaceSlug, projectId, currentFolder.id, name);
+      const targetParentId = createFolderParentId ?? currentFolder?.id ?? rootFolder?.id;
+      if (!targetParentId) return;
+      await service.createFolder(workspaceSlug, projectId, targetParentId, name);
       setCreateFolderOpen(false);
+      setCreateFolderParentId(null);
       await refresh();
     },
-    [currentFolder?.id, projectId, refresh, service, workspaceSlug]
+    [createFolderParentId, currentFolder?.id, projectId, refresh, rootFolder?.id, service, workspaceSlug]
   );
 
   const onRenameFolder = useCallback(
@@ -514,7 +549,18 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
   const onDeleteFolder = useCallback(
     async (folderId: number): Promise<boolean> => {
       try {
+        const deletedSubtree = collectDisabledMoveTargets(folderTree, [folderId]);
+        const deletedNode = findFolderNode(folderTree, folderId);
         await service.deleteFolder(workspaceSlug, projectId, folderId);
+        if (currentFolder?.id && deletedSubtree.has(currentFolder.id)) {
+          const fallbackId = deletedNode?.parent_id ?? rootFolder?.id;
+          if (fallbackId) {
+            setKeyword("");
+            void loadFolderTree();
+            await loadFolder({ folderId: fallbackId, page: 1, size: pageSize });
+            return true;
+          }
+        }
         await refresh();
         return true;
       } catch (error: any) {
@@ -522,7 +568,7 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
         return false;
       }
     },
-    [handleActionError, projectId, refresh, service, workspaceSlug]
+    [currentFolder?.id, folderTree, handleActionError, loadFolder, loadFolderTree, pageSize, projectId, refresh, rootFolder?.id, service, workspaceSlug]
   );
 
   const onDownloadFile = useCallback(
@@ -610,83 +656,160 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     }
   }, [handleActionError, projectId, refresh, selectedAssetIdsArray, selectedFolderIdsArray, service, workspaceSlug]);
 
+  const buildDefaultTransferSelection = useCallback((): TTransferSelection => {
+    const folderIds = selectedFolderIdsArray;
+    const assetIds = selectedAssetIdsArray;
+    const parentIds = new Set<number>();
+    for (const fid of folderIds) {
+      const pid = folders.find((f) => f.id === fid)?.parent_id ?? findFolderNode(folderTree, fid)?.parent_id;
+      if (typeof pid === "number") parentIds.add(pid);
+    }
+    for (const aid of assetIds) {
+      const pid = files.find((f) => f.id === aid)?.parent_folder_id;
+      if (typeof pid === "number") parentIds.add(pid);
+    }
+    let label: string | undefined;
+    if (folderIds.length === 1 && assetIds.length === 0) {
+      label = folders.find((f) => f.id === folderIds[0])?.name ?? findFolderNode(folderTree, folderIds[0])?.name;
+    } else if (folderIds.length === 0 && assetIds.length === 1) {
+      const f = files.find((x) => x.id === assetIds[0]);
+      label = f?.name || f?.filename;
+    }
+    return {
+      folderIds,
+      assetIds,
+      label,
+      currentParentId: parentIds.size === 1 ? Array.from(parentIds)[0] : null,
+    };
+  }, [files, folderTree, folders, selectedAssetIdsArray, selectedFolderIdsArray]);
+
   const openPickerFor = useCallback(
-    (mode: "copy" | "move") => {
-      if (!selectedAssetIdsArray.length) {
-        if (selectedFolderIdsArray.length) {
-          message.info("当前版本仅支持文件复制/移动，文件夹请使用重命名或删除");
-        } else {
-          message.info("请先选择文件");
-        }
+    (mode: "copy" | "move", customSelection?: TTransferSelection) => {
+      const selection = customSelection ?? buildDefaultTransferSelection();
+      if (!selection.assetIds.length && !selection.folderIds.length) {
+        message.info("请先选择文件或文件夹");
         return;
       }
+      setPickerSelection(selection);
       setPickerMode(mode);
       setPickerOpen(true);
     },
-    [selectedAssetIdsArray.length, selectedFolderIdsArray.length]
+    [buildDefaultTransferSelection]
   );
 
-  const submitPicker = useCallback(
-    async (targetFolderId: number) => {
-      if (!selectedAssetIdsArray.length) {
+  const executeTransfer = useCallback(
+    async (
+      mode: "copy" | "move",
+      targetFolderId: number,
+      selection: TTransferSelection,
+      onConflict: "cancel" | "rename" | "overwrite" = "cancel"
+    ) => {
+      if (!selection.assetIds.length && !selection.folderIds.length) {
         setPickerOpen(false);
         return;
       }
+      if (mode === "move" && selection.folderIds.length) {
+        const disabled = collectDisabledMoveTargets(folderTree, selection.folderIds);
+        if (disabled.has(targetFolderId)) {
+          message.warning("不能将文件夹移动到自身或其子目录下");
+          return;
+        }
+      }
       try {
-        if (pickerMode === "copy") {
-          await service.batchCopy(workspaceSlug, projectId, selectedAssetIdsArray, targetFolderId);
-          message.success("复制成功");
-        } else {
-          const moveResult = await service.batchMove(
+        if (mode === "copy") {
+          const copyConflictMode: "rename" | "cancel" = onConflict === "cancel" ? "cancel" : "rename";
+          const copyRes = await service.batchCopy(
             workspaceSlug,
             projectId,
-            selectedAssetIdsArray,
+            { assetIds: selection.assetIds, folderIds: selection.folderIds },
             targetFolderId,
-            "cancel"
+            copyConflictMode
           );
-          if (moveResult?.conflicts?.length) {
-            setMoveConflicts(moveResult.conflicts);
-            setPendingMoveTargetFolderId(targetFolderId);
+          if (copyRes?.conflicts?.length) {
+            setMoveConflicts(copyRes.conflicts);
+            setPendingConflict({ mode, targetFolderId, selection });
             setConflictOpen(true);
             setPickerOpen(false);
             return;
           }
-          message.success("移动成功");
+          message.success(onConflict === "rename" ? "已自动重命名并完成复制" : "复制成功");
+        } else {
+          const moveRes = await service.batchMove(
+            workspaceSlug,
+            projectId,
+            { assetIds: selection.assetIds, folderIds: selection.folderIds },
+            targetFolderId,
+            onConflict
+          );
+          if (moveRes?.conflicts?.length) {
+            setMoveConflicts(moveRes.conflicts);
+            setPendingConflict({ mode, targetFolderId, selection });
+            setConflictOpen(true);
+            setPickerOpen(false);
+            return;
+          }
+          message.success(
+            onConflict === "overwrite"
+              ? "已覆盖同名文件并完成移动"
+              : onConflict === "rename"
+                ? "已自动重命名并完成移动"
+                : "移动成功"
+          );
         }
+
         setPickerOpen(false);
+        setPickerSelection(null);
+        setConflictOpen(false);
+        setPendingConflict(null);
+        setMoveConflicts([]);
+        clearSelection();
         await refresh();
       } catch (error: any) {
-        if (pickerMode === "move" && Number(error?.status) === 409 && Array.isArray(error?.conflicts)) {
+        if (Number(error?.status) === 409 && Array.isArray(error?.conflicts) && error.conflicts.length > 0) {
           setMoveConflicts(error.conflicts);
-          setPendingMoveTargetFolderId(targetFolderId);
+          setPendingConflict({ mode, targetFolderId, selection });
           setConflictOpen(true);
           setPickerOpen(false);
           return;
         }
-        message.error(error?.detail || error?.error || error?.message || `${pickerMode === "copy" ? "复制" : "移动"}失败`);
+        handleActionError(error, `${mode === "copy" ? "复制" : "移动"}失败`);
       }
     },
-    [pickerMode, projectId, refresh, selectedAssetIdsArray, service, workspaceSlug]
+    [clearSelection, folderTree, handleActionError, projectId, refresh, service, workspaceSlug]
+  );
+
+  const submitPicker = useCallback(
+    async (targetFolderId: number) => {
+      if (!pickerSelection) {
+        setPickerOpen(false);
+        return;
+      }
+      await executeTransfer(pickerMode, targetFolderId, pickerSelection, "cancel");
+    },
+    [executeTransfer, pickerMode, pickerSelection]
+  );
+
+  const moveItemsDirectly = useCallback(
+    async (targetFolderId: number, selection: TTransferSelection) => {
+      await executeTransfer("move", targetFolderId, selection, "cancel");
+    },
+    [executeTransfer]
   );
 
   const resolveMoveConflict = useCallback(
-    async (mode: "overwrite" | "rename") => {
-      if (!pendingMoveTargetFolderId || !selectedAssetIdsArray.length) {
+    async (strategy: "overwrite" | "rename") => {
+      if (!pendingConflict) {
         setConflictOpen(false);
         return;
       }
-      try {
-        await service.batchMove(workspaceSlug, projectId, selectedAssetIdsArray, pendingMoveTargetFolderId, mode);
-        message.success(mode === "overwrite" ? "已覆盖冲突文件并完成移动" : "已按重命名规则完成移动");
-        setConflictOpen(false);
-        setPendingMoveTargetFolderId(null);
-        setMoveConflicts([]);
-        await refresh();
-      } catch (error: any) {
-        message.error(error?.detail || error?.error || error?.message || "处理冲突失败");
-      }
+      await executeTransfer(
+        pendingConflict.mode,
+        pendingConflict.targetFolderId,
+        pendingConflict.selection,
+        strategy
+      );
     },
-    [pendingMoveTargetFolderId, projectId, refresh, selectedAssetIdsArray, service, workspaceSlug]
+    [executeTransfer, pendingConflict]
   );
 
   const onOpenRow = useCallback(
@@ -715,6 +838,9 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     service,
     rootFolder,
     currentFolder,
+    folderTree,
+    folderTreeLoading,
+    loadFolderTree,
     rows,
     folders,
     files,
@@ -739,6 +865,9 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     setKeyword,
     createFolderOpen,
     setCreateFolderOpen,
+    createFolderParentId,
+    setCreateFolderParentId,
+    openCreateFolderModal,
     renameFolderOpen,
     setRenameFolderOpen,
     renamingFolder,
@@ -751,8 +880,10 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     pickerOpen,
     setPickerOpen,
     pickerMode,
+    pickerSelection,
     conflictOpen,
     setConflictOpen,
+    conflictMode: pendingConflict?.mode ?? "move",
     moveConflicts,
     isRowSelected,
     toggleRow,
@@ -774,6 +905,7 @@ export const useAssetExplorer = (props: TUseAssetExplorer) => {
     onBatchDelete,
     openPickerFor,
     submitPicker,
+    moveItemsDirectly,
     resolveMoveConflict,
     onOpenRow,
     navigateFolder,
