@@ -66,6 +66,7 @@ export const useReviewTailoringDetail = (
   const [isLoading, setIsLoading] = useState(Boolean(workspaceSlug && projectId && tailoringId));
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
   const [isDirty, setIsDirty] = useState(false);
 
   const apply = useCallback((next: TReviewTailoringDetail) => {
@@ -78,12 +79,15 @@ export const useReviewTailoringDetail = (
     if (!workspaceSlug || !projectId || !tailoringId) return undefined;
     setIsLoading(true);
     setError(null);
+    setErrorCode(undefined);
     try {
       const response = await service.retrieve(workspaceSlug, projectId, tailoringId);
       apply(response);
       return response;
     } catch (requestError) {
-      setError(getTailoringError(requestError).message);
+      const parsed = getTailoringError(requestError);
+      setError(parsed.message);
+      setErrorCode(parsed.code);
       throw requestError;
     } finally {
       setIsLoading(false);
@@ -318,6 +322,7 @@ export const useReviewTailoringDetail = (
     isEditable,
     isPending: detail?.status === EReviewTailoringStatus.PENDING,
     error,
+    errorCode,
     fetchDetail,
     setCell,
     setCells,

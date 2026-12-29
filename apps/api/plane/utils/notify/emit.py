@@ -36,6 +36,13 @@ DEFAULT_PREFERENCE = {"assign_mode": INSTANT, "result_mode": INSTANT, "inform_mo
 # 其余收件人都要现在还能进这个项目
 PROJECT_LEVEL_ROLES = ("project_lead", "product_manager")
 
+# 对象级参与人直通的角色：阶段评审审核人/负责人、评审裁剪签批人允许非项目成员参与，
+# 具备对象级直达权限，无需被项目可见门禁拦掉通知
+OBJECT_ACCESS_ROLES = {
+    "stage_review": ("auditor", "new_auditor", "leader", "new_leader"),
+    "review_tailoring": ("approver",),
+}
+
 
 def resolve_mode(category, base_mode, preference):
     """规则给的方式 + 个人设置 → 最终方式。个人只能调低或关掉，不能把摘要调成即时。
@@ -180,7 +187,8 @@ def _emit(event, entity_type, entity_id, actor_id, summary, details, extra_roles
         ).values_list("member_id", flat=True)
     }
     if ctx.project_id:
-        exempt = [user_id for role in PROJECT_LEVEL_ROLES for user_id in roles.get(role) or ()]
+        exempt_roles = PROJECT_LEVEL_ROLES + OBJECT_ACCESS_ROLES.get(ctx.entity_type, ())
+        exempt = [user_id for role in exempt_roles for user_id in roles.get(role) or ()]
         active = with_project_access(ctx.project_id, ctx.workspace_slug, active, exempt)
     preferences = _preferences(active)
     final = {}

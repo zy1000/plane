@@ -378,15 +378,24 @@ def _review_select(queryset):
     return queryset.select_related("project", "product", "stage", "parent")
 
 
+def _is_self_work_view(ctx) -> bool:
+    return str(getattr(ctx.viewer, "id", "")) == str(ctx.user_id)
+
+
 def _pending_reviews(ctx):
     leader_statuses = (StageReviewStatus.NOT_STARTED, StageReviewStatus.IN_REVIEW)
+    base = StageReview.objects.filter(
+        workspace__slug=ctx.slug,
+        project__archived_at__isnull=True,
+        project__deleted_at__isnull=True,
+    )
+    if not _is_self_work_view(ctx):
+        base = base.filter(project_id__in=ctx.project_ids)
     queryset = _review_select(
-        StageReview.objects.filter(workspace__slug=ctx.slug, project_id__in=ctx.project_ids)
-        .filter(
+        base.filter(
             Q(status__in=leader_statuses, leaders__id=ctx.user_id)
             | Q(status=StageReviewStatus.IN_APPROVAL, auditors__id=ctx.user_id)
-        )
-        .distinct()
+        ).distinct()
     )
     for review in queryset:
         action, role = REVIEW_ACTION_BY_STATUS[review.status]
@@ -420,8 +429,12 @@ def _pending_tailoring_approvals(ctx):
         tailoring__status=ReviewTailoringStatus.PENDING,
         tailoring__deleted_at__isnull=True,
         tailoring__workspace__slug=ctx.slug,
-        tailoring__project_id__in=ctx.project_ids,
-    ).select_related("tailoring", "tailoring__project", "tailoring__submitted_by")
+        tailoring__project__archived_at__isnull=True,
+        tailoring__project__deleted_at__isnull=True,
+    )
+    if not _is_self_work_view(ctx):
+        queryset = queryset.filter(tailoring__project_id__in=ctx.project_ids)
+    queryset = queryset.select_related("tailoring", "tailoring__project", "tailoring__submitted_by")
     for approval in queryset:
         yield _tailoring_row(
             approval.tailoring,
@@ -916,17 +929,26 @@ def _processed_reviews(ctx, since, wanted):
             actor_id=ctx.user_id,
             created_at__gte=since,
             workspace__slug=ctx.slug,
-            project_id__in=ctx.project_ids,
+            project__archived_at__isnull=True,
+            project__deleted_at__isnull=True,
             stage_review__deleted_at__isnull=True,
         )
         .filter(Q(field="status") | Q(field="result", comment=REJECT_VERB))
-        .select_related(
-            "stage_review",
-            "stage_review__project",
-            "stage_review__product",
-            "stage_review__stage",
-            "stage_review__parent",
-        )
+    )
+    if _is_self_work_view(ctx):
+        queryset = queryset.filter(
+            Q(project_id__in=ctx.project_ids)
+            | Q(stage_review__auditors__id=ctx.user_id)
+            | Q(stage_review__leaders__id=ctx.user_id)
+        ).distinct()
+    else:
+        queryset = queryset.filter(project_id__in=ctx.project_ids)
+    queryset = queryset.select_related(
+        "stage_review",
+        "stage_review__project",
+        "stage_review__product",
+        "stage_review__stage",
+        "stage_review__parent",
     )
     for activity in queryset:
         review = activity.stage_review
@@ -951,8 +973,12 @@ def _processed_tailoring_approvals(ctx, since):
         acted_at__gte=since,
         tailoring__deleted_at__isnull=True,
         tailoring__workspace__slug=ctx.slug,
-        tailoring__project_id__in=ctx.project_ids,
-    ).select_related("tailoring", "tailoring__project", "tailoring__submitted_by")
+        tailoring__project__archived_at__isnull=True,
+        tailoring__project__deleted_at__isnull=True,
+    )
+    if not _is_self_work_view(ctx):
+        queryset = queryset.filter(tailoring__project_id__in=ctx.project_ids)
+    queryset = queryset.select_related("tailoring", "tailoring__project", "tailoring__submitted_by")
     for approval in queryset:
         tailoring = approval.tailoring
         approved = approval.action == ReviewTailoringApprovalAction.APPROVED

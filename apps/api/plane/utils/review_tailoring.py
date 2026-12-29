@@ -56,6 +56,7 @@ from plane.db.models import (
     StageReviewFinishedGood,
     StageReviewStatus,
     StageReviewTemplate,
+    WorkspaceMember,
 )
 from plane.db.models.stage_review import (
     ACTIVITY_KINDS,
@@ -63,7 +64,6 @@ from plane.db.models.stage_review import (
     stage_scoped_title,
     template_kind_allowed,
 )
-from plane.utils.requirement import get_requirement_eligible_user_ids
 from plane.utils.project_stage import selectable_template_ids_by_stage, tree_order
 
 #: 已生效裁剪表修订时，项目新加的阶段补出来的格子默认不勾、原因自动填这句
@@ -1351,16 +1351,19 @@ def _has_changes(tailoring, items):
 
 
 def _validate_approvers(project_id, workspace_id, approver_ids):
-    """签批人必须是本项目的活跃成员。复用需求审批那套资格查询，口径保持一致。"""
-    eligible = get_requirement_eligible_user_ids(
-        workspace_id=workspace_id,
-        user_ids=approver_ids,
-        project_id=project_id,
+    """签批人必须是当前工作区的活跃成员（不受项目成员限制）。"""
+    eligible = set(
+        WorkspaceMember.objects.filter(
+            workspace_id=workspace_id,
+            member_id__in=approver_ids,
+            is_active=True,
+            member__is_active=True,
+        ).values_list("member_id", flat=True)
     )
     invalid = [str(uid) for uid in approver_ids if uid not in eligible]
     if invalid:
         raise ReviewTailoringError(
-            "Approvers must be active members of this project.",
+            "Approvers must be active members of this workspace.",
             code="REVIEW_TAILORING_APPROVER_INVALID",
             detail={"approver_ids": invalid},
         )

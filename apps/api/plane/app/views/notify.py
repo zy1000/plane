@@ -131,14 +131,29 @@ class NotifySubscriberDetailEndpoint(BaseAPIView):
 class NotifyScopeEndpoint(BaseAPIView):
     """详情页的「通知对象」：这个对象的邮件即时发给谁、进谁的每日摘要。"""
 
-    @allow_project_member
+    @allow_workspace_member
     def get(self, request, slug, project_id):
         entity_type = request.query_params.get("entity_type")
         if entity_type not in ROLE_LABELS:
             return _error("Unsupported entity type.")
+        from plane.app.permissions.base import resolve_project_grant
+
+        grant = resolve_project_grant(request.user, slug, str(project_id))
         ctx = resolve_entity(entity_type, request.query_params.get("entity_id"))
         if ctx is None or str(ctx.project_id) != str(project_id):
             return _error("Object not found.", status.HTTP_404_NOT_FOUND)
+        if not grant.is_member:
+            # 非项目成员仅在作为该阶段评审参与人（负责人 / 审核人）时允许查看该评审的通知对象
+            participant_ids = {
+                str(uid)
+                for role in ("leader", "auditor")
+                for uid in (ctx.roles.get(role) or ())
+            }
+            if entity_type != "stage_review" or str(request.user.id) not in participant_ids:
+                return Response(
+                    {"error": "您没有访问该项目的权限。"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         return Response(scope(ctx), status=status.HTTP_200_OK)
 
 

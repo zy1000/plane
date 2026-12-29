@@ -1044,9 +1044,36 @@ class FilestoreAssetVersionRestoreAPIView(BaseAPIView):
 
 
 class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
-    @allow_project_member
+    @allow_workspace_member
     def get(self, request, slug, project_id, pk):
         asset = _get_onlyoffice_asset(pk, slug, project_id)
+        is_stage_review_file = (
+            asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
+        )
+        # 非项目成员仅在作为该阶段评审参与人（负责人 / 审核人）时允许只读预览该评审附件
+        from plane.app.permissions.base import resolve_project_grant
+
+        project_grant = resolve_project_grant(request.user, slug, str(project_id))
+        is_stage_review_participant = False
+        if is_stage_review_file and asset.stage_review_id:
+            from django.db.models import Q
+            from plane.db.models import StageReview
+
+            is_stage_review_participant = (
+                StageReview.objects.filter(
+                    id=asset.stage_review_id,
+                    workspace__slug=slug,
+                    project_id=project_id,
+                    project__archived_at__isnull=True,
+                )
+                .filter(Q(leaders__id=request.user.id) | Q(auditors__id=request.user.id))
+                .exists()
+            )
+        if not project_grant.is_member and not is_stage_review_participant:
+            return Response(
+                {"error": "您没有访问该项目的权限。"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         # 大网 / 小网：在线预览 / 编辑会把整个文件送到浏览器，受限文件直接拒
         if asset_restricted(request, asset):
             return Response(
@@ -1107,9 +1134,6 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
                     and target_page.owned_by_id != request.user.id
                 ):
                     return page_error_response(PageErrorCode.ASSET_PREVIEW_PRIVATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
-        is_stage_review_file = (
-            asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
-        )
         is_risk_file = (
             asset.entity_type == FileAsset.EntityTypeContext.RISK_FILE
         )
@@ -1126,7 +1150,7 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
             ):
                 return Response({"error": "无权预览该工作项附件"}, status=status.HTTP_403_FORBIDDEN)
         elif is_stage_review_file:
-            if not (
+            if not is_stage_review_participant and not (
                 {
                     PermissionKey.PROJECT_STAGE_REVIEW_VIEW.value,
                     PermissionKey.PROJECT_STAGE_REVIEW_EDIT.value,

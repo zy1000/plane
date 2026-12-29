@@ -50,6 +50,7 @@ export const useStageReviewDetail = (
   const [isLoading, setIsLoading] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
   const [saveState, setSaveState] = useState<TStageReviewSaveState>("idle");
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pendingSavesRef = useRef(0);
@@ -74,6 +75,7 @@ export const useStageReviewDetail = (
     }
     setIsLoading(true);
     setError(null);
+    setErrorCode(undefined);
     try {
       const [nextDetail, nextAttachments, nextComments, nextActivities] = await Promise.all([
         service.retrieve(workspaceSlug, projectId, reviewId),
@@ -86,7 +88,9 @@ export const useStageReviewDetail = (
       setComments(nextComments);
       setActivities(nextActivities);
     } catch (requestError) {
-      setError(getStageReviewError(requestError).message);
+      const parsed = getStageReviewError(requestError);
+      setError(parsed.message);
+      setErrorCode(parsed.code);
     } finally {
       setIsLoading(false);
     }
@@ -363,6 +367,7 @@ export const useStageReviewDetail = (
     isLoading,
     isMutating,
     error,
+    errorCode,
     saveState,
     retryLastSave,
     updateReview,

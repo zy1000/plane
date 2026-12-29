@@ -14,6 +14,7 @@ import type {
 import { COLLECTION_OPERATOR, LOGICAL_OPERATOR } from "@plane/types";
 import { AlertModalCore, Breadcrumbs, Loader } from "@plane/ui";
 import { cn, copyUrlToClipboard } from "@plane/utils";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { reviewTailoringDetailPath, reviewTailoringsPath } from "@/components/reviews/routes";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { getParentCutIds, useReviewTailoringDetail } from "@/hooks/store/use-review-tailoring-detail";
@@ -143,7 +144,7 @@ export const ReviewTailoringDetailRoot = observer(function ReviewTailoringDetail
   /** 「移到阶段」弹窗要挪的格子，以及选区里被排除（汇总评审 / 已评审）的格数 */
   const [moveTarget, setMoveTarget] = useState<{ cells: TReviewTailoringItem[]; excluded: number } | null>(null);
 
-  const { detail, items, isLoading, isMutating, isEditable, dirtyIds } = store;
+  const { detail, items, isLoading, isMutating, isEditable, dirtyIds, error, errorCode } = store;
   const stats = useMemo(() => getTailoringStats(items), [items]);
   const allGroups = useMemo(() => buildMatrixGroups(detail?.rows ?? [], items), [detail?.rows, items]);
   /** 筛选行：阶段 / 类型 / 产品 / 结果 / 裁剪原因 / 评审状态，多选、多条件取交集，矩阵与明细共用 */
@@ -193,6 +194,20 @@ export const ReviewTailoringDetailRoot = observer(function ReviewTailoringDetail
       return false;
     }
   };
+
+  if (error && !detail) {
+    if (errorCode === "FORBIDDEN") {
+      return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+    }
+    return (
+      <div className="grid h-full place-items-center px-6 text-center">
+        <div>
+          <p className="text-14 font-medium text-primary">{t(`${I18N}.toast.failed`)}</p>
+          <p className="mt-1 text-12 text-tertiary">{error}</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading || !detail) {
     return (
@@ -656,21 +671,23 @@ export const ReviewTailoringDetailRoot = observer(function ReviewTailoringDetail
         onClose={() => setIsBulkReasonOpen(false)}
       />
 
-      <AddAxesModal
-        isOpen={isAddAxesOpen}
-        isSubmitting={isMutating}
-        workspaceSlug={workspaceSlug}
-        projectId={projectId}
-        tailoringId={detail.id}
-        tailoringKind={detail.tailoring_kind}
-        existingRows={detail.rows}
-        existingProducts={detail.products}
-        onClose={() => setIsAddAxesOpen(false)}
-        onSubmit={async (payload: TAddReviewTailoringAxesPayload) => {
-          const ok = await run(() => store.addAxes(payload), "axes_added");
-          if (ok) setIsAddAxesOpen(false);
-        }}
-      />
+      {editable && isAddAxesOpen && (
+        <AddAxesModal
+          isOpen={isAddAxesOpen}
+          isSubmitting={isMutating}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          tailoringId={detail.id}
+          tailoringKind={detail.tailoring_kind}
+          existingRows={detail.rows}
+          existingProducts={detail.products}
+          onClose={() => setIsAddAxesOpen(false)}
+          onSubmit={async (payload: TAddReviewTailoringAxesPayload) => {
+            const ok = await run(() => store.addAxes(payload), "axes_added");
+            if (ok) setIsAddAxesOpen(false);
+          }}
+        />
+      )}
 
       <AlertModalCore
         isOpen={Boolean(toRemove)}

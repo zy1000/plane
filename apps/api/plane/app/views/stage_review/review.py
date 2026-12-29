@@ -19,7 +19,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission, allow_workspace_member
 from plane.app.serializers.stage_review import (
     StageReviewActivitySerializer,
     StageReviewCommentSerializer,
@@ -87,12 +87,50 @@ def _has_stage_review_manage(user, slug, project_id) -> bool:
     return STAGE_REVIEW_MANAGE_KEY.value in resolve_project_grant(user, slug, str(project_id)).keys
 
 
+def has_stage_review_read_permission(user, slug, project_id) -> bool:
+    from plane.app.permissions.base import resolve_project_grant
+
+    keys = resolve_project_grant(user, slug, str(project_id)).keys
+    return any(key.value in keys for key in STAGE_REVIEW_READ_KEYS)
+
+
 def _is_review_leader(review, user) -> bool:
     return review.leaders.filter(id=user.id).exists()
 
 
 def _is_review_participant(review, user) -> bool:
     return review.leaders.filter(id=user.id).exists() or review.auditors.filter(id=user.id).exists()
+
+
+def can_access_stage_review(user, slug, project_id, review) -> bool:
+    if has_stage_review_read_permission(user, slug, project_id):
+        return True
+    if review is None or review.project.archived_at is not None:
+        return False
+    return _is_review_participant(review, user)
+
+
+def _get_accessible_review(user, slug, project_id, review_id, queryset=None):
+    qs = (
+        queryset
+        if queryset is not None
+        else StageReview.objects.filter(
+            workspace__slug=slug,
+            project_id=project_id,
+            project__archived_at__isnull=True,
+        ).select_related("project")
+    )
+    review = qs.filter(pk=review_id).first()
+    if review is None:
+        return None, Response(
+            {"error": "Stage review not found."}, status=status.HTTP_404_NOT_FOUND
+        )
+    if not can_access_stage_review(user, slug, project_id, review):
+        return None, Response(
+            {"error": "您没有访问该阶段评审的权限。", "code": "FORBIDDEN"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return review, None
 
 STAGE_REVIEW_FILE_ENTITY_TYPE = FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
 
@@ -179,22 +217,13 @@ class StageReviewViewSet(BaseViewSet):
     serializer_class = StageReviewListSerializer
     search_fields = ["title"]
 
-    def _scoped_queryset(self):
-        """项目 + 成员可见性的基础 queryset。
-
-        聚合查询（左栏的阶段进度）必须从这里出发而不是 ``get_queryset()`` ——
-        ``.values().annotate()`` 会把先前的 annotate 一起塞进 GROUP BY，附件数那一条
-        会把阶段计数打散。
-        """
+    def _base_queryset(self):
         return (
             super()
             .get_queryset()
             .filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
-            .filter(
-                visible_projects_q(self.request.user, self.kwargs.get("slug"), "project"),
-                project__archived_at__isnull=True,
-            )
+            .filter(project__archived_at__isnull=True)
             .select_related(
                 "product",
                 "stage",
@@ -204,10 +233,21 @@ class StageReviewViewSet(BaseViewSet):
             .prefetch_related(*owner_prefetches())
         )
 
-    def get_queryset(self):
+    def _scoped_queryset(self):
+        """项目 + 成员可见性的基础 queryset。
+
+        聚合查询（左栏的阶段进度）必须从这里出发而不是 ``get_queryset()`` ——
+        ``.values().annotate()`` 会把先前的 annotate 一起塞进 GROUP BY，附件数那一条
+        会把阶段计数打散。
+        """
+        return self._base_queryset().filter(
+            visible_projects_q(self.request.user, self.kwargs.get("slug"), "project")
+        )
+
+    @staticmethod
+    def _annotated_queryset(queryset):
         return (
-            self._scoped_queryset()
-            .annotate(
+            queryset.annotate(
                 attachment_count=_attachment_count_annotation(),
                 # 列表的「评论数量」列与详情共用这一份计数
                 comment_count=Count(
@@ -220,6 +260,9 @@ class StageReviewViewSet(BaseViewSet):
             .distinct()
         )
 
+    def get_queryset(self):
+        return self._annotated_queryset(self._scoped_queryset())
+
     def _locked(self, pk):
         """取评审行并加锁。所有改状态的动作都从这里拿对象。"""
         return (
@@ -227,14 +270,16 @@ class StageReviewViewSet(BaseViewSet):
                 pk=pk,
                 project_id=self.kwargs.get("project_id"),
                 workspace__slug=self.kwargs.get("slug"),
+                project__archived_at__isnull=True,
             )
+            .select_related("project")
             .select_for_update(of=("self",))
             .first()
         )
 
     def _detail_response(self, pk, http_status=status.HTTP_200_OK):
         review = (
-            self.get_queryset()
+            self._annotated_queryset(self._base_queryset())
             .filter(pk=pk)
             .prefetch_related(
                 "finished_goods",
@@ -279,8 +324,11 @@ class StageReviewViewSet(BaseViewSet):
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def retrieve(self, request, slug, project_id, pk):
+        _, err = _get_accessible_review(request.user, slug, project_id, pk)
+        if err is not None:
+            return err
         return self._detail_response(pk)
 
     @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
@@ -424,11 +472,13 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(review.id, status.HTTP_201_CREATED)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def partial_update(self, request, slug, project_id, pk):
-        review = self.get_queryset().filter(pk=pk).first()
-        if review is None:
-            return self._not_found()
+        review, err = _get_accessible_review(
+            request.user, slug, project_id, pk, queryset=self._base_queryset()
+        )
+        if err is not None:
+            return err
         has_manage = _has_stage_review_manage(request.user, slug, project_id)
         if not has_manage and not _is_review_leader(review, request.user):
             return Response({"error": "您没有编辑该阶段评审的权限。"}, status=status.HTTP_403_FORBIDDEN)
@@ -437,7 +487,7 @@ class StageReviewViewSet(BaseViewSet):
         )
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
-        if not has_manage and ({"leader_ids", "auditor_ids", "stage_id"} & set(data.keys())):
+        if not has_manage and ({"leaders", "auditors", "stage_id"} & set(data.keys())):
             return Response(
                 {"error": "仅阶段评审管理员可调整负责人、审核人或所属阶段。"},
                 status=status.HTTP_403_FORBIDDEN,
@@ -466,7 +516,7 @@ class StageReviewViewSet(BaseViewSet):
     # --- 成品 / 组件版本的表格行 --------------------------------------------
     # 三个动作的响应都是完整详情，与 partial_update 同口径：前端整块替换。
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def create_row(self, request, slug, project_id, pk, table):
         serializer = ROW_SERIALIZERS[table](data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -494,7 +544,7 @@ class StageReviewViewSet(BaseViewSet):
             id=row_id, stage_review_id=review.id
         ).first()
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def update_row(self, request, slug, project_id, pk, table, row_id):
         try:
             with transaction.atomic():
@@ -521,7 +571,7 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(pk)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def destroy_row(self, request, slug, project_id, pk, table, row_id):
         try:
             with transaction.atomic():
@@ -546,7 +596,7 @@ class StageReviewViewSet(BaseViewSet):
         已评审的跳过、校验不过的单条失败，其余照改；回改到的行给前端就地替换。
         """
         serializer = StageReviewBulkUpdateSerializer(
-            data=request.data, context={"project_id": project_id}
+            data=request.data, context={"project_id": project_id, "workspace_slug": slug}
         )
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
@@ -591,7 +641,7 @@ class StageReviewViewSet(BaseViewSet):
 
     # --- 状态推进 ---------------------------------------------------------
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def advance(self, request, slug, project_id, pk):
         """推进一步。``评审中 → 审核中`` 这一跳要带结论，``审核中 → 已评审`` 可带审核意见。"""
         payload = {}
@@ -600,6 +650,11 @@ class StageReviewViewSet(BaseViewSet):
                 review = self._locked(pk)
                 if review is None:
                     return self._not_found()
+                if not can_access_stage_review(request.user, slug, project_id, review):
+                    return Response(
+                        {"error": "您没有操作该阶段评审的权限。"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
                 if review.status == StageReviewStatus.IN_REVIEW:
                     serializer = StageReviewSubmitSerializer(data=request.data)
                     serializer.is_valid(raise_exception=True)
@@ -613,7 +668,7 @@ class StageReviewViewSet(BaseViewSet):
             return stage_review_error_response(exc)
         return self._detail_response(pk)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def rollback(self, request, slug, project_id, pk):
         """退回上一步。只回一步，且必须带理由。"""
         serializer = StageReviewRollbackSerializer(data=request.data)
@@ -623,6 +678,11 @@ class StageReviewViewSet(BaseViewSet):
                 review = self._locked(pk)
                 if review is None:
                     return self._not_found()
+                if not can_access_stage_review(request.user, slug, project_id, review):
+                    return Response(
+                        {"error": "您没有操作该阶段评审的权限。"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
                 rollback_review(
                     review, actor=request.user, reason=serializer.validated_data["reason"]
                 )
@@ -644,30 +704,25 @@ class StageReviewCommentViewSet(BaseViewSet):
             .filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(stage_review_id=self.kwargs.get("stage_review_id"))
-            .filter(
-                visible_projects_q(self.request.user, self.kwargs.get("slug"), "project"),
-                project__archived_at__isnull=True,
-            )
+            .filter(project__archived_at__isnull=True)
             .select_related("project", "workspace", "stage_review", "actor")
             .order_by("created_at")
             .distinct()
         )
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def list(self, request, slug, project_id, stage_review_id):
+        _, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         serializer = self.get_serializer(self.get_queryset(), many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def create(self, request, slug, project_id, stage_review_id):
-        review = StageReview.objects.filter(
-            id=stage_review_id, project_id=project_id, workspace__slug=slug
-        ).first()
-        if review is None:
-            return Response(
-                {"error": "Stage review not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        review, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
@@ -690,8 +745,11 @@ class StageReviewCommentViewSet(BaseViewSet):
             self.get_serializer(comment).data, status=status.HTTP_201_CREATED
         )
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def destroy(self, request, slug, project_id, stage_review_id, pk):
+        _, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         comment = StageReviewComment.objects.filter(
             workspace__slug=slug,
             project_id=project_id,
@@ -714,8 +772,11 @@ class StageReviewCommentViewSet(BaseViewSet):
 class StageReviewActivityEndpoint(BaseAPIView):
     """变更历史。按时间升序全量返回 —— 一条评审的活动量级是几条到几十条。"""
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def get(self, request, slug, project_id, stage_review_id):
+        _, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         activities = (
             StageReviewActivity.objects.filter(
                 workspace__slug=slug,
@@ -736,8 +797,11 @@ class StageReviewFileAPI(BaseViewSet):
 
     def _review(self, slug, project_id, stage_review_id):
         return StageReview.objects.filter(
-            id=stage_review_id, project_id=project_id, workspace__slug=slug
-        ).first()
+            id=stage_review_id,
+            project_id=project_id,
+            workspace__slug=slug,
+            project__archived_at__isnull=True,
+        ).select_related("project").first()
 
     @staticmethod
     def _serialize(asset, request=None):
@@ -761,8 +825,11 @@ class StageReviewFileAPI(BaseViewSet):
             else None,
         }
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def list(self, request, slug, project_id, stage_review_id):
+        _, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         assets = (
             FileAsset.objects.filter(
                 stage_review_id=stage_review_id,
@@ -779,7 +846,7 @@ class StageReviewFileAPI(BaseViewSet):
             [self._serialize(asset, request) for asset in assets], status=status.HTTP_200_OK
         )
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def upload(self, request, slug, project_id, stage_review_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
@@ -827,7 +894,7 @@ class StageReviewFileAPI(BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def mark_uploaded(self, request, slug, project_id, stage_review_id, asset_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
@@ -869,7 +936,7 @@ class StageReviewFileAPI(BaseViewSet):
         )
         return Response(self._serialize(asset), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def update_metadata(self, request, slug, project_id, stage_review_id, asset_id):
         from plane.utils.attachment_field import update_file_asset_metadata
 
@@ -913,7 +980,7 @@ class StageReviewFileAPI(BaseViewSet):
             return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self._serialize(asset, request), status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def destroy(self, request, slug, project_id, stage_review_id, asset_id):
         review = self._review(slug, project_id, stage_review_id)
         if review is None:
@@ -960,8 +1027,11 @@ class StageReviewFileAPI(BaseViewSet):
             pass
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    @allow_workspace_member
     def download(self, request, slug, project_id, stage_review_id, asset_id):
+        _, err = _get_accessible_review(request.user, slug, project_id, stage_review_id)
+        if err is not None:
+            return err
         asset = FileAsset.objects.filter(
             pk=asset_id,
             workspace__slug=slug,

@@ -1,7 +1,7 @@
-import { Outlet } from "react-router";
+import { Outlet, useParams } from "react-router";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
-import { ProjectFeatureGate } from "@/components/project/feature-gate";
+import { ReviewDirectAccessShell } from "@/components/reviews";
 import { ReviewTailoringDetailHeader } from "./header";
 
 /**
@@ -9,14 +9,13 @@ import { ReviewTailoringDetailHeader } from "./header";
  * 它们随状态变，数据只在详情组件里有。
  */
 export default function ProjectReviewTailoringDetailLayout() {
+  const { workspaceSlug, projectId } = useParams();
   return (
-    <>
+    <ReviewDirectAccessShell workspaceSlug={workspaceSlug ?? ""} projectId={projectId ?? ""}>
       <AppHeader header={<ReviewTailoringDetailHeader />} />
       <ContentWrapper>
-        <ProjectFeatureGate featureKey="review_view">
-          <Outlet />
-        </ProjectFeatureGate>
+        <Outlet />
       </ContentWrapper>
-    </>
+    </ReviewDirectAccessShell>
   );
 }

@@ -346,6 +346,27 @@ export const coreRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/projects", "./(all)/[workspaceSlug]/(projects)/projects/(list)/page.tsx"),
         ]),
 
+        // Reviews - Stage Review / Tailoring Direct Detail
+        // 保留原项目 URL，但脱离 [projectId]/layout.tsx，允许非项目成员的审核人 / 签批人按对象级直达审签
+        layout(
+          "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/stage-reviews/(detail)/layout.tsx",
+          [
+            route(
+              ":workspaceSlug/projects/:projectId/reviews/stage-reviews/:reviewId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/stage-reviews/(detail)/[reviewId]/page.tsx"
+            ),
+          ]
+        ),
+        layout(
+          "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(detail)/layout.tsx",
+          [
+            route(
+              ":workspaceSlug/projects/:projectId/reviews/tailorings/:tailoringId",
+              "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(detail)/[tailoringId]/page.tsx"
+            ),
+          ]
+        ),
+
         // Project Detail
         layout("./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/layout.tsx", [
           route(
@@ -491,17 +512,6 @@ export const coreRoutes: RouteConfigEntry[] = [
             ]
           ),
 
-          // Reviews - Stage Review Detail
-          layout(
-            "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/stage-reviews/(detail)/layout.tsx",
-            [
-              route(
-                ":workspaceSlug/projects/:projectId/reviews/stage-reviews/:reviewId",
-                "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/stage-reviews/(detail)/[reviewId]/page.tsx"
-              ),
-            ]
-          ),
-
           // Reviews - Tailorings List
           layout(
             "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(list)/layout.tsx",
@@ -509,17 +519,6 @@ export const coreRoutes: RouteConfigEntry[] = [
               route(
                 ":workspaceSlug/projects/:projectId/reviews/tailorings",
                 "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(list)/page.tsx"
-              ),
-            ]
-          ),
-
-          // Reviews - Tailoring Detail
-          layout(
-            "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(detail)/layout.tsx",
-            [
-              route(
-                ":workspaceSlug/projects/:projectId/reviews/tailorings/:tailoringId",
-                "./(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/reviews/tailorings/(detail)/[tailoringId]/page.tsx"
               ),
             ]
           ),

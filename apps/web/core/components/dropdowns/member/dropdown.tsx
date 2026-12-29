@@ -14,6 +14,7 @@ import { MemberDropdownBase } from "./base";
 import type { MemberDropdownProps } from "./types";
 
 type TMemberDropdownProps = {
+  groupByDepartment?: boolean;
   icon?: LucideIcon;
   memberIds?: string[];
   onClose?: () => void;
@@ -23,7 +24,7 @@ type TMemberDropdownProps = {
 } & MemberDropdownProps;
 
 export const MemberDropdown = observer(function MemberDropdown(props: TMemberDropdownProps) {
-  const { memberIds: propsMemberIds, projectId } = props;
+  const { groupByDepartment: propsGroupByDepartment, memberIds: propsMemberIds, projectId } = props;
   // router params
   const { workspaceSlug } = useParams();
   // store hooks
@@ -39,8 +40,8 @@ export const MemberDropdown = observer(function MemberDropdown(props: TMemberDro
       ? getProjectMemberIds(projectId, false)
       : workspaceMemberIds;
 
-  // 只有回退到整个工作区成员时才按部门分组；项目成员、调用方指定的名单保持平铺
-  const groupByDepartment = !propsMemberIds && !projectId;
+  // 只有回退到整个工作区成员时默认按部门分组；调用方可显式开启或关闭
+  const groupByDepartment = propsGroupByDepartment ?? (!propsMemberIds && !projectId);
 
   const onDropdownOpen = () => {
     if (!memberIds && projectId && workspaceSlug) fetchProjectMembers(workspaceSlug.toString(), projectId);

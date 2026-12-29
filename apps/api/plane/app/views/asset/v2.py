@@ -286,6 +286,108 @@ def _can_read_clarification_inline_asset(user, asset):
     return False
 
 
+def _can_read_review_inline_asset(user, asset):
+    """阶段评审与评审裁剪表的非项目成员参与人（审核人 / 负责人 / 签批人）对象级直通：
+    仅放行其可访问评审的评论/描述图片，以及其可访问裁剪表的评论图片，严守项目隔离。"""
+    from plane.db.models import ReviewTailoringApproval, ReviewTailoringComment, StageReview
+
+    if not asset.workspace_id or not asset.project_id or not is_image_asset(asset):
+        return False
+
+    if asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_COMMENT_DESCRIPTION:
+        if not asset.stage_review_id:
+            return False
+        return (
+            StageReview.objects.filter(
+                id=asset.stage_review_id,
+                workspace_id=asset.workspace_id,
+                project_id=asset.project_id,
+                project__archived_at__isnull=True,
+            )
+            .filter(Q(leaders__id=user.id) | Q(auditors__id=user.id))
+            .exists()
+        )
+
+    if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_DESCRIPTION:
+        if asset.created_by_id == user.id and _can_write_review_inline_asset(
+            user, asset.workspace.slug, asset.project_id, asset.entity_type, asset=asset
+        ):
+            return True
+        asset_id_str = str(asset.id)
+        if (
+            StageReview.objects.filter(
+                workspace_id=asset.workspace_id,
+                project_id=asset.project_id,
+                project__archived_at__isnull=True,
+                description_html__contains=asset_id_str,
+            )
+            .filter(Q(leaders__id=user.id) | Q(auditors__id=user.id))
+            .exists()
+        ):
+            return True
+        approver_tailoring_ids = ReviewTailoringApproval.objects.filter(
+            approver_id=user.id,
+            tailoring__workspace_id=asset.workspace_id,
+            tailoring__project_id=asset.project_id,
+            tailoring__project__archived_at__isnull=True,
+            tailoring__deleted_at__isnull=True,
+        ).values_list("tailoring_id", flat=True)
+        return ReviewTailoringComment.objects.filter(
+            workspace_id=asset.workspace_id,
+            project_id=asset.project_id,
+            tailoring_id__in=approver_tailoring_ids,
+            comment_html__contains=asset_id_str,
+        ).exists()
+
+    return False
+
+
+def _can_write_review_inline_asset(
+    user, workspace_slug: str, project_id, entity_type: str, *, entity_identifier=None, asset=None
+) -> bool:
+    """允许非项目成员的阶段评审参与人 / 裁剪表签批人在对应单据评论中上传、确认或清理自己上传的贴图。"""
+    from plane.db.models import ReviewTailoringApproval, StageReview
+
+    if asset is not None and asset.created_by_id and asset.created_by_id != user.id:
+        return False
+
+    if entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_COMMENT_DESCRIPTION:
+        review_id = asset.stage_review_id if asset is not None else entity_identifier
+        if not review_id:
+            return False
+        return (
+            StageReview.objects.filter(
+                id=review_id,
+                workspace__slug=workspace_slug,
+                project_id=project_id,
+                project__archived_at__isnull=True,
+            )
+            .filter(Q(leaders__id=user.id) | Q(auditors__id=user.id))
+            .exists()
+        )
+
+    if entity_type == FileAsset.EntityTypeContext.PROJECT_DESCRIPTION:
+        if (
+            StageReview.objects.filter(
+                workspace__slug=workspace_slug,
+                project_id=project_id,
+                project__archived_at__isnull=True,
+            )
+            .filter(Q(leaders__id=user.id) | Q(auditors__id=user.id))
+            .exists()
+        ):
+            return True
+        return ReviewTailoringApproval.objects.filter(
+            approver_id=user.id,
+            tailoring__workspace__slug=workspace_slug,
+            tailoring__project_id=project_id,
+            tailoring__project__archived_at__isnull=True,
+            tailoring__deleted_at__isnull=True,
+        ).exists()
+
+    return False
+
+
 def _can_access_requirement_asset(user, asset, *, manage=False):
     """需求附件挂在产品或标准库上（entity_identifier）。产品：看要「需求 · 查看」，改要「需求 · 新建 / 编辑」；
     标准库：看只要工作区成员，改要「维护需求标准库」。"""
@@ -490,6 +592,8 @@ def _can_access_product_asset(user, asset, *, manage=False):
     if asset.project_id:
         if not manage:
             if can_access_project(user, asset.workspace, asset.project_id):
+                return True
+            if _can_read_review_inline_asset(user, asset):
                 return True
             if asset.entity_type == FileAsset.EntityTypeContext.PROJECT_DESCRIPTION:
                 return _can_read_clarification_inline_asset(user, asset)
@@ -1456,7 +1560,7 @@ class ProjectAssetEndpoint(BaseAPIView):
 
         return {}
 
-    @allow_project_member
+    @allow_workspace_member
     def post(self, request, slug, project_id):
         name = request.data.get("name")
         type = request.data.get("type", "image/jpeg")
@@ -1512,7 +1616,9 @@ class ProjectAssetEndpoint(BaseAPIView):
                     or (target_page.access == target_page.PRIVATE_ACCESS and target_page.owned_by_id != request.user.id)
                 ):
                     return page_error_response(PageErrorCode.ASSET_TARGET_ATTACHMENT_UNWRITABLE, status.HTTP_403_FORBIDDEN)
-        elif not _can_write_project_asset(request.user, slug, project_id, entity_type):
+        elif not _can_write_project_asset(request.user, slug, project_id, entity_type) and not _can_write_review_inline_asset(
+            request.user, slug, project_id, entity_type, entity_identifier=entity_identifier
+        ):
             return Response(
                 {"error": "You do not have permission to upload assets to this project."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1552,7 +1658,7 @@ class ProjectAssetEndpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
-    @allow_project_member
+    @allow_workspace_member
     def patch(self, request, slug, project_id, pk):
         # get the asset id
         asset = FileAsset.objects.get(
@@ -1581,7 +1687,9 @@ class ProjectAssetEndpoint(BaseAPIView):
                 from plane.utils.page_errors import PageErrorCode, page_error_response
 
                 return page_error_response(PageErrorCode.ASSET_UPDATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
-        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
+        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type) and not _can_write_review_inline_asset(
+            request.user, slug, project_id, asset.entity_type, asset=asset
+        ):
             return Response(
                 {"error": "You do not have permission to update this asset."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1598,7 +1706,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_uploaded", "attributes"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_project_member
+    @allow_workspace_member
     def delete(self, request, slug, project_id, pk):
         # Get the asset
         asset = FileAsset.objects.get(
@@ -1627,7 +1735,9 @@ class ProjectAssetEndpoint(BaseAPIView):
                 from plane.utils.page_errors import PageErrorCode, page_error_response
 
                 return page_error_response(PageErrorCode.ASSET_DELETE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
-        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
+        elif not _can_write_project_asset(request.user, slug, project_id, asset.entity_type) and not _can_write_review_inline_asset(
+            request.user, slug, project_id, asset.entity_type, asset=asset
+        ):
             return Response(
                 {"error": "You do not have permission to delete this asset."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1639,10 +1749,10 @@ class ProjectAssetEndpoint(BaseAPIView):
         asset.save(update_fields=["is_deleted", "deleted_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @allow_project_member
+    @allow_workspace_member
     def get(self, request, slug, project_id, pk):
         # get the asset id
-        asset = FileAsset.objects.get(
+        asset = FileAsset.objects.select_related("workspace").get(
             workspace__slug=slug, project_id=project_id, pk=pk
         )
 
@@ -1661,6 +1771,13 @@ class ProjectAssetEndpoint(BaseAPIView):
                 from plane.utils.page_errors import PageErrorCode, page_error_response
 
                 return page_error_response(PageErrorCode.ASSET_VIEW_FORBIDDEN, status.HTTP_403_FORBIDDEN)
+        elif not can_access_project(request.user, asset.workspace, project_id) and not _can_read_review_inline_asset(
+            request.user, asset
+        ):
+            return Response(
+                {"error": "You do not have permission to view this asset."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         # 大网 / 小网：受限文件只有图片能看（inline 显示），其余 403
         if asset_restricted(request, asset):
@@ -1689,7 +1806,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
         project.cover_image_asset_id = asset.id
         project.save()
 
-    @allow_project_member
+    @allow_workspace_member
     def post(self, request, slug, project_id, entity_id):
         asset_ids = request.data.get("asset_ids", [])
 
@@ -1715,7 +1832,9 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
             FileAsset.EntityTypeContext.PROJECT_COVER,
             FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
             FileAsset.EntityTypeContext.PAGE_ATTACHMENT,
-        ) and not _can_write_project_asset(request.user, slug, project_id, asset.entity_type):
+        ) and not _can_write_project_asset(request.user, slug, project_id, asset.entity_type) and not _can_write_review_inline_asset(
+            request.user, slug, project_id, asset.entity_type, asset=asset
+        ):
             return Response(
                 {"error": "You do not have permission to bind assets in this project."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -2076,10 +2195,10 @@ class WorkspaceAssetDownloadEndpoint(BaseAPIView):
 class ProjectAssetDownloadEndpoint(BaseAPIView):
     """Endpoint to generate a download link for an asset with content-disposition=attachment."""
 
-    @allow_project_member
+    @allow_workspace_member
     def get(self, request, slug, project_id, asset_id):
         try:
-            asset = FileAsset.objects.get(
+            asset = FileAsset.objects.select_related("workspace").get(
                 id=asset_id,
                 workspace__slug=slug,
                 project_id=project_id,

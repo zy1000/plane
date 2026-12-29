@@ -21,6 +21,7 @@ import type {
 import { EStageReviewKind, EStageReviewResult, EStageReviewStatus, STAGE_REVIEW_STATUS_ORDER } from "@plane/types";
 import { Breadcrumbs, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { stageReviewDetailPath, stageReviewsPath } from "@/components/reviews/routes";
 import { StageReviewKindBadge } from "@/components/template-management/reviews/stage-review-kind-badge";
 import useKeypress from "@/hooks/use-keypress";
@@ -186,6 +187,7 @@ export const StageReviewDetailRoot = (props: TStageReviewDetailRootProps) => {
     isLoading,
     isMutating,
     error,
+    errorCode,
     saveState,
     retryLastSave,
     updateReview,
@@ -278,6 +280,9 @@ export const StageReviewDetailRoot = (props: TStageReviewDetailRootProps) => {
   };
 
   if (!isDrawer && error && !detail) {
+    if (errorCode === "FORBIDDEN") {
+      return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
+    }
     return (
       <div className="grid h-full place-items-center px-6 text-center">
         <div>

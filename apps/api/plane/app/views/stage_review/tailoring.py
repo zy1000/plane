@@ -15,7 +15,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.app.permissions import PermissionKey, allow_fine_permission
+from plane.app.permissions import PermissionKey, allow_fine_permission, allow_workspace_member
 from plane.app.serializers.review_tailoring import (
     ReviewTailoringActSerializer,
     ReviewTailoringActivitySerializer,
@@ -83,6 +83,50 @@ TAILORING_READ_KEYS = (
 )
 TAILORING_MANAGE_KEY = PermissionKey.PROJECT_REVIEW_TAILORING_MANAGE
 
+
+def has_tailoring_read_permission(user, slug, project_id) -> bool:
+    from plane.app.permissions.base import resolve_project_grant
+
+    keys = resolve_project_grant(user, slug, str(project_id)).keys
+    return any(key.value in keys for key in TAILORING_READ_KEYS)
+
+
+def is_tailoring_approver(tailoring_id, user) -> bool:
+    return ReviewTailoringApproval.objects.filter(
+        tailoring_id=tailoring_id, approver_id=user.id
+    ).exists()
+
+
+def can_access_tailoring(user, slug, project_id, tailoring) -> bool:
+    if has_tailoring_read_permission(user, slug, project_id):
+        return True
+    if tailoring is None or tailoring.project.archived_at is not None:
+        return False
+    return is_tailoring_approver(tailoring.id, user)
+
+
+def _get_accessible_tailoring(user, slug, project_id, tailoring_id, queryset=None):
+    qs = (
+        queryset
+        if queryset is not None
+        else ReviewTailoring.objects.filter(
+            workspace__slug=slug,
+            project_id=project_id,
+            project__archived_at__isnull=True,
+        ).select_related("project")
+    )
+    tailoring = qs.filter(pk=tailoring_id).first()
+    if tailoring is None:
+        return None, Response(
+            {"error": "Review tailoring not found."}, status=status.HTTP_404_NOT_FOUND
+        )
+    if not can_access_tailoring(user, slug, project_id, tailoring):
+        return None, Response(
+            {"error": "您没有访问该评审裁剪表的权限。", "code": "FORBIDDEN"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return tailoring, None
+
 #: 这些错误是「当前状态不允许」而不是「请求写错了」，回 409 让前端能区分对待
 CONFLICT_CODES = {
     "REVIEW_TAILORING_NOT_EDITABLE",
@@ -144,16 +188,13 @@ class ReviewTailoringViewSet(BaseViewSet):
     search_fields = ["title"]
     filterset_fields = {"status": ["exact"], "tailoring_kind": ["exact"]}
 
-    def get_queryset(self):
-        return self.filter_queryset(
+    def _base_queryset(self):
+        return (
             super()
             .get_queryset()
             .filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
-            .filter(
-                visible_projects_q(self.request.user, self.kwargs.get("slug"), "project"),
-                project__archived_at__isnull=True,
-            )
+            .filter(project__archived_at__isnull=True)
             .select_related(
                 "created_by",
                 "created_by__avatar_asset",
@@ -175,6 +216,13 @@ class ReviewTailoringViewSet(BaseViewSet):
             .distinct()
             # 列表默认最新建的在前。模型 Meta 里也是这个顺序，这里写死是不让它随 Meta 改动悄悄变
             .order_by("-created_at")
+        )
+
+    def get_queryset(self):
+        return self.filter_queryset(
+            self._base_queryset().filter(
+                visible_projects_q(self.request.user, self.kwargs.get("slug"), "project")
+            )
         )
 
     # --- 详情组装 ---------------------------------------------------------
@@ -297,11 +345,13 @@ class ReviewTailoringViewSet(BaseViewSet):
             status=status.HTTP_200_OK,
         )
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def retrieve(self, request, slug, project_id, pk):
-        tailoring = self.get_queryset().filter(pk=pk).first()
-        if tailoring is None:
-            return self._not_found()
+        tailoring, err = _get_accessible_tailoring(
+            request.user, slug, project_id, pk, queryset=self._base_queryset()
+        )
+        if err is not None:
+            return err
         return self._detail_response(tailoring)
 
     # --- 写 ---------------------------------------------------------------
@@ -577,12 +627,12 @@ class ReviewTailoringViewSet(BaseViewSet):
             return tailoring_error_response(exc)
         return self._detail_response(self.get_queryset().filter(pk=pk).first())
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def act(self, request, slug, project_id, pk):
         """签批表态。
 
-        只要 view 权限 —— 能不能签批由「是不是本轮签批人」判定（utils 里查），
-        给它单配一个 manage 会让签批人必须同时拥有改表的权限，那不合理。
+        有裁剪表查看/维护权限，或本身是该表签批人（即使不在项目成员/白名单中）均可直通；
+        实际能否表态仍由 utils 校验「是不是本轮未表态签批人」。
         """
         serializer = ReviewTailoringActSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -591,6 +641,11 @@ class ReviewTailoringViewSet(BaseViewSet):
                 tailoring = self._locked(pk)
                 if tailoring is None:
                     return self._not_found()
+                if not can_access_tailoring(request.user, slug, project_id, tailoring):
+                    return Response(
+                        {"error": "您没有签批该评审裁剪表的权限。"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
                 _, result = act_on_tailoring(
                     tailoring=tailoring,
                     approver=request.user,
@@ -599,7 +654,7 @@ class ReviewTailoringViewSet(BaseViewSet):
                 )
         except ReviewTailoringError as exc:
             return tailoring_error_response(exc)
-        response = self._detail_response(self.get_queryset().filter(pk=pk).first())
+        response = self._detail_response(self._base_queryset().filter(pk=pk).first())
         # 这一次表态让表生效了才有：签批人当场就能看到哪些移动被跳过
         response.data["apply_result"] = (
             {
@@ -651,30 +706,27 @@ class ReviewTailoringCommentViewSet(BaseViewSet):
             .filter(workspace__slug=self.kwargs.get("slug"))
             .filter(project_id=self.kwargs.get("project_id"))
             .filter(tailoring_id=self.kwargs.get("tailoring_id"))
-            .filter(
-                visible_projects_q(self.request.user, self.kwargs.get("slug"), "project"),
-                project__archived_at__isnull=True,
-            )
+            .filter(project__archived_at__isnull=True)
             .select_related("project", "workspace", "tailoring", "actor")
             .order_by("created_at")
             .distinct()
         )
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def list(self, request, slug, project_id, tailoring_id):
+        _, err = _get_accessible_tailoring(request.user, slug, project_id, tailoring_id)
+        if err is not None:
+            return err
         serializer = self.get_serializer(self.get_queryset(), many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def create(self, request, slug, project_id, tailoring_id):
-        tailoring = ReviewTailoring.objects.filter(
-            id=tailoring_id, project_id=project_id, workspace__slug=slug
-        ).first()
-        if tailoring is None:
-            return Response(
-                {"error": "Review tailoring not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        tailoring, err = _get_accessible_tailoring(
+            request.user, slug, project_id, tailoring_id
+        )
+        if err is not None:
+            return err
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
@@ -701,8 +753,11 @@ class ReviewTailoringCommentViewSet(BaseViewSet):
             self.get_serializer(comment).data, status=status.HTTP_201_CREATED
         )
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def destroy(self, request, slug, project_id, tailoring_id, pk):
+        _, err = _get_accessible_tailoring(request.user, slug, project_id, tailoring_id)
+        if err is not None:
+            return err
         comment = ReviewTailoringComment.objects.filter(
             workspace__slug=slug,
             project_id=project_id,
@@ -725,8 +780,11 @@ class ReviewTailoringCommentViewSet(BaseViewSet):
 class ReviewTailoringActivityEndpoint(BaseAPIView):
     """变更历史。按时间升序全量返回 —— 一张表的活动量级是几十到几百条。"""
 
-    @allow_fine_permission(*TAILORING_READ_KEYS)
+    @allow_workspace_member
     def get(self, request, slug, project_id, tailoring_id):
+        _, err = _get_accessible_tailoring(request.user, slug, project_id, tailoring_id)
+        if err is not None:
+            return err
         activities = (
             ReviewTailoringActivity.objects.filter(
                 workspace__slug=slug,

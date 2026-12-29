@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 import { X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import type { IUserLite, TReviewTailoringApprovalType, TSubmitReviewTailoringPayload } from "@plane/types";
+import type { TReviewTailoringApprovalType, TSubmitReviewTailoringPayload } from "@plane/types";
 import { EModalPosition, EModalWidth, ModalCore } from "@plane/ui";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { useMember } from "@/hooks/store/use-member";
@@ -34,7 +35,6 @@ const clamp = (count: number, total: number) => Math.min(Math.max(count, 1), tot
 export const SubmitApprovalModal = observer(function SubmitApprovalModal({
   isOpen,
   isSubmitting,
-  projectId,
   title,
   stats,
   onClose,
@@ -52,9 +52,11 @@ export const SubmitApprovalModal = observer(function SubmitApprovalModal({
   onSubmit: (payload: TSubmitReviewTailoringPayload) => void;
 }) {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
   const { data: currentUser } = useUser();
   const {
-    project: { getProjectMemberIds, getProjectMemberDetails },
+    getUserDetails,
+    workspace: { workspaceMemberIds, workspaceMemberMap },
   } = useMember();
 
   const [approvalType, setApprovalType] = useState<TReviewTailoringApprovalType>("any");
@@ -68,16 +70,17 @@ export const SubmitApprovalModal = observer(function SubmitApprovalModal({
     setRequiredCount(1);
   }, [isOpen]);
 
-  /** 候选池 = 项目成员 ∪ 当前用户：提交人可以把自己列为签批人 */
-  const memberById = useMemo(() => {
-    const byId = new Map<string, IUserLite>();
-    for (const memberId of getProjectMemberIds(projectId, false) ?? []) {
-      const detail = getProjectMemberDetails(memberId, projectId);
-      if (detail?.member) byId.set(detail.member.id, detail.member as unknown as IUserLite);
-    }
-    if (currentUser) byId.set(currentUser.id, currentUser);
-    return byId;
-  }, [projectId, getProjectMemberIds, getProjectMemberDetails, currentUser]);
+  /** 候选池 = 工作区活跃成员 ∪ 当前用户：签批人不受项目成员限制 */
+  const slug = workspaceSlug?.toString() ?? "";
+  const slugMemberMap = workspaceMemberMap?.[slug];
+  const candidateIds = useMemo(() => {
+    const activeIds = (workspaceMemberIds ?? []).filter((id) => slugMemberMap?.[id]?.is_active !== false);
+    if (currentUser?.id && !activeIds.includes(currentUser.id)) activeIds.unshift(currentUser.id);
+    return activeIds;
+  }, [workspaceMemberIds, slugMemberMap, currentUser?.id]);
+
+  const getDisplayName = (userId: string) =>
+    getUserDetails(userId)?.display_name ?? (userId === currentUser?.id ? currentUser.display_name : "");
 
   const changeApprovers = (ids: string[]) => {
     setApproverIds(ids);
@@ -142,7 +145,7 @@ export const SubmitApprovalModal = observer(function SubmitApprovalModal({
                 key={id}
                 className="inline-flex h-6.5 items-center gap-1 rounded border border-subtle bg-layer-1 pr-1 pl-2 text-13 text-primary"
               >
-                {memberById.get(id)?.display_name}
+                {getDisplayName(id)}
                 <button
                   type="button"
                   aria-label={t(`${I18N}.remove_approver`)}
@@ -157,7 +160,8 @@ export const SubmitApprovalModal = observer(function SubmitApprovalModal({
               multiple
               value={approverIds}
               onChange={changeApprovers}
-              memberIds={[...memberById.keys()]}
+              memberIds={candidateIds}
+              groupByDepartment
               buttonVariant="transparent-with-text"
               buttonContainerClassName="min-w-0 flex-1 text-left"
               button={<span className="block px-1 py-1 text-13 text-placeholder">{t(`${I18N}.add_approver`)}</span>}

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
+import { ChevronDownIcon } from "@plane/propel/icons";
 import type { IUserLite, TStageReviewCandidates } from "@plane/types";
 import { Avatar, CustomSearchSelect } from "@plane/ui";
 import { cn, getFileURL } from "@plane/utils";
+import { MemberDropdownBase } from "@/components/dropdowns/member/base";
 import { filterCustomSearchSelectOptions } from "@/helpers/member-search.helper";
+import { useMember } from "@/hooks/store/use-member";
 import { StageReviewService } from "@/services/stage-review.service";
 import { StageReviewPeople, StageReviewPeopleCell } from "../people";
 import { INLINE_FIELD_CLASS } from "./stage-review-content";
@@ -20,39 +24,7 @@ const MemberLabel = ({ user }: { user: IUserLite }) => (
   </span>
 );
 
-/**
- * 负责人 / 审核者选择器，**可多选**：这一步由名单里任意一人推进即可。候选人三级回退，
- * 由后端 resolve_role_candidates 决定：
- * **产品**下担任这个角色的人 → **工作区**里担任这个角色的人 → **全部项目成员**。
- *
- * 模板上存的是角色名称文本（发起者 / 主导者 / 审核者），生成评审时留空，在这里才解析
- * 成人。
- *
- * 候选人**随抽屉预拉**：打开下拉时才拉会先闪一下空列表再出人。只读（disabled）时不拉；
- * 预拉失败的话，打开下拉时再补拉一次。
- *
- * 勾选先落在本地草稿里，**关上下拉才保存一次**：下拉算新名单用的是传进去的 value，
- * 每点一下就保存的话，连点两个人时第二下拿到的还是旧名单，会把第一个人盖掉。
- *
- * `variant="cell"` 给列表表格用，按钮长得同工作项表格的人员格子（见 `StageReviewPeopleCell`）。
- * 一屏几十行不能每行都预拉候选人，改成鼠标移上去再拉；`idle` 时连下拉都不挂，只画长得一样的静态格子
- * （列表滚动时新滚进来的行只画这个，鼠标移到行上才换成真下拉）。
- */
-export const RoleMemberSelect = ({
-  workspaceSlug,
-  projectId,
-  reviewId,
-  role,
-  value,
-  valueDetail,
-  disabled,
-  onChange,
-  onClose,
-  variant = "field",
-  placeholder,
-  idle = false,
-  hint,
-}: {
+type TRoleMemberSelectProps = {
   workspaceSlug: string;
   projectId: string;
   reviewId: string;
@@ -69,7 +41,141 @@ export const RoleMemberSelect = ({
   idle?: boolean;
   /** field：跟在名字后面的小提示（没指定人时的「建议 某岗位」），点它同样是打开下拉 */
   hint?: React.ReactNode;
-}) => {
+};
+
+/**
+ * 审核人选择器：候选范围放开到工作区全部活跃成员（不受项目成员限制），使用带虚拟滚动和
+ * 部门分组的 MemberDropdownBase，同时保留本地草稿、关下拉一次性提交语义。
+ */
+const AuditorMemberSelect = observer(function AuditorMemberSelect({
+  workspaceSlug,
+  value,
+  valueDetail,
+  onChange,
+  onClose,
+  variant = "field",
+  placeholder,
+  hint,
+}: TRoleMemberSelectProps) {
+  const { t } = useTranslation();
+  const {
+    getUserDetails,
+    workspace: { getWorkspaceMemberIds, workspaceMemberMap },
+  } = useMember();
+
+  const [draft, setDraft] = useState<string[]>(value);
+  const draftRef = useRef(draft);
+  const isOpenRef = useRef(false);
+
+  const valueKey = value.join(",");
+  useEffect(() => {
+    if (isOpenRef.current) return;
+    draftRef.current = value;
+    setDraft(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valueKey]);
+
+  const valueDetailById = useMemo(() => new Map(valueDetail.map((user) => [user.id, user])), [valueDetail]);
+
+  const resolveUser = useCallback(
+    (userId: string) => getUserDetails(userId) ?? valueDetailById.get(userId),
+    [getUserDetails, valueDetailById]
+  );
+
+  // 工作区活跃成员 ∪ 已选审核人（已选人若后续停用仍允许在下拉里取消勾选）
+  const workspaceIds = getWorkspaceMemberIds(workspaceSlug) ?? [];
+  const slugMemberMap = workspaceMemberMap?.[workspaceSlug];
+  const memberIds = useMemo(() => {
+    const selectedSet = new Set(value);
+    const activeIds = workspaceIds.filter((id) => selectedSet.has(id) || slugMemberMap?.[id]?.is_active !== false);
+    const seen = new Set(activeIds);
+    for (const user of valueDetail) {
+      if (!seen.has(user.id)) {
+        seen.add(user.id);
+        activeIds.push(user.id);
+      }
+    }
+    return activeIds;
+  }, [workspaceIds, slugMemberMap, value, valueDetail]);
+
+  const draftUsers = useMemo(
+    () =>
+      draft.flatMap((id) => {
+        const user = resolveUser(id);
+        return user ? [user] : [];
+      }),
+    [draft, resolveUser]
+  );
+
+  const isCell = variant === "cell";
+  const fieldButtonContent = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("flex min-w-0", hint && "shrink-0")}>
+          <StageReviewPeople
+            users={draftUsers}
+            unassigned={t(`${I18N}.detail.pick_auditor`)}
+            size="md"
+            showEmptyIcon={false}
+          />
+        </span>
+        {hint}
+      </span>
+      <ChevronDownIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+    </>
+  );
+
+  return (
+    <MemberDropdownBase
+      multiple
+      value={draft}
+      memberIds={memberIds}
+      getUserDetails={resolveUser}
+      groupByDepartment
+      onChange={(next) => {
+        draftRef.current = next;
+        setDraft(next);
+      }}
+      onDropdownOpen={() => {
+        isOpenRef.current = true;
+      }}
+      onClose={() => {
+        if (!isOpenRef.current) return;
+        isOpenRef.current = false;
+        if (!isSameMembers(draftRef.current, value)) onChange(draftRef.current);
+        onClose?.();
+      }}
+      buttonVariant="transparent-with-text"
+      className={isCell ? "h-full w-full min-w-0" : "h-auto max-w-full"}
+      buttonContainerClassName={
+        isCell
+          ? "-mx-3 flex h-full w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center justify-start rounded-none px-3 text-left hover:bg-layer-transparent-hover"
+          : cn(
+              "flex cursor-pointer items-center justify-between gap-1 text-left",
+              INLINE_FIELD_CLASS
+            )
+      }
+      button={isCell ? <StageReviewPeopleCell users={draftUsers} placeholder={placeholder ?? ""} /> : fieldButtonContent}
+      placement="bottom-start"
+      optionsClassName="z-[60]"
+    />
+  );
+});
+
+const LeaderMemberSelect = ({
+  workspaceSlug,
+  projectId,
+  reviewId,
+  role,
+  value,
+  valueDetail,
+  disabled,
+  onChange,
+  onClose,
+  variant = "field",
+  placeholder,
+  hint,
+}: TRoleMemberSelectProps) => {
   const { t } = useTranslation();
   const [candidates, setCandidates] = useState<TStageReviewCandidates | null>(null);
   const [draft, setDraft] = useState<string[]>(value);
@@ -119,32 +225,6 @@ export const RoleMemberSelect = ({
   }, [candidates, valueDetail]);
 
   const isCell = variant === "cell";
-  if (disabled) {
-    if (isCell) {
-      // 只读格子没有人就留空；可改的格子才用灰字列名提示「点这里指定」
-      return valueDetail.length > 0 ? <StageReviewPeopleCell users={valueDetail} placeholder="" /> : null;
-    }
-    return (
-      <span className="flex min-w-0 items-center gap-2">
-        <span className={cn("flex min-w-0", hint && "shrink-0")}>
-          <StageReviewPeople users={valueDetail} unassigned={t(`${I18N}.detail.unassigned`)} size="md" showEmptyIcon={false} />
-        </span>
-        {hint}
-      </span>
-    );
-  }
-
-  if (isCell && idle) {
-    // 与下面 CustomSearchSelect 的外层 div + customButton 同一套盒子，换成真下拉时不跳
-    return (
-      <span className="flex h-full w-full min-w-0">
-        <span className="-mx-3 flex h-full w-[calc(100%+1.5rem)] min-w-0 items-center justify-start gap-1 px-3">
-          <StageReviewPeopleCell users={valueDetail} placeholder={placeholder ?? ""} />
-        </span>
-      </span>
-    );
-  }
-
   const options = users.map((user) => ({
     value: user.id,
     query: user.display_name,
@@ -206,4 +286,46 @@ export const RoleMemberSelect = ({
   ) : (
     select
   );
+};
+
+/**
+ * 负责人 / 审核者选择器，**可多选**：这一步由名单里任意一人推进即可。
+ * - 负责人（leader）：按后端 resolve_role_candidates 四级回退（研发矩阵 → 项目角色 → 工作区角色 → 全部项目成员）。
+ * - 审核者（auditor）：放开到工作区全部活跃成员，支持按部门分组与虚拟滚动搜索。
+ *
+ * `variant="cell"` 给列表表格用，按钮长得同工作项表格的人员格子（见 `StageReviewPeopleCell`）。
+ * `idle` 时连下拉都不挂，只画长得一样的静态格子，鼠标移到行上或进入编辑态时再换成真下拉。
+ */
+export const RoleMemberSelect = (props: TRoleMemberSelectProps) => {
+  const { t } = useTranslation();
+  const { valueDetail, disabled, variant = "field", placeholder, idle = false, hint, role } = props;
+  const isCell = variant === "cell";
+
+  if (disabled) {
+    if (isCell) {
+      // 只读格子没有人就留空；可改的格子才用灰字列名提示「点这里指定」
+      return valueDetail.length > 0 ? <StageReviewPeopleCell users={valueDetail} placeholder="" /> : null;
+    }
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("flex min-w-0", hint && "shrink-0")}>
+          <StageReviewPeople users={valueDetail} unassigned={t(`${I18N}.detail.unassigned`)} size="md" showEmptyIcon={false} />
+        </span>
+        {hint}
+      </span>
+    );
+  }
+
+  if (isCell && idle) {
+    // 与下面下拉的外层盒子一致，换成真下拉时不跳
+    return (
+      <span className="flex h-full w-full min-w-0">
+        <span className="-mx-3 flex h-full w-[calc(100%+1.5rem)] min-w-0 items-center justify-start gap-1 px-3">
+          <StageReviewPeopleCell users={valueDetail} placeholder={placeholder ?? ""} />
+        </span>
+      </span>
+    );
+  }
+
+  return role === "auditor" ? <AuditorMemberSelect {...props} /> : <LeaderMemberSelect {...props} />;
 };

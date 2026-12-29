@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { observer } from "mobx-react";
+import { useParams } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import type { TProductionMode, TShipmentAssessment, TStageReviewBulkChanges } from "@plane/types";
@@ -7,6 +9,7 @@ import { cn, getDate, renderFormattedPayloadDate } from "@plane/utils";
 import { BulkEditFieldRow, BulkEditFieldShell } from "@/components/common/bulk-edit-field";
 import { DateDropdown } from "@/components/dropdowns/date";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
+import { useMember } from "@/hooks/store/use-member";
 import type { TOStageField, TOStageFieldValue } from "../o-stage-fields";
 import { OStageFieldSelect } from "../o-stage-fields";
 
@@ -45,7 +48,7 @@ const ClearedValue = ({ children }: { children: ReactNode }) => (
  * 负责人 / 审核人可多选，选中的就是勾中评审的**整份新名单**（替换原来的人）。在下拉里把人
  * 取消光等于没选，回到「保持不变」—— 要清空得点「设为无」，免得手滑清掉一批。
  */
-export const StageReviewBulkEditPanel = ({
+export const StageReviewBulkEditPanel = observer(function StageReviewBulkEditPanel({
   projectId,
   selectedCount,
   oStageCount,
@@ -60,8 +63,12 @@ export const StageReviewBulkEditPanel = ({
   submitting: boolean;
   onCancel: () => void;
   onApply: (changes: TStageReviewBulkChanges) => void;
-}) => {
+}) {
   const { t } = useTranslation();
+  const { workspaceSlug } = useParams();
+  const {
+    workspace: { workspaceMemberIds, workspaceMemberMap },
+  } = useMember();
   const [leader, setLeader] = useState<TMemberValue>(undefined);
   const [auditor, setAuditor] = useState<TMemberValue>(undefined);
   const [startDate, setStartDate] = useState<TFieldValue>(undefined);
@@ -69,6 +76,13 @@ export const StageReviewBulkEditPanel = ({
   const [productionMode, setProductionMode] = useState<TOStageValue>(undefined);
   const [shipment, setShipment] = useState<TOStageValue>(undefined);
   const hasOStage = oStageCount > 0;
+
+  const slug = workspaceSlug?.toString() ?? "";
+  const slugMemberMap = workspaceMemberMap?.[slug];
+  const activeWorkspaceMemberIds = useMemo(
+    () => (workspaceMemberIds ?? []).filter((id) => slugMemberMap?.[id]?.is_active !== false),
+    [workspaceMemberIds, slugMemberMap]
+  );
 
   const keepText = t(`${I18N}.bulk.keep_unchanged`);
   const resetLabel = t(`${I18N}.bulk.reset`);
@@ -88,14 +102,20 @@ export const StageReviewBulkEditPanel = ({
     onApply(changes);
   };
 
-  const renderMember = (value: TMemberValue, onChange: (value: TMemberValue) => void) => (
+  const renderMember = (
+    value: TMemberValue,
+    onChange: (value: TMemberValue) => void,
+    scope: "project" | "workspace"
+  ) => (
     <BulkEditFieldShell isSet={value !== undefined} onReset={() => onChange(undefined)} resetLabel={resetLabel}>
       {value === null ? (
         <ClearedValue>{t(`${I18N}.list.unassigned`)}</ClearedValue>
       ) : (
         <MemberDropdown
           multiple
-          projectId={projectId}
+          projectId={scope === "project" ? projectId : undefined}
+          memberIds={scope === "workspace" ? activeWorkspaceMemberIds : undefined}
+          groupByDepartment={scope === "workspace"}
           value={value ?? []}
           onChange={(next) => onChange(next.length > 0 ? next : undefined)}
           placeholder={keepText}
@@ -175,8 +195,8 @@ export const StageReviewBulkEditPanel = ({
       </div>
 
       <div className="flex flex-col gap-2 px-4 py-1">
-        <BulkEditFieldRow label={t(`${I18N}.fields.leader`)}>{renderMember(leader, setLeader)}</BulkEditFieldRow>
-        <BulkEditFieldRow label={t(`${I18N}.fields.auditor`)}>{renderMember(auditor, setAuditor)}</BulkEditFieldRow>
+        <BulkEditFieldRow label={t(`${I18N}.fields.leader`)}>{renderMember(leader, setLeader, "project")}</BulkEditFieldRow>
+        <BulkEditFieldRow label={t(`${I18N}.fields.auditor`)}>{renderMember(auditor, setAuditor, "workspace")}</BulkEditFieldRow>
         <BulkEditFieldRow label={t(`${I18N}.fields.start_date`)}>
           {renderDate(startDate, setStartDate, { maxDate: endDate })}
         </BulkEditFieldRow>
@@ -220,4 +240,4 @@ export const StageReviewBulkEditPanel = ({
       </div>
     </div>
   );
-};
+});

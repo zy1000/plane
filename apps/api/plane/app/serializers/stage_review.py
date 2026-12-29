@@ -23,6 +23,7 @@ from plane.db.models import (
     StageReviewKind,
     StageReviewResult,
     User,
+    WorkspaceMember,
 )
 from plane.db.models.stage_review import ProductionMode, ShipmentAssessment
 
@@ -424,7 +425,7 @@ class StageReviewBulkUpdateSerializer(serializers.Serializer):
         choices=ShipmentAssessment.choices, required=False
     )
 
-    def _validate_members(self, users):
+    def _validate_project_members(self, users):
         users = _unique_members(users)
         if not users:
             return users
@@ -442,11 +443,30 @@ class StageReviewBulkUpdateSerializer(serializers.Serializer):
             )
         return users
 
+    def _validate_workspace_members(self, users):
+        users = _unique_members(users)
+        if not users:
+            return users
+        member_ids = set(
+            WorkspaceMember.objects.filter(
+                workspace__slug=self.context.get("workspace_slug"),
+                member_id__in=[user.id for user in users],
+                is_active=True,
+                member__is_active=True,
+            ).values_list("member_id", flat=True)
+        )
+        outsiders = [user.display_name for user in users if user.id not in member_ids]
+        if outsiders:
+            raise serializers.ValidationError(
+                f"{'、'.join(outsiders)} 不在当前工作区中"
+            )
+        return users
+
     def validate_leader_ids(self, value):
-        return self._validate_members(value)
+        return self._validate_project_members(value)
 
     def validate_auditor_ids(self, value):
-        return self._validate_members(value)
+        return self._validate_workspace_members(value)
 
     def validate(self, attrs):
         if not any(field in attrs for field in STAGE_REVIEW_BULK_FIELDS):
