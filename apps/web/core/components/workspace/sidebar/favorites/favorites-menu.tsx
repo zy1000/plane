@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import type {
   DragLocationHistory,
@@ -33,7 +33,7 @@ import useLocalStorage from "@/hooks/use-local-storage";
 import { FavoriteFolder } from "./favorite-folder";
 import { FavoriteRoot } from "./favorite-items";
 import type { TargetData } from "./favorites.helpers";
-import { getInstructionFromPayload } from "./favorites.helpers";
+import { FAVORITE_DRAG_TYPE, getInstructionFromPayload } from "./favorites.helpers";
 import { NewFavoriteFolder } from "./new-fav-folder";
 import { IconButton } from "@plane/propel/icon-button";
 
@@ -56,57 +56,92 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
   const containerRef = useRef<HTMLDivElement>(null);
   const elementRef = useRef<HTMLDivElement>(null);
 
-  const handleMoveToFolder = (sourceId: string, destinationId: string) => {
-    moveFavoriteToFolder(workspaceSlug.toString(), sourceId, {
-      parent: destinationId,
-    }).catch(() => {
-      setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("error"),
-        message: t("failed_to_move_favorite"),
+  const handleMoveToFolder = useCallback(
+    (sourceId: string, destinationId: string) =>
+      moveFavoriteToFolder(workspaceSlug.toString(), sourceId, {
+        parent: destinationId,
+      })
+        .then(() => true)
+        .catch(() => {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: t("failed_to_move_favorite"),
+          });
+          return false;
+        }),
+    [workspaceSlug, moveFavoriteToFolder, t]
+  );
+
+  const handleRemoveFromFavoritesFolder = useCallback(
+    (favoriteId: string) =>
+      removeFromFavoriteFolder(workspaceSlug.toString(), favoriteId)
+        .then(() => true)
+        .catch(() => {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: t("failed_to_move_favorite"),
+          });
+          return false;
+        }),
+    [workspaceSlug, removeFromFavoriteFolder, t]
+  );
+
+  const handleReorder = useCallback(
+    (favoriteId: string, droppedFavId: string, edge: string | undefined) => {
+      reOrderFavorite(workspaceSlug.toString(), favoriteId, droppedFavId, edge).catch(() => {
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("error"),
+          message: t("failed_to_reorder_favorite"),
+        });
       });
-    });
-  };
+    },
+    [workspaceSlug, reOrderFavorite, t]
+  );
 
-  const handleDrop = (self: DropTargetRecord, source: ElementDragPayload, location: DragLocationHistory) => {
-    const isFolder = self.data?.isGroup;
-    const dropTargets = location?.current?.dropTargets ?? [];
-    if (!dropTargets || dropTargets.length <= 0) return;
-    const dropTarget =
-      dropTargets.length > 1 ? dropTargets.find((target: DropTargetRecord) => target?.data?.isChild) : dropTargets[0];
+  const handleDrop = useCallback(
+    (self: DropTargetRecord, source: ElementDragPayload, location: DragLocationHistory) => {
+      const dropTargets = location?.current?.dropTargets ?? [];
+      if (dropTargets.length === 0) return;
 
-    const dropTargetData = dropTarget?.data as TargetData;
+      // 嵌套 dropTarget（如子项位于展开面板内）时，仅由最内层目标处理一次，避免重复发请求
+      if (dropTargets[0]?.element !== self.element) return;
 
-    if (!dropTarget || !dropTargetData) return;
-    const instruction = getInstructionFromPayload(dropTarget, source, location);
-    const parentId = instruction === "make-child" ? dropTargetData.id : dropTargetData.parentId;
-    const droppedFavId = instruction !== "make-child" ? dropTargetData.id : undefined;
-    const sourceData = source.data as TargetData;
+      const dropTargetData = self.data as TargetData | undefined;
+      const sourceData = source.data as TargetData | undefined;
+      if (!dropTargetData || !sourceData?.id || sourceData.dragType !== FAVORITE_DRAG_TYPE) return;
 
-    if (!sourceData.id) return;
-    if (isFolder) {
-      // handle move to a new parent folder if dropped on a folder
-      if (parentId && parentId !== sourceData.parentId) {
-        handleMoveToFolder(sourceData.id, parentId); /**parent id  */
-      }
-      // handle reordering at root level
-      if (droppedFavId) {
-        if (instruction != "make-child") {
-          handleReorder(sourceData.id, droppedFavId, instruction); /** sequence */
+      const instruction = getInstructionFromPayload(self, source, location);
+      if (!instruction) return;
+
+      const targetParentId =
+        instruction === "make-child" && dropTargetData.isGroup ? dropTargetData.id : (dropTargetData.parentId ?? null);
+      const sourceParentId = sourceData.parentId ?? null;
+      const droppedFavId = instruction !== "make-child" ? dropTargetData.id : undefined;
+
+      const runReorder = () => {
+        if (droppedFavId && instruction !== "make-child") {
+          handleReorder(sourceData.id, droppedFavId, instruction);
         }
-      }
-    } else {
-      //handling reordering for favorites
-      if (droppedFavId) {
-        handleReorder(sourceData.id, droppedFavId, instruction); /** sequence */
-      }
-    }
+      };
 
-    /**remove if dropped outside and source is a child */
-    if (!parentId && sourceData.isChild) {
-      handleRemoveFromFavoritesFolder(sourceData.id); /**parent null */
-    }
-  };
+      // 目录归属变更与排序同时发生时串行更新，避免并发 PATCH 在后端互相覆盖 parent/sequence
+      if (!sourceData.isGroup && targetParentId !== sourceParentId) {
+        const movePromise = targetParentId
+          ? handleMoveToFolder(sourceData.id, targetParentId)
+          : handleRemoveFromFavoritesFolder(sourceData.id);
+        movePromise.then((moved) => {
+          if (moved) runReorder();
+        });
+        return;
+      }
+
+      runReorder();
+    },
+    [handleMoveToFolder, handleRemoveFromFavoritesFolder, handleReorder]
+  );
 
   const handleRemoveFromFavorites = (favorite: IFavorite) => {
     deleteFavorite(workspaceSlug.toString(), favorite.id)
@@ -127,29 +162,6 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
       });
   };
 
-  const handleRemoveFromFavoritesFolder = (favoriteId: string) => {
-    removeFromFavoriteFolder(workspaceSlug.toString(), favoriteId).catch(() => {
-      setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("error"),
-        message: t("failed_to_move_favorite"),
-      });
-    });
-  };
-
-  const handleReorder = useCallback(
-    (favoriteId: string, droppedFavId: string, edge: string | undefined) => {
-      reOrderFavorite(workspaceSlug.toString(), favoriteId, droppedFavId, edge).catch(() => {
-        setToast({
-          type: TOAST_TYPE.ERROR,
-          title: t("error"),
-          message: t("failed_to_reorder_favorite"),
-        });
-      });
-    },
-    [workspaceSlug, reOrderFavorite, t]
-  );
-
   useEffect(() => {
     const element = elementRef.current;
 
@@ -158,25 +170,25 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
     return combine(
       dropTargetForElements({
         element,
+        canDrop: ({ source }) => {
+          const sourceData = source?.data as TargetData | undefined;
+          return sourceData?.dragType === FAVORITE_DRAG_TYPE && !sourceData.isGroup && !!sourceData.isChild;
+        },
         onDragEnter: () => {
           setIsDragging(true);
         },
         onDragLeave: () => {
           setIsDragging(false);
         },
-        onDragStart: () => {
-          setIsDragging(true);
-        },
         onDrop: ({ source }) => {
           setIsDragging(false);
-          const sourceId = source?.data?.id as string | undefined;
-          console.log({ sourceId });
-          if (!sourceId || !groupedFavorites[sourceId].parent) return;
+          const sourceData = source?.data as TargetData | undefined;
+          if (!sourceData?.id || !sourceData.isChild) return;
+          handleRemoveFromFavoritesFolder(sourceData.id);
         },
       })
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [elementRef.current, isDragging]);
+  }, [handleRemoveFromFavoritesFolder]);
 
   return (
     <>
@@ -258,7 +270,7 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
                 orderBy(Object.values(groupedFavorites), "sequence", "desc")
                   .filter((fav) => !fav.parent)
                   .map((fav, index, { length }) => (
-                    <>
+                    <Fragment key={fav.id}>
                       {fav?.is_folder ? (
                         <FavoriteFolder
                           favorite={fav}
@@ -277,7 +289,7 @@ export const SidebarFavoritesMenu = observer(function SidebarFavoritesMenu() {
                           handleDrop={handleDrop}
                         />
                       )}
-                    </>
+                    </Fragment>
                   ))
               )}
             </Disclosure.Panel>

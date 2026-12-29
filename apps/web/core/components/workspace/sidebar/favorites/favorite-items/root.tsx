@@ -24,7 +24,8 @@ import { DropIndicator } from "@plane/ui";
 // hooks
 import { useFavoriteItemDetails } from "@/hooks/use-favorite-item-details";
 // local imports
-import { getCanDrop, getInstructionFromPayload } from "../favorites.helpers";
+import type { TargetData } from "../favorites.helpers";
+import { FAVORITE_DRAG_TYPE, getCanDrop, getInstructionFromPayload } from "../favorites.helpers";
 import { FavoriteItemDragHandle, FavoriteItemQuickAction, FavoriteItemTitle, FavoriteItemWrapper } from "./common";
 
 type Props = {
@@ -49,6 +50,10 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
   //ref
   const elementRef = useRef<HTMLDivElement>(null);
   const actionSectionRef = useRef<HTMLDivElement | null>(null);
+  const previewRef = useRef({ icon: itemIcon, title: itemTitle });
+  previewRef.current = { icon: itemIcon, title: itemTitle };
+  const handleDropRef = useRef(handleDrop);
+  handleDropRef.current = handleDrop;
 
   const handleQuickAction = (value: boolean) => setIsMenuActive(value);
 
@@ -57,11 +62,16 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
     const element = elementRef.current;
 
     if (!element) return;
-    const initialData = { id: favorite.id, isGroup: false, isChild: !!parentId, parentId };
+    const initialData: TargetData = {
+      id: favorite.id,
+      isGroup: false,
+      isChild: !!parentId,
+      parentId: parentId ?? null,
+      dragType: FAVORITE_DRAG_TYPE,
+    };
     return combine(
       draggable({
         element,
-        dragHandle: elementRef.current,
         getInitialData: () => initialData,
         onDragStart: () => {
           setIsDragging(true);
@@ -74,9 +84,12 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
             getOffset: pointerOutsideOfPreview({ x: "0px", y: "0px" }),
             render: ({ container }) => {
               const root = createRoot(container);
+              const { icon, title } = previewRef.current;
+              // 独立 createRoot 无 Router 上下文，仅渲染纯展示内容，避免渲染 <Link> 触发 basename 空上下文报错
               root.render(
-                <div className="rounded-sm bg-surface-1 p-1 pr-2 text-13">
-                  <FavoriteItemTitle href={itemLink} icon={itemIcon} title={itemTitle} />
+                <div className="flex items-center gap-1.5 rounded-sm bg-surface-1 p-1 pr-2 text-13">
+                  <span className="flex size-5 flex-shrink-0 items-center justify-center">{icon}</span>
+                  <span className="truncate text-13 leading-5 font-medium text-secondary">{title}</span>
                 </div>
               );
               return () => root.unmount();
@@ -88,9 +101,6 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
       dropTargetForElements({
         element,
         canDrop: ({ source }) => getCanDrop(source, favorite, !!parentId),
-        onDragStart: () => {
-          setIsDragging(true);
-        },
         getData: ({ input, element }) => {
           const blockedStates: InstructionType[] = ["make-child"];
           if (!isLastChild) {
@@ -106,7 +116,19 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
             block: blockedStates,
           });
         },
+        onDragEnter: ({ self, source, location }) => {
+          if (location.current.dropTargets[0]?.element !== self.element) {
+            setInstruction(undefined);
+            return;
+          }
+          const instruction = getInstructionFromPayload(self, source, location);
+          setInstruction(instruction);
+        },
         onDrag: ({ self, source, location }) => {
+          if (location.current.dropTargets[0]?.element !== self.element) {
+            setInstruction(undefined);
+            return;
+          }
           const instruction = getInstructionFromPayload(self, source, location);
           setInstruction(instruction);
         },
@@ -115,19 +137,22 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
         },
         onDrop: ({ self, source, location }) => {
           setInstruction(undefined);
-          handleDrop(self, source, location);
+          handleDropRef.current(self, source, location);
         },
       })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [elementRef?.current, isDragging, isLastChild, favorite.id]);
+  }, [favorite.id, isLastChild, parentId]);
 
   useOutsideClickDetector(actionSectionRef, () => setIsMenuActive(false));
 
   return (
-    <>
-      {isDragging && <DropIndicator isVisible={instruction === "reorder-above"} />}
-      <FavoriteItemWrapper elementRef={elementRef} isMenuActive={isMenuActive}>
+    <div className="relative">
+      <DropIndicator
+        classNames="pointer-events-none absolute top-0 right-0 left-0 z-10"
+        isVisible={instruction === "reorder-above"}
+      />
+      <FavoriteItemWrapper elementRef={elementRef} isMenuActive={isMenuActive} isDragging={isDragging}>
         <FavoriteItemDragHandle isDragging={isDragging} sort_order={favorite.sort_order} />
         <FavoriteItemTitle href={itemLink} icon={itemIcon} title={itemTitle} />
         <FavoriteItemQuickAction
@@ -138,7 +163,12 @@ export const FavoriteRoot = observer(function FavoriteRoot(props: Props) {
           handleRemoveFromFavorites={handleRemoveFromFavorites}
         />
       </FavoriteItemWrapper>
-      {isLastChild && <DropIndicator isVisible={instruction === "reorder-below"} />}
-    </>
+      {isLastChild && (
+        <DropIndicator
+          classNames="pointer-events-none absolute right-0 bottom-0 left-0 z-10"
+          isVisible={instruction === "reorder-below"}
+        />
+      )}
+    </div>
   );
 });

@@ -29,8 +29,13 @@ export const FavoriteItemTitle = observer(function FavoriteItemTitle(props: Prop
 
   return (
     <Tooltip tooltipContent={title} isMobile={isMobile} position="right" className="ml-8">
-      <Link href={href} className="flex w-full items-center gap-1.5 truncate" draggable onClick={handleOnClick}>
-        <span className="flex size-5 items-center justify-center">{icon}</span>
+      <Link
+        href={href}
+        className="flex w-full items-center gap-1.5 truncate select-none"
+        draggable={false}
+        onClick={handleOnClick}
+      >
+        <span className="pointer-events-none flex size-5 flex-shrink-0 items-center justify-center">{icon}</span>
         <span className="flex-1 truncate text-13 leading-5 font-medium">{title}</span>
       </Link>
     </Tooltip>

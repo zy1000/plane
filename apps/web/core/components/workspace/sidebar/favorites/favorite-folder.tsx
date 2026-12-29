@@ -14,7 +14,6 @@ import type {
 import { draggable, dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { pointerOutsideOfPreview } from "@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
-import { attachInstruction } from "@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item";
 
 import { orderBy } from "lodash-es";
 import { useParams } from "next/navigation";
@@ -34,8 +33,86 @@ import { cn } from "@plane/utils";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
 import { FavoriteRoot } from "./favorite-items";
-import { getCanDrop, getInstructionFromPayload } from "./favorites.helpers";
+import type { TargetData } from "./favorites.helpers";
+import {
+  FAVORITE_DRAG_TYPE,
+  getCanDrop,
+  getFolderHeaderInstruction,
+  getInstructionFromPayload,
+} from "./favorites.helpers";
 import { NewFavoriteFolder } from "./new-fav-folder";
+
+type FolderPanelProps = {
+  favorite: IFavorite;
+  isOpen: boolean;
+  workspaceSlug: string;
+  handleRemoveFromFavorites: (favorite: IFavorite) => void;
+  handleDrop: (self: DropTargetRecord, source: ElementDragPayload, location: DragLocationHistory) => void;
+};
+
+function FavoriteFolderPanel(props: FolderPanelProps) {
+  const { favorite, isOpen, workspaceSlug, handleRemoveFromFavorites, handleDrop } = props;
+  const [isPanelDraggedOver, setIsPanelDraggedOver] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const handleDropRef = useRef(handleDrop);
+  handleDropRef.current = handleDrop;
+
+  useEffect(() => {
+    const element = panelRef.current;
+    if (!element) return;
+
+    return dropTargetForElements({
+      element,
+      canDrop: ({ source }) => {
+        const sourceData = source?.data as TargetData | undefined;
+        return !!sourceData && !sourceData.isGroup && getCanDrop(source, favorite, false);
+      },
+      getData: () => ({
+        id: favorite.id,
+        parentId: null,
+        isGroup: true,
+        isChild: false,
+        dragType: FAVORITE_DRAG_TYPE,
+        customInstruction: "make-child" as InstructionType,
+      }),
+      onDragEnter: ({ self, location }) => {
+        setIsPanelDraggedOver(location.current.dropTargets[0]?.element === self.element);
+      },
+      onDrag: ({ self, location }) => {
+        setIsPanelDraggedOver(location.current.dropTargets[0]?.element === self.element);
+      },
+      onDragLeave: () => {
+        setIsPanelDraggedOver(false);
+      },
+      onDrop: ({ self, source, location }) => {
+        setIsPanelDraggedOver(false);
+        handleDropRef.current(self, source, location);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [favorite.id, isOpen]);
+
+  return (
+    <div
+      ref={panelRef}
+      className={cn("mt-1 flex flex-col gap-0.5 rounded-md px-2", {
+        "ring-2 ring-inset ring-accent-strong": isPanelDraggedOver,
+      })}
+    >
+      {orderBy(favorite.children, "sequence", "desc").map((child, index) => (
+        <FavoriteRoot
+          key={child.id}
+          workspaceSlug={workspaceSlug}
+          favorite={child}
+          isLastChild={index === favorite.children.length - 1}
+          parentId={favorite.id}
+          handleRemoveFromFavorites={handleRemoveFromFavorites}
+          handleDrop={handleDrop}
+        />
+      ))}
+    </div>
+  );
+}
 
 type Props = {
   isLastChild: boolean;
@@ -57,15 +134,28 @@ export function FavoriteFolder(props: Props) {
   const [instruction, setInstruction] = useState<InstructionType | undefined>(undefined);
   // refs
   const actionSectionRef = useRef<HTMLDivElement | null>(null);
-  const elementRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const folderNameRef = useRef(favorite.name);
+  folderNameRef.current = favorite.name;
+  const isExpandedRef = useRef(false);
+  const handleDropRef = useRef(handleDrop);
+  handleDropRef.current = handleDrop;
   // translation
   const { t } = useTranslation();
 
+  const isRenaming = Boolean(folderToRename);
+
   useEffect(() => {
-    const element = elementRef.current;
+    const element = headerRef.current;
 
     if (!element) return;
-    const initialData = { id: favorite.id, isGroup: true, isChild: false };
+    const initialData: TargetData = {
+      id: favorite.id,
+      parentId: null,
+      isGroup: true,
+      isChild: false,
+      dragType: FAVORITE_DRAG_TYPE,
+    };
 
     return combine(
       draggable({
@@ -82,7 +172,7 @@ export function FavoriteFolder(props: Props) {
                   <div className="grid size-5 flex-shrink-0 place-items-center">
                     <FavoriteFolderIcon />
                   </div>
-                  <p className="truncate text-13 font-medium text-secondary">{favorite.name}</p>
+                  <p className="truncate text-13 font-medium text-secondary">{folderNameRef.current}</p>
                 </div>
               );
               return () => root.unmount();
@@ -97,20 +187,24 @@ export function FavoriteFolder(props: Props) {
       dropTargetForElements({
         element,
         canDrop: ({ source }) => getCanDrop(source, favorite, false),
-        getData: ({ input, element }) => {
-          const blockedStates: InstructionType[] = [];
-          if (!isLastChild) {
-            blockedStates.push("reorder-below");
-          }
-
-          return attachInstruction(initialData, {
-            input,
+        getData: ({ input, element, source }) => {
+          const sourceData = source?.data as TargetData | undefined;
+          const customInstruction = getFolderHeaderInstruction({
             element,
-            currentLevel: 0,
-            indentPerLevel: 0,
-            mode: isLastChild ? "last-in-group" : "standard",
-            block: blockedStates,
+            clientY: input.clientY,
+            isLastChild,
+            isExpanded: isExpandedRef.current,
+            isSourceGroup: !!sourceData?.isGroup,
           });
+
+          return {
+            ...initialData,
+            customInstruction,
+          };
+        },
+        onDragEnter: ({ source, self, location }) => {
+          const instruction = getInstructionFromPayload(self, source, location);
+          setInstruction(instruction);
         },
         onDrag: ({ source, self, location }) => {
           const instruction = getInstructionFromPayload(self, source, location);
@@ -121,12 +215,12 @@ export function FavoriteFolder(props: Props) {
         },
         onDrop: ({ self, source, location }) => {
           setInstruction(undefined);
-          handleDrop(self, source, location);
+          handleDropRef.current(self, source, location);
         },
       })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDragging, favorite.id, isLastChild, favorite.id]);
+  }, [favorite.id, isLastChild, isRenaming]);
 
   useOutsideClickDetector(actionSectionRef, () => setIsMenuActive(false));
 
@@ -139,25 +233,33 @@ export function FavoriteFolder(props: Props) {
     />
   ) : (
     <>
-      <Disclosure key={`${favorite.id}`} ref={elementRef} defaultOpen={false}>
-        {({ open }) => (
-          <div
-            // id={`sidebar-${projectId}-${projectListType}`}
-            className={cn("relative", {
-              "bg-layer-1 opacity-60": isDragging,
-              "border-[2px] border-accent-strong": instruction === "make-child",
-            })}
-          >
-            {/* draggable drop top indicator */}
-            <DropIndicator isVisible={instruction === "reorder-above"} />
+      <Disclosure key={`${favorite.id}`} defaultOpen={false}>
+        {({ open }) => {
+          const hasChildren = !!(favorite.children && favorite.children.length > 0);
+          isExpandedRef.current = open && hasChildren;
+
+          return (
             <div
-              className={cn(
-                "group/project-item relative flex w-full items-center rounded-md px-2 py-1.5 text-primary hover:bg-layer-1-hover",
-                {
-                  "bg-surface-2": isMenuActive,
-                }
-              )}
+              // id={`sidebar-${projectId}-${projectListType}`}
+              className={cn("relative", {
+                "bg-layer-1 opacity-60": isDragging,
+              })}
             >
+              {/* draggable drop top indicator */}
+              <DropIndicator
+                classNames="pointer-events-none absolute top-0 right-0 left-0 z-10"
+                isVisible={instruction === "reorder-above"}
+              />
+              <div
+                ref={headerRef}
+                className={cn(
+                  "group/project-item relative flex w-full items-center rounded-md px-2 py-1.5 text-primary select-none hover:bg-layer-1-hover",
+                  {
+                    "bg-surface-2": isMenuActive,
+                    "bg-layer-1-hover ring-2 ring-inset ring-accent-strong": instruction === "make-child",
+                  }
+                )}
+              >
               {/* draggable indicator */}
 
               <div className="absolute left-0 hidden h-3 w-3 flex-shrink-0 cursor-pointer items-center justify-center rounded-xs bg-surface-2 text-secondary transition-colors group-hover:flex hover:text-primary">
@@ -249,34 +351,36 @@ export function FavoriteFolder(props: Props) {
                 </Disclosure.Button>
               </>
             </div>
-            {favorite.children && favorite.children.length > 0 && (
-              <Transition
-                enter="transition duration-100 ease-out"
-                enterFrom="transform scale-95 opacity-0"
-                enterTo="transform scale-100 opacity-100"
-                leave="transition duration-75 ease-out"
-                leaveFrom="transform scale-100 opacity-100"
-                leaveTo="transform scale-95 opacity-0"
-              >
-                <Disclosure.Panel as="div" className="mt-1 flex flex-col gap-0.5 px-2">
-                  {orderBy(favorite.children, "sequence", "desc").map((child, index) => (
-                    <FavoriteRoot
-                      key={child.id}
+              {hasChildren && (
+                <Transition
+                  enter="transition duration-100 ease-out"
+                  enterFrom="transform scale-95 opacity-0"
+                  enterTo="transform scale-100 opacity-100"
+                  leave="transition duration-75 ease-out"
+                  leaveFrom="transform scale-100 opacity-100"
+                  leaveTo="transform scale-95 opacity-0"
+                >
+                  <Disclosure.Panel as="div">
+                    <FavoriteFolderPanel
+                      favorite={favorite}
+                      isOpen={open}
                       workspaceSlug={workspaceSlug.toString()}
-                      favorite={child}
-                      isLastChild={index === favorite.children.length - 1}
-                      parentId={favorite.id}
                       handleRemoveFromFavorites={handleRemoveFromFavorites}
                       handleDrop={handleDrop}
                     />
-                  ))}
-                </Disclosure.Panel>
-              </Transition>
-            )}
-            {/* draggable drop bottom indicator */}
-            {isLastChild && <DropIndicator isVisible={instruction === "reorder-below"} />}
-          </div>
-        )}
+                  </Disclosure.Panel>
+                </Transition>
+              )}
+              {/* draggable drop bottom indicator */}
+              {isLastChild && (
+                <DropIndicator
+                  classNames="pointer-events-none absolute right-0 bottom-0 left-0 z-10"
+                  isVisible={instruction === "reorder-below"}
+                />
+              )}
+            </div>
+          );
+        }}
       </Disclosure>
     </>
   );
