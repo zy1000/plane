@@ -46,7 +46,7 @@ export const Block = ({
   <section className="flex flex-col gap-2">
     <div className="flex min-h-7 flex-wrap items-center gap-2">
       <h4 className="text-14 font-semibold text-primary">{title}</h4>
-      {count !== undefined && count > 0 && <span className="text-12 text-placeholder tabular-nums">{count}</span>}
+      {count !== undefined && count > 0 && <span className="text-12 text-tertiary tabular-nums">{count}</span>}
       {action && <div className="ml-auto flex items-center gap-1.5">{action}</div>}
     </div>
     {children}
@@ -215,7 +215,7 @@ const DescriptionEditor = ({
           workspaceSlug={workspaceSlug}
           workspaceId={workspaceId}
           projectId={projectId}
-          containerClassName={`!p-0 ${FIELD_LINE_CLASS} text-secondary`}
+          containerClassName={`!p-0 ${FIELD_LINE_CLASS} text-primary`}
         />
       </Block>
     );
@@ -285,7 +285,7 @@ const WorkInstruction = ({
     if (!detail.work_instruction.trim()) return null;
     return (
       <Block title={title}>
-        <p className="text-14 leading-6 break-words whitespace-pre-wrap text-secondary">{detail.work_instruction}</p>
+        <p className="text-14 leading-6 break-words whitespace-pre-wrap text-primary">{detail.work_instruction}</p>
       </Block>
     );
   }

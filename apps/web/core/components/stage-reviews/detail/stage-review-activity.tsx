@@ -12,8 +12,8 @@ import { TimelineRow } from "./stage-review-timeline-rail";
 
 const I18N = "stage_review";
 
-/** 行上下各 10px，节点 28px：圆心离行顶 24px */
-const MILESTONE_NODE_CENTER = 24;
+/** 行上下各 6px，节点盒 28px：圆心离行顶 20px */
+const MILESTONE_NODE_CENTER = 20;
 
 type TTone = "neutral" | "warning" | "accent" | "success" | "danger";
 
@@ -62,10 +62,10 @@ const MilestoneShell = ({
     isFirst={position.isFirst}
     isLast={position.isLast}
     nodeCenter={MILESTONE_NODE_CENTER}
-    className="py-2.5"
+    className="py-1.5"
     node={
-      <span className={cn("grid size-7 place-items-center rounded-full shadow-[0_0_0_3px_var(--bg-surface-1)]", NODE_TONE[tone])}>
-        <Icon className="size-3.5" strokeWidth={2.4} />
+      <span className={cn("grid size-5 place-items-center rounded-full shadow-[0_0_0_3px_var(--bg-surface-1)]", NODE_TONE[tone])}>
+        <Icon className="size-2.5" strokeWidth={2.6} />
       </span>
     }
   >

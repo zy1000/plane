@@ -347,7 +347,7 @@ export const StageReviewEditRow = ({
       isLast={position.isLast}
       nodeCenter={EDIT_NODE_CENTER}
       className="py-0.5"
-      node={<span className="size-2 rounded-full bg-(--text-color-placeholder) shadow-[0_0_0_3px_var(--bg-surface-1)]" />}
+      node={<span className="size-1.5 rounded-full bg-(--text-color-placeholder) shadow-[0_0_0_3px_var(--bg-surface-1)]" />}
     >
       <div className="flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-13 text-tertiary">
         <span className="font-medium text-primary">

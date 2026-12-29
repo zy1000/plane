@@ -62,7 +62,7 @@ const TextCell = ({
         else setDraft(value);
       }}
       className={cn(
-        "-mx-2 h-7 w-[calc(100%+1rem)] min-w-0 rounded-md border border-transparent bg-transparent px-2 text-14 text-primary tabular-nums",
+        "-mx-2 h-7 w-[calc(100%+1rem)] min-w-0 rounded-md border border-transparent bg-transparent px-2 text-13 text-primary tabular-nums",
         "hover:bg-layer-1 focus:border-accent-strong focus:bg-surface-1 focus:outline-none"
       )}
     />
@@ -149,7 +149,7 @@ const RowTable = ({
             return (
               <div
                 key={row.id}
-                className={cn("group relative grid min-h-10 border-t text-14 text-primary", LINE)}
+                className={cn("group relative grid min-h-10 border-t text-13 text-primary", LINE)}
                 style={gridStyle}
               >
                 {columns.map((column, index) => (

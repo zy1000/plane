@@ -117,7 +117,7 @@ const SupplementBar = ({
   if (items.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-subtle bg-layer-1 px-3 py-2.5 transition">
-      <span className="mr-1 text-12 text-placeholder">{t(`${I18N}.detail.supplement`)}</span>
+      <span className="mr-1 text-13 text-tertiary">{t(`${I18N}.detail.supplement`)}</span>
       {items.map((item) => (
         <button key={item.key} type="button" disabled={disabled} onClick={item.onClick} className={SUPPLEMENT_BUTTON_CLASS}>
           <Plus className="size-3.5 text-placeholder" />

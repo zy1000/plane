@@ -12,7 +12,8 @@ export const STAGE_REVIEW_DISPLAY_PROPERTIES = [
   "result",
   "leader",
   "auditor",
-  "dates",
+  "start_date",
+  "end_date",
   "attachment_count",
   "comment_count",
   "tailoring",
@@ -74,7 +75,8 @@ export const DEFAULT_STAGE_REVIEW_DISPLAY: TStageReviewDisplaySettings = {
     result: true,
     leader: true,
     auditor: true,
-    dates: true,
+    start_date: true,
+    end_date: true,
     attachment_count: false,
     comment_count: false,
     kind: true,
@@ -108,7 +110,8 @@ export type TStageReviewDisplayPatch = Partial<Omit<TStageReviewDisplaySettings,
  *
  * 键带版本号：v1 时分组默认「无」且整份设置一起存，改成默认按研发阶段分组后，旧值会把
  * 默认顶掉，所以换 v2 让所有人回到默认；项目页默认改成按产品分组时同理换 v3；「来源裁剪表」列
- * 默认打开时换 v4；「审核人」列默认打开时换 v5；「来源裁剪表」改默认关、「类型」改默认开时换 v6。
+ * 默认打开时换 v4；「审核人」列默认打开时换 v5；「来源裁剪表」改默认关、「类型」改默认开时换 v6；
+ * 「计划日期」拆成「开始时间」「结束时间」两列时换 v7。
  * **改默认值时同理要升版本。**
  */
 export const useStageReviewDisplay = (
@@ -117,7 +120,7 @@ export const useStageReviewDisplay = (
   userId: string | undefined
 ) => {
   const { storedValue, setValue } = useLocalStorage<TStageReviewDisplaySettings | null>(
-    `stage-reviews-display:v6:${storageScope}:${userId ?? "anonymous"}`,
+    `stage-reviews-display:v7:${storageScope}:${userId ?? "anonymous"}`,
     null
   );
 

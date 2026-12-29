@@ -55,7 +55,7 @@ export const StageReviewCommentComposer = ({
   return (
     <div className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
       <span className="grid size-7 place-items-center pt-1">
-        <Avatar size={28} name={currentUser?.display_name ?? ""} src={getFileURL(currentUser?.avatar_url ?? "")} />
+        <Avatar size={20} name={currentUser?.display_name ?? ""} src={getFileURL(currentUser?.avatar_url ?? "")} />
       </span>
       <LiteTextEditor
         editable
@@ -101,8 +101,8 @@ export const StageReviewCommentComposer = ({
   );
 };
 
-/** 行上下各 10px，头像 28px：圆心离行顶 24px */
-const COMMENT_NODE_CENTER = 24;
+/** 行上下各 6px，节点盒 28px：圆心离行顶 20px */
+const COMMENT_NODE_CENTER = 20;
 
 /**
  * 时间线上的一条评论：发言人头像直接坐在轨道上，右边一个气泡。
@@ -145,11 +145,11 @@ export const StageReviewCommentCard = ({
       isFirst={position.isFirst}
       isLast={position.isLast}
       nodeCenter={COMMENT_NODE_CENTER}
-      className="py-2.5"
+      className="py-1.5"
       node={
         <span className="grid place-items-center rounded-full shadow-[0_0_0_3px_var(--bg-surface-1)]">
           <Avatar
-            size={28}
+            size={20}
             name={comment.actor_detail?.display_name ?? ""}
             src={getFileURL(comment.actor_detail?.avatar_url ?? "")}
           />

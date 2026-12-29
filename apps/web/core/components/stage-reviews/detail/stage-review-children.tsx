@@ -203,8 +203,8 @@ export const StageReviewChildren = ({
                 const cut = row.data;
                 return (
                   <div key={cut.id} className={cn(rowGrid, ROW_CLASS)}>
-                    <span className="truncate text-12 text-placeholder tabular-nums">{cut.standard_code}</span>
-                    <span title={cut.title} className={cn(CLAMP_CLASS, "text-14 text-tertiary")}>
+                    <span className="truncate text-13 text-placeholder tabular-nums">{cut.standard_code}</span>
+                    <span title={cut.title} className={cn(CLAMP_CLASS, "text-13 text-tertiary")}>
                       {displayTitle(cut.title)}
                     </span>
                     <ResultText value={false} />
@@ -231,13 +231,13 @@ export const StageReviewChildren = ({
                   className={cn(rowGrid, ROW_CLASS, "transition hover:bg-layer-1")}
                 >
                   {child.standard_code ? (
-                    <span className="truncate text-12 text-tertiary tabular-nums">{child.standard_code}</span>
+                    <span className="truncate text-13 text-tertiary tabular-nums">{child.standard_code}</span>
                   ) : (
                     <EmptyCell />
                   )}
                   <span
                     title={child.title}
-                    className={cn(CLAMP_CLASS, "text-14", isDone ? "text-secondary" : "font-medium text-primary")}
+                    className={cn(CLAMP_CLASS, "text-13 text-primary", !isDone && "font-medium")}
                   >
                     {displayTitle(child.title)}
                   </span>

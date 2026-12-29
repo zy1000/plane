@@ -69,10 +69,10 @@ export const StageSelect = ({
   if (!canEdit) {
     return (
       <span className="flex min-w-0 items-center gap-2">
-        <span className="truncate">{label || "—"}</span>
+        <span className={cn("truncate", !label && "text-placeholder")}>{label || "—"}</span>
         {editable && lockReason && (
           <Tooltip tooltipContent={t(`${I18N}.stage_locked_${lockReason}_hint`)}>
-            <span className="inline-flex shrink-0 items-center gap-1 text-11 text-placeholder">
+            <span className="inline-flex shrink-0 items-center gap-1 text-12 text-tertiary">
               <Lock className="size-3" />
               {t(`${I18N}.stage_locked_${lockReason}`)}
             </span>
@@ -103,16 +103,19 @@ export const StageSelect = ({
   }));
 
   return (
-    <CustomSearchSelect
-      value={value}
-      onChange={(next: string) => {
-        if (next && next !== value) onChange(next);
-      }}
-      onOpen={fetchStages}
-      options={options}
-      maxHeight="lg"
-      buttonClassName={cn(INLINE_FIELD_CLASS, "justify-between")}
-      label={<span className="truncate text-14 text-primary">{label}</span>}
-    />
+    <div className="w-fit max-w-full">
+      <CustomSearchSelect
+        value={value}
+        onChange={(next: string) => {
+          if (next && next !== value) onChange(next);
+        }}
+        onOpen={fetchStages}
+        options={options}
+        maxHeight="lg"
+        buttonClassName={cn(INLINE_FIELD_CLASS, "justify-between text-primary")}
+        chevronClassName="text-tertiary"
+        label={<span className="truncate text-14 text-primary">{label}</span>}
+      />
+    </div>
   );
 };

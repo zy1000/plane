@@ -12,12 +12,12 @@ const FLASH_MS = 1600;
 
 export type TStageReviewFlashedCells = { ids: Set<string>; columns: Set<TStageReviewColumn> };
 
-/** 改了哪个字段就闪哪一列：两个日期同在「计划日期」一列；生产方式 / 出货评估列表里没有列 */
+/** 改了哪个字段就闪哪一列；生产方式 / 出货评估列表里没有列 */
 const FIELD_COLUMN: Partial<Record<keyof TStageReviewBulkChanges, TStageReviewColumn>> = {
   leader_ids: "leader",
   auditor_ids: "auditor",
-  start_date: "dates",
-  end_date: "dates",
+  start_date: "start_date",
+  end_date: "end_date",
 };
 
 /** 序列化器的 400 是 `{字段: ["原因"]}`，领域错误是 `{error, code}`，两种都归成一句话 */

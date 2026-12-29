@@ -472,7 +472,7 @@ export const RiskDetailRoot = ({
           </div>
         </div>
 
-        <RiskSidebar workspaceSlug={workspaceSlug} projectId={projectId} detail={detail} session={session} />
+        <RiskSidebar projectId={projectId} detail={detail} session={session} />
       </div>
 
       <DeleteRiskModal

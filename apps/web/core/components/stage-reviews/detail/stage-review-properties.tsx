@@ -1,11 +1,14 @@
-import { ArrowRight } from "lucide-react";
+import { useState } from "react";
+import { observer } from "mobx-react";
+import { X } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
+import type { Matcher } from "@plane/propel/calendar";
+import { Calendar } from "@plane/propel/calendar";
+import { Popover } from "@plane/propel/popover";
 import type { TProductionMode, TShipmentAssessment, TStageReviewDetail, TUpdateStageReviewPayload } from "@plane/types";
 import { STAGE_REVIEW_ACTIVITY_KINDS } from "@plane/types";
 import { cn, getDate, renderFormattedDate, renderFormattedPayloadDate } from "@plane/utils";
-import { DateDropdown } from "@/components/dropdowns/date";
-import { NotifyScopeInline } from "@/components/notify";
-import { useNotifyScope } from "@/hooks/use-notify-subscribers";
+import { useUserProfile } from "@/hooks/store/user";
 import { StageReviewResultBadge } from "../badges";
 import type { TOStageField, TOStageFieldValue } from "../o-stage-fields";
 import { OStageFieldSelect, OStageValue, STAGE_REVIEW_O_STAGE_KINDS } from "../o-stage-fields";
@@ -61,12 +64,6 @@ const Row = ({
 /** 中文界面日期写成「2026年9月18日」，其它语言沿用 renderFormattedDate 的默认格式 */
 const fullDateToken = (locale: string) => (locale.toLowerCase().startsWith("zh") ? "yyyy年M月d日" : undefined);
 
-/** 计划日期两个日期挤在一行：中文今年的省掉年份（「10月8日」），跨年才写全 */
-const planDateToken = (value: string | null, locale: string) => {
-  if (!locale.toLowerCase().startsWith("zh")) return undefined;
-  return value && getDate(value)?.getFullYear() === new Date().getFullYear() ? "M月d日" : "yyyy年M月d日";
-};
-
 /**
  * 模板角色快照：负责人 / 审核人还没指定时，跟在「指定负责人」后面的小标签，告诉用户该去找哪个岗位。
  * 只是提示 —— 角色不是人，候选人在下拉里（按角色排在前面）。
@@ -84,8 +81,8 @@ const RoleHint = ({ role }: { role: string }) => {
   );
 };
 
-/** 计划日期里的一个日期：能改是紧凑的日期按钮，不能改是纯文本 */
-const PlanDate = ({
+/** 开始时间 / 结束时间一格：能改是轻量日期弹窗按钮，不能改是纯文本；统一 14px / 常规字重 / 主色 */
+const PlanDate = observer(function PlanDate({
   value,
   minDate,
   maxDate,
@@ -99,37 +96,93 @@ const PlanDate = ({
   editable: boolean;
   placeholder: string;
   onChange: (next: string | null) => void;
-}) => {
-  const { currentLocale } = useTranslation();
-  const formatToken = planDateToken(value, currentLocale);
+}) {
+  const { t, currentLocale } = useTranslation();
+  const { data: profile } = useUserProfile();
+  const [isOpen, setIsOpen] = useState(false);
+  const formatToken = fullDateToken(currentLocale);
+  const formatted = value ? renderFormattedDate(value, formatToken) : "";
+
   if (!editable) {
     return (
-      <span className={cn("tabular-nums", !value && "text-placeholder")}>
-        {value ? renderFormattedDate(value, formatToken) : "—"}
+      <span className={cn("text-14 tabular-nums", value ? "text-primary" : "text-placeholder")}>
+        {formatted || "—"}
       </span>
     );
   }
+
+  const selectedDate = getDate(value);
+  const minDateObj = getDate(minDate);
+  const maxDateObj = getDate(maxDate);
+  const disabledDays: Matcher[] = [];
+  if (minDateObj) disabledDays.push({ before: minDateObj });
+  if (maxDateObj) disabledDays.push({ after: maxDateObj });
+
+  const handleSelect = (date: Date | undefined) => {
+    const next = date ? renderFormattedPayloadDate(date) : null;
+    if (next !== value) onChange(next);
+    setIsOpen(false);
+  };
+
+  const handleClear = () => {
+    if (value !== null) onChange(null);
+    setIsOpen(false);
+  };
+
   return (
-    <DateDropdown
-      value={getDate(value)}
-      minDate={getDate(minDate)}
-      maxDate={getDate(maxDate)}
-      onChange={(next) => onChange(next ? renderFormattedPayloadDate(next) : null)}
-      placeholder={placeholder}
-      formatToken={formatToken}
-      buttonVariant="transparent-with-text"
-      buttonContainerClassName="text-left"
-      buttonClassName={cn(
-        "group h-7 gap-1 rounded-md border border-transparent bg-transparent px-1.5 text-14 tabular-nums hover:bg-layer-1",
-        !value && "text-placeholder"
+    // 能改时按钮左右有内边距，往左收一点让文字和上下行的值对齐
+    <div className="group/date -ml-2 inline-flex max-w-full items-center gap-0.5">
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <Popover.Button
+          className={cn(
+            "inline-flex h-7 max-w-full cursor-pointer items-center rounded-md border border-transparent bg-transparent px-2 text-left text-14 font-normal tabular-nums outline-none transition",
+            "hover:bg-layer-1 data-[popup-open]:bg-layer-1",
+            value ? "text-primary" : "text-placeholder"
+          )}
+        >
+          <span className="truncate">{formatted || placeholder}</span>
+        </Popover.Button>
+        <Popover.Panel
+          placement="bottom-start"
+          sideOffset={4}
+          positionerClassName="z-40"
+          className="rounded-md border-[0.5px] border-subtle-1 bg-surface-1 shadow-overlay-200"
+        >
+          <Calendar
+            className="p-3 text-12"
+            captionLayout="dropdown"
+            mode="single"
+            selected={selectedDate}
+            defaultMonth={selectedDate}
+            onSelect={handleSelect}
+            disabled={disabledDays}
+            showOutsideDays
+            fixedWeeks
+            weekStartsOn={profile?.start_of_the_week}
+          />
+          {value && (
+            <div className="flex justify-end border-t border-subtle px-3 py-2">
+              <button type="button" className="text-12 text-tertiary hover:text-primary" onClick={handleClear}>
+                {t("common.clear")}
+              </button>
+            </div>
+          )}
+        </Popover.Panel>
+      </Popover>
+      {value && (
+        <button
+          type="button"
+          aria-label={t("common.clear")}
+          title={t("common.clear")}
+          onClick={handleClear}
+          className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-tertiary opacity-0 transition group-hover/date:opacity-100 hover:bg-layer-2 hover:text-primary focus-visible:opacity-100"
+        >
+          <X className="size-3" />
+        </button>
       )}
-      // 叉号平时不占位，悬停才出：不然「10月8日」后面总空着一截，和箭头另一侧不对称
-      clearIconClassName="hidden group-hover:block"
-      hideIcon
-      isClearable
-    />
+    </div>
   );
-};
+});
 
 /** 生产方式 / 出货评估的一格：能改是下拉（空值灰字「设置…」），不能改是纯文本 */
 const OStageFieldValue = ({
@@ -146,13 +199,15 @@ const OStageFieldValue = ({
   const { t } = useTranslation();
   if (!editable) return value ? <OStageValue field={field} value={value} /> : <span className="text-placeholder">—</span>;
   return (
-    <OStageFieldSelect
-      field={field}
-      value={value}
-      placeholder={t(`${I18N}.detail.set_${field}`)}
-      buttonClassName={INLINE_FIELD_CLASS}
-      onChange={onChange}
-    />
+    <div className="w-fit max-w-full">
+      <OStageFieldSelect
+        field={field}
+        value={value}
+        placeholder={t(`${I18N}.detail.set_${field}`)}
+        buttonClassName={INLINE_FIELD_CLASS}
+        onChange={onChange}
+      />
+    </div>
   );
 };
 
@@ -182,19 +237,20 @@ export const StageReviewProperties = ({
   const { t, currentLocale } = useTranslation();
   const manageable = canManage ?? editable;
   const isOStage = STAGE_REVIEW_O_STAGE_KINDS.includes(detail.kind);
-  // 通知对象：评审是流程单据，不设订阅人；邮件发给审核人、负责人，结果知会阶段负责人和阶段订阅人。没有名单时整行不出
-  const { scope: notifyScope } = useNotifyScope(workspaceSlug, projectId, "stage_review", detail.id, detail.updated_at);
-  const hasNotifyScope = Boolean(notifyScope && (notifyScope.instant.length > 0 || notifyScope.digest.length > 0));
 
   return (
     <section className="@container shrink-0 border-b border-subtle px-7 pt-2.5 pb-4">
       <div className="grid grid-cols-1 gap-x-12 @2xl:grid-cols-2 @6xl:grid-cols-3">
         {/* 生成时从模板快照的标准编号，只读；手工评审没有模板，显示「—」 */}
         <Row label={t(`${I18N}.fields.standard_code`)}>
-          <span className="block truncate font-mono tabular-nums">{detail.standard_code || "—"}</span>
+          <span className={cn("block truncate tabular-nums", !detail.standard_code && "text-placeholder")}>
+            {detail.standard_code || "—"}
+          </span>
         </Row>
         <Row label={t(`${I18N}.fields.product`)}>
-          <span className="block truncate">{detail.product_detail?.name ?? "—"}</span>
+          <span className={cn("block truncate", !detail.product_detail?.name && "text-placeholder")}>
+            {detail.product_detail?.name ?? "—"}
+          </span>
         </Row>
         <Row label={t(`${I18N}.fields.stage`)}>
           {/* 只有手工评审的评审活动能在这里挪阶段；裁剪表生成的要走裁剪表修订 */}
@@ -209,6 +265,13 @@ export const StageReviewProperties = ({
             }
             onChange={(stageId) => onUpdate({ stage_id: stageId })}
           />
+        </Row>
+        <Row label={t(`${I18N}.table.result`)}>
+          {detail.result ? (
+            <StageReviewResultBadge result={detail.result} />
+          ) : (
+            <span className="text-placeholder">{t(`${I18N}.detail.result_pending`)}</span>
+          )}
         </Row>
 
         {/* 成员下拉收到内容那么宽：这里一格比原来的右栏宽得多，箭头要贴着值，不能甩到下一列的标签跟前 */}
@@ -242,36 +305,30 @@ export const StageReviewProperties = ({
             />
           </div>
         </Row>
-        {/* 开始 → 结束合成一行；开始不能晚于结束，反过来同理 —— 后端 clean() 也会拦，这里先挡住 */}
-        <Row label={t(`${I18N}.fields.plan_date`)}>
-          {!editable && !detail.start_date && !detail.end_date ? (
-            <span className="text-placeholder">—</span>
-          ) : (
-            // 能改时日期按钮左右有内边距，往左收一点让文字和上下行的值对齐
-            <span className={cn("flex flex-wrap items-center gap-x-0.5", editable && "-ml-1.5")}>
-              <PlanDate
-                value={detail.start_date}
-                maxDate={detail.end_date}
-                editable={editable}
-                placeholder={t(`${I18N}.fields.start_date`)}
-                onChange={(next) => onUpdate({ start_date: next })}
-              />
-              <ArrowRight className="mx-0.5 size-3.5 shrink-0 text-placeholder" aria-hidden />
-              <PlanDate
-                value={detail.end_date}
-                minDate={detail.start_date}
-                editable={editable}
-                placeholder={t(`${I18N}.fields.end_date`)}
-                onChange={(next) => onUpdate({ end_date: next })}
-              />
-            </span>
-          )}
+        {/* 开始不能晚于结束，反过来同理 —— 后端 clean() 也会拦，这里先挡住；成对排在同一行 */}
+        <Row label={t(`${I18N}.fields.start_date`)}>
+          <PlanDate
+            value={detail.start_date}
+            maxDate={detail.end_date}
+            editable={editable}
+            placeholder={t(`${I18N}.fields.start_date`)}
+            onChange={(next) => onUpdate({ start_date: next })}
+          />
+        </Row>
+        <Row label={t(`${I18N}.fields.end_date`)}>
+          <PlanDate
+            value={detail.end_date}
+            minDate={detail.start_date}
+            editable={editable}
+            placeholder={t(`${I18N}.fields.end_date`)}
+            onChange={(next) => onUpdate({ end_date: next })}
+          />
         </Row>
 
         {/* O 阶段两种类型常驻：随时可改、不能清空，提交审核前必须填好（2026-10-08）；已评审只读 */}
         {isOStage && (
           <>
-            <Row label={t(`${I18N}.fields.production_mode`)} required>
+            <Row label={t(`${I18N}.fields.production_mode`)} required className="@6xl:col-start-1">
               <OStageFieldValue
                 field="production_mode"
                 value={detail.production_mode}
@@ -290,30 +347,16 @@ export const StageReviewProperties = ({
           </>
         )}
 
-        <Row label={t(`${I18N}.table.result`)}>
-          {detail.result ? (
-            <StageReviewResultBadge result={detail.result} />
-          ) : (
-            <span className="text-placeholder">{t(`${I18N}.detail.result_pending`)}</span>
-          )}
-        </Row>
-
         {/* 结论说明：四种结论都可能有（通过是选填），有才出 */}
         {detail.conditional_reason && (
           <Row label={t(`${I18N}.fields.conditional_reason`)} wide top className="py-2.25">
             <p className="leading-5.5 break-words whitespace-pre-wrap">{detail.conditional_reason}</p>
           </Row>
         )}
-
-        {hasNotifyScope && notifyScope && (
-          <Row label={t(`${I18N}.detail.notify_scope`)} wide className="mt-1.5 py-1.5">
-            <NotifyScopeInline scope={notifyScope} />
-          </Row>
-        )}
       </div>
 
       {/* 来源与创建时间：查证用的一行小字，跟在属性后面 */}
-      <p className="mt-3 text-12 leading-relaxed text-placeholder">
+      <p className="mt-3 text-12 leading-relaxed text-tertiary">
         {detail.is_manual ? t(`${I18N}.detail.source_manual`) : t(`${I18N}.detail.source_tailoring`)}
         {" · "}
         <span className="tabular-nums">

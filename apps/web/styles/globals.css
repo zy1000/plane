@@ -254,6 +254,11 @@
   --line-height-h6: 1.5rem;
 }
 
+.stage-review-drawer-body .editor-container.small-font {
+  --font-size-regular: 0.875rem;
+  --line-height-regular: 1.375rem;
+}
+
 /* data dictionary value colors: 10 presets as bg / fg / dot pairs (light + dark), see components/data-dictionaries */
 :root {
   --dict-color-gray-bg: oklch(0.94 0.004 231);

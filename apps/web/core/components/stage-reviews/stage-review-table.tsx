@@ -16,7 +16,7 @@ import { StageReviewKindBadge } from "@/components/template-management/reviews/s
 import { handleTableRowClick } from "@/helpers/table-interaction";
 import type { TStageReviewFlashedCells } from "./bulk/use-stage-review-bulk-edit";
 import type { TStageReviewColumn } from "./display/display-settings";
-import { StageReviewDatesCell } from "./dates-cell";
+import { StageReviewDateCell } from "./dates-cell";
 import { RoleMemberSelect } from "./detail/role-member-select";
 import type { TStageReviewActivityStats, TStageReviewRow } from "./stage-review-rows";
 import { STAGE_REVIEW_STATUS_FILL, StageReviewStatusIcon } from "./status-icon";
@@ -32,7 +32,8 @@ const COLUMN_WIDTH: Record<TStageReviewColumn, string> = {
   result: "96px",
   leader: "160px",
   auditor: "160px",
-  dates: "132px",
+  start_date: "124px",
+  end_date: "124px",
   attachment_count: "68px",
   comment_count: "68px",
   kind: "116px",
@@ -335,22 +336,28 @@ const renderCell = (
         </HoverEditableCell>
       );
     }
-    case "dates": {
+    case "start_date":
+    case "end_date": {
+      const isStart = column === "start_date";
       const editable = isEditable(review);
       return (
         <HoverEditableCell canEdit={editable} compactPadding className="-mx-3 w-[calc(100%+1.5rem)] px-3">
           {({ isEditing, closeEditing }) => (
-            <StageReviewDatesCell
-              start={review.start_date}
-              end={review.end_date}
+            <StageReviewDateCell
+              value={isStart ? review.start_date : review.end_date}
+              minDate={isStart ? null : review.start_date}
+              maxDate={isStart ? review.end_date : null}
               isLate={
-                Boolean(review.end_date) && review.end_date! < today && review.status !== EStageReviewStatus.COMPLETED
+                !isStart &&
+                Boolean(review.end_date) &&
+                review.end_date! < today &&
+                review.status !== EStageReviewStatus.COMPLETED
               }
-              placeholder={t(`${I18N}.display.property.dates`)}
+              placeholder={t(`${I18N}.display.property.${column}`)}
               disabled={!editable}
               idle={!live && !isEditing}
               onClose={closeEditing}
-              onChange={(dates) => onUpdateReview?.(review, dates)}
+              onChange={(date) => onUpdateReview?.(review, isStart ? { start_date: date } : { end_date: date })}
             />
           )}
         </HoverEditableCell>
