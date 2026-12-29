@@ -71,11 +71,13 @@ export type TRequirementSelectOption = {
 export type TRequirementAssetRef = {
   asset_id: string;
   name: string;
+  description?: string;
   type: string;
   size: number;
-  /** 只有需求级附件（TRequirement.attachments）带这两个键；附件字段的值没有 */
   created_by?: string | null;
+  created_by_name?: string;
   created_at?: string | null;
+  updated_at?: string | null;
   /** 大网 / 小网隔离：false = 当前用户不能下载；没带按可下载 */
   can_download?: boolean;
 };

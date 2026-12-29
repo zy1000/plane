@@ -1,19 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { Spin } from "antd";
-import { ArrowRight, Download } from "lucide-react";
-import { useTranslation } from "@plane/i18n";
+import { Modal, Spin, Typography } from "antd";
+import { ArrowRight } from "lucide-react";
 import { renderFormattedDate } from "@plane/utils";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
-import { canDownloadFile } from "@/helpers/network-zone.helper";
 import { useMember } from "@/hooks/store/use-member";
-import { FileTypeBadge, formatFileSize, getResultTone, PendingFileChip } from "./execution-file-ui";
+import {
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
+import { getResultTone } from "./execution-file-ui";
 import type { ExecAttachment, ExecRecord } from "./execution-records";
 import type { PendingFile } from "./use-pending-execution-files";
 
 type Props = {
   pendingFiles: PendingFile[];
+  onUpdatePendingMeta?: (id: string, patch: { name: string; description: string }) => void;
   onRemovePending: (id: string) => void;
   /** 切回基本信息页签去提交 */
   onGoSubmit: () => void;
@@ -23,39 +27,11 @@ type Props = {
   /** 执行结果 → 颜色名 */
   resultColorMap: Record<string, string>;
   onDownloadExecutionFile: (file: ExecAttachment) => void;
+  resolveExecutionFileUrl?: (file: ExecAttachment) => Promise<string | null>;
   /** 用例本身的附件 */
   caseAttachments: any[];
   onDownloadCaseAttachment: (attachment: any) => void;
-};
-
-const FileRow: React.FC<{ name: string; size: number; canDownload?: boolean; onDownload: () => void }> = ({
-  name,
-  size,
-  canDownload = true,
-  onDownload,
-}) => {
-  const { t } = useTranslation();
-  return (
-    <div className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-[7px] transition-colors hover:bg-layer-1">
-      <FileTypeBadge name={name} size="lg" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-14 leading-5 text-primary" title={name}>
-          {name}
-        </span>
-        <span className="text-12 leading-[17px] text-placeholder">{formatFileSize(size)}</span>
-      </div>
-      <button
-        type="button"
-        aria-label={`下载 ${name}`}
-        title={canDownload ? "下载" : t("network_zone.download_denied")}
-        disabled={!canDownload}
-        onClick={onDownload}
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-layer-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-tertiary"
-      >
-        <Download size={16} />
-      </button>
-    </div>
-  );
+  resolveCaseAttachmentUrl?: (attachment: any) => Promise<string | null>;
 };
 
 const SectionTitle: React.FC<{ title: string; count: number; extra?: React.ReactNode }> = ({ title, count, extra }) => (
@@ -77,16 +53,20 @@ const Dot = () => <span className="size-[3px] shrink-0 rounded-full bg-[var(--tx
 export const ExecutionAttachmentsPanel: React.FC<Props> = (props) => {
   const {
     pendingFiles,
+    onUpdatePendingMeta,
     onRemovePending,
     onGoSubmit,
     records,
     recordsLoading,
     resultColorMap,
     onDownloadExecutionFile,
+    resolveExecutionFileUrl,
     caseAttachments,
     onDownloadCaseAttachment,
+    resolveCaseAttachmentUrl,
   } = props;
   const { getUserDetails } = useMember();
+  const [previewImage, setPreviewImage] = React.useState<{ src: string; name: string } | null>(null);
 
   const executionGroups = records
     .map((r, idx) => ({ record: r, sequence: records.length - idx, files: r.attachments ?? [] }))
@@ -105,9 +85,9 @@ export const ExecutionAttachmentsPanel: React.FC<Props> = (props) => {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       {pendingFiles.length > 0 && (
-        <div className="rounded-[10px] border border-warning-subtle bg-warning-subtle px-3.5 pt-3 pb-3.5">
+        <div className="min-w-0 rounded-[10px] border border-warning-subtle bg-warning-subtle px-3.5 pt-3 pb-3.5">
           <div className="mb-2.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-14 font-semibold text-primary">
               本次执行
@@ -124,28 +104,42 @@ export const ExecutionAttachmentsPanel: React.FC<Props> = (props) => {
               <ArrowRight size={14} />
             </button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {pendingFiles.map((pf) => (
-              <PendingFileChip
-                key={pf.id}
-                file={pf.file}
-                onRemove={() => onRemovePending(pf.id)}
-                className="bg-surface-1"
-              />
-            ))}
-          </div>
+          <UniversalAttachmentPanel
+            items={pendingFiles.map<TUniversalAttachmentItem>((pf) => ({
+              id: pf.id,
+              name: pf.name,
+              description: pf.description,
+              size: pf.file.size,
+              type: pf.file.type,
+              pendingFile: pf.file,
+              localPreviewUrl: pf.localPreviewUrl,
+              can_download: false,
+            }))}
+            compact
+            canEditMeta={Boolean(onUpdatePendingMeta)}
+            canDelete
+            onUpdateMeta={onUpdatePendingMeta}
+            onDelete={(item) => onRemovePending(item.id)}
+            canPreviewItem={(item) =>
+              Boolean(item.localPreviewUrl) && isAttachmentImage({ name: item.name, type: item.type ?? "" })
+            }
+            onPreview={(item) => {
+              if (item.localPreviewUrl) setPreviewImage({ src: item.localPreviewUrl, name: item.name });
+            }}
+            confirmDelete={false}
+          />
         </div>
       )}
 
       {executionFileCount > 0 && (
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <SectionTitle title="执行附件" count={executionFileCount} />
           {executionGroups.map(({ record, sequence, files }, groupIdx) => {
             const uid = record.assignee ? String(record.assignee) : record.created_by ? String(record.created_by) : null;
             const name = (uid && getUserDetails(uid)?.display_name) || "未知用户";
             const time = record.created_at ? renderFormattedDate(record.created_at, "yyyy-MM-dd HH:mm") : "";
             return (
-              <div key={record.id} className="flex flex-col">
+              <div key={record.id} className="flex min-w-0 flex-col">
                 <div
                   className={`flex flex-wrap items-center gap-2 pb-1 text-13 text-tertiary ${groupIdx === 0 ? "pt-2.5" : "pt-3.5"}`}
                 >
@@ -169,15 +163,47 @@ export const ExecutionAttachmentsPanel: React.FC<Props> = (props) => {
                     </>
                   )}
                 </div>
-                {files.map((f) => (
-                  <FileRow
-                    key={f.id}
-                    name={f.name}
-                    size={f.size}
-                    canDownload={canDownloadFile(f)}
-                    onDownload={() => onDownloadExecutionFile(f)}
-                  />
-                ))}
+                <UniversalAttachmentPanel
+                  items={files.map<TUniversalAttachmentItem>((f) => ({
+                    id: f.id,
+                    name: f.name,
+                    description: f.description ?? "",
+                    size: f.size,
+                    type: f.type ?? "",
+                    created_by: f.created_by_id ?? uid,
+                    created_by_name: f.created_by_name || name,
+                    created_at: f.created_at ?? record.created_at ?? null,
+                    updated_at: f.updated_at ?? f.created_at ?? record.created_at ?? null,
+                    can_download: f.can_download,
+                  }))}
+                  canPreviewItem={
+                    resolveExecutionFileUrl
+                      ? (item) => isAttachmentImage({ name: item.name, type: item.type ?? "" })
+                      : undefined
+                  }
+                  onPreview={
+                    resolveExecutionFileUrl
+                      ? async (item) => {
+                          const target = files.find((f) => f.id === item.id);
+                          if (!target) return;
+                          const url = await resolveExecutionFileUrl(target);
+                          if (url) setPreviewImage({ src: url, name: item.name });
+                        }
+                      : undefined
+                  }
+                  resolveThumbnailUrl={
+                    resolveExecutionFileUrl
+                      ? async (item) => {
+                          const target = files.find((f) => f.id === item.id);
+                          return target ? resolveExecutionFileUrl(target) : null;
+                        }
+                      : undefined
+                  }
+                  onDownload={(item) => {
+                    const target = files.find((f) => f.id === item.id);
+                    if (target) onDownloadExecutionFile(target);
+                  }}
+                />
               </div>
             );
           })}
@@ -187,26 +213,88 @@ export const ExecutionAttachmentsPanel: React.FC<Props> = (props) => {
       {executionFileCount > 0 && caseAttachments.length > 0 && <div className="border-t border-subtle" />}
 
       {caseAttachments.length > 0 && (
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <SectionTitle
             title="用例附件"
             count={caseAttachments.length}
             extra={<span className="text-12 text-placeholder">来自用例</span>}
           />
-          {caseAttachments.map((a) => {
-            const name = String(a?.attributes?.name || a?.filename || a?.id);
-            return (
-              <FileRow
-                key={String(a?.id)}
-                name={name}
-                size={Number(a?.attributes?.size ?? a?.size ?? 0)}
-                canDownload={canDownloadFile(a)}
-                onDownload={() => onDownloadCaseAttachment(a)}
-              />
-            );
-          })}
+          <UniversalAttachmentPanel
+            items={caseAttachments.map<TUniversalAttachmentItem>((a) => {
+              const uid = a?.created_by ? String(a.created_by) : null;
+              const member = uid ? getUserDetails(uid) : undefined;
+              const uploaderName =
+                a?.created_by_name ||
+                member?.display_name ||
+                `${member?.first_name ?? ""} ${member?.last_name ?? ""}`.trim() ||
+                "";
+              return {
+                id: String(a?.id),
+                name: String(a?.attributes?.name || a?.filename || a?.id),
+                description: String(a?.description ?? ""),
+                size: Number(a?.attributes?.size ?? a?.size ?? 0),
+                type: String(a?.attributes?.type ?? ""),
+                created_by: uid,
+                created_by_name: uploaderName,
+                created_at: a?.created_at ?? null,
+                updated_at: a?.updated_at ?? a?.created_at ?? null,
+                can_download: a?.can_download,
+              };
+            })}
+            canPreviewItem={
+              resolveCaseAttachmentUrl
+                ? (item) => isAttachmentImage({ name: item.name, type: item.type ?? "" })
+                : undefined
+            }
+            onPreview={
+              resolveCaseAttachmentUrl
+                ? async (item) => {
+                    const target = caseAttachments.find((a) => String(a?.id) === item.id);
+                    if (!target) return;
+                    const url = await resolveCaseAttachmentUrl(target);
+                    if (url) setPreviewImage({ src: url, name: item.name });
+                  }
+                : undefined
+            }
+            resolveThumbnailUrl={
+              resolveCaseAttachmentUrl
+                ? async (item) => {
+                    const target = caseAttachments.find((a) => String(a?.id) === item.id);
+                    return target ? resolveCaseAttachmentUrl(target) : null;
+                  }
+                : undefined
+            }
+            onDownload={(item) => {
+              const target = caseAttachments.find((a) => String(a?.id) === item.id);
+              if (target) onDownloadCaseAttachment(target);
+            }}
+          />
         </div>
       )}
+
+      <Modal
+        open={Boolean(previewImage)}
+        onCancel={() => setPreviewImage(null)}
+        footer={null}
+        width="100vw"
+        style={{ top: 0, paddingBottom: 0 }}
+        styles={{ body: { padding: 0 } }}
+        destroyOnHidden
+        title={
+          <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+            {previewImage?.name}
+          </Typography.Text>
+        }
+      >
+        <div
+          className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+          style={{ height: "calc(100vh - 56px)" }}
+        >
+          {previewImage && (
+            <img src={previewImage.src} alt={previewImage.name} className="max-h-full max-w-full object-contain" />
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

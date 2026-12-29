@@ -284,6 +284,22 @@ export class CycleService extends APIService {
       });
   }
 
+  async updateCycleFileMetadata(
+    workspaceSlug: string,
+    projectId: string,
+    fileId: string,
+    data: { name?: string; description?: string }
+  ): Promise<any> {
+    return this.patch(
+      `/api/workspaces/${workspaceSlug}/projects/${projectId}/cycles/file/${fileId}/metadata/`,
+      data
+    )
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   /** 批量下载迭代附件：后端打包成 zip 直接返回二进制流 */
   async batchDownloadCycleFiles(
     workspaceSlug: string,

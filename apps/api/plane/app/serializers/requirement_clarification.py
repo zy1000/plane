@@ -22,16 +22,21 @@ from plane.utils.requirement_clarification_link import requirement_display_code
 
 
 def _serialize_asset(asset, request=None):
+    from plane.utils.attachment_field import user_display_name
+
     attributes = asset.attributes or {}
     return {
         "id": str(asset.id),
         "name": attributes.get("name") or asset.filename or "",
+        "description": getattr(asset, "description", "") or "",
         "size": int(asset.size or 0),
         "type": attributes.get("type") or "",
         "is_uploaded": bool(asset.is_uploaded),
         "can_download": can_download_asset(request, asset) if request is not None else True,
         "created_at": asset.created_at,
+        "updated_at": asset.updated_at,
         "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
+        "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
         "created_by_detail": UserLiteSerializer(asset.created_by).data if asset.created_by_id else None,
     }
 

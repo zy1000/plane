@@ -128,9 +128,23 @@ def _detail_response(slug, project_id, pk, http_status=status.HTTP_200_OK):
     return Response(CustomerRequirementDetailSerializer(requirement).data, status=http_status)
 
 
-def _rows(slug, project_id, ids):
-    queryset = _requirement_queryset(slug, project_id).filter(pk__in=ids)
-    return CustomerRequirementListSerializer(queryset, many=True).data
+def _rows(slug, project_id, ids, request=None):
+    from plane.utils.attachment_field import prefetch_requirement_assets
+    from plane.utils.network_zone import requester_restricted
+
+    rows = list(_requirement_queryset(slug, project_id).filter(pk__in=ids))
+    zone_restricted = requester_restricted(request) if request is not None else False
+    return CustomerRequirementListSerializer(
+        rows,
+        many=True,
+        context={
+            "request": request,
+            "zone_restricted": zone_restricted,
+            "assets_by_id": prefetch_requirement_assets(
+                rows, request=request, zone_restricted=zone_restricted
+            ),
+        },
+    ).data
 
 
 class CustomerRequirementOptionsEndpoint(BaseAPIView):
@@ -235,8 +249,25 @@ class CustomerRequirementViewSet(BaseViewSet):
 
     @allow_fine_permission(VIEW)
     def list(self, request, slug, project_id):
-        requirements = self.get_queryset().order_by("-created_at")
-        return Response(CustomerRequirementListSerializer(requirements, many=True).data, status=status.HTTP_200_OK)
+        from plane.utils.attachment_field import prefetch_requirement_assets
+        from plane.utils.network_zone import requester_restricted
+
+        requirements = list(self.get_queryset().order_by("-created_at"))
+        zone_restricted = requester_restricted(request)
+        return Response(
+            CustomerRequirementListSerializer(
+                requirements,
+                many=True,
+                context={
+                    "request": request,
+                    "zone_restricted": zone_restricted,
+                    "assets_by_id": prefetch_requirement_assets(
+                        requirements, request=request, zone_restricted=zone_restricted
+                    ),
+                },
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
     @allow_fine_permission(VIEW)
     def retrieve(self, request, slug, project_id, pk):
@@ -306,7 +337,10 @@ class CustomerRequirementBulkEndpoint(BaseViewSet):
         return {"project_id": project_id, "workspace_id": workspace.id if workspace else None}
 
     def _result(self, slug, project_id, updated, skipped):
-        return Response({"results": _rows(slug, project_id, updated), "skipped": skipped}, status=status.HTTP_200_OK)
+        return Response(
+            {"results": _rows(slug, project_id, updated, request=self.request), "skipped": skipped},
+            status=status.HTTP_200_OK,
+        )
 
     @allow_fine_permission(EDIT)
     def set_module(self, request, slug, project_id):

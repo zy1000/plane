@@ -259,6 +259,18 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             if close_reason_ids
             else {}
         )
+        from plane.utils.attachment_field import prefetch_requirement_assets
+
+        asset_zones = (
+            asset_zone_map(
+                ref.get("asset_id")
+                for row in rows
+                for ref in (row.attachments or [])
+                if isinstance(ref, dict)
+            )
+            if zone_restricted
+            else {}
+        )
         return {
             **self._serializer_context(layer, owner),
             "source_display_ids": source_display_id_map(rows),
@@ -268,15 +280,12 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             # 关闭原因按批解析：避免在 layer.queryset 加可空外键 select_related 导致 Postgres select_for_update 报错
             "close_reason_map": close_reason_map,
             "zone_restricted": zone_restricted,
-            "asset_zones": (
-                asset_zone_map(
-                    ref.get("asset_id")
-                    for row in rows
-                    for ref in (row.attachments or [])
-                    if isinstance(ref, dict)
-                )
-                if zone_restricted
-                else {}
+            "asset_zones": asset_zones,
+            "assets_by_id": prefetch_requirement_assets(
+                rows,
+                request=self.request,
+                zone_restricted=zone_restricted,
+                asset_zones=asset_zones,
             ),
         }
 
@@ -890,11 +899,17 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             return Response(
                 {"error": ZONE_DOWNLOAD_DENIED}, status=status.HTTP_403_FORBIDDEN
             )
+        name_overrides = {
+            str(item.get("asset_id")): str(item.get("name") or "")
+            for item in (row.attachments or [])
+            if isinstance(item, dict) and item.get("asset_id") and item.get("name")
+        }
         return build_assets_zip_response(
             request=request,
             assets=assets,
             zip_filename="requirement-attachments.zip",
             skipped=len(skipped),
+            name_overrides=name_overrides,
         )
 
     def _check_deletable(self, rows):

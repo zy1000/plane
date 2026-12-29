@@ -93,6 +93,23 @@ export class IssueAttachmentService extends APIService {
       });
   }
 
+  async updateIssueAttachmentMetadata(
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    attachmentId: string,
+    data: { name?: string; description?: string }
+  ): Promise<TIssueAttachment> {
+    return this.patch(
+      `/api/assets/v2/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/attachments/${attachmentId}/`,
+      data
+    )
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async deleteIssueAttachment(
     workspaceSlug: string,
     projectId: string,

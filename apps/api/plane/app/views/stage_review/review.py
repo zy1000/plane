@@ -741,16 +741,21 @@ class StageReviewFileAPI(BaseViewSet):
 
     @staticmethod
     def _serialize(asset, request=None):
+        from plane.utils.attachment_field import user_display_name
+
         attributes = asset.attributes or {}
         return {
             "can_download": can_download_asset(request, asset) if request is not None else True,
             "id": str(asset.id),
             "name": attributes.get("name") or "",
+            "description": getattr(asset, "description", "") or "",
             "size": int(asset.size or 0),
             "type": attributes.get("type") or "",
             "is_uploaded": bool(asset.is_uploaded),
             "created_at": asset.created_at,
+            "updated_at": asset.updated_at,
             "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
+            "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
             "created_by_detail": UserLiteSerializer(asset.created_by).data
             if asset.created_by_id
             else None,
@@ -799,8 +804,10 @@ class StageReviewFileAPI(BaseViewSet):
         size_limit = min(size, settings.FILE_SIZE_LIMIT)
         workspace = Workspace.objects.get(slug=slug)
 
+        description = str(request.data.get("description") or "").strip()[:500]
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": file_type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace_id=workspace.id,
             project_id=project_id,
@@ -861,6 +868,50 @@ class StageReviewFileAPI(BaseViewSet):
             extra={"asset_id": str(asset.id)},
         )
         return Response(self._serialize(asset), status=status.HTTP_200_OK)
+
+    @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
+    def update_metadata(self, request, slug, project_id, stage_review_id, asset_id):
+        from plane.utils.attachment_field import update_file_asset_metadata
+
+        review = self._review(slug, project_id, stage_review_id)
+        if review is None:
+            return Response(
+                {"error": "Stage review not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        if not _has_stage_review_manage(request.user, slug, project_id) and not _is_review_participant(
+            review, request.user
+        ):
+            return Response({"error": "您没有修改该阶段评审附件信息的权限。"}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            assert_not_locked(review)
+        except StageReviewError as exc:
+            return stage_review_error_response(exc)
+        asset = (
+            FileAsset.objects.select_related("created_by")
+            .filter(
+                pk=asset_id,
+                workspace__slug=slug,
+                project_id=project_id,
+                stage_review_id=stage_review_id,
+                entity_type=STAGE_REVIEW_FILE_ENTITY_TYPE,
+                is_deleted=False,
+                is_uploaded=True,
+            )
+            .first()
+        )
+        if asset is None:
+            return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
+        _, meta_err = update_file_asset_metadata(
+            asset,
+            name=request.data.get("name"),
+            description=request.data.get("description"),
+            has_name="name" in request.data,
+            has_description="description" in request.data,
+            actor=request.user,
+        )
+        if meta_err:
+            return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._serialize(asset, request), status=status.HTTP_200_OK)
 
     @allow_fine_permission(*STAGE_REVIEW_READ_KEYS)
     def destroy(self, request, slug, project_id, stage_review_id, asset_id):

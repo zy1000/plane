@@ -154,6 +154,7 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         name = request.data.get("name")
         type = request.data.get("type") or "application/octet-stream"
         size = int(request.data.get("size", settings.FILE_SIZE_LIMIT))
+        description = str(request.data.get("description") or "").strip()[:500]
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)
@@ -164,6 +165,7 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         # Create a File Asset（save() 钩子自动生成 path/filename / storage_key）
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace_id=workspace.id,
             created_by=request.user,
@@ -249,7 +251,7 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             workspace__slug=slug,
             project_id=project_id,
             is_uploaded=True,
-        )
+        ).select_related("created_by")
         # Serialize the attachments
         issue_attachments = list(issue_attachments)
         data = IssueAttachmentSerializer(issue_attachments, many=True).data
@@ -258,16 +260,20 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         return Response(data, status=status.HTTP_200_OK)
 
     def patch(self, request, slug, project_id, issue_id, pk):
+        from plane.utils.attachment_field import update_file_asset_metadata
+
         denied = _check_issue_attachment_edit(request, slug, project_id, issue_id)
         if denied:
             return denied
-        issue_attachment = FileAsset.objects.get(
+        issue_attachment = FileAsset.objects.select_related("created_by").get(
             pk=pk, workspace__slug=slug, project_id=project_id, issue_id=issue_id
         )
-        serializer = IssueAttachmentSerializer(issue_attachment)
+
+        has_meta_update = "name" in request.data or "description" in request.data
 
         # Send this activity only if the attachment is not uploaded before
         if not issue_attachment.is_uploaded:
+            serializer = IssueAttachmentSerializer(issue_attachment)
             issue_activity.delay(
                 type="attachment.activity.created",
                 requested_data=None,
@@ -283,9 +289,25 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             # Update the attachment
             issue_attachment.is_uploaded = True
             issue_attachment.created_by = request.user
+            issue_attachment.save(update_fields=["is_uploaded", "created_by"])
 
         # Get the storage metadata
         if not issue_attachment.storage_metadata:
             get_asset_object_metadata.delay(str(issue_attachment.id))
-        issue_attachment.save()
+
+        if has_meta_update:
+            _, err = update_file_asset_metadata(
+                issue_attachment,
+                name=request.data.get("name"),
+                description=request.data.get("description"),
+                has_name="name" in request.data,
+                has_description="description" in request.data,
+                actor=request.user,
+            )
+            if err:
+                return Response({"error": err}, status=status.HTTP_400_BAD_REQUEST)
+            data = IssueAttachmentSerializer(issue_attachment).data
+            data["can_download"] = can_download_asset(request, issue_attachment)
+            return Response(data, status=status.HTTP_200_OK)
+
         return Response(status=status.HTTP_204_NO_CONTENT)

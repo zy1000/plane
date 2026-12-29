@@ -419,16 +419,21 @@ class RiskFileAPI(BaseViewSet):
 
     @staticmethod
     def _serialize(asset, request=None):
+        from plane.utils.attachment_field import user_display_name
+
         attributes = asset.attributes or {}
         return {
             "can_download": can_download_asset(request, asset) if request is not None else True,
             "id": str(asset.id),
             "name": attributes.get("name") or "",
+            "description": getattr(asset, "description", "") or "",
             "size": int(asset.size or 0),
             "type": attributes.get("type") or "",
             "is_uploaded": bool(asset.is_uploaded),
             "created_at": asset.created_at,
+            "updated_at": asset.updated_at,
             "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
+            "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
             "created_by_detail": UserLiteSerializer(asset.created_by).data
             if asset.created_by_id
             else None,
@@ -463,8 +468,10 @@ class RiskFileAPI(BaseViewSet):
         size_limit = min(size, settings.FILE_SIZE_LIMIT)
         workspace = Workspace.objects.get(slug=slug)
 
+        description = str(request.data.get("description") or "").strip()[:500]
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": file_type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace_id=workspace.id,
             project_id=project_id,
@@ -501,6 +508,28 @@ class RiskFileAPI(BaseViewSet):
             extra={"asset_id": str(asset.id)},
         )
         return Response(self._serialize(asset), status=status.HTTP_200_OK)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RISK_EDIT)
+    def update_metadata(self, request, slug, project_id, risk_id, asset_id):
+        from plane.utils.attachment_field import update_file_asset_metadata
+
+        risk = self._risk(slug, project_id, risk_id)
+        if risk is None:
+            return _not_found()
+        asset = self._asset(slug, project_id, risk_id, asset_id, is_uploaded=True)
+        if asset is None:
+            return _not_found("File")
+        _, meta_err = update_file_asset_metadata(
+            asset,
+            name=request.data.get("name"),
+            description=request.data.get("description"),
+            has_name="name" in request.data,
+            has_description="description" in request.data,
+            actor=request.user,
+        )
+        if meta_err:
+            return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._serialize(asset, request), status=status.HTTP_200_OK)
 
     @allow_fine_permission(PermissionKey.PROJECT_RISK_EDIT)
     def destroy(self, request, slug, project_id, risk_id, asset_id):

@@ -201,10 +201,16 @@ export class RiskService extends APIService {
     projectId: string,
     riskId: string,
     file: File,
-    onProgress?: (percentage: number) => void
+    onProgress?: (percentage: number) => void,
+    meta?: { name?: string; description?: string }
   ): Promise<TRiskAttachment> {
     const metadata = await getFileMetaDataForUpload(file);
-    const credentials = await this.post(`${this.base(workspaceSlug, projectId)}/${riskId}/files/`, metadata)
+    const createPayload = {
+      ...metadata,
+      ...(meta?.name?.trim() ? { name: meta.name.trim() } : {}),
+      ...(meta?.description !== undefined ? { description: meta.description } : {}),
+    };
+    const credentials = await this.post(`${this.base(workspaceSlug, projectId)}/${riskId}/files/`, createPayload)
       .then((response) => response?.data as { upload_data: TFileSignedURLResponse["upload_data"]; asset_id: string })
       .catch((error) => {
         throw error?.response?.data;
@@ -219,6 +225,20 @@ export class RiskService extends APIService {
     });
 
     return this.patch(`${this.base(workspaceSlug, projectId)}/${riskId}/files/${credentials.asset_id}/uploaded/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async updateFileMetadata(
+    workspaceSlug: string,
+    projectId: string,
+    riskId: string,
+    assetId: string,
+    data: { name?: string; description?: string }
+  ): Promise<TRiskAttachment> {
+    return this.patch(`${this.base(workspaceSlug, projectId)}/${riskId}/files/${assetId}/`, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

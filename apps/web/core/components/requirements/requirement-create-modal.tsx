@@ -19,6 +19,7 @@ import type {
 } from "@plane/types";
 import { EModalPosition, EModalWidth, Input, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { areCustomAttachmentUploadsDone, hasBlankAttachmentName } from "@/components/common/custom-attachment";
 import { useOptionalProductsContext } from "@/components/products/context";
 import { useMember } from "@/hooks/store/use-member";
 import { useRequirementTypeFields } from "@/hooks/store/use-requirement-type-fields";
@@ -396,6 +397,27 @@ export const RequirementCreateModal = observer(({
     : context?.typeName;
 
   const handleSubmit = async () => {
+    if (!areCustomAttachmentUploadsDone()) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "附件仍在上传", message: "请等附件上传完成后再提交。" });
+      return;
+    }
+    const hasBlank = Object.values(data).some((val) => {
+      if (hasBlankAttachmentName(val)) return true;
+      if (Array.isArray(val)) {
+        return val.some(
+          (row) =>
+            row &&
+            typeof row === "object" &&
+            "values" in row &&
+            Object.values((row.values as TRequirementData) ?? {}).some((sub) => hasBlankAttachmentName(sub))
+        );
+      }
+      return false;
+    });
+    if (hasBlank) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "无法提交", message: "自定义附件的文件名称不能为空。" });
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {

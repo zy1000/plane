@@ -29,7 +29,6 @@ import { useEditorAsset } from "@/hooks/store/use-editor-asset";
 import { useUserPermissions } from "@/hooks/store/user";
 import useLocalStorage from "@/hooks/use-local-storage";
 import { useAttachmentBatchDownload } from "@/hooks/use-attachment-batch-download";
-import { useFileUploadProgress } from "@/hooks/use-file-upload-progress";
 import { RichTextEditor } from "@/components/editor/rich-text";
 import { formatReleaseUpdateError } from "@/components/releases/use-release-error-message";
 import { getReleaseProgress } from "@/components/releases/release-progress";
@@ -59,8 +58,13 @@ type Props = {
 type TReleaseFile = {
   id: string;
   name: string;
+  description?: string;
   size: number;
+  type?: string;
   created_at: string;
+  updated_at?: string;
+  created_by_id?: string | null;
+  created_by_name?: string;
   /** 大网 / 小网隔离：后端明确给 false 才禁止下载 */
   can_download?: boolean;
 };
@@ -133,8 +137,13 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
   const canEditReleaseDetails = canEditRelease && !isReleaseArchived;
   const canManageReleaseCyclesAction = canManageReleaseCycles && !isReleaseArchived;
   const canManageReleasePlansAction = canManageReleasePlans && !isReleaseArchived;
+  const isReleaseFileMutableStatus =
+    !releaseDetails?.status ||
+    releaseDetails.status === "not-started" ||
+    releaseDetails.status === "in-progress";
   const canUploadReleaseFileAction = canUploadReleaseFile && !isReleaseArchived;
-  const canDeleteReleaseFileAction = canDeleteReleaseFile && !isReleaseArchived;
+  const canEditReleaseFileMetaAction = canUploadReleaseFileAction && isReleaseFileMutableStatus;
+  const canDeleteReleaseFileAction = canDeleteReleaseFile && !isReleaseArchived && isReleaseFileMutableStatus;
 
   const [cycles, setCycles] = useState<any[]>([]);
   const [cyclesLoading, setCyclesLoading] = useState(false);
@@ -168,15 +177,12 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
   const [noteHtml, setNoteHtml] = useState<string>("");
   const [noteSubmitting, setNoteSubmitting] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [releaseFiles, setReleaseFiles] = useState<TReleaseFile[]>([]);
   const [releaseFilesLoading, setReleaseFilesLoading] = useState(false);
   const [releaseFilesError, setReleaseFilesError] = useState<string | null>(null);
   const [releaseFilesTotal, setReleaseFilesTotal] = useState(0);
-  const [releaseFilesUploading, setReleaseFilesUploading] = useState(false);
   const [releaseFilesDeletingId, setReleaseFilesDeletingId] = useState<string | null>(null);
   const [releaseFilesDownloadingId, setReleaseFilesDownloadingId] = useState<string | null>(null);
-  const { uploadStatuses: releaseFileUploadStatuses, trackUpload } = useFileUploadProgress();
   const { isBatchDownloading: releaseFilesBatchDownloading, batchDownload: handleBatchDownloadReleaseFiles } =
     useAttachmentBatchDownload({
       filename: "release-attachments.zip",
@@ -365,10 +371,11 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
     }
   };
 
-  const fetchReleaseFiles = async () => {
+  const fetchReleaseFiles = async (options?: { silent?: boolean }) => {
     if (!workspaceSlug || !projectId || !releaseId) return;
+    const silent = Boolean(options?.silent);
     try {
-      setReleaseFilesLoading(true);
+      if (!silent) setReleaseFilesLoading(true);
       setReleaseFilesError(null);
       const all: TReleaseFile[] = [];
       let total = 0;
@@ -392,43 +399,61 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
       setReleaseFiles(all);
       setReleaseFilesTotal(total > 0 ? total : all.length);
     } catch (e: unknown) {
-      if (isProjectPermissionError(e)) {
-        setReleaseFilesError(t(PROJECT_ERROR_MESSAGES.permissionError.i18n_title));
-      } else {
-        const err = e as { detail?: string; error?: string };
-        setReleaseFilesError(err?.detail || err?.error || "获取文件列表失败");
+      if (!silent) {
+        if (isProjectPermissionError(e)) {
+          setReleaseFilesError(t(PROJECT_ERROR_MESSAGES.permissionError.i18n_title));
+        } else {
+          const err = e as { detail?: string; error?: string };
+          setReleaseFilesError(err?.detail || err?.error || "获取文件列表失败");
+        }
       }
     } finally {
-      setReleaseFilesLoading(false);
+      if (!silent) setReleaseFilesLoading(false);
     }
   };
 
-  const handleUploadReleaseFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!workspaceSlug || !projectId || !releaseId || !canUploadReleaseFileAction) {
-      event.target.value = "";
-      return;
-    }
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      setReleaseFilesUploading(true);
-      await trackUpload(file, (onProgress) =>
-        releaseService.uploadReleaseFile(
-          workspaceSlug.toString(),
-          projectId.toString(),
-          releaseId.toString(),
-          file,
-          onProgress
-        )
-      );
-      setToast({ type: TOAST_TYPE.SUCCESS, title: "上传成功", message: "文件已上传" });
-      await fetchReleaseFiles();
-    } catch (e: unknown) {
-      showReleaseFileApiError(e, "上传失败", "请稍后重试");
-    } finally {
-      event.target.value = "";
-      setReleaseFilesUploading(false);
-    }
+  const handleUploadReleaseFile = async (file: File, onProgress: (percent: number) => void) => {
+    if (!workspaceSlug || !projectId || !releaseId || !canUploadReleaseFileAction) return;
+    await releaseService.uploadReleaseFile(
+      workspaceSlug.toString(),
+      projectId.toString(),
+      releaseId.toString(),
+      file,
+      (event) => {
+        if (event.total) onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    );
+  };
+
+  const handleReleaseUploadBatchComplete = async () => {
+    await fetchReleaseFiles({ silent: true });
+  };
+
+  const handleUpdateReleaseFileMeta = async (fileId: string, patch: { name: string; description: string }) => {
+    if (!workspaceSlug || !projectId || !canEditReleaseFileMetaAction) return;
+    const updated = await releaseService.updateReleaseFileMetadata(
+      workspaceSlug.toString(),
+      projectId.toString(),
+      fileId,
+      patch
+    );
+    setReleaseFiles((prev) =>
+      prev.map((file) =>
+        file.id === fileId
+          ? {
+              ...file,
+              name: updated?.name ?? patch.name,
+              description: updated?.description ?? patch.description,
+              updated_at: updated?.updated_at ?? file.updated_at,
+            }
+          : file
+      )
+    );
+  };
+
+  const handleResolveReleaseFileUrl = async (fileId: string): Promise<string | null> => {
+    if (!workspaceSlug || !projectId) return null;
+    return releaseService.downloadReleaseFile(workspaceSlug.toString(), projectId.toString(), fileId);
   };
 
   const handleDeleteReleaseFile = async (fileId: string) => {
@@ -436,8 +461,7 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
     try {
       setReleaseFilesDeletingId(fileId);
       await releaseService.deleteReleaseFile(workspaceSlug.toString(), projectId.toString(), fileId);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: "删除成功", message: "文件已删除" });
-      await fetchReleaseFiles();
+      await fetchReleaseFiles({ silent: true });
     } catch (e: unknown) {
       showReleaseFileApiError(e, "删除失败", "请稍后重试");
     } finally {
@@ -723,14 +747,13 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
               files={releaseFiles}
               filesLoading={releaseFilesLoading}
               filesError={releaseFilesError}
-              filesUploading={releaseFilesUploading}
               filesDeletingId={releaseFilesDeletingId}
               filesDownloadingId={releaseFilesDownloadingId}
               filesBatchDownloading={releaseFilesBatchDownloading}
-              filesUploadStatuses={releaseFileUploadStatuses}
               canManageReleaseCycles={canManageReleaseCyclesAction}
               canManageReleasePlans={canManageReleasePlansAction}
               canUploadReleaseFile={canUploadReleaseFileAction}
+              canEditReleaseFileMeta={canEditReleaseFileMetaAction}
               canDeleteReleaseFile={canDeleteReleaseFileAction}
               canDownloadReleaseFile={canDownloadReleaseFile}
               onOpenCycleAssociate={() => {
@@ -741,12 +764,12 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
               onCancelCycleAssociation={handleCancelAssociation}
               onOpenPlanAssociate={() => void openPlanAssociateModal()}
               onCancelPlanAssociation={handleCancelPlanAssociation}
-              onTriggerUploadFile={() => {
-                if (!canUploadReleaseFileAction) return;
-                fileInputRef.current?.click();
-              }}
+              onUploadFile={handleUploadReleaseFile}
+              onUploadBatchComplete={handleReleaseUploadBatchComplete}
+              onUpdateFileMeta={handleUpdateReleaseFileMeta}
               onDeleteFile={handleDeleteReleaseFile}
               onDownloadFile={handleDownloadReleaseFile}
+              resolveFileUrl={handleResolveReleaseFileUrl}
               onBatchDownloadFiles={handleBatchDownloadReleaseFiles}
             />
           )}
@@ -774,15 +797,6 @@ export const ReleaseDetailContent: React.FC<Props> = observer(({ releaseId, isAr
           )}
         </div>
       </div>
-
-      {/* 隐藏的附件上传 input：保留在父组件以便 ScopeTab 的“上传”按钮触发 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        disabled={!canUploadReleaseFileAction}
-        onChange={handleUploadReleaseFile}
-      />
 
       {/* 关联迭代弹层 */}
       <ModalCore

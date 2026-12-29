@@ -55,40 +55,33 @@ export const IssueAttachmentActionButton = observer(function IssueAttachmentActi
 
   const onDrop = useCallback(
     (acceptedFiles: File[], rejectedFiles: FileRejection[]) => {
-      const totalAttachedFiles = acceptedFiles.length + rejectedFiles.length;
+      if (rejectedFiles.length > 0) {
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("toast.error"),
+          message: `文件大小不能超过 ${Math.round(maxFileSize / 1024 / 1024)}MB。`,
+        });
+      }
+      if (!acceptedFiles.length || !workspaceSlug) return;
 
-      if (rejectedFiles.length === 0) {
-        const currentFile: File = acceptedFiles[0];
-        if (!currentFile || !workspaceSlug) return;
-
-        setIsLoading(true);
-        attachmentOperations
-          .create(currentFile)
-          .catch((error) => {
-            const currentError = getAttachmentUploadErrorToast(error, t);
+      setIsLoading(true);
+      void attachmentOperations
+        .createBatch(acceptedFiles)
+        .then(({ failed }) => {
+          for (const item of failed) {
+            const currentError = getAttachmentUploadErrorToast(item.error, t);
             setToast({
               type: TOAST_TYPE.ERROR,
               title: currentError.title,
               message: currentError.message,
             });
-          })
-          .finally(() => {
-            handleFetchPropertyActivities();
-            setLastWidgetAction("attachments");
-            setIsLoading(false);
-          });
-        return;
-      }
-
-      setToast({
-        type: TOAST_TYPE.ERROR,
-        title: "Error!",
-        message:
-          totalAttachedFiles > 1
-            ? "Only one file can be uploaded at a time."
-            : `File must be of ${maxFileSize / 1024 / 1024}MB or less in size.`,
-      });
-      return;
+          }
+        })
+        .finally(() => {
+          handleFetchPropertyActivities();
+          setLastWidgetAction("attachments");
+          setIsLoading(false);
+        });
     },
     [attachmentOperations, maxFileSize, workspaceSlug, handleFetchPropertyActivities, setLastWidgetAction, t]
   );
@@ -96,7 +89,7 @@ export const IssueAttachmentActionButton = observer(function IssueAttachmentActi
   const { getRootProps, getInputProps } = useDropzone({
     onDrop,
     maxSize: maxFileSize,
-    multiple: false,
+    multiple: true,
     disabled: isLoading || disabled,
   });
 

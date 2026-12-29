@@ -433,6 +433,60 @@ function UpdateModalBody({
     e.target.value = "";
   };
 
+  const uploadAttachmentWithProgress = async (file: File, onProgress: (percent: number) => void) => {
+    if (!canEditCase) return;
+    if (!workspaceSlug || !caseId) {
+      throw new Error("缺少必要参数，无法上传附件");
+    }
+    const signed = await fileService.uploadWorkspaceAsset(
+      String(workspaceSlug),
+      { entity_type: EFileAssetType.CASE_ATTACHMENT, entity_identifier: String(caseId) },
+      file,
+      (event) => {
+        if (event.total && event.total > 0) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      }
+    );
+    const assetId = String(signed.asset_id);
+    setAttachmentAssetIds((prev) => [...prev, assetId]);
+  };
+
+  const refreshCaseAttachmentsSilent = async () => {
+    if (!workspaceSlug || !caseId) return;
+    const refreshed = await caseService.getCaseAssetList(String(workspaceSlug), String(caseId));
+    setCaseAttachments(Array.isArray(refreshed) ? refreshed : []);
+  };
+
+  const handleUpdateCaseAttachmentMeta = async (id: string, patch: { name: string; description: string }) => {
+    if (!canEditCase || !workspaceSlug) return;
+    const updated = await caseService.updateWorkspaceAssetMetadata(String(workspaceSlug), id, patch);
+    setCaseAttachments((prev) =>
+      prev.map((a) =>
+        String(a?.id) === String(id)
+          ? {
+              ...a,
+              description: updated?.description ?? patch.description,
+              updated_at: updated?.updated_at ?? new Date().toISOString(),
+              attributes: { ...(a?.attributes ?? {}), ...(updated?.attributes ?? {}), name: updated?.name ?? patch.name },
+            }
+          : a
+      )
+    );
+  };
+
+  const getCaseAttachmentPreviewUrl = async (attachment: any): Promise<string | null> => {
+    const aid = String(attachment?.id ?? "");
+    if (!workspaceSlug || !caseId || !aid) return null;
+    try {
+      const resp = await caseService.getCaseAsset(String(workspaceSlug), String(caseId), aid);
+      const blob = resp?.data as Blob;
+      return window.URL.createObjectURL(blob);
+    } catch {
+      return null;
+    }
+  };
+
   // 新增：删除附件
   const handleRemoveCaseAttachment = async (attachmentId: string) => {
     if (!canEditCase) return;
@@ -1089,7 +1143,7 @@ function UpdateModalBody({
                       type="button"
                       onClick={handlePickAttachments}
                       disabled={!canEditCase}
-                      className="rounded bg-accent-primary px-3 py-1.5 text-xs font-medium whitespace-nowrap text-on-color transition-all hover:bg-accent-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="hidden"
                     >
                       添加附件
                     </button>
@@ -1224,6 +1278,7 @@ function UpdateModalBody({
             )}
             <ExecutionRecordDetailModal
               open={execDetailModalOpen}
+              canEdit={canEditCase}
               onClose={() => {
                 setExecDetailModalOpen(false);
                 setExecDetailRecord(null);
@@ -1280,8 +1335,12 @@ function UpdateModalBody({
                 caseAttachments={caseAttachments}
                 fileInputRef={fileInputRef}
                 onFilesChosen={handleFilesChosen}
+                onUploadFile={uploadAttachmentWithProgress}
+                onUploadBatchComplete={refreshCaseAttachmentsSilent}
+                onUpdateMeta={handleUpdateCaseAttachmentMeta}
                 onDownloadAttachment={handleDownloadAttachment}
                 onRemoveCaseAttachment={(id) => handleRemoveCaseAttachment(id)}
+                getPreviewUrl={getCaseAttachmentPreviewUrl}
               />
             )}
           </div>

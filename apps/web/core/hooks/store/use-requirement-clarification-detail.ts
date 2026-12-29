@@ -21,15 +21,16 @@ export const useRequirementClarificationDetail = (
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options?: { silent?: boolean }) => {
     if (!workspaceSlug || !scope || !clarificationId) {
       setDetail(null);
       setIsLoading(false);
       return null;
     }
+    const silent = Boolean(options?.silent);
     const requestId = ++requestIdRef.current;
     setError(null);
-    setIsLoading(true);
+    if (!silent) setIsLoading(true);
     try {
       const next = await service.retrieve(workspaceSlug, scope, clarificationId);
       if (requestId !== requestIdRef.current) return null;
@@ -37,10 +38,10 @@ export const useRequirementClarificationDetail = (
       return next;
     } catch (requestError) {
       if (requestId !== requestIdRef.current) return null;
-      setError(getClarificationError(requestError, "加载需求澄清详情失败"));
+      if (!silent) setError(getClarificationError(requestError, "加载需求澄清详情失败"));
       return null;
     } finally {
-      if (requestId === requestIdRef.current) setIsLoading(false);
+      if (!silent && requestId === requestIdRef.current) setIsLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaceSlug, scopeKey, clarificationId]);

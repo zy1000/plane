@@ -242,6 +242,36 @@ export const useStageReviewDetail = (
     [workspaceSlug, projectId, reviewId, runSave, refreshActivities]
   );
 
+  /** 批量上传单文件：仅传文件本身，由整批结束后的 refreshAttachments 统一刷新列表与轨迹 */
+  const uploadAttachmentFile = useCallback(
+    async (file: File, onProgress?: (percentage: number) => void) => {
+      if (!workspaceSlug || !projectId || !reviewId) return undefined;
+      return service.uploadFile(workspaceSlug, projectId, reviewId, file, onProgress);
+    },
+    [workspaceSlug, projectId, reviewId]
+  );
+
+  const refreshAttachments = useCallback(async () => {
+    if (!workspaceSlug || !projectId || !reviewId) return;
+    await runSave(async () => {
+      const nextFiles = await service.listFiles(workspaceSlug, projectId, reviewId);
+      setAttachments(nextFiles);
+      refreshActivities();
+    });
+  }, [workspaceSlug, projectId, reviewId, runSave, refreshActivities]);
+
+  const updateAttachmentMeta = useCallback(
+    async (assetId: string, payload: { name?: string; description?: string }) => {
+      if (!workspaceSlug || !projectId || !reviewId) return undefined;
+      return runSave(async () => {
+        const updated = await service.updateFileMetadata(workspaceSlug, projectId, reviewId, assetId, payload);
+        setAttachments((current) => current.map((item) => (item.id === assetId ? { ...item, ...updated } : item)));
+        return updated;
+      });
+    },
+    [workspaceSlug, projectId, reviewId, runSave]
+  );
+
   const deleteAttachment = useCallback(
     async (assetId: string) => {
       if (!workspaceSlug || !projectId || !reviewId) return;
@@ -342,6 +372,9 @@ export const useStageReviewDetail = (
     advance,
     rollback,
     uploadAttachment,
+    uploadAttachmentFile,
+    refreshAttachments,
+    updateAttachmentMeta,
     deleteAttachment,
     downloadAttachment,
     getAttachmentUrl,

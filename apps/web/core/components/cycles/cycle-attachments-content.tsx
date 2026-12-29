@@ -1,7 +1,5 @@
 "use client";
 
-import type { ChangeEvent } from "react";
-import { useRef } from "react";
 import { observer } from "mobx-react";
 import {
   PROJECT_SPRINTS_FILE_DELETE_PERMISSION_KEY,
@@ -22,7 +20,6 @@ type Props = {
 
 export const CycleAttachmentsContent = observer(function CycleAttachmentsContent(props: Props) {
   const { workspaceSlug, projectId, cycleId } = props;
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { getCycleById } = useCycle();
   const { allowProjectPermissionKeys } = useUserPermissions();
 
@@ -35,7 +32,10 @@ export const CycleAttachmentsContent = observer(function CycleAttachmentsContent
     filesDeletingId,
     filesBatchDownloading,
     filesError,
+    refreshFilesSilent,
     uploadFile,
+    updateFileMetadata,
+    getFileDownloadUrl,
     downloadFile,
     batchDownloadFiles,
     deleteFile,
@@ -60,12 +60,6 @@ export const CycleAttachmentsContent = observer(function CycleAttachmentsContent
     projectId
   );
 
-  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.target.files?.[0];
-    if (selectedFile && canUploadCycleFile) void uploadFile(selectedFile);
-    event.target.value = "";
-  };
-
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col px-6 py-4">
@@ -80,17 +74,18 @@ export const CycleAttachmentsContent = observer(function CycleAttachmentsContent
           filesBatchDownloading={filesBatchDownloading}
           uploadStatuses={uploadStatuses}
           canUploadReleaseFile={canUploadCycleFile}
+          canEditReleaseFileMeta={canUploadCycleFile}
           canDeleteReleaseFile={canDeleteCycleFile}
           canDownloadReleaseFile={canDownloadCycleFile}
-          onTriggerUploadFile={() => {
-            if (!filesUploading && canUploadCycleFile) fileInputRef.current?.click();
-          }}
-          onDeleteFile={(fileId) => void deleteFile(fileId)}
+          onUploadFile={(file, onProgress) => uploadFile(file, onProgress)}
+          onUploadBatchComplete={refreshFilesSilent}
+          onUpdateFileMeta={updateFileMetadata}
+          onDeleteFile={(fileId) => deleteFile(fileId)}
           onDownloadFile={(fileId, _fileName) => void downloadFile(fileId)}
+          resolveFileUrl={getFileDownloadUrl}
           onBatchDownloadFiles={(fileIds) => void batchDownloadFiles(fileIds)}
         />
       </div>
-      <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileInputChange} />
     </div>
   );
 });

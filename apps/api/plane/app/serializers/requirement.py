@@ -214,13 +214,25 @@ class RequirementFieldNodeWriteSerializer(RequirementFieldWriteSerializer):
         return attrs
 
 
-def _canonical_asset_values(owner, value, *, image_only=False, with_meta=False):
-    """附件 / 图片值 -> 规范化的 `[{asset_id, name, type, size}]`。
+def _canonical_asset_values(
+    owner,
+    value,
+    *,
+    image_only=False,
+    with_meta=False,
+    current_value=None,
+    allow_editable_meta=False,
+    preserve_legacy_unchanged=False,
+):
+    """附件 / 图片值 -> 规范化的附件对象数组。
 
-    with_meta 只给需求级附件用（多带上传人与时间）。附件**字段**的值每次 PATCH 都会经
-    这里重新规范化，默认不带 meta 才能让老行的存储形状逐字节不变 —— 多出两个键会让
-    整份 data 比对把「没改」判成「内容变了」。
+    - 需求级附件（``with_meta=True, allow_editable_meta=False``）：带上传人与时间；
+    - 需求自定义附件字段（``allow_editable_meta=True, with_meta=True, preserve_legacy_unchanged=True``）：
+      支持修改文件名与文件描述，并维护上传人/上传时间/修改时间；对老行未做任何修改的
+      存量 4 键项维持原形状，避免改需求其它列时把未改动的附件误判成内容变更。
     """
+    from plane.utils.attachment_field import canonicalize_attachment_items
+
     if value in (None, ""):
         return []
     if not isinstance(value, list):
@@ -238,29 +250,25 @@ def _canonical_asset_values(owner, value, *, image_only=False, with_meta=False):
             entity_type=FileAsset.EntityTypeContext.REQUIREMENT_ATTACHMENT,
             is_uploaded=True,
             is_deleted=False,
-        )
+        ).select_related("created_by")
     }
     if len(assets) != len(set(str(item) for item in asset_ids)):
         raise serializers.ValidationError(
             "Files must be uploaded requirement assets from this workspace."
         )
 
-    result = []
-    for asset_id in asset_ids:
-        asset = assets[str(asset_id)]
-        file_type = str((asset.attributes or {}).get("type") or "")
-        if image_only and not file_type.startswith("image/"):
-            raise serializers.ValidationError("Image fields only accept image files.")
-        item = {
-            "asset_id": str(asset.id),
-            "name": (asset.attributes or {}).get("name") or asset.filename,
-            "type": file_type,
-            "size": int(asset.size or 0),
-        }
-        if with_meta:
-            item["created_by"] = str(asset.created_by_id) if asset.created_by_id else None
-            item["created_at"] = asset.created_at.isoformat() if asset.created_at else None
-        result.append(item)
+    result, err = canonicalize_attachment_items(
+        value,
+        assets_by_id=assets,
+        existing_value=current_value,
+        image_only=image_only,
+        allow_editable_meta=allow_editable_meta,
+        with_meta=with_meta,
+        preserve_legacy_unchanged=preserve_legacy_unchanged,
+        reject_blank_name=allow_editable_meta,
+    )
+    if err:
+        raise serializers.ValidationError(err)
     return result
 
 
@@ -475,7 +483,14 @@ def validate_requirement_leaf_value(
                     "The selected option is not available."
                 )
     elif field_type == RequirementFieldType.ATTACHMENT:
-        value = _canonical_asset_values(owner, value)
+        value = _canonical_asset_values(
+            owner,
+            value,
+            with_meta=True,
+            current_value=current_value,
+            allow_editable_meta=True,
+            preserve_legacy_unchanged=True,
+        )
     elif field_type == RequirementFieldType.IMAGE:
         value = _canonical_asset_values(owner, value, image_only=True)
     elif field_type == RequirementFieldType.RULE:
@@ -961,10 +976,30 @@ class RequirementSerializer(BaseSerializer):
     close_reason_detail = serializers.SerializerMethodField()
 
     def to_representation(self, instance):
+        from plane.utils.attachment_field import (
+            enrich_attachment_refs,
+            enrich_requirement_data_attachments,
+        )
+
         data = super().to_representation(instance)
         attachments = data.get("attachments")
         if isinstance(attachments, list) and attachments:
-            data["attachments"] = self._attachments_with_can_download(attachments)
+            data["attachments"] = enrich_attachment_refs(
+                attachments,
+                request=self.context.get("request"),
+                assets_by_id=self.context.get("assets_by_id"),
+                zone_restricted=self.context.get("zone_restricted"),
+                asset_zones=self.context.get("asset_zones"),
+            )
+        custom_data = data.get("data")
+        if isinstance(custom_data, dict) and custom_data:
+            data["data"] = enrich_requirement_data_attachments(
+                custom_data,
+                request=self.context.get("request"),
+                assets_by_id=self.context.get("assets_by_id"),
+                zone_restricted=self.context.get("zone_restricted"),
+                asset_zones=self.context.get("asset_zones"),
+            )
         return data
 
     def _attachments_with_can_download(self, attachments):
@@ -1257,7 +1292,15 @@ class RequirementUpdateSerializer(
         )
 
     def validate_attachments(self, value):
-        return _canonical_asset_values(self.context["owner"], value, with_meta=True)
+        current_row = self.context.get("current_row")
+        return _canonical_asset_values(
+            self.context["owner"],
+            value,
+            with_meta=True,
+            current_value=getattr(current_row, "attachments", None),
+            allow_editable_meta=True,
+            preserve_legacy_unchanged=True,
+        )
 
     def validate(self, attrs):
         attrs["builtin"] = self.resolve_builtin(

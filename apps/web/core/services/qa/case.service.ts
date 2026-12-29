@@ -458,6 +458,17 @@ export class CaseService extends APIService {
         throw error?.response?.data;
       });
   }
+  async updateWorkspaceAssetMetadata(
+    workspaceSlug: string,
+    assetId: string,
+    data: { name?: string; description?: string }
+  ): Promise<any> {
+    return this.patch(`/api/assets/v2/workspaces/${workspaceSlug}/${assetId}/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
   // 新增：获取模块列表，支持按 repositoryId 过滤。
   // referenceProductId：集内产品看产品集的用例库（引用）时传本产品，后端凭本产品的用例权限放行
   async getModules(workspaceSlug: string, repositoryId: string, referenceProductId?: string): Promise<any[]> {

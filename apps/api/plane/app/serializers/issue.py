@@ -886,6 +886,12 @@ class IssueLinkLiteSerializer(BaseSerializer):
 
 class IssueAttachmentSerializer(BaseSerializer):
     asset_url = serializers.CharField(read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        from plane.utils.attachment_field import user_display_name
+
+        return user_display_name(obj.created_by) if obj.created_by_id else ""
 
     class Meta:
         model = FileAsset
@@ -902,17 +908,37 @@ class IssueAttachmentSerializer(BaseSerializer):
 
 
 class IssueAttachmentLiteSerializer(DynamicBaseSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    can_download = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        from plane.utils.attachment_field import user_display_name
+
+        return user_display_name(obj.created_by) if obj.created_by_id else ""
+
+    def get_can_download(self, obj):
+        request = self.context.get("request")
+        if request is None:
+            return True
+        from plane.utils.network_zone import can_download_asset
+
+        return can_download_asset(request, obj)
+
     class Meta:
         model = FileAsset
         fields = [
             "id",
             "filename",
             "attributes",
+            "description",
             # "issue_id",
             "created_by",
+            "created_by_name",
+            "created_at",
             "updated_at",
             "updated_by",
             "asset_url",
+            "can_download",
         ]
         read_only_fields = fields
 

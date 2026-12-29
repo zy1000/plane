@@ -81,6 +81,11 @@ class BaseRequirementContainerViewSet(BaseViewSet):
         ).first()
 
     def _serialize_rows(self, rows):
+        from plane.utils.attachment_field import prefetch_requirement_assets
+        from plane.utils.network_zone import requester_restricted
+
+        rows = list(rows)
+        zone_restricted = requester_restricted(self.request)
         return ProjectRequirementSerializer(
             rows,
             many=True,
@@ -88,6 +93,10 @@ class BaseRequirementContainerViewSet(BaseViewSet):
                 "request": self.request,
                 "scope_identifiers": scope_identifier_map(rows),
                 "source_display_ids": source_display_id_map(rows),
+                "zone_restricted": zone_restricted,
+                "assets_by_id": prefetch_requirement_assets(
+                    rows, request=self.request, zone_restricted=zone_restricted
+                ),
                 # 容器列表只做展示与软提示汇总，不提供评审入口
                 "can_write": False,
             },

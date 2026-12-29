@@ -304,6 +304,20 @@ export class StageReviewService extends APIService {
       });
   }
 
+  async updateFileMetadata(
+    workspaceSlug: string,
+    projectId: string,
+    reviewId: string,
+    assetId: string,
+    payload: { name?: string; description?: string }
+  ): Promise<TStageReviewAttachment> {
+    return this.patch(`${this.base(workspaceSlug, projectId)}/${reviewId}/files/${assetId}/`, payload)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async deleteFile(workspaceSlug: string, projectId: string, reviewId: string, assetId: string): Promise<void> {
     return this.delete(`${this.base(workspaceSlug, projectId)}/${reviewId}/files/${assetId}/`)
       .then((response) => response?.data)

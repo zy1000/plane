@@ -229,7 +229,7 @@ urlpatterns = [
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/stage-reviews/"
         "<uuid:stage_review_id>/files/<uuid:asset_id>/",
-        StageReviewFileAPI.as_view({"delete": "destroy"}),
+        StageReviewFileAPI.as_view({"patch": "update_metadata", "delete": "destroy"}),
         name="stage-review-file-detail",
     ),
     path(

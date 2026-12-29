@@ -43,6 +43,20 @@ export enum EIssuesStoreType {
   TEAM_PROJECT_WORK_ITEMS = "TEAM_PROJECT_WORK_ITEMS",
 }
 
+/** 自定义附件字段单个文件项（工作项与需求共用结构） */
+export type TCustomAttachmentItem = {
+  asset_id: string;
+  name: string;
+  description?: string;
+  type: string;
+  size: number;
+  created_by?: string | null;
+  created_by_name?: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  can_download?: boolean;
+};
+
 /** rich_text：值是 HTML 字符串（系统富文本编辑器的产物），空内容后端归一成 null */
 export type TIssueExtraFieldType = "text" | "number" | "date" | "boolean" | "select" | "user" | "rich_text";
 

@@ -22,6 +22,7 @@ import type {
 import { Avatar, Checkbox, CustomSearchSelect, MultiSelectDropdown, ToggleSwitch } from "@plane/ui";
 import type { TDropdownOption } from "@plane/ui";
 import { cn, getEditorAssetDownloadSrc, getEditorAssetSrc, getFileURL, stripAndTruncateHTML } from "@plane/utils";
+import { buildAttachmentDownloadUrl } from "@/components/common/custom-attachment";
 import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
 import { useMember } from "@/hooks/store/use-member";
@@ -30,6 +31,10 @@ import {
   isRequirementFieldSortable,
   type TRequirementSort,
 } from "./requirement-column-header-menu";
+import {
+  RequirementCustomAttachmentEditor,
+  RequirementCustomAttachmentView,
+} from "./requirement-custom-attachment";
 import {
   RequirementRichTextCell,
   RequirementRichTextEditor,
@@ -198,10 +203,12 @@ export const RequirementAttachmentChips = ({
         canDownloadFile(asset) ? (
           <a
             key={asset.asset_id}
-            href={getEditorAssetDownloadSrc({
+            href={buildAttachmentDownloadUrl({
               assetId: asset.asset_id,
               workspaceSlug,
+              filename: asset.name,
             })}
+            title={asset.description ? `${asset.name} — ${asset.description}` : asset.name}
             target="_blank"
             rel="noreferrer noopener"
             className={cn(chipClassName, "text-primary hover:text-accent-primary", className)}
@@ -478,15 +485,25 @@ export const LeafValue = ({
   const ruleImages = field.field_type === "rule_value" ? ruleValueAssets(value) : [];
   if (field.field_type === "attachment" || field.field_type === "image" || ruleImages.length > 0) {
     const assets = ruleImages.length > 0 ? ruleImages : Array.isArray(value) ? (value as TRequirementAssetRef[]) : [];
-    if (!assets.length) return null;
+    if (!assets.length) {
+      return field.field_type === "attachment" && variant === "detail" ? (
+        <RequirementCustomAttachmentView
+          fieldName={field.name}
+          assets={[]}
+          workspaceSlug={workspaceSlug}
+          variant={variant}
+        />
+      ) : null;
+    }
     if (field.field_type !== "attachment") {
       return <RequirementImageValue assets={assets} workspaceSlug={workspaceSlug} className={className} />;
     }
     return (
-      <RequirementAttachmentChips
+      <RequirementCustomAttachmentView
+        fieldName={field.name}
         assets={assets}
         workspaceSlug={workspaceSlug}
-        className={cn(shortValueClass, className)}
+        variant={variant}
       />
     );
   }
@@ -1651,42 +1668,32 @@ export const LeafEditor = ({
       />
     );
   }
-  if (field.field_type === "attachment" || isImage) {
+  if (field.field_type === "attachment") {
+    const assets = ruleValueAssets(value);
+    return (
+      <RequirementCustomAttachmentEditor
+        fieldName={field.name}
+        assets={assets}
+        workspaceSlug={workspaceSlug}
+        entityId={entityId}
+        variant={variant}
+        onChange={onChange}
+        onUpload={onUpload}
+        onRemoveAsset={onRemoveAsset}
+        onAssetUpload={onAssetUpload}
+      />
+    );
+  }
+  if (isImage) {
     // 规则改成「图片」之前填的文字不是资产，逐项认（附件 / 图片字段的值本来就全是资产）
     const assets = ruleValueAssets(value);
     const removeAsset = (assetId: string) => {
       onRemoveAsset?.(assetId);
       onChange(assets.filter((item) => item.asset_id !== assetId));
     };
-    // 附件是一叠卡片加一个上传区，不是输入框，铺满整格没有意义 —— grid 下补回格子内边距
     return (
       <div className={cn("flex w-full min-w-0 flex-col gap-1", variant === "grid" && "px-page-x py-1.5")}>
-        {isImage ? (
-          <RequirementEditableImages assets={assets} workspaceSlug={workspaceSlug} onRemove={removeAsset} />
-        ) : (
-          assets.map((asset) => (
-            <span
-              key={asset.asset_id}
-              className={cn(
-                "flex min-w-0 items-center gap-1 rounded-md bg-layer-2 px-1.5 py-0.5",
-                variant === "detail" ? "text-body-xs-medium" : "text-12"
-              )}
-            >
-              <Paperclip className="size-3 shrink-0" />
-              <span className="min-w-0 flex-1 truncate" title={asset.name}>
-                {asset.name}
-              </span>
-              <button
-                type="button"
-                className="shrink-0 text-secondary hover:text-danger-primary"
-                onClick={() => removeAsset(asset.asset_id)}
-                aria-label={t("delete")}
-              >
-                ×
-              </button>
-            </span>
-          ))
-        )}
+        <RequirementEditableImages assets={assets} workspaceSlug={workspaceSlug} onRemove={removeAsset} />
         <label
           className={cn(
             "inline-flex h-8 w-full min-w-0 cursor-pointer items-center justify-center gap-1 truncate rounded-md border border-dashed border-subtle bg-transparent px-1.5 text-secondary transition-colors duration-150 hover:border-accent-subtle hover:bg-layer-1 hover:text-primary motion-reduce:transition-none",
@@ -1694,17 +1701,15 @@ export const LeafEditor = ({
           )}
         >
           <Paperclip className="size-3 shrink-0" />
-          <span className="truncate">
-            {t(isImage ? "requirement_grid.data.upload_image" : "requirement_grid.data.upload_file")}
-          </span>
+          <span className="truncate">{t("requirement_grid.data.upload_image")}</span>
           <input
             type="file"
             className="sr-only"
-            accept={isImage ? "image/*" : undefined}
+            accept="image/*"
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (!file) return;
-              void onUpload(file, isImage).then((asset) => onChange([...assets, asset]));
+              void onUpload(file, true).then((asset) => onChange([...assets, asset]));
               event.target.value = "";
             }}
           />

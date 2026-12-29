@@ -31,11 +31,13 @@ export type TRequirementClarificationCustomerRequirementRef = {
 export type TRequirementClarificationAttachment = {
   id: string;
   name: string;
+  description?: string;
   size: number;
   type: string;
   is_uploaded: boolean;
   can_download: boolean;
   created_at: string;
+  updated_at?: string | null;
   created_by_id: string | null;
   created_by_detail: IUserLite | null;
 };

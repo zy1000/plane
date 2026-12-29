@@ -4,25 +4,24 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { observer } from "mobx-react";
-import type { FileRejection } from "react-dropzone";
-import { useDropzone } from "react-dropzone";
-import { UploadCloud } from "lucide-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TIssueServiceType } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
+// components
+import {
+  UniversalAttachmentPanel,
+  type TExternalUploadTask,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
-// plane web hooks
+import { useMember } from "@/hooks/store/use-member";
 import { useFileSize } from "@/plane-web/hooks/use-file-size";
 // types
 import { getAttachmentUploadErrorToast, type TAttachmentHelpers } from "../issue-detail-widgets/attachments/helper";
-// components
-import { IssueAttachmentsListItem } from "./attachment-list-item";
-import { IssueAttachmentsUploadItem } from "./attachment-list-upload-item";
-import { IssueAttachmentDeleteModal } from "./delete-attachment-modal";
 import { useIssueAttachmentPreview } from "./use-issue-attachment-preview";
 
 type TIssueAttachmentItemList = {
@@ -40,26 +39,24 @@ export const IssueAttachmentItemList = observer(function IssueAttachmentItemList
     projectId,
     issueId,
     attachmentHelpers,
-    disabled,
+    disabled = false,
     issueServiceType = EIssueServiceType.ISSUES,
   } = props;
   const { t } = useTranslation();
-  // states
-  const [isUploading, setIsUploading] = useState(false);
-  // store hooks
   const {
-    attachment: { getAttachmentsByIssueId },
-    attachmentDeleteModalId,
-    toggleDeleteAttachmentModal,
+    attachment: { getAttachmentsByIssueId, getAttachmentById, downloadAttachment },
     fetchActivities,
   } = useIssueDetail(issueServiceType);
-  const { operations: attachmentOperations, snapshot: attachmentSnapshot } = attachmentHelpers;
-  const { create: createAttachment, download: downloadAttachment } = attachmentOperations;
-  const { uploadStatus } = attachmentSnapshot;
-  // file size
+  const { getUserDetails } = useMember();
   const { maxFileSize } = useFileSize();
-  // derived values
-  const issueAttachments = getAttachmentsByIssueId(issueId);
+  const { operations: attachmentOperations, snapshot: attachmentSnapshot } = attachmentHelpers;
+  const {
+    createBatch: createAttachmentBatch,
+    update: updateAttachment,
+    remove: removeAttachment,
+    download: downloadFile,
+  } = attachmentOperations;
+  const { uploadStatus } = attachmentSnapshot;
 
   const { requestPreview, previewModals } = useIssueAttachmentPreview({
     workspaceSlug,
@@ -68,101 +65,115 @@ export const IssueAttachmentItemList = observer(function IssueAttachmentItemList
     issueServiceType,
   });
 
-  // handlers
-  const handleFetchPropertyActivities = useCallback(() => {
-    fetchActivities(workspaceSlug, projectId, issueId);
-  }, [fetchActivities, workspaceSlug, projectId, issueId]);
+  const attachmentIds = getAttachmentsByIssueId(issueId) ?? [];
 
-  const onDrop = useCallback(
-    (acceptedFiles: File[], rejectedFiles: FileRejection[]) => {
-      const totalAttachedFiles = acceptedFiles.length + rejectedFiles.length;
+  const items: TUniversalAttachmentItem[] = useMemo(
+    () =>
+      attachmentIds
+        .map((id) => getAttachmentById(id))
+        .filter((att): att is NonNullable<typeof att> => Boolean(att))
+        .map((att) => {
+          const uploader = att.created_by ? getUserDetails(att.created_by) : undefined;
+          const uploaderName =
+            att.created_by_name ||
+            uploader?.display_name ||
+            `${uploader?.first_name ?? ""} ${uploader?.last_name ?? ""}`.trim() ||
+            "";
+          return {
+            id: att.id,
+            name: att.attributes?.name ?? "",
+            description: att.description ?? "",
+            size: Number(att.attributes?.size ?? 0),
+            type: att.attributes?.type ?? "",
+            created_by: att.created_by ?? null,
+            created_by_name: uploaderName,
+            created_at: att.created_at ?? att.updated_at ?? null,
+            updated_at: att.updated_at ?? att.created_at ?? null,
+            can_download: att.can_download,
+          };
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [attachmentIds, attachmentIds.map((id) => getAttachmentById(id)), getUserDetails]
+  );
 
-      if (rejectedFiles.length === 0) {
-        const currentFile: File = acceptedFiles[0];
-        if (!currentFile || !workspaceSlug) return;
+  const externalUploads: TExternalUploadTask[] = useMemo(
+    () =>
+      (uploadStatus ?? []).map((u) => ({
+        id: u.id,
+        name: u.name,
+        size: u.size,
+        progress: u.progress,
+        done: u.done,
+      })),
+    [uploadStatus]
+  );
 
-        setIsUploading(true);
-        createAttachment(currentFile)
-          .catch((error) => {
-            const currentError = getAttachmentUploadErrorToast(error, t);
+  const handleFilesSelected = useCallback(
+    (files: File[]) => {
+      if (!workspaceSlug || !files.length) return;
+      const valid: File[] = [];
+      let rejectedCount = 0;
+      for (const file of files) {
+        if (file.size > maxFileSize) rejectedCount++;
+        else valid.push(file);
+      }
+      if (rejectedCount > 0) {
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("toast.error"),
+          message: t("attachment.file_size_limit", { size: Math.round(maxFileSize / 1024 / 1024) }),
+        });
+      }
+      if (!valid.length) return;
+      void createAttachmentBatch(valid)
+        .then(({ failed }) => {
+          for (const item of failed) {
+            const currentError = getAttachmentUploadErrorToast(item.error, t);
             setToast({
               type: TOAST_TYPE.ERROR,
               title: currentError.title,
               message: currentError.message,
             });
-          })
-          .finally(() => {
-            handleFetchPropertyActivities();
-            setIsUploading(false);
-          });
-        return;
-      }
-
-      setToast({
-        type: TOAST_TYPE.ERROR,
-        title: t("toast.error"),
-        message:
-          totalAttachedFiles > 1
-            ? t("attachment.only_one_file_allowed")
-            : t("attachment.file_size_limit", { size: maxFileSize / 1024 / 1024 }),
-      });
-      return;
+          }
+        })
+        .finally(() => {
+          fetchActivities(workspaceSlug, projectId, issueId);
+        });
     },
-    [createAttachment, maxFileSize, workspaceSlug, handleFetchPropertyActivities]
+    [createAttachmentBatch, fetchActivities, issueId, maxFileSize, projectId, t, workspaceSlug]
   );
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    maxSize: maxFileSize,
-    multiple: false,
-    disabled: isUploading || disabled,
-  });
+  const resolveThumbnailUrl = useCallback(
+    async (item: TUniversalAttachmentItem) => {
+      try {
+        const url = await downloadAttachment(workspaceSlug, projectId, issueId, item.id);
+        return url || null;
+      } catch {
+        return null;
+      }
+    },
+    [downloadAttachment, issueId, projectId, workspaceSlug]
+  );
 
   return (
     <>
       {previewModals}
-      {uploadStatus?.map((uploadStatus) => (
-        <IssueAttachmentsUploadItem key={uploadStatus.id} uploadStatus={uploadStatus} />
-      ))}
-      {issueAttachments && (
-        <>
-          {attachmentDeleteModalId && (
-            <IssueAttachmentDeleteModal
-              isOpen={Boolean(attachmentDeleteModalId)}
-              onClose={() => toggleDeleteAttachmentModal(null)}
-              attachmentOperations={attachmentOperations}
-              attachmentId={attachmentDeleteModalId}
-              issueServiceType={issueServiceType}
-            />
-          )}
-          <div
-            {...getRootProps()}
-            className={`relative flex flex-col ${isDragActive && issueAttachments.length < 3 ? "min-h-[200px]" : ""} ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
-          >
-            <input {...getInputProps()} />
-            {isDragActive && (
-              <div className="absolute top-0 left-0 z-30 flex h-full w-full items-center justify-center bg-surface-2/75">
-                <div className="flex items-center justify-center rounded-md bg-surface-1 p-1">
-                  <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-strong px-5 py-6">
-                    <UploadCloud className="size-7" />
-                    <span className="text-13 text-tertiary">{t("attachment.drag_and_drop")}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-            {issueAttachments?.map((attachmentId) => (
-              <IssueAttachmentsListItem
-                key={attachmentId}
-                attachmentId={attachmentId}
-                disabled={disabled}
-                issueServiceType={issueServiceType}
-                onDownload={downloadAttachment}
-                onPreview={requestPreview}
-              />
-            ))}
-          </div>
-        </>
-      )}
+      <div className="w-full min-w-0 pt-1">
+        <UniversalAttachmentPanel
+          items={items}
+          canUpload={!disabled}
+          canEditMeta={!disabled}
+          canDelete={!disabled}
+          onFilesSelected={handleFilesSelected}
+          externalUploads={externalUploads}
+          onUpdateMeta={(id, patch) => updateAttachment(id, patch)}
+          onDelete={(item) => removeAttachment(item.id)}
+          onPreview={(item) => void requestPreview(item.id)}
+          onDownload={(item) => void downloadFile(item.id)}
+          resolveThumbnailUrl={resolveThumbnailUrl}
+          confirmDelete
+        />
+      </div>
     </>
   );
 });

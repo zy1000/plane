@@ -30,8 +30,13 @@ type Plan = {
 type FileItem = {
   id: string;
   name: string;
+  description?: string;
   size: number;
+  type?: string;
   created_at: string;
+  updated_at?: string;
+  created_by_id?: string | null;
+  created_by_name?: string;
   /** 大网 / 小网隔离：后端明确给 false 才禁止下载 */
   can_download?: boolean;
 };
@@ -49,22 +54,26 @@ type Props = {
   files: FileItem[];
   filesLoading: boolean;
   filesError: string | null;
-  filesUploading: boolean;
-  filesDeletingId: string | null;
-  filesDownloadingId: string | null;
+  filesUploading?: boolean;
+  filesDeletingId?: string | null;
+  filesDownloadingId?: string | null;
   filesUploadStatuses?: TFileUploadStatus[];
   canManageReleaseCycles: boolean;
   canManageReleasePlans: boolean;
   canUploadReleaseFile: boolean;
+  canEditReleaseFileMeta?: boolean;
   canDeleteReleaseFile: boolean;
   canDownloadReleaseFile: boolean;
   onOpenCycleAssociate: () => void;
   onCancelCycleAssociation: (cycleId: string) => Promise<void> | void;
   onOpenPlanAssociate: () => void;
   onCancelPlanAssociation: (planId: string) => Promise<void> | void;
-  onTriggerUploadFile: () => void;
+  onUploadFile: (file: File, onProgress: (percent: number) => void) => Promise<void>;
+  onUploadBatchComplete?: () => Promise<void> | void;
+  onUpdateFileMeta: (fileId: string, patch: { name: string; description: string }) => Promise<void>;
   onDeleteFile: (fileId: string) => Promise<void> | void;
   onDownloadFile: (fileId: string, fileName: string) => Promise<void> | void;
+  resolveFileUrl?: (fileId: string) => Promise<string | null>;
   onBatchDownloadFiles?: (fileIds: string[]) => Promise<void> | void;
   filesBatchDownloading?: boolean;
 };
@@ -89,15 +98,19 @@ export const ReleaseMaterialsTab: React.FC<Props> = ({
   canManageReleaseCycles,
   canManageReleasePlans,
   canUploadReleaseFile,
+  canEditReleaseFileMeta,
   canDeleteReleaseFile,
   canDownloadReleaseFile,
   onOpenCycleAssociate,
   onCancelCycleAssociation,
   onOpenPlanAssociate,
   onCancelPlanAssociation,
-  onTriggerUploadFile,
+  onUploadFile,
+  onUploadBatchComplete,
+  onUpdateFileMeta,
   onDeleteFile,
   onDownloadFile,
+  resolveFileUrl,
   onBatchDownloadFiles,
   filesBatchDownloading,
 }) => (
@@ -113,11 +126,15 @@ export const ReleaseMaterialsTab: React.FC<Props> = ({
       filesBatchDownloading={filesBatchDownloading}
       uploadStatuses={filesUploadStatuses}
       canUploadReleaseFile={canUploadReleaseFile}
+      canEditReleaseFileMeta={canEditReleaseFileMeta}
       canDeleteReleaseFile={canDeleteReleaseFile}
       canDownloadReleaseFile={canDownloadReleaseFile}
-      onTriggerUploadFile={onTriggerUploadFile}
+      onUploadFile={onUploadFile}
+      onUploadBatchComplete={onUploadBatchComplete}
+      onUpdateFileMeta={onUpdateFileMeta}
       onDeleteFile={onDeleteFile}
       onDownloadFile={onDownloadFile}
+      resolveFileUrl={resolveFileUrl}
       onBatchDownloadFiles={onBatchDownloadFiles}
     />
     <ReleaseCyclesSection

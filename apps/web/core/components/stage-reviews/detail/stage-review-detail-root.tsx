@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ExternalLink, MoveDiagonal, MoveRight, Paperclip, Play, Plus, Send, Undo2 } from "lucide-react";
+import { Check, ExternalLink, MoveDiagonal, MoveRight, Play, Plus, Send, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
@@ -37,8 +37,7 @@ import { RollbackStageReviewModal } from "../rollback-review-modal";
 import { SubmitStageReviewModal } from "../submit-review-modal";
 import type { TStageReviewActionGuard } from "./stage-review-action-guard";
 import { getStageReviewActionGuard } from "./stage-review-action-guard";
-import type { TStageReviewAttachmentDrop } from "./stage-review-attachments";
-import { StageReviewAttachments, useStageReviewAttachmentDrop } from "./stage-review-attachments";
+import { StageReviewAttachments } from "./stage-review-attachments";
 import { StageReviewChildren } from "./stage-review-children";
 import type { TStageReviewSupplement } from "./stage-review-content";
 import { StageReviewContent, isBlankRichText } from "./stage-review-content";
@@ -104,30 +103,20 @@ const SUPPLEMENT_BUTTON_CLASS =
   "inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-strong bg-surface-1 pr-2.5 pl-2 text-13 text-secondary transition hover:border-accent-strong hover:text-accent-primary disabled:opacity-50";
 
 /**
- * 正文顶部的「补充」条：还空着的描述 / 成品 / 组件版本 / 附件收成一排按钮，
- * 点了才展开成区块。还没有附件时，这条也是附件的拖放落点。全都有内容了就不出。
+ * 正文顶部的「补充」条：还空着的描述 / 成品 / 组件版本收成一排按钮，
+ * 点了才展开成区块。全都有内容了就不出。
  */
 const SupplementBar = ({
   items,
-  drop,
   disabled,
 }: {
   items: { key: TStageReviewSupplement; label: string; onClick: () => void }[];
-  /** 还没有附件时才传：整条接住拖进来的文件 */
-  drop?: TStageReviewAttachmentDrop;
   disabled: boolean;
 }) => {
   const { t } = useTranslation();
   if (items.length === 0) return null;
   return (
-    <div
-      {...drop?.getRootProps()}
-      className={cn(
-        "flex flex-wrap items-center gap-1.5 rounded-lg border border-subtle bg-layer-1 px-3 py-2.5 transition",
-        drop?.isDragActive && "border-dashed border-accent-strong bg-accent-subtle"
-      )}
-    >
-      {drop && <input {...drop.getInputProps()} />}
+    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-subtle bg-layer-1 px-3 py-2.5 transition">
       <span className="mr-1 text-12 text-placeholder">{t(`${I18N}.detail.supplement`)}</span>
       {items.map((item) => (
         <button key={item.key} type="button" disabled={disabled} onClick={item.onClick} className={SUPPLEMENT_BUTTON_CLASS}>
@@ -135,12 +124,6 @@ const SupplementBar = ({
           {item.label}
         </button>
       ))}
-      {drop && (
-        <span className="ml-auto flex items-center gap-1 text-12 text-placeholder">
-          <Paperclip className="size-3.25" />
-          {t(`${I18N}.detail.supplement_drop`)}
-        </span>
-      )}
     </div>
   );
 };
@@ -211,7 +194,9 @@ export const StageReviewDetailRoot = (props: TStageReviewDetailRootProps) => {
     deleteRow,
     advance,
     rollback,
-    uploadAttachment,
+    uploadAttachmentFile,
+    refreshAttachments,
+    updateAttachmentMeta,
     deleteAttachment,
     downloadAttachment,
     getAttachmentUrl,
@@ -334,9 +319,11 @@ export const StageReviewDetailRoot = (props: TStageReviewDetailRootProps) => {
         onOpenSubmit={() => setIsSubmitOpen(true)}
         onApprove={() => setIsApproveOpen(true)}
         onRollback={() => setIsRollbackOpen(true)}
-        onUpload={(file, onProgress) => runSave(() => uploadAttachment(file, onProgress))}
+        onUpload={(file, onProgress) => uploadAttachmentFile(file, onProgress)}
+        onUploadBatchComplete={() => refreshAttachments()}
+        onUpdateAttachmentMeta={(assetId, patch) => updateAttachmentMeta(assetId, patch)}
         onDownload={(assetId) => void downloadAttachment(assetId)}
-        onDeleteAttachment={(assetId) => runSave(() => deleteAttachment(assetId))}
+        onDeleteAttachment={(assetId) => deleteAttachment(assetId)}
         getAttachmentUrl={getAttachmentUrl}
         onCreateComment={(commentHtml) => runSave(() => createComment(commentHtml))}
         onDeleteComment={deleteComment}
@@ -385,6 +372,8 @@ type DetailBodyProps = TStageReviewDetailRootProps & {
   onApprove: () => void;
   onRollback: () => void;
   onUpload: (file: File, onProgress: (percentage: number) => void) => Promise<unknown>;
+  onUploadBatchComplete: () => Promise<unknown>;
+  onUpdateAttachmentMeta: (assetId: string, patch: { name: string; description: string }) => Promise<unknown>;
   onDownload: (assetId: string) => void;
   onDeleteAttachment: (assetId: string) => Promise<unknown>;
   getAttachmentUrl: (assetId: string) => Promise<string | undefined>;
@@ -420,6 +409,8 @@ const DetailBody = (props: DetailBodyProps) => {
     onApprove,
     onRollback,
     onUpload,
+    onUploadBatchComplete,
+    onUpdateAttachmentMeta,
     onDownload,
     onDeleteAttachment,
     getAttachmentUrl,
@@ -466,11 +457,9 @@ const DetailBody = (props: DetailBodyProps) => {
     []
   );
   const { focusRowId, addRow } = useStageReviewRowAdd(detail, onCreateRow);
-  const attachmentDrop = useStageReviewAttachmentDrop({ editable: canUploadAttachments, isMutating, onUpload });
-  const hasAttachments = attachments.length > 0 || Boolean(attachmentDrop.upload);
 
-  const supplements = [
-    ...(editable
+  const supplements = (
+    editable
       ? [
           {
             key: "description" as const,
@@ -491,18 +480,8 @@ const DetailBody = (props: DetailBodyProps) => {
             onClick: () => addRow("component_versions"),
           },
         ]
-      : []),
-    ...(canUploadAttachments
-      ? [
-          {
-            key: "attachments" as const,
-            label: t(`${I18N}.detail.attachments_title`),
-            isEmpty: !hasAttachments,
-            onClick: attachmentDrop.open,
-          },
-        ]
-      : []),
-  ].filter((item) => item.isEmpty);
+      : []
+  ).filter((item) => item.isEmpty);
   const getReviewPath = (reviewId: string) => getStageReviewDetailPath(workspaceSlug, detail.project_id, reviewId);
   const detailPath = getReviewPath(detail.id);
   /** 抽屉里就地换内容；带修饰键的点击留给浏览器开新标签 */
@@ -668,7 +647,7 @@ const DetailBody = (props: DetailBodyProps) => {
         />
 
         <div className="flex flex-col gap-6 px-7 pt-5 pb-8">
-          <SupplementBar items={supplements} drop={hasAttachments ? undefined : attachmentDrop} disabled={isMutating} />
+          <SupplementBar items={supplements} disabled={isMutating} />
 
           <StageReviewContent
             workspaceSlug={workspaceSlug}
@@ -703,7 +682,9 @@ const DetailBody = (props: DetailBodyProps) => {
               (canManage || (isAssignedParticipant && Boolean(currentUserId) && asset.created_by_id === currentUserId))
             }
             isMutating={isMutating}
-            drop={attachmentDrop}
+            onUpload={onUpload}
+            onUploadBatchComplete={onUploadBatchComplete}
+            onUpdateMeta={onUpdateAttachmentMeta}
             onDownload={onDownload}
             onDelete={onDeleteAttachment}
             getFileURL={getAttachmentUrl}

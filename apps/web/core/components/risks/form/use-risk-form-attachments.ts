@@ -28,7 +28,7 @@ export const useRiskFormAttachments = ({
   isOpen: boolean;
 }) => {
   const { t } = useTranslation();
-  const { items, add, remove, clear, getItems, run } = useRiskUploadQueue();
+  const { items, add, updateMeta, remove, clear, getItems, run } = useRiskUploadQueue();
   const [attachments, setAttachments] = useState<TRiskAttachment[]>([]);
 
   // 每次打开清空暂存；编辑时拉已有附件
@@ -71,14 +71,23 @@ export const useRiskFormAttachments = ({
     [riskId, add, run, workspaceSlug, projectId, t]
   );
 
-  /** 新建：风险建好后把暂存的文件逐个传上去，返回失败的文件名 */
+  /** 新建：风险建好后把暂存的文件逐个传上去（带改后的名称与描述），返回失败的文件名 */
   const uploadPending = useCallback(
     (newRiskId: string) =>
       run(
         getItems().filter((item) => item.status === "pending"),
-        (file, onProgress) => riskService.uploadFile(workspaceSlug, projectId, newRiskId, file, onProgress)
+        (file, onProgress, meta) => riskService.uploadFile(workspaceSlug, projectId, newRiskId, file, onProgress, meta)
       ),
     [getItems, run, workspaceSlug, projectId]
+  );
+
+  const updateAttachmentMeta = useCallback(
+    async (assetId: string, patch: { name: string; description: string }) => {
+      if (!riskId) return;
+      const updated = await riskService.updateFileMetadata(workspaceSlug, projectId, riskId, assetId, patch);
+      setAttachments((current) => current.map((item) => (item.id === assetId ? updated : item)));
+    },
+    [riskId, workspaceSlug, projectId]
   );
 
   const deleteAttachment = useCallback(
@@ -118,6 +127,8 @@ export const useRiskFormAttachments = ({
     items,
     attachments,
     addFiles,
+    updatePendingMeta: updateMeta,
+    updateAttachmentMeta,
     removePending: remove,
     uploadPending,
     deleteAttachment,

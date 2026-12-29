@@ -916,6 +916,12 @@ class CaseLabelCreateSerializer(serializers.ModelSerializer):
 # 新增：测试用例附件序列化器（复用 FileAsset）
 class CaseAttachmentSerializer(BaseSerializer):
     asset_url = serializers.CharField(read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        from plane.utils.attachment_field import user_display_name
+
+        return user_display_name(obj.created_by) if obj.created_by_id else ""
 
     class Meta:
         model = FileAsset
@@ -930,7 +936,7 @@ class CaseAttachmentSerializer(BaseSerializer):
             "case",
             "size",
             "storage_metadata",
-            "attributesz",
+            "attributes",
         ]
 
 

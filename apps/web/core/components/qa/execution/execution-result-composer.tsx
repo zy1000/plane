@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Checkbox } from "antd";
+import { Checkbox, Modal, Typography } from "antd";
 import { CloudUpload, Maximize2, Paperclip } from "lucide-react";
 import { Button } from "@plane/propel/button";
-import { getResultTone, PendingFileChip } from "./execution-file-ui";
+import {
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
+import { getResultTone } from "./execution-file-ui";
 import type { PendingFile } from "./use-pending-execution-files";
 
 type Props = {
@@ -17,6 +22,7 @@ type Props = {
   onExpandReason: () => void;
   pendingFiles: PendingFile[];
   onAddFiles: (files: File[]) => void;
+  onUpdateFileMeta?: (id: string, patch: { name: string; description: string }) => void;
   onRemoveFile: (id: string) => void;
   autoNext: boolean;
   onAutoNextChange: (value: boolean) => void;
@@ -41,6 +47,7 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
     onExpandReason,
     pendingFiles,
     onAddFiles,
+    onUpdateFileMeta,
     onRemoveFile,
     autoNext,
     onAutoNextChange,
@@ -50,9 +57,9 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
     onCreateDefect,
   } = props;
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-  // dragenter/dragleave 会在子元素间反复触发，用计数判断是否真的离开
   const dragDepthRef = React.useRef(0);
   const [dragging, setDragging] = React.useState(false);
+  const [previewImage, setPreviewImage] = React.useState<{ src: string; name: string } | null>(null);
 
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
@@ -82,7 +89,7 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
 
   return (
     <div
-      className="sticky bottom-0 flex w-full shrink-0 flex-col gap-3 border-t border-subtle bg-surface-1 px-4 py-4 font-body"
+      className="sticky bottom-0 flex w-full min-w-0 shrink-0 flex-col gap-3 border-t border-subtle bg-surface-1 px-4 py-4 font-body"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -113,7 +120,7 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
         </div>
       </div>
 
-      {dragging ? (
+      {dragging && pendingFiles.length === 0 ? (
         <div className="flex h-10 items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-accent-strong bg-accent-subtle text-14 font-medium text-accent-primary">
           <CloudUpload size={18} />
           松开即可添加到本次执行
@@ -135,16 +142,18 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
             aria-label="执行原因"
             className="block min-w-0 flex-1 resize-none bg-transparent py-[8px] text-14 leading-[22px] text-primary outline-none placeholder:text-placeholder disabled:cursor-not-allowed"
           />
-          <button
-            type="button"
-            aria-label="添加附件"
-            title="添加附件"
-            disabled={!canSubmit}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex size-8 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-layer-1 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Paperclip size={17} />
-          </button>
+          {pendingFiles.length === 0 && (
+            <button
+              type="button"
+              aria-label="添加附件"
+              title="添加附件"
+              disabled={!canSubmit}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex size-8 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-layer-1 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Paperclip size={17} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="全屏输入"
@@ -163,7 +172,6 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
             onChange={(e) => {
               const files = Array.from(e.target.files ?? []);
               if (files.length > 0) onAddFiles(files);
-              // 清空以便再次选择同一个文件
               e.target.value = "";
             }}
           />
@@ -171,10 +179,31 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
       )}
 
       {pendingFiles.length > 0 && (
-        <div className="flex max-h-[104px] flex-wrap gap-2 overflow-y-auto vertical-scrollbar scrollbar-sm">
-          {pendingFiles.map((pf) => (
-            <PendingFileChip key={pf.id} file={pf.file} onRemove={() => onRemoveFile(pf.id)} />
-          ))}
+        <div className="max-h-[240px] min-w-0 overflow-y-auto vertical-scrollbar scrollbar-sm">
+          <UniversalAttachmentPanel
+            items={pendingFiles.map<TUniversalAttachmentItem>((pf) => ({
+              id: pf.id,
+              name: pf.name,
+              description: pf.description,
+              size: pf.file.size,
+              type: pf.file.type,
+              pendingFile: pf.file,
+              localPreviewUrl: pf.localPreviewUrl,
+              can_download: false,
+            }))}
+            compact
+            canUpload={canSubmit}
+            canEditMeta={canSubmit && Boolean(onUpdateFileMeta)}
+            canDelete={canSubmit}
+            onFilesSelected={onAddFiles}
+            onUpdateMeta={onUpdateFileMeta}
+            onDelete={(item) => onRemoveFile(item.id)}
+            canPreviewItem={(item) => Boolean(item.localPreviewUrl) && isAttachmentImage({ name: item.name, type: item.type ?? "" })}
+            onPreview={(item) => {
+              if (item.localPreviewUrl) setPreviewImage({ src: item.localPreviewUrl, name: item.name });
+            }}
+            confirmDelete={false}
+          />
         </div>
       )}
 
@@ -214,6 +243,30 @@ export const ExecutionResultComposer: React.FC<Props> = (props) => {
           </Button>
         </div>
       </div>
+
+      <Modal
+        open={Boolean(previewImage)}
+        onCancel={() => setPreviewImage(null)}
+        footer={null}
+        width="100vw"
+        style={{ top: 0, paddingBottom: 0 }}
+        styles={{ body: { padding: 0 } }}
+        destroyOnHidden
+        title={
+          <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+            {previewImage?.name}
+          </Typography.Text>
+        }
+      >
+        <div
+          className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+          style={{ height: "calc(100vh - 56px)" }}
+        >
+          {previewImage && (
+            <img src={previewImage.src} alt={previewImage.name} className="max-h-full max-w-full object-contain" />
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

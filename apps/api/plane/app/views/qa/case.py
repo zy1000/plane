@@ -243,16 +243,23 @@ class CaseAssetAPIView(BaseAPIView):
         error = case_scope_error(request, slug, keys=CASE_VIEW, template_keys=TEMPLATE_READ, case_ids=[case_id])
         if error is not None:
             return error
+        from plane.utils.network_zone import can_download_asset
+
         # 锁 workspace + entity_type，排除软删；模板用例（无 project）同样适用
-        case = self.queryset.filter(
-            case_id=case_id,
-            workspace__slug=slug,
-            entity_type=FileAsset.EntityTypeContext.CASE_ATTACHMENT,
-            is_uploaded=True,
-            is_deleted=False,
+        assets = list(
+            self.queryset.filter(
+                case_id=case_id,
+                workspace__slug=slug,
+                entity_type=FileAsset.EntityTypeContext.CASE_ATTACHMENT,
+                is_uploaded=True,
+                is_deleted=False,
+            ).select_related("created_by")
         )
-        serializer = self.serializer_class(instance=case, many=True)
-        return Response(data=serializer.data)
+        serializer = self.serializer_class(instance=assets, many=True)
+        data = serializer.data
+        for item, asset in zip(data, assets):
+            item["can_download"] = can_download_asset(request, asset)
+        return Response(data=data)
 
 
 class CaseIssueWithType(BaseAPIView):

@@ -189,12 +189,18 @@ class DynamicBaseSerializer(BaseSerializer):
 
                 if issue_id:
                     # Fetch related issue_attachments
-                    issue_attachments = FileAsset.objects.filter(
-                        issue_id=issue_id,
-                        entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+                    issue_attachments = (
+                        FileAsset.objects.filter(
+                            issue_id=issue_id,
+                            entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
+                            is_uploaded=True,
+                        )
+                        .select_related("created_by")
                     )
                     # Serialize issue_attachments and add them to the response
-                    response["issue_attachments"] = IssueAttachmentLiteSerializer(issue_attachments, many=True).data
+                    response["issue_attachments"] = IssueAttachmentLiteSerializer(
+                        issue_attachments, many=True, context=self.context
+                    ).data
                 else:
                     response["issue_attachments"] = []
 

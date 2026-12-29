@@ -51,9 +51,9 @@ export function Collapsible(props: TCollapsibleProps) {
         leave="transition-all duration-300 ease-in-out"
         leaveFrom="grid-rows-[1fr] opacity-100"
         leaveTo="grid-rows-[0fr] opacity-0"
-        className="grid overflow-hidden"
+        className="grid grid-cols-[minmax(0,1fr)] overflow-hidden"
       >
-        <Disclosure.Panel static className="min-h-0">
+        <Disclosure.Panel static className="min-h-0 min-w-0">
           {children}
         </Disclosure.Panel>
       </Transition>

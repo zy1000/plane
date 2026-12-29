@@ -44,6 +44,11 @@ urlpatterns = [
         name="cycle-file-list",
     ),
     path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/cycles/file/<uuid:file_id>/metadata/",
+        CycleFileAPI.as_view({"patch": "update_metadata"}),
+        name="cycle-file-metadata",
+    ),
+    path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/cycles/file/<uuid:file_id>/delete/",
         CycleFileAPI.as_view({"delete": "delete_file"}),
         name="cycle-file-delete",

@@ -35,13 +35,18 @@ def _dedupe_name(name: str, used_names: set[str]) -> str:
 
 
 def build_assets_zip_response(
-    request, assets: Iterable[FileAsset], zip_filename: str, skipped: int = 0
+    request,
+    assets: Iterable[FileAsset],
+    zip_filename: str,
+    skipped: int = 0,
+    name_overrides: dict[str, str] | None = None,
 ) -> StreamingHttpResponse:
     """把资产列表打包成 zip 并返回可直接下发的响应。``skipped`` 是因大网 / 小网限制被跳过的数量。"""
 
     storage = S3Storage(request=request)
     zip_buffer = io.BytesIO()
     used_names: set[str] = set()
+    overrides = name_overrides or {}
 
     with zipfile.ZipFile(
         zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
@@ -61,7 +66,12 @@ def build_assets_zip_response(
                     body.close()
                 except Exception:
                     pass
-            raw_name = (asset.attributes or {}).get("name") or asset.filename or "file"
+            raw_name = (
+                overrides.get(str(asset.id))
+                or (asset.attributes or {}).get("name")
+                or asset.filename
+                or "file"
+            )
             archive.writestr(
                 _dedupe_name(_sanitize_filename(raw_name), used_names), content
             )

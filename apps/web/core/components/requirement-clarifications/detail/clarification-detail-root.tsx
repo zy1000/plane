@@ -338,12 +338,15 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
   const mappedAttachments: TRiskAttachment[] = detail.attachments.map((att) => ({
     id: att.id,
     name: att.name,
+    description: att.description ?? "",
     size: att.size,
     type: att.type,
     is_uploaded: att.is_uploaded,
     can_download: att.can_download,
     created_at: att.created_at,
+    updated_at: att.updated_at ?? att.created_at,
     created_by_id: att.created_by_id,
+    created_by_name: att.created_by_name,
     created_by_detail: att.created_by_detail,
   }));
 
@@ -452,7 +455,14 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             editable={canEdit}
             onUpload={async (file, onProgress) => {
               await service.uploadAttachment(workspaceSlug, scope, detail.id, file, onProgress);
-              const refreshed = await reload();
+            }}
+            onBatchComplete={async () => {
+              const refreshed = await reload({ silent: true });
+              if (refreshed) onUpdated?.(refreshed);
+            }}
+            onUpdateMeta={async (assetId, patch) => {
+              await service.updateAttachmentMetadata(workspaceSlug, scope, detail.id, assetId, patch);
+              const refreshed = await reload({ silent: true });
               if (refreshed) onUpdated?.(refreshed);
             }}
             onDownload={async (assetId) => {
@@ -469,7 +479,7 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             }}
             onDelete={async (assetId) => {
               await service.deleteAttachment(workspaceSlug, scope, detail.id, assetId);
-              const refreshed = await reload();
+              const refreshed = await reload({ silent: true });
               if (refreshed) onUpdated?.(refreshed);
             }}
             getFileURL={async (assetId) => {

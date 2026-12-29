@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Spin, message, Tag, Table, Tooltip, Upload, Popconfirm, Menu } from "antd";
+import { Spin, message, Tag, Table, Tooltip, Upload, Popconfirm, Menu, Typography } from "antd";
 import { AppModal as Modal } from "@/components/common/app-modal";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import * as LucideIcons from "lucide-react";
@@ -18,14 +18,23 @@ import { MemberDropdown } from "@/components/dropdowns/member/dropdown";
 import { ButtonAvatars } from "@/components/dropdowns/member/avatar";
 import { useMember } from "@/hooks/store/use-member";
 import { getEnums } from "@/components/qa/shared/testhub/util";
+import {
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
 import { FileTypeBadge, formatFileSize } from "./execution-file-ui";
 
 export type ExecAttachment = {
   id: string;
   name: string;
+  description?: string;
   size: number;
   type?: string;
   created_at?: string;
+  updated_at?: string | null;
+  created_by_id?: string | null;
+  created_by_name?: string;
   /** 大网 / 小网隔离：后端明确给 false 才禁止下载 */
   can_download?: boolean;
 };
@@ -75,6 +84,8 @@ type Props = {
   className?: string;
   /** 所属计划的复核人数，用于复核记录区的通过进度 */
   reviewerCount?: number;
+  /** 是否允许在执行记录弹窗中上传/修改/删除附件（默认 true） */
+  canEdit?: boolean;
 };
 
 export type ExecutionRecordDetailRecord = {
@@ -91,6 +102,8 @@ type ExecutionRecordDetailModalProps = {
   initialTab?: ExecutionRecordDetailTab;
   /** 所属计划的复核人数，用于「执行历史」里复核记录区的通过进度 */
   reviewerCount?: number;
+  /** 是否允许上传/修改/删除执行附件（默认 true） */
+  canEdit?: boolean;
 };
 
 const normalizeStepsForDetail = (steps: any): StepItem[] => {
@@ -274,6 +287,7 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
   workspaceSlug,
   initialTab = "steps",
   reviewerCount,
+  canEdit = true,
 }) => {
   const { t } = useTranslation();
   const planService = React.useMemo(() => new PlanApiService(), []);
@@ -281,11 +295,9 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
   const [reviewStatusColorMap, setReviewStatusColorMap] = React.useState<Record<string, string>>({});
   const [attachmentFiles, setAttachmentFiles] = React.useState<FileItem[]>([]);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
-  const [uploadLoading, setUploadLoading] = React.useState(false);
-  const [attachmentPage, setAttachmentPage] = React.useState(1);
+  const [previewImage, setPreviewImage] = React.useState<{ src: string; name: string } | null>(null);
   const [detailTab, setDetailTab] = React.useState<ExecutionRecordDetailTab>(initialTab);
   const [activeRecord, setActiveRecord] = React.useState<ExecutionRecordDetailRecord | null>(record);
-  const [attachmentPageSize, setAttachmentPageSize] = React.useState(10);
 
   React.useEffect(() => {
     setActiveRecord(record);
@@ -295,11 +307,6 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
     if (!open) return;
     setDetailTab(initialTab);
   }, [open, initialTab, record?.id]);
-
-  React.useEffect(() => {
-    const maxPage = Math.max(1, Math.ceil(attachmentFiles.length / attachmentPageSize));
-    if (attachmentPage > maxPage) setAttachmentPage(maxPage);
-  }, [attachmentFiles.length, attachmentPage, attachmentPageSize]);
 
   React.useEffect(() => {
     if (!open || !workspaceSlug) return;
@@ -333,29 +340,57 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
 
   const handleClose = React.useCallback(() => {
     setAttachmentFiles([]);
-    setAttachmentPage(1);
+    setPreviewImage(null);
     setDetailTab("steps");
     setActiveRecord(record);
     onClose();
   }, [onClose, record]);
 
-  const handleUpload = React.useCallback(
-    async (file: File) => {
-      if (!workspaceSlug || !activeRecord?.id) return false;
-      try {
-        setUploadLoading(true);
-        await planService.uploadExecutionFile(String(workspaceSlug), activeRecord.id, file);
-        message.success("上传成功");
-        const files = await planService.getExecutionFiles(String(workspaceSlug), activeRecord.id);
-        setAttachmentFiles(Array.isArray(files) ? (files as FileItem[]) : []);
-      } catch (e: any) {
-        message.error(e?.message || e?.error || "上传失败");
-      } finally {
-        setUploadLoading(false);
-      }
-      return false;
+  const handleUploadWithProgress = React.useCallback(
+    async (file: File, onProgress: (percent: number) => void) => {
+      if (!workspaceSlug || !activeRecord?.id) throw new Error("缺少执行记录信息");
+      await planService.uploadExecutionFile(String(workspaceSlug), activeRecord.id, file, onProgress);
     },
     [workspaceSlug, activeRecord?.id, planService]
+  );
+
+  const refreshExecutionFilesSilent = React.useCallback(async () => {
+    if (!workspaceSlug || !activeRecord?.id) return;
+    const files = await planService.getExecutionFiles(String(workspaceSlug), activeRecord.id);
+    setAttachmentFiles(Array.isArray(files) ? (files as FileItem[]) : []);
+  }, [workspaceSlug, activeRecord?.id, planService]);
+
+  const handlePreviewFile = React.useCallback(
+    async (item: TUniversalAttachmentItem) => {
+      if (!workspaceSlug) return;
+      try {
+        const url = await planService.downloadExecutionFile(String(workspaceSlug), item.id);
+        if (url) setPreviewImage({ src: url, name: item.name });
+      } catch (e: any) {
+        message.error(e?.message || e?.error || "预览失败");
+      }
+    },
+    [workspaceSlug, planService]
+  );
+
+  const handleUpdateFileMeta = React.useCallback(
+    async (fileId: string, patch: { name: string; description: string }) => {
+      if (!workspaceSlug) return;
+      const updated = await planService.updateExecutionFileMetadata(String(workspaceSlug), fileId, patch);
+      setAttachmentFiles((prev) =>
+        prev.map((f: any) =>
+          f.id === fileId
+            ? {
+                ...f,
+                name: updated?.name ?? patch.name,
+                description: updated?.description ?? patch.description,
+                updated_at: updated?.updated_at ?? new Date().toISOString(),
+              }
+            : f
+        )
+      );
+    },
+    [workspaceSlug, planService]
   );
 
   const handleDeleteFile = React.useCallback(
@@ -504,25 +539,6 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
               ...(records && records.length > 0 ? [{ key: "history", label: "执行历史" }] : []),
             ]}
           />
-          {detailTab === "files" ? (
-            <Upload
-              showUploadList={false}
-              beforeUpload={(file) => {
-                handleUpload(file as unknown as File);
-                return false;
-              }}
-              disabled={uploadLoading}
-            >
-              <button
-                type="button"
-                disabled={uploadLoading}
-                className="text-on-color bg-accent-primary hover:bg-accent-primary-hover focus:text-on-color focus:bg-accent-primary-hover px-3 py-1.5 font-medium text-xs rounded flex items-center gap-1.5 whitespace-nowrap transition-all justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <LucideIcons.Upload size={13} />
-                上传
-              </button>
-            </Upload>
-          ) : null}
         </div>
         <div className="mt-3 flex-1 min-h-0">
           {detailTab === "steps" ? (
@@ -548,102 +564,75 @@ export const ExecutionRecordDetailModal: React.FC<ExecutionRecordDetailModalProp
               />
             </div>
           ) : (
-            <div className="flex h-full min-h-0 flex-col">
-              {attachmentLoading ? (
-                <div className="flex flex-1 items-center justify-center py-6">
-                  <Spin size="small" />
-                </div>
-              ) : (
-                <>
-                  <div className="min-h-0 flex-1 overflow-y-scroll vertical-scrollbar scrollbar-sm pr-1">
-                    <div className="overflow-x-auto">
-                      <table className="min-w-full table-fixed">
-                        <thead>
-                          <tr className="text-left text-sm text-secondary border-b">
-                            <th className="w-2/5 px-2 py-2">文件名</th>
-                          <th className="w-1/5 px-2 py-2">大小</th>
-                          <th className="w-1/5 px-2 py-2">上传时间</th>
-                          <th className="w-1/5 px-2 py-2 text-right">操作</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {attachmentFiles.length === 0 && (
-                            <tr>
-                              <td className="px-2 py-6 text-sm text-secondary" colSpan={4}>
-                                暂无附件
-                              </td>
-                            </tr>
-                          )}
-                          {attachmentFiles
-                            .slice((attachmentPage - 1) * attachmentPageSize, attachmentPage * attachmentPageSize)
-                            .map((f) => (
-                              <tr key={f.id} className="border-b hover:bg-layer-1">
-                                <td className="px-2 py-2 truncate text-sm text-gray-800" title={f.name}>
-                                  {f.name}
-                                </td>
-                                <td className="px-2 py-2 text-sm text-primary">{formatFileSizeForDetail(f.size)}</td>
-                                <td className="px-2 py-2 text-sm text-primary">
-                                  {f.created_at ? (
-                                    <ReadonlyDate value={f.created_at} formatToken="yyyy-MM-dd" hideIcon={true} />
-                                  ) : (
-                                    "-"
-                                  )}
-                                </td>
-                                <td className="px-2 py-2">
-                                  <div className="flex items-center justify-end gap-2">
-                                    {/* 禁用的按钮不响应悬停，提示挂在外层 span 上 */}
-                                    <span
-                                      className="inline-flex"
-                                      title={canDownloadFile(f) ? undefined : t("network_zone.download_denied")}
-                                    >
-                                      <PropelButton
-                                        variant="link-neutral"
-                                        className="p-0"
-                                        disabled={!canDownloadFile(f)}
-                                        onClick={() => handleDownloadFile(f.id, f.name)}
-                                      >
-                                        <Download className="h-3.5 w-3.5" />
-                                      </PropelButton>
-                                    </span>
-                                    <Popconfirm
-                                      title="确认删除该文件？"
-                                      okText="删除"
-                                      cancelText="取消"
-                                      onConfirm={() => void handleDeleteFile(f.id)}
-                                    >
-                                      <PropelButton variant="link-danger" className="p-0">
-                                        <Trash2 className="h-3.5 w-3.5 text-danger-primary" />
-                                      </PropelButton>
-                                    </Popconfirm>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                  <PaginationBar
-                    current={attachmentPage}
-                    pageSize={attachmentPageSize}
-                    total={attachmentFiles.length}
-                    onChange={(p, s) => {
-                      setAttachmentPage(p);
-                      if (s !== attachmentPageSize) setAttachmentPageSize(s);
-                    }}
-                  />
-                </>
-              )}
+            <div className="flex h-full min-h-0 flex-col overflow-y-auto vertical-scrollbar scrollbar-sm pr-1">
+              <UniversalAttachmentPanel
+                items={attachmentFiles.map<TUniversalAttachmentItem>((f: any) => ({
+                  id: String(f.id),
+                  name: String(f.name ?? ""),
+                  description: String(f.description ?? ""),
+                  size: Number(f.size ?? 0),
+                  type: String(f.type ?? ""),
+                  created_by: f.created_by_id ?? null,
+                  created_by_name: String(f.created_by_name ?? ""),
+                  created_at: f.created_at ?? null,
+                  updated_at: f.updated_at ?? f.created_at ?? null,
+                  can_download: f.can_download,
+                }))}
+                isLoading={attachmentLoading}
+                canUpload={canEdit}
+                canEditMeta={canEdit}
+                canDelete={canEdit}
+                onUploadFile={handleUploadWithProgress}
+                onUploadBatchComplete={refreshExecutionFilesSilent}
+                onUpdateMeta={handleUpdateFileMeta}
+                onDelete={(item) => handleDeleteFile(item.id)}
+                canPreviewItem={(item) => isAttachmentImage({ name: item.name, type: item.type ?? "" })}
+                onPreview={(item) => void handlePreviewFile(item)}
+                onDownload={(item) => void handleDownloadFile(item.id, item.name)}
+                resolveThumbnailUrl={async (item) => {
+                  if (!workspaceSlug) return null;
+                  try {
+                    return (await planService.downloadExecutionFile(String(workspaceSlug), item.id)) || null;
+                  } catch {
+                    return null;
+                  }
+                }}
+                confirmDelete
+              />
             </div>
           )}
         </div>
       </div>
+      <Modal
+        open={Boolean(previewImage)}
+        onCancel={() => setPreviewImage(null)}
+        footer={null}
+        zIndex={1300}
+        width="100vw"
+        style={{ top: 0, paddingBottom: 0 }}
+        styles={{ body: { padding: 0 } }}
+        destroyOnHidden
+        title={
+          <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+            {previewImage?.name}
+          </Typography.Text>
+        }
+      >
+        <div
+          className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+          style={{ height: "calc(100vh - 56px)" }}
+        >
+          {previewImage && (
+            <img src={previewImage.src} alt={previewImage.name} className="max-h-full max-w-full object-contain" />
+          )}
+        </div>
+      </Modal>
     </Modal>
   );
 };
 
 export const ExecutionRecordsPanel: React.FC<Props> = (props) => {
-  const { workspaceSlug, records, loading, error, onReload, className = "", reviewerCount } = props;
+  const { workspaceSlug, records, loading, error, onReload, className = "", reviewerCount, canEdit = true } = props;
   const planService = React.useMemo(() => new PlanApiService(), []);
 
   const [resultColorMap, setResultColorMap] = React.useState<Record<string, string>>({});
@@ -754,6 +743,7 @@ export const ExecutionRecordsPanel: React.FC<Props> = (props) => {
         workspaceSlug={workspaceSlug}
         initialTab={stepsModalTab}
         reviewerCount={reviewerCount}
+        canEdit={canEdit}
       />
     </>
   );

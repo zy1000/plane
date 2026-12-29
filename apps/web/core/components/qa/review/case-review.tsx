@@ -9,7 +9,7 @@ import { Breadcrumbs } from "@plane/ui";
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { RESIZABLE_ANTD_TABLE_COMPONENTS, useColumnWidths } from "@/components/common/resizable-table-head";
 import { TestHubEntityBar } from "@/components/qa/shared/testhub-entity-bar";
-import { Row, Col, Input, Tag, Spin, Button, Table, Tooltip, Radio, Select, Checkbox } from "antd";
+import { Row, Col, Input, Tag, Spin, Button, Table, Tooltip, Radio, Select, Checkbox, Typography } from "antd";
 import { AppModal as Modal } from "@/components/common/app-modal";
 import { CheckCircleOutlined, CloseCircleOutlined, ExclamationCircleOutlined, DownOutlined } from "@ant-design/icons";
 import debounce from "lodash-es/debounce";
@@ -56,6 +56,11 @@ import UpdateModal from "../cases/update-modal";
 import { useTranslation } from "@plane/i18n";
 import { qaCaseErrorContent, qaCaseSetToastError, qaCaseSetToastSuccess, qaCaseSetToastWarning } from "@/utils/qa-case-error";
 import { canDownloadFile } from "@/helpers/network-zone.helper";
+import {
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
 import { WORKSPACE_MEMBERS } from "@/constants/fetch-keys";
 
 type ReviewCaseRow = ReviewCaseListItem;
@@ -226,6 +231,7 @@ export default function CaseReview() {
     [enumsData.case_priority]
   );
   const [attachments, setAttachments] = React.useState<any[]>([]);
+  const [attachmentPreview, setAttachmentPreview] = React.useState<{ src: string; name: string } | null>(null);
   const [activeTab, setActiveTab] = React.useState<"basic" | "work" | "defect" | "attachment" | "history">(
     "basic"
   );
@@ -406,6 +412,20 @@ export default function CaseReview() {
     }
     setIsCaseModalOpen(true);
   };
+
+  const resolveCaseAttachmentPreviewUrl = React.useCallback(
+    async (attachment: any): Promise<string | null> => {
+      const aid = String(attachment?.id ?? "");
+      if (!workspaceSlug || !selectedCaseId || !aid) return null;
+      try {
+        const resp = await caseService.getCaseAsset(String(workspaceSlug), String(selectedCaseId), aid);
+        return window.URL.createObjectURL(resp?.data as Blob);
+      } catch {
+        return null;
+      }
+    },
+    [caseService, selectedCaseId, workspaceSlug]
+  );
 
   const handleDownloadAttachment = async (attachment: any) => {
     const aid = String(attachment?.id ?? "");
@@ -1127,53 +1147,66 @@ export default function CaseReview() {
                           {activeTab === "attachment" && (
                             <div
                               id="attachments-section"
-                              className="h-full overflow-y-auto vertical-scrollbar scrollbar-sm scroll-mb-16 pb-20"
+                              className="h-full min-w-0 overflow-y-auto vertical-scrollbar scrollbar-sm scroll-mb-16 pb-20"
                             >
-                              {attachments.length === 0 ? (
-                                <div className="p-3 text-sm text-secondary">暂无附件</div>
-                              ) : (
-                                <Table
-                                  size="small"
-                                  pagination={false}
-                                  rowKey={(r: any) => String(r?.id)}
-                                  dataSource={attachments}
-                                  columns={[
-                                    {
-                                      title: "文件名",
-                                      dataIndex: ["attributes", "name"],
-                                      key: "name",
-                                      render: (_: any, record: any) => (
-                                        <span className="truncate block max-w-[480px]">
-                                          {String(record?.attributes?.name || record?.filename || record?.id)}
-                                        </span>
-                                      ),
-                                    },
-                                    {
-                                      title: "操作",
-                                      key: "action",
-                                      width: 120,
-                                      render: (_: any, record: any) => {
-                                        const downloadable = canDownloadFile(record);
-                                        return (
-                                          <Tooltip title={downloadable ? "下载" : t("network_zone.download_denied")}>
-                                            {/* 禁用的按钮不响应悬停，套一层 span 让提示还能弹出来 */}
-                                            <span className="inline-flex">
-                                              <Button
-                                                type="link"
-                                                size="small"
-                                                disabled={!downloadable}
-                                                onClick={() => handleDownloadAttachment(record)}
-                                              >
-                                                下载
-                                              </Button>
-                                            </span>
-                                          </Tooltip>
-                                        );
-                                      },
-                                    },
-                                  ]}
-                                />
-                              )}
+                              <UniversalAttachmentPanel
+                                items={attachments.map<TUniversalAttachmentItem>((record: any) => ({
+                                  id: String(record?.id ?? ""),
+                                  name: String(record?.attributes?.name || record?.filename || record?.id || ""),
+                                  description: String(record?.description ?? ""),
+                                  size: Number(record?.attributes?.size ?? record?.size ?? 0),
+                                  type: String(record?.attributes?.type ?? ""),
+                                  created_by: record?.created_by ? String(record.created_by) : null,
+                                  created_by_name: String(record?.created_by_name ?? ""),
+                                  created_at: record?.created_at ?? null,
+                                  updated_at: record?.updated_at ?? record?.created_at ?? null,
+                                  can_download: record?.can_download,
+                                }))}
+                                canPreviewItem={(item) =>
+                                  isAttachmentImage({ name: item.name, type: item.type ?? "" })
+                                }
+                                onPreview={async (item) => {
+                                  const target = attachments.find((a: any) => String(a?.id) === item.id);
+                                  if (!target) return;
+                                  const url = await resolveCaseAttachmentPreviewUrl(target);
+                                  if (url) setAttachmentPreview({ src: url, name: item.name });
+                                }}
+                                resolveThumbnailUrl={async (item) => {
+                                  const target = attachments.find((a: any) => String(a?.id) === item.id);
+                                  return target ? resolveCaseAttachmentPreviewUrl(target) : null;
+                                }}
+                                onDownload={(item) => {
+                                  const target = attachments.find((a: any) => String(a?.id) === item.id);
+                                  if (target) void handleDownloadAttachment(target);
+                                }}
+                              />
+                              <Modal
+                                open={Boolean(attachmentPreview)}
+                                onCancel={() => setAttachmentPreview(null)}
+                                footer={null}
+                                width="100vw"
+                                style={{ top: 0, paddingBottom: 0 }}
+                                styles={{ body: { padding: 0 } }}
+                                destroyOnHidden
+                                title={
+                                  <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+                                    {attachmentPreview?.name}
+                                  </Typography.Text>
+                                }
+                              >
+                                <div
+                                  className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+                                  style={{ height: "calc(100vh - 56px)" }}
+                                >
+                                  {attachmentPreview && (
+                                    <img
+                                      src={attachmentPreview.src}
+                                      alt={attachmentPreview.name}
+                                      className="max-h-full max-w-full object-contain"
+                                    />
+                                  )}
+                                </div>
+                              </Modal>
                             </div>
                           )}
                         </Transition>

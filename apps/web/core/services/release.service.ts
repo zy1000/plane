@@ -479,6 +479,19 @@ export class ReleaseService extends APIService {
       });
   }
 
+  async updateReleaseFileMetadata(
+    workspaceSlug: string,
+    projectId: string,
+    fileId: string,
+    data: { name?: string; description?: string }
+  ): Promise<any> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/release/file/${fileId}/metadata/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   /** 批量下载发布附件：后端打包成 zip 直接返回二进制流 */
   async batchDownloadReleaseFiles(
     workspaceSlug: string,

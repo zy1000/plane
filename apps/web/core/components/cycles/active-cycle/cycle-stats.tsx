@@ -4,47 +4,52 @@
  * See the LICENSE file for details.
  */
 
-import type { ChangeEvent, FC } from "react";
-import { Fragment, useCallback, useRef, useState, useEffect } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { isEmpty } from "lodash-es";
 import { observer } from "mobx-react";
 import { useTheme } from "next-themes";
-import { CalendarCheck, Download, Plus, Trash2 } from "lucide-react";
 // headless ui
 import { Tab } from "@headlessui/react";
 // plane imports
-import { PROJECT_ERROR_MESSAGES, isProjectPermissionError } from "@plane/constants";
+import {
+  PROJECT_ERROR_MESSAGES,
+  PROJECT_SPRINTS_FILE_DELETE_PERMISSION_KEY,
+  PROJECT_SPRINTS_FILE_DOWNLOAD_PERMISSION_KEY,
+  PROJECT_SPRINTS_FILE_UPLOAD_PERMISSION_KEY,
+  isProjectPermissionError,
+} from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { PriorityIcon } from "@plane/propel/icons";
 import { useRouter } from "next/navigation";
 import type { TWorkItemFilterCondition } from "@plane/shared-state";
 import type { ICycle } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 // ui
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
-import { Loader, Avatar, Button } from "@plane/ui";
-import { cn, getDate, renderFormattedDate, renderFormattedDateWithoutYear, getFileURL } from "@plane/utils";
+import { Loader, Avatar } from "@plane/ui";
+import { cn, getFileURL } from "@plane/utils";
 // assets
 import darkAssigneeAsset from "@/app/assets/empty-state/active-cycle/assignee-dark.webp?url";
 import lightAssigneeAsset from "@/app/assets/empty-state/active-cycle/assignee-light.webp?url";
 import darkPriorityAsset from "@/app/assets/empty-state/active-cycle/priority-dark.webp?url";
 import lightPriorityAsset from "@/app/assets/empty-state/active-cycle/priority-light.webp?url";
 import userImage from "@/app/assets/user.png?url";
-import { Popconfirm, Tag, Tooltip } from "antd";
+import { Modal, Tag, Tooltip, Typography } from "antd";
 // components
+import {
+  type TUniversalAttachmentItem,
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+} from "@/components/common/custom-attachment";
 import { PaginationBar } from "@/components/common/pagination-bar";
 import { SingleProgressStats } from "@/components/core/sidebar/single-progress-stats";
-import { StateDropdown } from "@/components/dropdowns/state/dropdown";
 import { SimpleEmptyState } from "@/components/empty-state/simple-empty-state-root";
 // helpers
 import { canDownloadFile, getDownloadErrorMessage } from "@/helpers/network-zone.helper";
 // hooks
-import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useIssues } from "@/hooks/store/use-issues";
+import { useUserPermissions } from "@/hooks/store/user";
 import { useIntersectionObserver } from "@/hooks/use-intersection-observer";
 import useLocalStorage from "@/hooks/use-local-storage";
-// plane web components
-import { IssueIdentifier } from "@/plane-web/components/issues/issue-details/issue-identifier";
 import { CycleService } from "@/services/cycle.service";
 // store
 import type { ActiveCycleIssueDetails } from "@/store/issue/cycle";
@@ -70,25 +75,35 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
   const [cycleFilesError, setCycleFilesError] = useState<string | null>(null);
   const [cycleFilesPage, setCycleFilesPage] = useState(1);
   const [cycleFilesTotal, setCycleFilesTotal] = useState(0);
-  const [cycleFilesDownloadingId, setCycleFilesDownloadingId] = useState<string | null>(null);
-  const [cycleFilesDeletingId, setCycleFilesDeletingId] = useState<string | null>(null);
-  const [cycleFilesUploading, setCycleFilesUploading] = useState(false);
   const [cycleFilesPageSize, setCycleFilesPageSize] = useState(5);
+  const [previewImage, setPreviewImage] = useState<{ src: string; name: string } | null>(null);
   const cycleFilesPageSizeRef = useRef(5);
   // local storage
   const { storedValue: tab, setValue: setTab } = useLocalStorage("activeCycleTab", "Assignees");
   // refs
   const issuesContainerRef = useRef<HTMLDivElement | null>(null);
   // states
-  const [issuesLoaderElement, setIssueLoaderElement] = useState<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [issuesLoaderElement] = useState<HTMLDivElement | null>(null);
   // theme hook
   const { resolvedTheme } = useTheme();
   // plane hooks
   const { t } = useTranslation();
+  const { allowProjectPermissionKeys } = useUserPermissions();
   // derived values
   const priorityResolvedPath = resolvedTheme === "light" ? lightPriorityAsset : darkPriorityAsset;
   const assigneesResolvedPath = resolvedTheme === "light" ? lightAssigneeAsset : darkAssigneeAsset;
+  const isCycleArchived = Boolean(cycle?.archived_at);
+  const canUploadCycleFile =
+    allowProjectPermissionKeys([PROJECT_SPRINTS_FILE_UPLOAD_PERMISSION_KEY], workspaceSlug, projectId) &&
+    !isCycleArchived;
+  const canDeleteCycleFile =
+    allowProjectPermissionKeys([PROJECT_SPRINTS_FILE_DELETE_PERMISSION_KEY], workspaceSlug, projectId) &&
+    !isCycleArchived;
+  const canDownloadCycleFile = allowProjectPermissionKeys(
+    [PROJECT_SPRINTS_FILE_DOWNLOAD_PERMISSION_KEY],
+    workspaceSlug,
+    projectId
+  );
 
   const currentValue = (tab: string | null) => {
     switch (tab) {
@@ -105,10 +120,6 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
   const {
     issues: { fetchNextActiveCycleIssues },
   } = useIssues(EIssuesStoreType.CYCLE);
-  const {
-    issue: { getIssueById },
-    setPeekIssue,
-  } = useIssueDetail();
   const loadMoreIssues = useCallback(() => {
     if (!cycleId) return;
     fetchNextActiveCycleIssues(workspaceSlug, projectId, cycleId);
@@ -132,10 +143,11 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
   };
 
   const fetchCycleFiles = useCallback(
-    async (page = 1, size = cycleFilesPageSizeRef.current) => {
+    async (page = 1, size = cycleFilesPageSizeRef.current, options?: { silent?: boolean }) => {
       if (!workspaceSlug || !projectId || !cycleId) return;
+      const silent = Boolean(options?.silent);
       try {
-        setCycleFilesLoading(true);
+        if (!silent) setCycleFilesLoading(true);
         setCycleFilesError(null);
         const res = await cycleService.current.getCycleFileList(workspaceSlug, projectId, cycleId, {
           page,
@@ -146,7 +158,7 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
         const totalPages = Math.max(Math.ceil(count / size), 1);
         const safePage = Math.min(Math.max(page, 1), totalPages);
         if (safePage !== page) {
-          await fetchCycleFiles(safePage, size);
+          await fetchCycleFiles(safePage, size, options);
           return;
         }
         cycleFilesPageSizeRef.current = size;
@@ -155,67 +167,100 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
         setCycleFilesPage(page);
         setCycleFilesPageSize(size);
       } catch (e: unknown) {
-        if (isProjectPermissionError(e)) {
-          setCycleFilesError(t(PROJECT_ERROR_MESSAGES.permissionError.i18n_title));
-        } else {
-          const err = e as { detail?: string; error?: string };
-          setCycleFilesError(err?.detail || err?.error || "获取文件列表失败");
+        if (!silent) {
+          if (isProjectPermissionError(e)) {
+            setCycleFilesError(t(PROJECT_ERROR_MESSAGES.permissionError.i18n_title));
+          } else {
+            const err = e as { detail?: string; error?: string };
+            setCycleFilesError(err?.detail || err?.error || "获取文件列表失败");
+          }
         }
       } finally {
-        setCycleFilesLoading(false);
+        if (!silent) setCycleFilesLoading(false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [workspaceSlug, projectId, cycleId]
   );
 
-  const handleDownloadCycleFile = async (fileId: string, _fileName: string) => {
+  const handleDownloadCycleFile = async (fileId: string) => {
     const target = cycleFiles.find((file) => file.id === fileId);
     if (target && !canDownloadFile(target)) return;
     try {
-      setCycleFilesDownloadingId(fileId);
       const url = await cycleService.current.downloadCycleFile(workspaceSlug, projectId, fileId);
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (e: unknown) {
       showCycleFileApiError(e, "下载失败", getDownloadErrorMessage(e, "请稍后重试"));
-    } finally {
-      setCycleFilesDownloadingId(null);
     }
   };
 
-  const handleUploadCycleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.target.files?.[0];
-    if (!selectedFile || !cycleId) return;
-    try {
-      setCycleFilesUploading(true);
-      await cycleService.current.uploadCycleFile(workspaceSlug, projectId, cycleId, selectedFile);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: "上传成功", message: "文件已上传" });
-      await fetchCycleFiles(1);
-    } catch (e: unknown) {
-      showCycleFileApiError(e, "上传失败", "请稍后重试");
-    } finally {
-      setCycleFilesUploading(false);
-      event.target.value = "";
-    }
+  const handleUploadCycleFile = async (selectedFile: File, onProgress: (percent: number) => void) => {
+    if (!cycleId || !canUploadCycleFile) return;
+    await cycleService.current.uploadCycleFile(workspaceSlug, projectId, cycleId, selectedFile, (event) => {
+      if (event.total) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+  };
+
+  const handleCycleUploadBatchComplete = async () => {
+    await fetchCycleFiles(1, cycleFilesPageSizeRef.current, { silent: true });
+  };
+
+  const handleUpdateCycleFileMeta = async (fileId: string, patch: { name: string; description: string }) => {
+    const updated = await cycleService.current.updateCycleFileMetadata(workspaceSlug, projectId, fileId, patch);
+    setCycleFiles((prev) =>
+      prev.map((file) =>
+        file.id === fileId
+          ? {
+              ...file,
+              name: updated?.name ?? patch.name,
+              description: updated?.description ?? patch.description,
+              updated_at: updated?.updated_at ?? file.updated_at,
+            }
+          : file
+      )
+    );
   };
 
   const handleDeleteCycleFile = async (fileId: string) => {
     try {
-      setCycleFilesDeletingId(fileId);
       await cycleService.current.deleteCycleFile(workspaceSlug, projectId, fileId);
-      setToast({ type: TOAST_TYPE.SUCCESS, title: "删除成功", message: "文件已删除" });
-      await fetchCycleFiles(cycleFilesPage);
+      await fetchCycleFiles(cycleFilesPage, cycleFilesPageSizeRef.current, { silent: true });
     } catch (e: unknown) {
       showCycleFileApiError(e, "删除失败", "请稍后重试");
-    } finally {
-      setCycleFilesDeletingId(null);
     }
   };
 
-  const formatFileSize = (size = 0) => {
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(2)} KB`;
-    return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+  const handleResolveCycleFileUrl = useCallback(
+    async (fileId: string): Promise<string | null> =>
+      cycleService.current.downloadCycleFile(workspaceSlug, projectId, fileId),
+    [projectId, workspaceSlug]
+  );
+
+  const cycleFileItems = useMemo<TUniversalAttachmentItem[]>(
+    () =>
+      cycleFiles.map((file) => ({
+        id: file.id,
+        name: file.name,
+        description: file.description ?? "",
+        size: Number(file.size ?? 0),
+        type: file.type ?? "",
+        created_by: file.created_by_id ?? null,
+        created_by_name: file.created_by_name ?? "",
+        created_at: file.created_at,
+        updated_at: file.updated_at ?? file.created_at,
+        can_download: file.can_download,
+      })),
+    [cycleFiles]
+  );
+
+  const handlePreviewCycleImage = async (item: TUniversalAttachmentItem) => {
+    try {
+      const src = await handleResolveCycleFileUrl(item.id);
+      if (!src) throw new Error();
+      setPreviewImage({ src, name: item.name });
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: "图片预览加载失败" });
+    }
   };
 
     // 渲染测试计划状态
@@ -515,95 +560,35 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
             )}
           </Tab.Panel>
 
-          <Tab.Panel
-            as="div"
-            className="flex h-52 w-full flex-col text-primary"
-          >
-            <div className="flex items-center justify-between px-2 py-1">
-              <div className="text-xs font-medium text-secondary">文件</div>
-              <div className="flex">
-                <Button
-                  variant="link-neutral"
-                  className="p-0"
-                  onClick={() => fileInputRef.current?.click()}
-                  loading={cycleFilesUploading}
-                  disabled={cycleFilesUploading}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
-                <input ref={fileInputRef} type="file" className="hidden" onChange={handleUploadCycleFile} />
+          <Tab.Panel as="div" className="flex min-h-52 max-h-[340px] w-full min-w-0 flex-col text-primary">
+            {cycleFilesError && (
+              <div className="mb-2 rounded-md border border-danger-subtle bg-danger-subtle/30 p-2 text-12 text-danger-primary">
+                {cycleFilesError}
               </div>
-            </div>
-            {cycleFilesLoading ? (
-              <div className="flex items-center justify-center py-8 text-sm text-secondary">加载中...</div>
-            ) : cycleFilesError ? (
-              <div className="bg-red-50 border border-red-200 rounded-md p-3 text-sm text-red-800">{cycleFilesError}</div>
-            ) : (
-              <div className="flex h-full min-h-0 flex-col">
-                <div className="min-h-0 flex-1 overflow-y-auto vertical-scrollbar scrollbar-sm">
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full table-fixed">
-                      <thead>
-                        <tr className="text-left text-xs text-secondary border-b border-subtle">
-                          <th className="w-2/5 px-2 py-2">文件名</th>
-                          <th className="w-1/5 px-2 py-2">大小</th>
-                          <th className="w-2/5 px-2 py-2">上传时间</th>
-                          <th className="w-1/5 px-2 py-2 text-left">操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cycleFiles.length === 0 && (
-                          <tr>
-                            <td className="px-2 py-6 text-sm text-secondary" colSpan={4}>
-                              暂无文件
-                            </td>
-                          </tr>
-                        )}
-                        {cycleFiles.map((file) => (
-                          <tr key={file.id} className="border-b border-subtle hover:bg-layer-1-hover">
-                            <td className="px-2 py-2 truncate text-sm text-primary" title={file.name}>
-                              {file.name}
-                            </td>
-                            <td className="px-2 py-2 text-sm text-primary">
-                              {formatFileSize(Number(file.size ?? 0))}
-                            </td>
-                            <td className="px-2 py-2 text-sm text-primary">
-                              {file.created_at ? renderFormattedDate(getDate(file.created_at), "yyyy-MM-dd") ?? "-" : "-"}
-                            </td>
-                            <td className="px-2 py-2">
-                              <div className="flex items-center justify-end gap-2">
-                                <Button
-                                  variant="link-neutral"
-                                  className="p-0"
-                                  disabled={cycleFilesDownloadingId === file.id || !canDownloadFile(file)}
-                                  title={canDownloadFile(file) ? undefined : t("network_zone.download_denied")}
-                                  onClick={() => handleDownloadCycleFile(file.id, file.name)}
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </Button>
-                                <Popconfirm
-                                  title="确认删除该文件？"
-                                  okText="删除"
-                                  cancelText="取消"
-                                  onConfirm={() => void handleDeleteCycleFile(file.id)}
-                                >
-                                  <Button
-                                    variant="link-danger"
-                                    className="p-0"
-                                    disabled={cycleFilesDeletingId === file.id}
-                                    loading={cycleFilesDeletingId === file.id}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </Popconfirm>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+            )}
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto">
+                <UniversalAttachmentPanel
+                  items={cycleFileItems}
+                  compact
+                  canUpload={canUploadCycleFile}
+                  canEditMeta={canUploadCycleFile}
+                  canDelete={canDeleteCycleFile}
+                  onUploadFile={handleUploadCycleFile}
+                  onUploadBatchComplete={handleCycleUploadBatchComplete}
+                  onUpdateMeta={handleUpdateCycleFileMeta}
+                  onDelete={async (item) => {
+                    await handleDeleteCycleFile(item.id);
+                  }}
+                  confirmDelete
+                  onDownload={canDownloadCycleFile ? (item) => void handleDownloadCycleFile(item.id) : undefined}
+                  canPreviewItem={(item) => isAttachmentImage({ name: item.name, type: item.type ?? "" })}
+                  onPreview={(item) => void handlePreviewCycleImage(item)}
+                  resolveThumbnailUrl={(item) => handleResolveCycleFileUrl(item.id)}
+                  isLoading={cycleFilesLoading}
+                />
+              </div>
+              {cycleFilesTotal > cycleFilesPageSize && (
                 <PaginationBar
                   current={cycleFilesPage}
                   pageSize={cycleFilesPageSize}
@@ -612,8 +597,31 @@ export const ActiveCycleStats = observer(function ActiveCycleStats(props: Active
                   onChange={(p, s) => void fetchCycleFiles(p, s)}
                   className="px-2 py-2"
                 />
+              )}
+            </div>
+            <Modal
+              open={Boolean(previewImage)}
+              onCancel={() => setPreviewImage(null)}
+              footer={null}
+              width="100vw"
+              style={{ top: 0, paddingBottom: 0 }}
+              styles={{ body: { padding: 0 } }}
+              destroyOnHidden
+              title={
+                <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+                  {previewImage?.name}
+                </Typography.Text>
+              }
+            >
+              <div
+                className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+                style={{ height: "calc(100vh - 56px)" }}
+              >
+                {previewImage && (
+                  <img src={previewImage.src} alt={previewImage.name} className="max-h-full max-w-full object-contain" />
+                )}
               </div>
-            )}
+            </Modal>
           </Tab.Panel>
         </Tab.Panels>
       </Tab.Group>

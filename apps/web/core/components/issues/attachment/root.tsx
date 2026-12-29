@@ -5,11 +5,9 @@
  */
 
 import { observer } from "mobx-react";
-// hooks
+import { EIssueServiceType } from "@plane/types";
 import { useAttachmentOperations } from "../issue-detail-widgets/attachments/helper";
-// components
-import { IssueAttachmentUpload } from "./attachment-upload";
-import { IssueAttachmentsList } from "./attachments-list";
+import { IssueAttachmentItemList } from "./attachment-item-list";
 
 export type TIssueAttachmentRoot = {
   workspaceSlug: string;
@@ -19,22 +17,20 @@ export type TIssueAttachmentRoot = {
 };
 
 export const IssueAttachmentRoot = observer(function IssueAttachmentRoot(props: TIssueAttachmentRoot) {
-  // props
   const { workspaceSlug, projectId, issueId, disabled = false } = props;
-  // hooks
   const attachmentHelpers = useAttachmentOperations(workspaceSlug, projectId, issueId);
 
   return (
-    <div className="relative space-y-3">
-      <h3 className="text-body-sm-medium">Attachments</h3>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        <IssueAttachmentUpload
-          workspaceSlug={workspaceSlug}
-          disabled={disabled}
-          attachmentOperations={attachmentHelpers.operations}
-        />
-        <IssueAttachmentsList issueId={issueId} disabled={disabled} attachmentHelpers={attachmentHelpers} />
-      </div>
+    <div className="relative space-y-2">
+      <h3 className="text-body-sm-medium">附件</h3>
+      <IssueAttachmentItemList
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        issueId={issueId}
+        attachmentHelpers={attachmentHelpers}
+        disabled={disabled}
+        issueServiceType={EIssueServiceType.ISSUES}
+      />
     </div>
   );
 });

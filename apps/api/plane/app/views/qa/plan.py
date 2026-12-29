@@ -1678,14 +1678,16 @@ class PlanView(ActionOnlyViewSet):
                         is_deleted=False,
                         is_uploaded=True,
                         entity_type=FileAsset.EntityTypeContext.PLAN_CASE_RECORD_FILE,
-                    ).order_by("created_at"),
+                    ).select_related("created_by").order_by("created_at"),
                     to_attr="uploaded_assets",
                 ),
             )
             # 带 Count 聚合时 Django 不再套用 Meta.ordering，必须显式排序，前端按位置算「第 N 次执行」
             .order_by("-created_at")
         )
-        serializer = PlanCaseRecordSerializer(instance=records, many=True)
+        serializer = PlanCaseRecordSerializer(
+            instance=records, many=True, context={"request": request}
+        )
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="associate-cycle")

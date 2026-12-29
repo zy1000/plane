@@ -280,8 +280,8 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                   </div>
                 ) : (
                   <div className="vertical-scrollbar flex h-full w-full overflow-auto">
-                    <div className="relative h-full w-full space-y-6 overflow-auto p-4 py-5">
-                      <div className="space-y-3">
+                    <div className="relative h-full w-full min-w-0 space-y-6 overflow-auto p-4 py-5">
+                      <div className="min-w-0 space-y-3">
                         <PeekOverviewIssueDetails
                           editorRef={editorRef}
                           workspaceSlug={workspaceSlug}
@@ -299,12 +299,12 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                           onEdit={onEdit}
                         />
 
-                        <div className="py-2">
+                        <div className="min-w-0 py-2">
                           <IssueDetailWidgets
                             workspaceSlug={workspaceSlug}
                             projectId={projectId}
                             issueId={issueId}
-                            disabled={disabled}
+                            disabled={disabled || is_archived}
                             issueServiceType={EIssueServiceType.ISSUES}
                           />
                         </div>

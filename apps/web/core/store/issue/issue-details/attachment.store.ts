@@ -21,6 +21,7 @@ export type TAttachmentUploadStatus = {
   progress: number;
   size: number;
   type: string;
+  done?: boolean;
 };
 
 export interface IIssueAttachmentStoreActions {
@@ -38,6 +39,19 @@ export interface IIssueAttachmentStoreActions {
     projectId: string,
     issueId: string,
     file: File
+  ) => Promise<TIssueAttachment>;
+  createAttachmentsBatch: (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    files: File[]
+  ) => Promise<{ uploaded: TIssueAttachment[]; failed: { file: File; error: unknown }[] }>;
+  updateAttachment: (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    attachmentId: string,
+    data: { name?: string; description?: string }
   ) => Promise<TIssueAttachment>;
   removeAttachment: (
     workspaceSlug: string,
@@ -85,6 +99,8 @@ export class IssueAttachmentStore implements IIssueAttachmentStore {
       fetchAttachments: action,
       downloadAttachment: action,
       createAttachment: action,
+      createAttachmentsBatch: action,
+      updateAttachment: action,
       removeAttachment: action,
     });
     // root store
@@ -196,6 +212,107 @@ export class IssueAttachmentStore implements IIssueAttachmentStore {
         delete this.attachmentsUploadStatusMap[issueId][tempId];
       });
     }
+  };
+
+  /** 批量并发上传：期间只更新进度与 done 标记，整批结算后在单次 MobX 事务里统一追加并清空进度，消除逐条闪动 */
+  createAttachmentsBatch = async (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    files: File[]
+  ): Promise<{ uploaded: TIssueAttachment[]; failed: { file: File; error: unknown }[] }> => {
+    const tasks = files.map((file) => ({ tempId: uuidv4(), file }));
+    runInAction(() => {
+      for (const { tempId, file } of tasks) {
+        set(this.attachmentsUploadStatusMap, [issueId, tempId], {
+          id: tempId,
+          name: file.name,
+          progress: 0,
+          size: file.size,
+          type: file.type,
+          done: false,
+        });
+      }
+    });
+
+    const uploaded: TIssueAttachment[] = [];
+    const failed: { file: File; error: unknown }[] = [];
+
+    await Promise.allSettled(
+      tasks.map(async ({ tempId, file }) => {
+        try {
+          const response = await this.issueAttachmentService.uploadIssueAttachment(
+            workspaceSlug,
+            projectId,
+            issueId,
+            file,
+            (progressEvent) => {
+              const progressPercentage = Math.round((progressEvent.progress ?? 0) * 100);
+              this.debouncedUpdateProgress(issueId, tempId, progressPercentage);
+            }
+          );
+          if (response && response.id) {
+            uploaded.push(response);
+          }
+          runInAction(() => {
+            if (this.attachmentsUploadStatusMap[issueId]?.[tempId]) {
+              set(this.attachmentsUploadStatusMap, [issueId, tempId, "progress"], 100);
+              set(this.attachmentsUploadStatusMap, [issueId, tempId, "done"], true);
+            }
+          });
+        } catch (error) {
+          console.error("Error in uploading issue attachment:", error);
+          failed.push({ file, error });
+          runInAction(() => {
+            if (this.attachmentsUploadStatusMap[issueId]) {
+              delete this.attachmentsUploadStatusMap[issueId][tempId];
+            }
+          });
+        }
+      })
+    );
+
+    runInAction(() => {
+      if (uploaded.length > 0) {
+        const addedIds = uploaded.map((item) => item.id);
+        update(this.attachments, [issueId], (attachmentIds = []) => uniq(concat(attachmentIds, addedIds)));
+        for (const item of uploaded) {
+          set(this.attachmentMap, item.id, item);
+        }
+        this.rootIssueStore.issues.updateIssue(issueId, {
+          attachment_count: this.getAttachmentsCountByIssueId(issueId),
+        });
+      }
+      if (this.attachmentsUploadStatusMap[issueId]) {
+        for (const { tempId } of tasks) {
+          delete this.attachmentsUploadStatusMap[issueId][tempId];
+        }
+      }
+    });
+
+    return { uploaded, failed };
+  };
+
+  updateAttachment = async (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    attachmentId: string,
+    data: { name?: string; description?: string }
+  ) => {
+    const response = await this.issueAttachmentService.updateIssueAttachmentMetadata(
+      workspaceSlug,
+      projectId,
+      issueId,
+      attachmentId,
+      data
+    );
+    if (response && response.id) {
+      runInAction(() => {
+        set(this.attachmentMap, response.id, response);
+      });
+    }
+    return response;
   };
 
   removeAttachment = async (workspaceSlug: string, projectId: string, issueId: string, attachmentId: string) => {

@@ -6,19 +6,20 @@
 
 "use client";
 
-import React from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardList, Download, FileText, Plus, Repeat, Trash2, Unlink, Upload } from "lucide-react";
-import { Checkbox, Popconfirm } from "antd";
-import { useTranslation } from "@plane/i18n";
+import { ClipboardList, FileText, Plus, Repeat, Unlink } from "lucide-react";
+import { Modal, Popconfirm, Typography } from "antd";
 import { Button } from "@plane/propel/button";
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import { cn } from "@plane/utils";
-import { FileUploadProgressList } from "@/components/common/file-upload-progress-item";
-import { ReadonlyDate } from "@/components/readonly/date";
-import { canDownloadFile } from "@/helpers/network-zone.helper";
-import { useFileSelection } from "@/hooks/use-file-selection";
+import {
+  type TUniversalAttachmentItem,
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+} from "@/components/common/custom-attachment";
 import type { TFileUploadStatus } from "@/hooks/use-file-upload-progress";
-import { formatFileSize, formatReleaseOverviewDateRange } from "./release-format";
+import { formatReleaseOverviewDateRange } from "./release-format";
 import { CycleStatusTag, PlanPassRate, PlanStateTag } from "./release-tags";
 
 type Cycle = {
@@ -41,14 +42,19 @@ type Plan = {
 type FileItem = {
   id: string;
   name: string;
+  description?: string;
   size: number;
+  type?: string;
   created_at: string;
+  updated_at?: string;
+  created_by_id?: string | null;
+  created_by_name?: string;
   /** 大网 / 小网隔离：后端明确给 false 才禁止下载 */
   can_download?: boolean;
 };
 
-const SECTION_CARD = "flex min-h-[380px] flex-col rounded-xl border border-subtle bg-surface-1";
-const SECTION_BODY = "flex min-h-0 flex-1 flex-col border-t border-subtle px-5 py-3";
+const SECTION_CARD = "flex min-h-[380px] min-w-0 flex-col rounded-xl border border-subtle bg-surface-1";
+const SECTION_BODY = "flex min-h-0 min-w-0 flex-1 flex-col border-t border-subtle px-5 py-3";
 const TABLE_HEAD_CLASS =
   "text-left text-xs text-secondary [&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface-1 [&>th]:shadow-[inset_0_-1px_0_var(--border-subtle)]";
 
@@ -349,15 +355,20 @@ type FilesSectionProps = {
   files: FileItem[];
   filesLoading: boolean;
   filesError: string | null;
-  filesUploading: boolean;
-  filesDeletingId: string | null;
-  filesDownloadingId: string | null;
+  filesUploading?: boolean;
+  filesDeletingId?: string | null;
+  filesDownloadingId?: string | null;
   canUploadReleaseFile?: boolean;
+  canEditReleaseFileMeta?: boolean;
   canDeleteReleaseFile?: boolean;
   canDownloadReleaseFile?: boolean;
-  onTriggerUploadFile: () => void;
+  onTriggerUploadFile?: () => void;
+  onUploadFile?: (file: File, onProgress: (percent: number) => void) => Promise<void>;
+  onUploadBatchComplete?: () => Promise<void> | void;
+  onUpdateFileMeta?: (fileId: string, patch: { name: string; description: string }) => Promise<void>;
   onDeleteFile: (fileId: string) => Promise<void> | void;
   onDownloadFile: (fileId: string, fileName: string) => Promise<void> | void;
+  resolveFileUrl?: (fileId: string) => Promise<string | null>;
   /** 传入后才会展示勾选列与批量下载入口 */
   onBatchDownloadFiles?: (fileIds: string[]) => Promise<void> | void;
   filesBatchDownloading?: boolean;
@@ -369,156 +380,111 @@ export const ReleaseFilesSection: React.FC<FilesSectionProps> = ({
   files,
   filesLoading,
   filesError,
-  filesUploading,
-  filesDeletingId,
-  filesDownloadingId,
   canUploadReleaseFile = true,
+  canEditReleaseFileMeta,
   canDeleteReleaseFile = true,
   canDownloadReleaseFile = true,
-  onTriggerUploadFile,
+  onUploadFile,
+  onUploadBatchComplete,
+  onUpdateFileMeta,
   onDeleteFile,
   onDownloadFile,
+  resolveFileUrl,
   onBatchDownloadFiles,
   filesBatchDownloading = false,
-  uploadStatuses = [],
   className,
 }) => {
-  const { t } = useTranslation();
-  const selection = useFileSelection(files);
+  const [previewImage, setPreviewImage] = useState<{ src: string; name: string } | null>(null);
   const canBatchDownload = Boolean(onBatchDownloadFiles) && canDownloadReleaseFile;
+
+  const items = useMemo<TUniversalAttachmentItem[]>(
+    () =>
+      files.map((file) => ({
+        id: file.id,
+        name: file.name,
+        description: file.description ?? "",
+        size: Number(file.size ?? 0),
+        type: file.type ?? "",
+        created_by: file.created_by_id ?? null,
+        created_by_name: file.created_by_name ?? "",
+        created_at: file.created_at,
+        updated_at: file.updated_at ?? file.created_at,
+        can_download: file.can_download,
+      })),
+    [files]
+  );
+
+  const handlePreviewImage = useCallback(
+    async (item: TUniversalAttachmentItem) => {
+      if (!resolveFileUrl) return;
+      try {
+        const src = await resolveFileUrl(item.id);
+        if (!src) throw new Error();
+        setPreviewImage({ src, name: item.name });
+      } catch {
+        setToast({ type: TOAST_TYPE.ERROR, title: "图片预览加载失败" });
+      }
+    },
+    [resolveFileUrl]
+  );
+
+  const handleResolveThumbnail = useCallback(
+    async (item: TUniversalAttachmentItem) => (resolveFileUrl ? resolveFileUrl(item.id) : null),
+    [resolveFileUrl]
+  );
 
   return (
     <section className={cn(SECTION_CARD, className)}>
-      <SectionHeader
-        icon={<FileText className="h-4 w-4 text-placeholder" aria-hidden />}
-        title="附件"
-        count={files.length}
-        actionIcon={<Upload className="h-3.5 w-3.5" aria-hidden />}
-        actionLabel="上传"
-        onAction={onTriggerUploadFile}
-        actionLoading={filesUploading}
-        actionDisabled={filesUploading || !canUploadReleaseFile}
-        actions={
-          canBatchDownload ? (
-            <Button
-              variant="secondary"
-              size="lg"
-              onClick={() => onBatchDownloadFiles?.(selection.selectedIds)}
-              loading={filesBatchDownloading}
-              disabled={selection.selectedCount === 0 || filesBatchDownloading}
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden />
-              <span className="ml-1">下载</span>
-            </Button>
-          ) : undefined
-        }
-      />
+      <SectionHeader icon={<FileText className="h-4 w-4 text-placeholder" aria-hidden />} title="附件" count={files.length} />
       <div className={SECTION_BODY}>
-        <FileUploadProgressList uploadStatuses={uploadStatuses} className="mb-2 flex flex-col gap-1" />
-        {filesLoading ? (
-          <TableLoading />
-        ) : filesError ? (
-          <p className="text-sm text-danger-primary">{filesError}</p>
-        ) : files.length === 0 && uploadStatuses.length === 0 ? (
-          <TableEmpty hint="暂无附件" />
-        ) : (
-          <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-x-auto overflow-y-auto">
-            <table className="min-w-full table-fixed">
-              <thead>
-                <tr className={TABLE_HEAD_CLASS}>
-                  {canBatchDownload && (
-                    <th className="w-10 px-2 py-2">
-                      <Checkbox
-                        checked={selection.isAllSelected}
-                        indeterminate={selection.isPartiallySelected}
-                        onChange={selection.toggleAll}
-                        aria-label="全选附件"
-                      />
-                    </th>
-                  )}
-                  <th className="w-2/5 px-2 py-2 text-sm font-medium text-primary">附件</th>
-                  <th className="w-1/5 px-2 py-2 text-sm font-medium text-primary">大小</th>
-                  <th className="w-1/4 px-2 py-2 text-sm font-medium text-primary">上传时间</th>
-                  <th className="w-[140px] py-2 pr-2 pl-10 text-left text-sm font-medium text-primary">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {files.map((file) => {
-                  const isDeleteDisabled = filesDeletingId === file.id || !canDeleteReleaseFile;
-                  // 权限是整张表一个值，大网 / 小网限制按行判断
-                  const isZoneRestricted = !canDownloadFile(file);
-                  const isDownloadDisabled =
-                    filesDownloadingId === file.id || !canDownloadReleaseFile || isZoneRestricted;
-
-                  return (
-                    <tr key={file.id} className="border-b border-subtle last:border-b-0 hover:bg-layer-1">
-                      {canBatchDownload && (
-                        <td className="px-2 py-2">
-                          <Checkbox
-                            checked={selection.isSelected(file.id)}
-                            onChange={() => selection.toggle(file.id)}
-                            aria-label={`选择 ${file.name}`}
-                          />
-                        </td>
-                      )}
-                      <td className="truncate px-2 py-2 text-sm text-primary" title={file.name}>
-                        <span className="truncate">{file.name}</span>
-                      </td>
-                      <td className="px-2 py-2 text-sm text-primary">{formatFileSize(Number(file.size ?? 0))}</td>
-                      <td className="px-2 py-2 text-sm text-primary">
-                        <ReadonlyDate value={file.created_at} formatToken="yyyy-MM-dd" hideIcon={true} />
-                      </td>
-                      <td className="py-2 pr-2 pl-10">
-                        <div className="flex items-center justify-start gap-2">
-                          {/* 禁用的按钮不响应悬停，提示挂在外层 span 上 */}
-                          <span
-                            className="inline-flex"
-                            title={isZoneRestricted ? t("network_zone.download_denied") : undefined}
-                          >
-                            <Button
-                              variant="link-neutral"
-                              className="p-0"
-                              disabled={isDownloadDisabled}
-                              onClick={() => onDownloadFile(file.id, file.name)}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </Button>
-                          </span>
-                          <Popconfirm
-                            title="确认删除该附件？"
-                            okText="删除"
-                            cancelText="取消"
-                            disabled={isDeleteDisabled}
-                            onConfirm={() => {
-                              if (isDeleteDisabled) return;
-                              void onDeleteFile(file.id);
-                            }}
-                          >
-                            <Button
-                              variant={canDeleteReleaseFile ? "link-danger" : "link-neutral"}
-                              className={cn("p-0", isDeleteDisabled && "cursor-not-allowed opacity-50")}
-                              disabled={isDeleteDisabled}
-                              loading={filesDeletingId === file.id}
-                              aria-disabled={isDeleteDisabled}
-                            >
-                              <Trash2
-                                className={cn(
-                                  "h-3.5 w-3.5",
-                                  canDeleteReleaseFile ? "text-danger-primary" : "text-placeholder"
-                                )}
-                              />
-                            </Button>
-                          </Popconfirm>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {filesError && <p className="mb-2 text-sm text-danger-primary">{filesError}</p>}
+        <div className="vertical-scrollbar scrollbar-sm min-h-0 flex-1 overflow-y-auto">
+          <UniversalAttachmentPanel
+            items={items}
+            canUpload={canUploadReleaseFile}
+            canEditMeta={canEditReleaseFileMeta ?? canUploadReleaseFile}
+            canDelete={canDeleteReleaseFile}
+            onUploadFile={onUploadFile}
+            onUploadBatchComplete={onUploadBatchComplete}
+            onUpdateMeta={onUpdateFileMeta}
+            onDelete={async (item) => {
+              await onDeleteFile(item.id);
+            }}
+            confirmDelete
+            onDownload={canDownloadReleaseFile ? (item) => void onDownloadFile(item.id, item.name) : undefined}
+            onBatchDownload={canBatchDownload ? (selectedIds) => onBatchDownloadFiles?.(selectedIds) : undefined}
+            batchDownloading={filesBatchDownloading}
+            isLoading={filesLoading}
+            canPreviewItem={resolveFileUrl ? (item) => isAttachmentImage({ name: item.name, type: item.type ?? "" }) : undefined}
+            onPreview={resolveFileUrl ? (item) => void handlePreviewImage(item) : undefined}
+            resolveThumbnailUrl={resolveFileUrl ? handleResolveThumbnail : undefined}
+          />
+        </div>
       </div>
+
+      <Modal
+        open={Boolean(previewImage)}
+        onCancel={() => setPreviewImage(null)}
+        footer={null}
+        width="100vw"
+        style={{ top: 0, paddingBottom: 0 }}
+        styles={{ body: { padding: 0 } }}
+        destroyOnHidden
+        title={
+          <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+            {previewImage?.name}
+          </Typography.Text>
+        }
+      >
+        <div
+          className="flex items-center justify-center overflow-auto bg-surface-2 p-4"
+          style={{ height: "calc(100vh - 56px)" }}
+        >
+          {previewImage && (
+            <img src={previewImage.src} alt={previewImage.name} className="max-h-full max-w-full object-contain" />
+          )}
+        </div>
+      </Modal>
     </section>
   );
 };
@@ -548,7 +514,10 @@ type Props = {
   onCancelCycleAssociation: (cycleId: string) => Promise<void> | void;
   onOpenPlanAssociate: () => void;
   onCancelPlanAssociation: (planId: string) => Promise<void> | void;
-  onTriggerUploadFile: () => void;
+  onTriggerUploadFile?: () => void;
+  onUploadFile?: (file: File, onProgress: (percent: number) => void) => Promise<void>;
+  onUploadBatchComplete?: () => Promise<void> | void;
+  onUpdateFileMeta?: (fileId: string, patch: { name: string; description: string }) => Promise<void>;
   onDeleteFile: (fileId: string) => Promise<void> | void;
   onDownloadFile: (fileId: string, fileName: string) => Promise<void> | void;
 };
@@ -579,6 +548,9 @@ export const ReleaseScopeTab: React.FC<Props> = ({
   onOpenPlanAssociate,
   onCancelPlanAssociation,
   onTriggerUploadFile,
+  onUploadFile,
+  onUploadBatchComplete,
+  onUpdateFileMeta,
   onDeleteFile,
   onDownloadFile,
 }) => (
@@ -616,6 +588,9 @@ export const ReleaseScopeTab: React.FC<Props> = ({
       canDeleteReleaseFile={canDeleteReleaseFile}
       canDownloadReleaseFile={canDownloadReleaseFile}
       onTriggerUploadFile={onTriggerUploadFile}
+      onUploadFile={onUploadFile}
+      onUploadBatchComplete={onUploadBatchComplete}
+      onUpdateFileMeta={onUpdateFileMeta}
       onDeleteFile={onDeleteFile}
       onDownloadFile={onDownloadFile}
     />

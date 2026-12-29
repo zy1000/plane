@@ -15,7 +15,7 @@ export const useClarificationFormAttachments = ({
   scope: TRequirementClarificationScope;
   isOpen: boolean;
 }): TRiskFormAttachments => {
-  const { items, add, remove, clear, getItems, run } = useRiskUploadQueue();
+  const { items, add, updateMeta, remove, clear, getItems, run } = useRiskUploadQueue();
 
   useEffect(() => {
     if (isOpen) clear();
@@ -27,7 +27,7 @@ export const useClarificationFormAttachments = ({
     (clarificationId: string) =>
       run(
         getItems().filter((item) => item.status === "pending"),
-        (file, onProgress) => service.uploadAttachment(workspaceSlug, scope, clarificationId, file, onProgress)
+        (file, onProgress, meta) => service.uploadAttachment(workspaceSlug, scope, clarificationId, file, onProgress, meta)
       ),
     [getItems, run, scope, workspaceSlug]
   );
@@ -36,6 +36,8 @@ export const useClarificationFormAttachments = ({
     items,
     attachments: [],
     addFiles,
+    updatePendingMeta: updateMeta,
+    updateAttachmentMeta: async () => undefined,
     removePending: remove,
     uploadPending,
     deleteAttachment: async () => undefined,

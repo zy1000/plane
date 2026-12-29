@@ -550,12 +550,23 @@ export class PlanService extends APIService {
       });
   }
 
-  async uploadExecutionFile(workspaceSlug: string, recordId: string, file: File): Promise<any> {
+  async uploadExecutionFile(
+    workspaceSlug: string,
+    recordId: string,
+    file: File,
+    onProgress?: (percent: number) => void,
+    meta?: { name?: string; description?: string }
+  ): Promise<any> {
     const fileMetaData = await getFileMetaDataForUpload(file);
+    const mergedMeta = {
+      ...fileMetaData,
+      ...(meta?.name?.trim() ? { name: meta.name.trim() } : {}),
+    };
     const presignResponse = await this.post(
       `/api/workspaces/${workspaceSlug}/test/execution-file/upload/`,
       {
-        ...fileMetaData,
+        ...mergedMeta,
+        ...(meta?.description !== undefined ? { description: meta.description } : {}),
         record_id: recordId,
       }
     )
@@ -574,16 +585,30 @@ export class PlanService extends APIService {
     );
 
     const fileUploader = new FileUploadService();
-    await fileUploader.uploadFile(presignResponse.upload_data.url, fileUploadPayload);
+    await fileUploader.uploadFile(presignResponse.upload_data.url, fileUploadPayload, (event) => {
+      if (onProgress && event.total) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
 
     await this.patch(
       `/api/workspaces/${workspaceSlug}/test/execution-file/${presignResponse.asset_id}/uploaded/`,
-      { attributes: fileMetaData }
+      { attributes: mergedMeta }
     ).catch((error) => {
       throw error?.response?.data;
     });
 
     return { asset_id: presignResponse.asset_id };
+  }
+
+  async updateExecutionFileMetadata(
+    workspaceSlug: string,
+    assetId: string,
+    data: { name?: string; description?: string }
+  ): Promise<any> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/test/execution-file/${assetId}/metadata/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
   }
 
   async deleteExecutionFile(workspaceSlug: string, recordId: string, fileId: string): Promise<void> {

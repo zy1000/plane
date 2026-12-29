@@ -176,6 +176,7 @@ class FileAsset(BaseModel):
         max_length=8, choices=NetworkZone.choices, default=""
     )
     attributes = models.JSONField(default=dict)
+    description = models.CharField(max_length=500, default="", blank=True)
     # 末段文件名（含可能的 (1)/(2) 去重后缀）。完整 MinIO key 由 ``path`` 节点链派生 +
     # ``filename`` 拼接而成（见 ``storage_key`` 属性），不再独立存一份对象 key。
     filename = models.CharField(max_length=255, default="")

@@ -238,8 +238,14 @@ export default function TestExecutionPage() {
   const [stepExecResultMap, setStepExecResultMap] = React.useState<Record<number, string>>({});
   const [stepViewMode, setStepViewMode] = React.useState<number>(0);
   const [isCreateDefectOpen, setIsCreateDefectOpen] = React.useState<boolean>(false);
-  const { pendingFiles, add: addPendingFile, remove: removePendingFile, clear: clearPendingFiles, uploadAll: uploadPendingFiles } =
-    usePendingExecutionFiles();
+  const {
+    pendingFiles,
+    add: addPendingFile,
+    updateMeta: updatePendingFileMeta,
+    remove: removePendingFile,
+    clear: clearPendingFiles,
+    uploadAll: uploadPendingFiles,
+  } = usePendingExecutionFiles();
   const {
     records: execRecords,
     loading: execRecordsLoading,
@@ -1246,8 +1252,8 @@ export default function TestExecutionPage() {
               <ModuleTreeResizeHandle onMouseDown={startResizeCaseList} isResizing={isResizingCaseList} />
             </Col>
 
-            <Col flex="auto" className="flex flex-col min-h-0" style={{ maxHeight: `calc(100dvh - ${topOffset}px)` }}>
-              <div className="flex flex-col flex-1 min-h-0">
+            <Col flex="auto" className="flex min-w-0 flex-col min-h-0" style={{ maxHeight: `calc(100dvh - ${topOffset}px)` }}>
+              <div className="flex min-w-0 flex-col flex-1 min-h-0">
                 <div
                   ref={rightRef}
                   className="flex-1 overflow-y-auto vertical-scrollbar scrollbar-sm"
@@ -1494,17 +1500,36 @@ export default function TestExecutionPage() {
                             leaveTo="transform scale-95 opacity-0"
                           >
                             {activeTab === "attachment" && (
-                              <div id="attachments-section" className="min-h-[550px] scroll-mb-16">
+                              <div id="attachments-section" className="min-h-[550px] min-w-0 scroll-mb-16">
                                 <ExecutionAttachmentsPanel
                                   pendingFiles={pendingFiles}
+                                  onUpdatePendingMeta={updatePendingFileMeta}
                                   onRemovePending={removePendingFile}
                                   onGoSubmit={() => setActiveTab("basic")}
                                   records={execRecords}
                                   recordsLoading={execRecordsLoading}
                                   resultColorMap={enumsData?.plan_case_result || {}}
                                   onDownloadExecutionFile={handleDownloadExecutionFile}
+                                  resolveExecutionFileUrl={async (file) => {
+                                    if (!workspaceSlug) return null;
+                                    try {
+                                      return (await planService.downloadExecutionFile(String(workspaceSlug), file.id)) || null;
+                                    } catch {
+                                      return null;
+                                    }
+                                  }}
                                   caseAttachments={attachments}
                                   onDownloadCaseAttachment={handleDownloadAttachment}
+                                  resolveCaseAttachmentUrl={async (attachment) => {
+                                    const aid = String(attachment?.id ?? "");
+                                    if (!workspaceSlug || !selectedCaseId || !aid) return null;
+                                    try {
+                                      const resp = await caseService.getCaseAsset(String(workspaceSlug), String(selectedCaseId), aid);
+                                      return window.URL.createObjectURL(resp?.data as Blob);
+                                    } catch {
+                                      return null;
+                                    }
+                                  }}
                                 />
                               </div>
                             )}
@@ -1529,6 +1554,7 @@ export default function TestExecutionPage() {
                                 error={execRecordsError}
                                 onReload={reloadExecRecords}
                                 reviewerCount={planReviewerCount}
+                                canEdit={isCurrentUserAssignee}
                               />
                             )}
                           </Transition>
@@ -1571,6 +1597,7 @@ export default function TestExecutionPage() {
                     }}
                     pendingFiles={pendingFiles}
                     onAddFiles={(files) => files.forEach(addPendingFile)}
+                    onUpdateFileMeta={updatePendingFileMeta}
                     onRemoveFile={removePendingFile}
                     autoNext={autoNext}
                     onAutoNextChange={setAutoNext}

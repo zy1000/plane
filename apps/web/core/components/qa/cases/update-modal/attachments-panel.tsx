@@ -1,11 +1,13 @@
 "use client";
 
-import React from "react";
-import { Button, Modal, Table, Tooltip } from "antd";
-import * as LucideIcons from "lucide-react";
-import { useTranslation } from "@plane/i18n";
-import { convertBytesToSize, renderFormattedDate } from "@plane/utils";
-import { canDownloadFile } from "@/helpers/network-zone.helper";
+import React, { useCallback, useMemo, useState } from "react";
+import { Modal, Typography } from "antd";
+import {
+  UniversalAttachmentPanel,
+  isAttachmentImage,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
+import { useMember } from "@/hooks/store/use-member";
 
 type AttachmentsPanelProps = {
   attachmentsLoading: boolean;
@@ -13,8 +15,12 @@ type AttachmentsPanelProps = {
   caseAttachments: any[];
   fileInputRef: React.RefObject<HTMLInputElement>;
   onFilesChosen: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onUploadFile?: (file: File, onProgress: (percent: number) => void) => Promise<void>;
+  onUploadBatchComplete?: () => Promise<void> | void;
+  onUpdateMeta?: (id: string, patch: { name: string; description: string }) => Promise<void>;
   onDownloadAttachment: (attachment: any) => void;
-  onRemoveCaseAttachment: (id: string) => void;
+  onRemoveCaseAttachment: (id: string) => Promise<void> | void;
+  getPreviewUrl?: (attachment: any) => Promise<string | null>;
 };
 
 export function AttachmentsPanel(props: AttachmentsPanelProps) {
@@ -24,18 +30,72 @@ export function AttachmentsPanel(props: AttachmentsPanelProps) {
     caseAttachments,
     fileInputRef,
     onFilesChosen,
+    onUploadFile,
+    onUploadBatchComplete,
+    onUpdateMeta,
     onDownloadAttachment,
     onRemoveCaseAttachment,
+    getPreviewUrl,
   } = props;
-  const { t } = useTranslation();
+  const { getUserDetails } = useMember();
+  const [imagePreview, setImagePreview] = useState<{ src: string; name: string; description?: string } | null>(null);
+
+  const attachmentMap = useMemo(
+    () => new Map((caseAttachments ?? []).map((record: any) => [String(record?.id ?? ""), record])),
+    [caseAttachments]
+  );
+
+  const items: TUniversalAttachmentItem[] = useMemo(
+    () =>
+      (caseAttachments ?? []).map((record: any) => {
+        const uid = record?.created_by ? String(record.created_by) : null;
+        const member = uid ? getUserDetails(uid) : undefined;
+        const uploaderName =
+          record?.created_by_name ||
+          member?.display_name ||
+          `${member?.first_name ?? ""} ${member?.last_name ?? ""}`.trim() ||
+          "";
+        return {
+          id: String(record?.id ?? ""),
+          name: String(record?.attributes?.name ?? record?.filename ?? "附件"),
+          description: String(record?.description ?? ""),
+          size: Number(record?.attributes?.size ?? record?.size ?? 0),
+          type: String(record?.attributes?.type ?? ""),
+          created_by: uid,
+          created_by_name: uploaderName,
+          created_at: record?.created_at ?? null,
+          updated_at: record?.updated_at ?? record?.created_at ?? null,
+          can_download: record?.can_download,
+        };
+      }),
+    [caseAttachments, getUserDetails]
+  );
+
+  const handlePreview = useCallback(
+    async (item: TUniversalAttachmentItem) => {
+      if (!getPreviewUrl) return;
+      const record = attachmentMap.get(item.id);
+      if (!record) return;
+      const url = await getPreviewUrl(record);
+      if (url) {
+        setImagePreview({ src: url, name: item.name, description: item.description });
+      }
+    },
+    [attachmentMap, getPreviewUrl]
+  );
+
+  const resolveThumbnailUrl = useCallback(
+    async (item: TUniversalAttachmentItem) => {
+      if (!getPreviewUrl) return null;
+      const record = attachmentMap.get(item.id);
+      if (!record) return null;
+      return getPreviewUrl(record);
+    },
+    [attachmentMap, getPreviewUrl]
+  );
 
   return (
-    <section
-      aria-label="附件"
-      aria-busy={attachmentsLoading}
-      className="rounded-b-md border-subtle ring-1 ring-transparent transition-colors focus-within:border-accent-subtle focus-within:ring-accent-subtle"
-      role="group"
-    >
+    <section aria-label="附件" aria-busy={attachmentsLoading} className="pt-2">
       <input
         ref={fileInputRef}
         type="file"
@@ -44,156 +104,60 @@ export function AttachmentsPanel(props: AttachmentsPanelProps) {
         aria-hidden="true"
         onChange={onFilesChosen}
       />
-      <Table
-          size="small"
-          loading={attachmentsLoading}
-          rowKey={(r: any) => String(r?.id ?? "")}
-          dataSource={caseAttachments}
-          pagination={false}
-          rowClassName={() => "hover:bg-layer-1-hover"}
-          onRow={(record: any) => ({
-            tabIndex: 0,
-            onKeyDown: (e) => {
-              if ((e as React.KeyboardEvent).key === "Enter" && canDownloadFile(record)) onDownloadAttachment(record);
-            },
-          })}
-          columns={[
-            {
-              title: "名称",
-              dataIndex: ["attributes", "name"],
-              render: (_: any, record: any) => {
-                const name = String(record?.attributes?.name ?? record?.asset ?? "-");
-                const sizeNum = Number(record?.attributes?.size ?? 0);
-                const sizeText = (() => {
-                  try {
-                    return convertBytesToSize(sizeNum);
-                  } catch {
-                    return `${(sizeNum / 1024).toFixed(2)}KB`;
-                  }
-                })();
-                const mime: string = String(record?.attributes?.type ?? "");
-                const icon = (() => {
-                  if (mime.startsWith("image/"))
-                    return <LucideIcons.Image size={16} className="text-tertiary" aria-hidden="true" />;
-                  if (mime.startsWith("video/"))
-                    return <LucideIcons.Video size={16} className="text-tertiary" aria-hidden="true" />;
-                  if (mime.startsWith("audio/"))
-                    return <LucideIcons.Music size={16} className="text-tertiary" aria-hidden="true" />;
-                  if (
-                    mime === "text/plain" ||
-                    mime === "application/pdf" ||
-                    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  )
-                    return <LucideIcons.FileText size={16} className="text-tertiary" aria-hidden="true" />;
-                  if (
-                    [
-                      "application/zip",
-                      "application/x-zip",
-                      "application/x-zip-compressed",
-                      "application/x-7z-compressed",
-                      "application/x-rar",
-                      "application/x-rar-compressed",
-                      "application/x-tar",
-                      "application/gzip",
-                    ].includes(mime)
-                  )
-                    return <LucideIcons.Archive size={16} className="text-tertiary" aria-hidden="true" />;
-                  return <LucideIcons.File size={16} className="text-tertiary" aria-hidden="true" />;
-                })();
-                return (
-                  <div className="flex min-w-0 items-center gap-2">
-                    {icon}
-                    <span className="max-w-[360px] truncate text-sm text-secondary">{name}</span>
-                    <span className="text-xs text-tertiary">{sizeText}</span>
-                  </div>
-                );
-              },
-            },
-            {
-              title: "类型",
-              dataIndex: ["attributes", "type"],
-              render: (v: any) => {
-                const mime = String(v ?? "");
-                if (mime.startsWith("image/")) return "图片";
-                if (mime.startsWith("video/")) return "视频";
-                if (mime.startsWith("audio/")) return "音频";
-                if (mime === "text/plain") return "文本";
-                if (mime === "application/pdf") return "PDF文档";
-                if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "Word";
-                return "-";
-              },
-            },
-            {
-              title: "上传时间",
-              dataIndex: "created_at",
-              render: (v: any) => {
-                const dt = String(v ?? "");
-                try {
-                  return renderFormattedDate(dt, "YYYY年MM月DD日");
-                } catch {
-                  return dt;
-                }
-              },
-            },
-            {
-              title: "操作",
-              key: "actions",
-              render: (_: any, record: any) => {
-                const downloadable = canDownloadFile(record);
-                return (
-                  <div className="flex items-center gap-3">
-                    <Tooltip title={downloadable ? "下载" : t("network_zone.download_denied")}>
-                      {/* 禁用的按钮不响应悬停，套一层 span 让提示还能弹出来 */}
-                      <span className="inline-flex">
-                        <Button
-                          type="text"
-                          aria-label="下载附件"
-                          disabled={!downloadable}
-                          icon={
-                            <LucideIcons.Download
-                              size={16}
-                              className={downloadable ? "text-secondary hover:text-accent-primary" : "text-placeholder"}
-                              aria-hidden="true"
-                            />
-                          }
-                          onClick={() =>
-                            Modal.confirm({
-                              title: "下载附件",
-                              content: `确认下载：${String(record?.attributes?.name ?? "附件")}`,
-                              onOk: () => onDownloadAttachment(record),
-                            })
-                          }
-                        />
-                      </span>
-                    </Tooltip>
-                    <Tooltip title="删除">
-                      <Button
-                        type="text"
-                        danger
-                        aria-label="删除附件"
-                        disabled={!canEdit}
-                        icon={
-                          <LucideIcons.Trash2
-                            size={16}
-                            className="text-secondary hover:text-danger-primary"
-                            aria-hidden="true"
-                          />
-                        }
-                        onClick={() =>
-                          Modal.confirm({
-                            title: "删除附件",
-                            content: `确认删除：${String(record?.attributes?.name ?? "附件")}`,
-                            onOk: () => onRemoveCaseAttachment(String(record?.id ?? "")),
-                          })
-                        }
-                      />
-                    </Tooltip>
-                  </div>
-                );
-              },
-            },
-          ]}
-        />
+
+      <UniversalAttachmentPanel
+        items={items}
+        isLoading={attachmentsLoading}
+        canUpload={canEdit}
+        canEditMeta={canEdit && Boolean(onUpdateMeta)}
+        canDelete={canEdit}
+        onUploadFile={onUploadFile}
+        onUploadBatchComplete={onUploadBatchComplete}
+        onUpdateMeta={onUpdateMeta}
+        onDelete={(item) => onRemoveCaseAttachment(item.id)}
+        canPreviewItem={(item) => Boolean(getPreviewUrl) && isAttachmentImage({ name: item.name, type: item.type ?? "" })}
+        onPreview={(item) => void handlePreview(item)}
+        onDownload={(item) => {
+          const record = attachmentMap.get(item.id);
+          if (record) onDownloadAttachment(record);
+        }}
+        resolveThumbnailUrl={getPreviewUrl ? resolveThumbnailUrl : undefined}
+        confirmDelete
+      />
+
+      <Modal
+        open={Boolean(imagePreview)}
+        onCancel={() => setImagePreview(null)}
+        footer={null}
+        zIndex={1260}
+        width="100vw"
+        style={{ top: 0, paddingBottom: 0 }}
+        styles={{ body: { padding: 0 } }}
+        destroyOnHidden
+        title={
+          <Typography.Text strong style={{ marginTop: -16, marginBottom: -16 }}>
+            {`预览：${imagePreview?.name ?? ""}`}
+          </Typography.Text>
+        }
+      >
+        <div
+          className="flex flex-col items-center justify-center gap-3 overflow-auto bg-surface-2 p-4"
+          style={{ height: "calc(100vh - 56px)" }}
+        >
+          {imagePreview && (
+            <>
+              <img
+                src={imagePreview.src}
+                alt={imagePreview.name}
+                className="max-h-[calc(100vh-130px)] max-w-full object-contain"
+              />
+              {imagePreview.description && (
+                <div className="max-w-3xl text-center text-[13px] text-secondary">{imagePreview.description}</div>
+              )}
+            </>
+          )}
+        </div>
+      </Modal>
     </section>
   );
 }

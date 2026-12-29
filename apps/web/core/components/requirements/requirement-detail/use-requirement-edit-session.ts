@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isEqual } from "lodash-es";
+import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
   TRequirement,
   TRequirementBuiltinKey,
@@ -8,6 +9,7 @@ import type {
   TRequirementItemStatus,
   TRequirementStatusUpdatePayload,
 } from "@plane/types";
+import { areCustomAttachmentUploadsDone, hasBlankAttachmentName } from "@/components/common/custom-attachment";
 import useReloadConfirmations from "@/hooks/use-reload-confirmation";
 import type { TRequirementDetailPatch } from "./use-requirement-detail";
 
@@ -207,7 +209,29 @@ export const useRequirementEditSession = ({
   const save = useCallback(async (): Promise<boolean> => {
     const base = requirementRef.current;
     if (!activeRef.current || !base) return true;
+    if (!areCustomAttachmentUploadsDone()) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "附件仍在上传", message: "请等附件上传完成后再保存。" });
+      return false;
+    }
     const draft = draftRef.current;
+    const dataHasBlankAttachment = (record: TRequirementData | null | undefined): boolean => {
+      if (!record) return false;
+      for (const val of Object.values(record)) {
+        if (hasBlankAttachmentName(val)) return true;
+        if (Array.isArray(val)) {
+          for (const row of val) {
+            if (row && typeof row === "object" && "values" in row && row.values) {
+              if (dataHasBlankAttachment(row.values as TRequirementData)) return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    if (dataHasBlankAttachment(draft.data)) {
+      setToast({ type: TOAST_TYPE.ERROR, title: "无法保存", message: "自定义附件的文件名称不能为空。" });
+      return false;
+    }
     const patch = diffDraft(base);
     const nextStatus = pendingStatus(base);
     const nextModule = pendingModule(base);

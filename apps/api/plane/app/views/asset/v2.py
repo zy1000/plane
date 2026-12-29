@@ -46,6 +46,7 @@ from plane.utils.cache import invalidate_cache_directly
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle
 from plane.utils.file_path import build_resolver, rebind_asset_to_path
+from plane.utils.asset_path import _sanitize_filename
 from plane.utils.asset_upload import presigned_post_for_asset
 from plane.utils.product import (
     can_create_product,
@@ -54,6 +55,13 @@ from plane.utils.product import (
     can_view_product,
     has_product_permission,
 )
+
+
+def _resolve_download_filename(request, asset, fallback=None):
+    override = (request.query_params.get("filename") or "").strip()
+    if override:
+        return _sanitize_filename(override)
+    return (asset.attributes or {}).get("name") or asset.filename or fallback
 
 
 def requirement_asset_owner_exists(workspace, entity_identifier):
@@ -971,8 +979,10 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             entity_id_fields["project_id"] = project_scope_id
 
         # Create a File Asset（save() 钩子根据 entity_type + 各 FK 自动落 path/filename）
+        description = str(request.data.get("description") or "").strip()[:500]
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace=workspace,
             created_by=request.user,
@@ -1016,6 +1026,48 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 from plane.utils.page_errors import PageErrorCode, page_error_response
 
                 return page_error_response(PageErrorCode.ASSET_UPDATE_FORBIDDEN, status.HTTP_403_FORBIDDEN)
+        from plane.utils.attachment_field import update_file_asset_metadata, user_display_name
+
+        has_meta_update = "name" in request.data or "description" in request.data
+        if has_meta_update:
+            if not asset.is_uploaded:
+                asset.is_uploaded = True
+                if not asset.storage_metadata:
+                    get_asset_object_metadata.delay(asset_id=str(asset_id))
+                self.entity_asset_save(
+                    asset_id=asset_id,
+                    entity_type=asset.entity_type,
+                    asset=asset,
+                    request=request,
+                )
+                asset.save(update_fields=["is_uploaded"])
+            _, meta_err = update_file_asset_metadata(
+                asset,
+                name=request.data.get("name"),
+                description=request.data.get("description"),
+                has_name="name" in request.data,
+                has_description="description" in request.data,
+                actor=request.user,
+            )
+            if meta_err:
+                return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
+            attrs = asset.attributes or {}
+            return Response(
+                {
+                    "id": str(asset.id),
+                    "name": attrs.get("name") or asset.filename or "",
+                    "description": asset.description or "",
+                    "attributes": attrs,
+                    "size": int(asset.size or 0),
+                    "created_at": asset.created_at,
+                    "updated_at": asset.updated_at,
+                    "created_by": str(asset.created_by_id) if asset.created_by_id else None,
+                    "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
+                    "can_download": can_download_asset(request, asset),
+                },
+                status=status.HTTP_200_OK,
+            )
+
         # get the storage metadata
         asset.is_uploaded = True
         # get the storage metadata
@@ -1129,7 +1181,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         signed_url = storage.generate_presigned_url(
             object_name=asset.storage_key,
             disposition=disposition,
-            filename=asset.attributes.get("name"),
+            filename=_resolve_download_filename(request, asset),
         )
         # Redirect to the signed URL
         return HttpResponseRedirect(signed_url)
@@ -1625,7 +1677,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         signed_url = storage.generate_presigned_url(
             object_name=asset.storage_key,
             disposition=disposition,
-            filename=asset.attributes.get("name"),
+            filename=_resolve_download_filename(request, asset),
         )
         # Redirect to the signed URL
         return HttpResponseRedirect(signed_url)
@@ -2015,7 +2067,7 @@ class WorkspaceAssetDownloadEndpoint(BaseAPIView):
         signed_url = storage.generate_presigned_url(
             object_name=asset.storage_key,
             disposition="attachment",
-            filename=asset.attributes.get("name", uuid.uuid4().hex),
+            filename=_resolve_download_filename(request, asset, uuid.uuid4().hex),
         )
 
         return HttpResponseRedirect(signed_url)
@@ -2054,7 +2106,7 @@ class ProjectAssetDownloadEndpoint(BaseAPIView):
         signed_url = storage.generate_presigned_url(
             object_name=asset.storage_key,
             disposition="attachment",
-            filename=asset.attributes.get("name", uuid.uuid4().hex),
+            filename=_resolve_download_filename(request, asset, uuid.uuid4().hex),
         )
 
         return HttpResponseRedirect(signed_url)

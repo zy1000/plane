@@ -139,13 +139,22 @@ class PlanCaseRecordSerializer(ModelSerializer):
         return 0
 
     def get_attachments(self, obj: PlanCaseRecord):
+        from plane.utils.attachment_field import user_display_name
+        from plane.utils.network_zone import can_download_asset
+
+        request = self.context.get("request")
         return [
             {
                 "id": str(asset.id),
                 "name": (asset.attributes or {}).get("name") or "",
+                "description": getattr(asset, "description", "") or "",
                 "size": int(asset.size or 0),
                 "type": (asset.attributes or {}).get("type") or "",
                 "created_at": asset.created_at,
+                "updated_at": asset.updated_at,
+                "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
+                "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
+                "can_download": can_download_asset(request, asset) if request is not None else True,
             }
             for asset in getattr(obj, "uploaded_assets", [])
         ]

@@ -1110,6 +1110,9 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
         is_stage_review_file = (
             asset.entity_type == FileAsset.EntityTypeContext.STAGE_REVIEW_FILE
         )
+        is_risk_file = (
+            asset.entity_type == FileAsset.EntityTypeContext.RISK_FILE
+        )
         is_clarification_file = (
             asset.entity_type == FileAsset.EntityTypeContext.REQUIREMENT_CLARIFICATION_FILE
         )
@@ -1131,6 +1134,9 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
                 & set(user_permission_keys)
             ):
                 return Response({"error": "无权预览该评审附件"}, status=status.HTTP_403_FORBIDDEN)
+        elif is_risk_file:
+            if PermissionKey.PROJECT_RISK_VIEW.value not in user_permission_keys:
+                return Response({"error": "无权预览该风险附件"}, status=status.HTTP_403_FORBIDDEN)
         elif is_clarification_file:
             if PermissionKey.PROJECT_REQUIREMENT_VIEW.value not in user_permission_keys:
                 return Response({"error": "无权预览该需求澄清附件"}, status=status.HTTP_403_FORBIDDEN)
@@ -1144,6 +1150,7 @@ class FilestoreAssetOnlyOfficeConfigAPIView(BaseAPIView):
             or is_issue_attachment
             or is_page_attachment
             or is_stage_review_file
+            or is_risk_file
             or is_clarification_file
             or document_type == "pdf"
         )

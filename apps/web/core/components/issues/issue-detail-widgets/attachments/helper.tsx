@@ -19,6 +19,8 @@ import type { TAttachmentUploadStatus } from "@/store/issue/issue-details/attach
 
 export type TAttachmentOperations = {
   create: (file: File) => Promise<void>;
+  createBatch: (files: File[]) => Promise<{ failed: { file: File; error: unknown }[] }>;
+  update: (attachmentId: string, data: { name?: string; description?: string }) => Promise<void>;
   remove: (attachmentId: string) => Promise<void>;
   download: (attachmentId: string) => Promise<void>;
 };
@@ -85,6 +87,8 @@ export const useAttachmentOperations = (
   const {
     attachment: {
       createAttachment,
+      createAttachmentsBatch,
+      updateAttachment,
       removeAttachment,
       downloadAttachment,
       getAttachmentById,
@@ -97,11 +101,15 @@ export const useAttachmentOperations = (
       create: async (file) => {
         if (!workspaceSlug || !projectId || !issueId) throw new Error("Missing required fields");
         await createAttachment(workspaceSlug, projectId, issueId, file);
-        setToast({
-          type: TOAST_TYPE.SUCCESS,
-          title: "Attachment uploaded",
-          message: "The attachment has been successfully uploaded",
-        });
+      },
+      createBatch: async (files) => {
+        if (!workspaceSlug || !projectId || !issueId) throw new Error("Missing required fields");
+        const { failed } = await createAttachmentsBatch(workspaceSlug, projectId, issueId, files);
+        return { failed };
+      },
+      update: async (attachmentId, data) => {
+        if (!workspaceSlug || !projectId || !issueId) throw new Error("Missing required fields");
+        await updateAttachment(workspaceSlug, projectId, issueId, attachmentId, data);
       },
       remove: async (attachmentId) => {
         try {
@@ -141,7 +149,18 @@ export const useAttachmentOperations = (
         }
       },
     }),
-    [workspaceSlug, projectId, issueId, createAttachment, removeAttachment, downloadAttachment, getAttachmentById, t]
+    [
+      workspaceSlug,
+      projectId,
+      issueId,
+      createAttachment,
+      createAttachmentsBatch,
+      updateAttachment,
+      removeAttachment,
+      downloadAttachment,
+      getAttachmentById,
+      t,
+    ]
   );
   const attachmentsUploadStatus = getAttachmentsUploadStatusByIssueId(issueId);
 

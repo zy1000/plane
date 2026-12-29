@@ -56,11 +56,11 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
   const attachmentUploads = getAttachmentsUploadStatusByIssueId(issueId);
   const attachmentsCount = getAttachmentsCountByIssueId(issueId);
   const shouldRenderAttachments =
-    attachmentsCount > 0 ||
-    (!!attachmentUploads && attachmentUploads.length > 0 && !hideWidgets?.includes("attachments"));
+    !hideWidgets?.includes("attachments") &&
+    (!disabled || attachmentsCount > 0 || (!!attachmentUploads && attachmentUploads.length > 0));
 
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       {shouldRenderSubIssues && (
         <SubIssuesCollapsible
           workspaceSlug={workspaceSlug}

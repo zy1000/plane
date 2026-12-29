@@ -46,7 +46,7 @@ export const RequirementRelationCollapsible = (props: TProps) => {
   ) : undefined;
 
   return (
-    <section className="flex flex-col">
+    <section className="flex min-w-0 flex-col">
       <DetailSectionHeader
         icon={icon}
         title={title}
@@ -55,7 +55,7 @@ export const RequirementRelationCollapsible = (props: TProps) => {
         isOpen={isOpen}
         onToggle={() => setIsOpen((open) => !open)}
       />
-      {isOpen && <div className="pt-1">{children}</div>}
+      {isOpen && <div className="min-w-0 pt-1">{children}</div>}
     </section>
   );
 };

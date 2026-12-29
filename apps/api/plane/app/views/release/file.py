@@ -15,7 +15,7 @@ from plane.bgtasks.release_activities_task import release_activity as release_ac
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import Release, FileAsset, Workspace, ReleaseStatus
 from plane.settings.storage import S3Storage
-from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, can_download_asset, split_downloadable
+from plane.utils.network_zone import ZONE_DOWNLOAD_DENIED, can_download_asset, download_disposition, split_downloadable
 from plane.utils.asset_upload import presigned_post_for_asset
 from plane.utils.asset_zip import build_assets_zip_response
 from plane.utils.paginator import CustomPaginator
@@ -31,16 +31,21 @@ def _parse_asset_ids(raw: str) -> list[UUID]:
 
 def _serialize_asset(asset: FileAsset, request=None) -> dict:
     """``request`` 传了才算 can_download（列表用）；上传响应是本人刚传的，不用算。"""
+    from plane.utils.attachment_field import user_display_name
+
     attrs = asset.attributes or {}
     return {
         "can_download": can_download_asset(request, asset) if request is not None else True,
         "id": str(asset.id),
         "name": attrs.get("name") or "",
+        "description": getattr(asset, "description", "") or "",
         "size": int(asset.size or 0),
         "type": attrs.get("type") or "",
         "is_uploaded": bool(asset.is_uploaded),
         "created_at": asset.created_at,
+        "updated_at": asset.updated_at,
         "created_by_id": str(asset.created_by_id) if asset.created_by_id else None,
+        "created_by_name": user_display_name(asset.created_by) if asset.created_by_id else "",
     }
 
 
@@ -66,8 +71,10 @@ class ReleaseFileAPI(ActionOnlyViewSet):
         release = Release.objects.get(id=release_id, workspace__slug=slug, project_id=project_id)
         workspace = Workspace.objects.get(slug=slug)
 
+        description = str(request.data.get("description") or "").strip()[:500]
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": file_type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace_id=workspace.id,
             project_id=project_id,
@@ -116,6 +123,41 @@ class ReleaseFileAPI(ActionOnlyViewSet):
                 epoch=int(timezone.now().timestamp()),
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @allow_fine_permission(PermissionKey.PROJECT_RELEASE_EDIT)
+    def update_metadata(self, request, slug, project_id, file_id):
+        from plane.utils.attachment_field import update_file_asset_metadata
+
+        asset = (
+            FileAsset.objects.select_related("created_by", "release")
+            .filter(
+                pk=file_id,
+                workspace__slug=slug,
+                project_id=project_id,
+                entity_type=RELEASE_FILE_ENTITY_TYPE,
+                is_deleted=False,
+                is_uploaded=True,
+            )
+            .first()
+        )
+        if not asset:
+            return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
+        if asset.release and asset.release.status not in [
+            ReleaseStatus.NOT_STARTED,
+            ReleaseStatus.IN_PROGRESS,
+        ]:
+            return Response({"error": "当前状态下不可以修改附件信息"}, status=status.HTTP_400_BAD_REQUEST)
+        _, meta_err = update_file_asset_metadata(
+            asset,
+            name=request.data.get("name"),
+            description=request.data.get("description"),
+            has_name="name" in request.data,
+            has_description="description" in request.data,
+            actor=request.user,
+        )
+        if meta_err:
+            return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(_serialize_asset(asset, request), status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="list")
     @allow_fine_permission(PermissionKey.PROJECT_RELEASE_VIEW)
@@ -236,13 +278,14 @@ class ReleaseFileAPI(ActionOnlyViewSet):
         except FileAsset.DoesNotExist:
             return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        if not can_download_asset(request, asset):
+        disposition = download_disposition(request, asset)
+        if disposition is None:
             return Response({"error": ZONE_DOWNLOAD_DENIED}, status=status.HTTP_403_FORBIDDEN)
 
         storage = S3Storage(request=request)
         signed_url = storage.generate_presigned_url(
             object_name=asset.storage_key,
-            disposition="attachment",
+            disposition=disposition,
             filename=(asset.attributes or {}).get("name"),
         )
         return Response({"download_url": signed_url})

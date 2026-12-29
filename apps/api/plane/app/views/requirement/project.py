@@ -142,10 +142,18 @@ class ProjectRequirementViewSet(BaseViewSet):
         return requirement_type_ids, specs, by_requirement_type
 
     def _row_context(self, rows):
+        from plane.utils.attachment_field import prefetch_requirement_assets
+        from plane.utils.network_zone import requester_restricted
+
+        zone_restricted = requester_restricted(self.request)
         return {
             "request": self.request,
             "scope_identifiers": scope_identifier_map(rows),
             "source_display_ids": source_display_id_map(rows),
+            "zone_restricted": zone_restricted,
+            "assets_by_id": prefetch_requirement_assets(
+                rows, request=self.request, zone_restricted=zone_restricted
+            ),
             # 项目侧 can_write 的含义窄得多：不是「能改这批行」，而是
             # 「能不能把它推进评审」。内容仍然一个字都改不了 —— 写端点根本不存在。
             # RequirementSerializer.get_can_submit_review 是唯一的消费者。

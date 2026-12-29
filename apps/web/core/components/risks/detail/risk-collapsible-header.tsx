@@ -22,7 +22,7 @@ export const RiskCollapsibleHeader = ({
   isOpen: boolean;
   onToggle: () => void;
   /** 「+」的提示文字；不传 onAction 就不出「+」（访客只读） */
-  actionLabel: string;
+  actionLabel?: string;
   onAction?: () => void;
 }) => (
   <div className="flex h-10 items-center gap-2.5 px-2.5">
@@ -34,10 +34,10 @@ export const RiskCollapsibleHeader = ({
       <span className="text-12 text-tertiary tabular-nums">{count}</span>
     </button>
     {onAction && isOpen && (
-      <Tooltip tooltipContent={actionLabel} position="top">
+      <Tooltip tooltipContent={actionLabel ?? ""} position="top">
         <button
           type="button"
-          aria-label={actionLabel}
+          aria-label={actionLabel ?? ""}
           onClick={onAction}
           className="ml-auto grid size-7 place-items-center rounded-md text-tertiary transition-colors hover:bg-layer-transparent-hover hover:text-primary"
         >

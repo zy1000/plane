@@ -68,7 +68,7 @@ urlpatterns = [
     ),
     path(
         f"{PROJECT}/risks/<uuid:risk_id>/files/<uuid:asset_id>/",
-        RiskFileAPI.as_view({"delete": "destroy"}),
+        RiskFileAPI.as_view({"patch": "update_metadata", "delete": "destroy"}),
         name="risk-file-detail",
     ),
     path(

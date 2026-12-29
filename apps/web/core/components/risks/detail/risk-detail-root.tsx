@@ -149,7 +149,9 @@ export const RiskDetailRoot = ({
     deleteRisk,
     linkIssues,
     unlinkIssue,
-    uploadAttachment,
+    uploadAttachmentFile,
+    refreshAttachments,
+    updateAttachmentMeta,
     deleteAttachment,
     downloadAttachment,
     getAttachmentUrl,
@@ -361,14 +363,16 @@ export const RiskDetailRoot = ({
           <RiskContent session={session} />
 
           {/* 附件 / 关联缺陷 / 活动：各段之间一条分隔线，标题同一档（13 号加粗） */}
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             <div className="border-t border-subtle pt-2 pb-4">
               <RiskAttachments
                 workspaceSlug={workspaceSlug}
                 projectId={projectId}
                 attachments={attachments}
                 editable={canEdit}
-                onUpload={(file, onProgress) => runSave(() => uploadAttachment(file, onProgress))}
+                onUpload={(file, onProgress) => uploadAttachmentFile(file, onProgress)}
+                onBatchComplete={() => refreshAttachments()}
+                onUpdateMeta={(assetId, patch) => updateAttachmentMeta(assetId, patch)}
                 onDownload={(assetId) => void downloadAttachment(assetId)}
                 onDelete={(assetId) => runSave(() => deleteAttachment(assetId))}
                 getFileURL={getAttachmentUrl}

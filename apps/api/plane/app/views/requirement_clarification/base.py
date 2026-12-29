@@ -419,9 +419,11 @@ class RequirementClarificationFileAPI(ClarificationScopeMixin, BaseViewSet):
         file_type = request.data.get("type") or "application/octet-stream"
         size = int(request.data.get("size", settings.FILE_SIZE_LIMIT))
         size_limit = min(size, settings.FILE_SIZE_LIMIT)
+        description = str(request.data.get("description") or "").strip()[:500]
 
         asset = FileAsset.objects.create(
             attributes={"name": name, "type": file_type, "size": size_limit},
+            description=description,
             size=size_limit,
             workspace_id=clarif.workspace_id,
             project_id=clarif.project_id,
@@ -439,6 +441,8 @@ class RequirementClarificationFileAPI(ClarificationScopeMixin, BaseViewSet):
         )
 
     def mark_uploaded(self, request, slug, clarification_id, asset_id, project_id=None, product_id=None):
+        from plane.utils.attachment_field import update_file_asset_metadata
+
         scope, err = self._resolve_scope(
             request, slug, project_id=project_id, product_id=product_id, required_keys=(EDIT, CREATE)
         )
@@ -449,12 +453,32 @@ class RequirementClarificationFileAPI(ClarificationScopeMixin, BaseViewSet):
             return _not_found()
         if not self._can_upload(request, scope, clarif):
             return Response({"error": PROJECT_DENIED if scope["kind"] == "project" else PRODUCT_DENIED}, status=status.HTTP_403_FORBIDDEN)
-        try:
-            asset = mark_attachment_uploaded(clarif, asset_id, actor=request.user)
-        except RequirementClarificationError as exc:
-            return error_response(exc)
-        if not asset.storage_metadata:
-            get_asset_object_metadata.delay(asset_id=str(asset.id))
+        existing = self._asset(clarif, asset_id)
+        if existing is None:
+            return _not_found("附件")
+
+        has_meta_update = "name" in request.data or "description" in request.data
+        if not existing.is_uploaded:
+            try:
+                asset = mark_attachment_uploaded(clarif, asset_id, actor=request.user)
+            except RequirementClarificationError as exc:
+                return error_response(exc)
+            if not asset.storage_metadata:
+                get_asset_object_metadata.delay(asset_id=str(asset.id))
+        else:
+            asset = existing
+
+        if has_meta_update:
+            _, meta_err = update_file_asset_metadata(
+                asset,
+                name=request.data.get("name"),
+                description=request.data.get("description"),
+                has_name="name" in request.data,
+                has_description="description" in request.data,
+                actor=request.user,
+            )
+            if meta_err:
+                return Response({"error": meta_err}, status=status.HTTP_400_BAD_REQUEST)
         return Response(_serialize_asset(asset, request=request), status=status.HTTP_200_OK)
 
     def destroy(self, request, slug, clarification_id, asset_id, project_id=None, product_id=None):

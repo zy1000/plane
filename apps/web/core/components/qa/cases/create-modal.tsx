@@ -31,6 +31,11 @@ import { WorkItemTypeIcon } from "@/components/issues/work-item-type-icon";
 import type { TScopeProductGroup } from "@/components/qa/shared/testhub/project-case-scope";
 import { CaseScopeProductSelect } from "@/components/qa/shared/testhub/case-scope-product-select";
 import { useCaseScopeTarget } from "@/components/qa/shared/testhub/use-case-scope-target";
+import {
+  UniversalAttachmentPanel,
+  areCustomAttachmentUploadsDone,
+  type TUniversalAttachmentItem,
+} from "@/components/common/custom-attachment";
 
 // 内联 AutoResizeTextarea
 const AutoResizeTextarea = ({
@@ -768,11 +773,71 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
 
   // 新增：仓库对应项目ID（用于 ProjectAssetEndpoint）
   const [repoProjectId, setRepoProjectId] = useState<string>("");
-  // 新增：上传后的 AssetId 列表与上传中的状态映射
+  // 新增：上传后的 AssetId 列表与统一附件面板状态
   const [attachmentAssetIds, setAttachmentAssetIds] = useState<string[]>([]);
+  const [uploadedCaseAttachments, setUploadedCaseAttachments] = useState<TUniversalAttachmentItem[]>([]);
   const [attachmentUploading, setAttachmentUploading] = useState<Record<string, boolean>>({});
   // 新增：文件键到 assetId 的映射，保证删除时能找到对应资产
   const [attachmentAssetMap, setAttachmentAssetMap] = useState<Record<string, string>>({});
+
+  const uploadCreateCaseAttachment = async (file: File, onProgress: (percent: number) => void) => {
+    if (!workspaceSlug) {
+      throw new Error("缺少必要参数，无法上传附件");
+    }
+    const signed = await fileService.uploadWorkspaceAsset(
+      workspaceSlug,
+      { entity_type: EFileAssetType.CASE_ATTACHMENT, entity_identifier: "" },
+      file,
+      (event) => {
+        if (event.total && event.total > 0) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      }
+    );
+    const assetId = String(signed.asset_id);
+    const nowIso = new Date().toISOString();
+    const localPreviewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+    setAttachmentAssetIds((prev) => (prev.includes(assetId) ? prev : [...prev, assetId]));
+    setUploadedCaseAttachments((prev) => [
+      ...prev,
+      {
+        id: assetId,
+        name: file.name,
+        description: "",
+        size: file.size,
+        type: file.type,
+        created_at: nowIso,
+        updated_at: nowIso,
+        localPreviewUrl,
+        can_download: true,
+      },
+    ]);
+  };
+
+  const handleUpdateCreateCaseAttachmentMeta = async (id: string, patch: { name: string; description: string }) => {
+    if (!workspaceSlug) return;
+    const updated = await caseService.updateWorkspaceAssetMetadata(workspaceSlug, id, patch);
+    setUploadedCaseAttachments((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              name: updated?.name ?? patch.name,
+              description: updated?.description ?? patch.description,
+              updated_at: updated?.updated_at ?? new Date().toISOString(),
+            }
+          : item
+      )
+    );
+  };
+
+  const handleRemoveCreateCaseAttachment = async (item: TUniversalAttachmentItem) => {
+    if (!workspaceSlug) return;
+    await caseService.deleteWorkspaceAsset(workspaceSlug, item.id);
+    if (item.localPreviewUrl) URL.revokeObjectURL(item.localPreviewUrl);
+    setUploadedCaseAttachments((prev) => prev.filter((row) => row.id !== item.id));
+    setAttachmentAssetIds((prev) => prev.filter((id) => id !== item.id));
+  };
 
   // workspace 级 presign → S3 → PATCH（先传后绑，创建成功后 bulk 绑定 case）；
   // 用例归产品后没有项目语境，产品库与模板库同口径
@@ -1080,7 +1145,9 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
       }
 
       // 若有附件仍在上传中，避免未完成上传的绑定
-      const isAnyUploading = attachmentFiles.some((f) => attachmentUploading[`${f.name}-${f.size}-${f.lastModified}`]);
+      const isAnyUploading =
+        !areCustomAttachmentUploadsDone() ||
+        attachmentFiles.some((f) => attachmentUploading[`${f.name}-${f.size}-${f.lastModified}`]);
       if (isAnyUploading) {
         message.warning("有附件仍在上传中，请稍候再创建");
         setSubmitting(false);
@@ -1116,6 +1183,10 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
       }
 
       await onSuccess?.(createdCase);
+      uploadedCaseAttachments.forEach((item) => {
+        if (item.localPreviewUrl) URL.revokeObjectURL(item.localPreviewUrl);
+      });
+      setUploadedCaseAttachments([]);
       setAttachmentFiles([]);
       setAttachmentAssetIds([]);
       setAttachmentUploading({});
@@ -1391,49 +1462,19 @@ export const CreateCaseModal: React.FC<Props> = (props) => {
             </Form.Item>
             )}
 
-            {/* 新增：附件属性（位于“工作项”下面）；模板库模式走 workspace 级上传 */}
+            {/* 新增：附件属性（位于“工作项”下面）；统一使用全站附件组件 */}
             <Form.Item label={<span className="font-bold">附件</span>}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <Button type="default" icon={<PlusOutlined />} onClick={handlePickAttachments}>
-                  选择文件
-                </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  style={{ display: "none" }}
-                  onChange={handleFilesChosen}
-                />
-              </div>
-              {attachmentFiles.length > 0 && (
-                <div style={{ marginTop: 8 }}>
-                  <ul style={{ margin: 0, paddingLeft: 16 }}>
-                    {attachmentFiles.map((f, idx) => {
-                      const key = `${f.name}-${f.size}-${f.lastModified}`;
-                      const uploading = !!attachmentUploading[key];
-                      return (
-                        <li key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span className="truncate" style={{ maxWidth: 360 }}>
-                            {f.name}
-                          </span>
-                          <span style={{ color: uploading ? "#faad14" : "#52c41a" }}>
-                            {uploading ? "上传中..." : "已上传"}
-                          </span>
-                          <Button
-                            size="small"
-                            type="link"
-                            danger
-                            onClick={() => handleRemoveAttachment(idx)}
-                            disabled={uploading}
-                          >
-                            删除
-                          </Button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
+              <UniversalAttachmentPanel
+                items={uploadedCaseAttachments}
+                compact
+                canUpload
+                canEditMeta
+                canDelete
+                onUploadFile={uploadCreateCaseAttachment}
+                onUpdateMeta={handleUpdateCreateCaseAttachmentMeta}
+                onDelete={handleRemoveCreateCaseAttachment}
+                confirmDelete={false}
+              />
             </Form.Item>
           </div>
 

@@ -149,6 +149,20 @@ class CustomerRequirementListSerializer(BaseSerializer):
         ]
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        from plane.utils.attachment_field import enrich_requirement_data_attachments
+
+        data = super().to_representation(instance)
+        custom_data = data.get("data")
+        if isinstance(custom_data, dict) and custom_data:
+            data["data"] = enrich_requirement_data_attachments(
+                custom_data,
+                request=self.context.get("request"),
+                assets_by_id=self.context.get("assets_by_id"),
+                zone_restricted=self.context.get("zone_restricted"),
+            )
+        return data
+
     def get_reviewer_ids(self, obj):
         review = obj.current_review
         if review is None:

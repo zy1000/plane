@@ -150,14 +150,20 @@ export class RequirementClarificationService extends APIService {
     scope: TRequirementClarificationScope,
     clarificationId: string,
     file: File,
-    onProgress?: (percent: number) => void
+    onProgress?: (percent: number) => void,
+    meta?: { name?: string; description?: string }
   ): Promise<TRequirementClarificationAttachment> {
     const fileMeta = await getFileMetaDataForUpload(file);
+    const createPayload = {
+      ...fileMeta,
+      ...(meta?.name?.trim() ? { name: meta.name.trim() } : {}),
+      ...(meta?.description !== undefined ? { description: meta.description } : {}),
+    };
     const presigned = await this.unwrap<{
       upload_data: TFileSignedURLResponse["upload_data"];
       asset_id: string;
       asset: TRequirementClarificationAttachment;
-    }>(this.post(`${this.base(workspaceSlug, scope)}/${clarificationId}/files/`, fileMeta));
+    }>(this.post(`${this.base(workspaceSlug, scope)}/${clarificationId}/files/`, createPayload));
 
     const payload = generateFileUploadPayload(
       { upload_data: presigned.upload_data, asset_id: presigned.asset_id, asset_url: "" } as TFileSignedURLResponse,
@@ -170,6 +176,18 @@ export class RequirementClarificationService extends APIService {
 
     return this.unwrap(
       this.patch(`${this.base(workspaceSlug, scope)}/${clarificationId}/files/${presigned.asset_id}/`, {})
+    );
+  }
+
+  updateAttachmentMetadata(
+    workspaceSlug: string,
+    scope: TRequirementClarificationScope,
+    clarificationId: string,
+    assetId: string,
+    data: { name?: string; description?: string }
+  ): Promise<TRequirementClarificationAttachment> {
+    return this.unwrap(
+      this.patch(`${this.base(workspaceSlug, scope)}/${clarificationId}/files/${assetId}/`, data)
     );
   }
 
