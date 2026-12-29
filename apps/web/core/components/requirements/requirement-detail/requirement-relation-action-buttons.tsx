@@ -13,12 +13,10 @@ import {
   Split,
   UserRound,
 } from "lucide-react";
-import { useDropzone } from "react-dropzone";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
 import { CustomMenu } from "@plane/ui";
 import { IssueDetailWidgetButton } from "@/components/issues/issue-detail-widgets/widget-button";
-import type { TRequirementAttachmentUploads } from "./use-requirement-attachment-uploads";
 
 const WIDGET_GROUP_LAYOUT =
   "inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100";
@@ -51,38 +49,31 @@ type TProps = {
    * 不传（项目侧）则直接回调。
    */
   issueProjects?: TIssueProjectOption[];
-  /** 上传附件：传了才有这一段（内容可编辑时）。选完文件直接交给它的 onDrop */
-  attachmentUploads?: TRequirementAttachmentUploads;
+  /** 上传附件：传了才有这一段（内容可编辑时）。点击按需展开附件区，或已有附件时直接唤起选择文件 */
+  onAttachmentClick?: () => void;
 };
 
 /**
- * 操作条上的「上传附件」：自己开一个只点选、不接拖放的 dropzone（拖放区在附件列表上），
- * 上传状态与附件区共用同一份。照工作项的 IssueAttachmentActionButton 做的。
+ * 操作条上的「上传附件」按钮：无附件时点击展开下方附件上传区，已有附件且已展开时直接唤起文件选择框。
  */
 const AttachmentUploadAction = ({
-  uploads,
+  onClick,
   showLabel,
 }: {
-  uploads: TRequirementAttachmentUploads;
-  /** 它是操作条上唯一一段时带文字（库条目就是这种情况），否则与其它段一样只出图标 */
+  onClick: () => void;
+  /** 它是操作条上唯一一段时带文字（库条目/客户需求就是这种情况），否则与其它段一样只出图标 */
   showLabel: boolean;
 }) => {
   const { t } = useTranslation();
   const label = t("requirement_detail.attachments.upload");
-  const { getRootProps, getInputProps } = useDropzone({
-    onDrop: uploads.onDrop,
-    maxSize: uploads.maxFileSize,
-    multiple: true,
-    noDrag: true,
-  });
 
   return (
     <GroupTooltip content={label}>
       <button
         type="button"
-        {...getRootProps({ className: showLabel ? WIDGET_GROUP_TRIGGER_CLASS : `${WIDGET_GROUP_TRIGGER_CLASS} !px-2` })}
+        onClick={onClick}
+        className={showLabel ? WIDGET_GROUP_TRIGGER_CLASS : `${WIDGET_GROUP_TRIGGER_CLASS} !px-2`}
       >
-        <input {...getInputProps()} />
         <IssueDetailWidgetButton
           asContentOnly
           showLabel={showLabel}
@@ -161,7 +152,7 @@ export const RequirementRelationActionButtons = (props: TProps) => {
     onLinkClarification,
     onLinkDocument,
     issueProjects,
-    attachmentUploads,
+    onAttachmentClick,
   } = props;
   const { t } = useTranslation();
   const splitLabel = t("project_requirements.issues.split");
@@ -175,7 +166,7 @@ export const RequirementRelationActionButtons = (props: TProps) => {
       onLinkClarification ||
       onLinkDocument
   );
-  if (!hasIssueActions && !attachmentUploads) return null;
+  if (!hasIssueActions && !onAttachmentClick) return null;
 
   return (
     <div className={WIDGET_GROUP_LAYOUT} role="group" aria-label={t("project_requirements.relations_toolbar")}>
@@ -254,9 +245,9 @@ export const RequirementRelationActionButtons = (props: TProps) => {
           />
         </div>
       )}
-      {attachmentUploads && (
+      {onAttachmentClick && (
         <div className={WIDGET_GROUP_SEGMENT}>
-          <AttachmentUploadAction uploads={attachmentUploads} showLabel={!hasIssueActions} />
+          <AttachmentUploadAction onClick={onAttachmentClick} showLabel={!hasIssueActions} />
         </div>
       )}
     </div>

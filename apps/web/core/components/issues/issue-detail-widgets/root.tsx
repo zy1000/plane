@@ -4,10 +4,14 @@
  * See the LICENSE file for details.
  */
 
-import type { FC } from "react";
-import React from "react";
+import React, { useCallback } from "react";
+import { observer } from "mobx-react";
 // plane imports
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
+// components
+import { useAttachmentSectionToggle } from "@/components/common/custom-attachment";
+// hooks
+import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // local imports
 import { IssueDetailWidgetActionButtons } from "./action-buttons";
 import { IssueDetailWidgetCollapsibles } from "./issue-detail-widget-collapsibles";
@@ -23,7 +27,7 @@ type Props = {
   hideWidgets?: TWorkItemWidgets[];
 };
 
-export function IssueDetailWidgets(props: Props) {
+export const IssueDetailWidgets = observer(function IssueDetailWidgets(props: Props) {
   const {
     workspaceSlug,
     projectId,
@@ -33,6 +37,37 @@ export function IssueDetailWidgets(props: Props) {
     issueServiceType,
     hideWidgets,
   } = props;
+  const {
+    attachment: { getAttachmentsCountByIssueId, getAttachmentsUploadStatusByIssueId },
+    openWidgets,
+    toggleOpenWidget,
+  } = useIssueDetail(issueServiceType);
+
+  const attachmentsCount = getAttachmentsCountByIssueId(issueId);
+  const attachmentUploads = getAttachmentsUploadStatusByIssueId(issueId);
+  const isAttachmentsCollapsibleOpen = openWidgets.includes("attachments");
+  const setAttachmentsCollapsibleOpen = useCallback(
+    (open: boolean) => {
+      if (open !== openWidgets.includes("attachments")) {
+        toggleOpenWidget("attachments");
+      }
+    },
+    [openWidgets, toggleOpenWidget]
+  );
+
+  const {
+    isManuallyExpanded: isAttachmentsExpanded,
+    sectionRef: attachmentSectionRef,
+    panelRef: attachmentPanelRef,
+    handleActionClick: handleAttachmentActionClick,
+  } = useAttachmentSectionToggle({
+    entityId: issueId,
+    attachmentsCount,
+    hasUploads: Boolean(attachmentUploads && attachmentUploads.length > 0),
+    disabled,
+    isCollapsibleOpen: isAttachmentsCollapsibleOpen,
+    setCollapsibleOpen: setAttachmentsCollapsibleOpen,
+  });
 
   return (
     <>
@@ -44,6 +79,7 @@ export function IssueDetailWidgets(props: Props) {
           disabled={disabled}
           issueServiceType={issueServiceType}
           hideWidgets={hideWidgets}
+          onAttachmentClick={handleAttachmentActionClick}
         />
         <IssueDetailWidgetCollapsibles
           workspaceSlug={workspaceSlug}
@@ -52,6 +88,9 @@ export function IssueDetailWidgets(props: Props) {
           disabled={disabled}
           issueServiceType={issueServiceType}
           hideWidgets={hideWidgets}
+          forceShowAttachments={isAttachmentsExpanded}
+          attachmentSectionRef={attachmentSectionRef}
+          attachmentPanelRef={attachmentPanelRef}
         />
       </div>
       {renderWidgetModals && (
@@ -65,4 +104,4 @@ export function IssueDetailWidgets(props: Props) {
       )}
     </>
   );
-}
+});

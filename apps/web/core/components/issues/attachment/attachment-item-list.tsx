@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type MutableRefObject } from "react";
 import { observer } from "mobx-react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -15,6 +15,7 @@ import {
   UniversalAttachmentPanel,
   type TExternalUploadTask,
   type TUniversalAttachmentItem,
+  type TUniversalAttachmentPanelHandle,
 } from "@/components/common/custom-attachment";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -31,6 +32,7 @@ type TIssueAttachmentItemList = {
   attachmentHelpers: TAttachmentHelpers;
   disabled?: boolean;
   issueServiceType?: TIssueServiceType;
+  panelRef?: MutableRefObject<TUniversalAttachmentPanelHandle | null>;
 };
 
 export const IssueAttachmentItemList = observer(function IssueAttachmentItemList(props: TIssueAttachmentItemList) {
@@ -41,6 +43,7 @@ export const IssueAttachmentItemList = observer(function IssueAttachmentItemList
     attachmentHelpers,
     disabled = false,
     issueServiceType = EIssueServiceType.ISSUES,
+    panelRef,
   } = props;
   const { t } = useTranslation();
   const {
@@ -172,6 +175,7 @@ export const IssueAttachmentItemList = observer(function IssueAttachmentItemList
           onDownload={(item) => void downloadFile(item.id)}
           resolveThumbnailUrl={resolveThumbnailUrl}
           confirmDelete
+          panelRef={panelRef}
         />
       </div>
     </>

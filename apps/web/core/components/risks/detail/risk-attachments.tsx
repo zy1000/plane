@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type MutableRefObject, type RefObject } from "react";
 import { useTranslation } from "@plane/i18n";
 import type { TRiskAttachment } from "@plane/types";
-import { UniversalAttachmentPanel, type TUniversalAttachmentItem } from "@/components/common/custom-attachment";
+import {
+  UniversalAttachmentPanel,
+  type TUniversalAttachmentItem,
+  type TUniversalAttachmentPanelHandle,
+} from "@/components/common/custom-attachment";
 import { useFileSize } from "@/plane-web/hooks/use-file-size";
 import { RISK_I18N } from "../constants";
 import { RiskCollapsibleHeader } from "./risk-collapsible-header";
@@ -17,6 +21,11 @@ export const RiskAttachments = ({
   projectId,
   attachments,
   editable,
+  isOpen: controlledOpen,
+  onOpenChange,
+  sectionRef,
+  panelRef,
+  onActiveUploadsChange,
   onUpload,
   onBatchComplete,
   onUpdateMeta,
@@ -28,6 +37,12 @@ export const RiskAttachments = ({
   projectId: string;
   attachments: TRiskAttachment[];
   editable: boolean;
+  /** 受控折叠态（不传则使用内部 state） */
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  sectionRef?: RefObject<HTMLDivElement | null>;
+  panelRef?: MutableRefObject<TUniversalAttachmentPanelHandle | null>;
+  onActiveUploadsChange?: (hasUploads: boolean) => void;
   onUpload: (file: File, onProgress: (percentage: number) => void) => Promise<unknown>;
   /** 整批上传结算后统一静默刷新列表（避免每传一个文件闪动一次） */
   onBatchComplete?: () => Promise<unknown> | void;
@@ -38,7 +53,13 @@ export const RiskAttachments = ({
 }) => {
   const { t } = useTranslation();
   const { maxFileSize } = useFileSize();
-  const [isOpen, setIsOpen] = useState(true);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(true);
+  const isOpen = controlledOpen ?? uncontrolledOpen;
+  const handleToggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const { requestPreview, previewModals } = useRiskAttachmentPreview({ workspaceSlug, projectId, getFileURL });
 
   const items: TUniversalAttachmentItem[] = useMemo(
@@ -85,41 +106,45 @@ export const RiskAttachments = ({
   );
 
   return (
-    <section className="flex min-w-0 flex-col">
-      {previewModals}
-      <RiskCollapsibleHeader
-        title={t(`${RISK_I18N}.detail.attachments`)}
-        count={attachments.length}
-        isOpen={isOpen}
-        onToggle={() => setIsOpen((current) => !current)}
-      />
-      {isOpen && (
-        <div className="min-w-0 pt-1.5">
-          <UniversalAttachmentPanel
-            items={items}
-            canUpload={editable}
-            canEditMeta={editable && Boolean(onUpdateMeta)}
-            canDelete={editable}
-            maxFileSize={maxFileSize}
-            onUploadFile={async (file, onProgress) => {
-              await onUpload(file, onProgress);
-            }}
-            onUploadBatchComplete={
-              onBatchComplete
-                ? async () => {
-                    await onBatchComplete();
-                  }
-                : undefined
-            }
-            onUpdateMeta={onUpdateMeta ? (id, patch) => onUpdateMeta(id, patch).then(() => undefined) : undefined}
-            onDelete={(item) => onDelete(item.id).then(() => undefined)}
-            onPreview={handlePreview}
-            onDownload={(item) => onDownload(item.id)}
-            resolveThumbnailUrl={resolveThumbnailUrl}
-            confirmDelete
-          />
-        </div>
-      )}
-    </section>
+    <div ref={sectionRef} className="min-w-0">
+      <section className="flex min-w-0 flex-col">
+        {previewModals}
+        <RiskCollapsibleHeader
+          title={t(`${RISK_I18N}.detail.attachments`)}
+          count={attachments.length}
+          isOpen={isOpen}
+          onToggle={handleToggle}
+        />
+        {isOpen && (
+          <div className="min-w-0 pt-1.5">
+            <UniversalAttachmentPanel
+              items={items}
+              canUpload={editable}
+              canEditMeta={editable && Boolean(onUpdateMeta)}
+              canDelete={editable}
+              maxFileSize={maxFileSize}
+              onUploadFile={async (file, onProgress) => {
+                await onUpload(file, onProgress);
+              }}
+              onUploadBatchComplete={
+                onBatchComplete
+                  ? async () => {
+                      await onBatchComplete();
+                    }
+                  : undefined
+              }
+              onUpdateMeta={onUpdateMeta ? (id, patch) => onUpdateMeta(id, patch).then(() => undefined) : undefined}
+              onDelete={(item) => onDelete(item.id).then(() => undefined)}
+              onPreview={handlePreview}
+              onDownload={(item) => onDownload(item.id)}
+              resolveThumbnailUrl={resolveThumbnailUrl}
+              confirmDelete
+              panelRef={panelRef}
+              onActiveUploadsChange={onActiveUploadsChange}
+            />
+          </div>
+        )}
+      </section>
+    </div>
   );
 };

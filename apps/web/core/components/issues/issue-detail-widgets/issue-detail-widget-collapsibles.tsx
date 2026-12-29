@@ -9,6 +9,8 @@ import React from "react";
 import { observer } from "mobx-react";
 // plane imports
 import type { TIssueServiceType, TWorkItemWidgets } from "@plane/types";
+// components
+import type { TUniversalAttachmentPanelHandle } from "@/components/common/custom-attachment";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // Plane-web
@@ -33,10 +35,23 @@ type Props = {
   disabled: boolean;
   issueServiceType: TIssueServiceType;
   hideWidgets?: TWorkItemWidgets[];
+  forceShowAttachments?: boolean;
+  attachmentSectionRef?: React.RefObject<HTMLDivElement | null>;
+  attachmentPanelRef?: React.MutableRefObject<TUniversalAttachmentPanelHandle | null>;
 };
 
 export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidgetCollapsibles(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled, issueServiceType, hideWidgets } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    disabled,
+    issueServiceType,
+    hideWidgets,
+    forceShowAttachments = false,
+    attachmentSectionRef,
+    attachmentPanelRef,
+  } = props;
   // store hooks
   const {
     issue: { getIssueById },
@@ -57,7 +72,7 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
   const attachmentsCount = getAttachmentsCountByIssueId(issueId);
   const shouldRenderAttachments =
     !hideWidgets?.includes("attachments") &&
-    (!disabled || attachmentsCount > 0 || (!!attachmentUploads && attachmentUploads.length > 0));
+    (attachmentsCount > 0 || (!!attachmentUploads && attachmentUploads.length > 0) || (!disabled && forceShowAttachments));
 
   return (
     <div className="flex min-w-0 flex-col">
@@ -150,6 +165,8 @@ export const IssueDetailWidgetCollapsibles = observer(function IssueDetailWidget
           issueId={issueId}
           disabled={disabled}
           issueServiceType={issueServiceType}
+          sectionRef={attachmentSectionRef}
+          panelRef={attachmentPanelRef}
         />
       )}
       <WorkItemAdditionalWidgetCollapsibles

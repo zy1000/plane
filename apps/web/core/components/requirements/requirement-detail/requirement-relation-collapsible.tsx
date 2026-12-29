@@ -20,6 +20,9 @@ type TProps = {
   title: string;
   icon?: LucideIcon;
   defaultOpen?: boolean;
+  /** 受控展开态（不传则使用内部 state） */
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   count?: number;
   progress?: TProgress;
   actions?: ReactNode;
@@ -27,8 +30,14 @@ type TProps = {
 };
 
 export const RequirementRelationCollapsible = (props: TProps) => {
-  const { title, icon, defaultOpen = true, count, progress, actions, children } = props;
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const { title, icon, defaultOpen = true, isOpen: controlledOpen, onOpenChange, count, progress, actions, children } = props;
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen ?? uncontrolledOpen;
+  const handleToggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
 
   const meta = progress ? (
     <span className="inline-flex items-center gap-1.5">
@@ -53,7 +62,7 @@ export const RequirementRelationCollapsible = (props: TProps) => {
         meta={meta}
         actions={actions}
         isOpen={isOpen}
-        onToggle={() => setIsOpen((open) => !open)}
+        onToggle={handleToggle}
       />
       {isOpen && <div className="min-w-0 pt-1">{children}</div>}
     </section>

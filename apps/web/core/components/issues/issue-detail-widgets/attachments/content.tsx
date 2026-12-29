@@ -4,11 +4,12 @@
  * See the LICENSE file for details.
  */
 
-import type { FC } from "react";
 import React from "react";
 import { observer } from "mobx-react";
 import type { TIssueServiceType } from "@plane/types";
 import { EIssueServiceType } from "@plane/types";
+// components
+import type { TUniversalAttachmentPanelHandle } from "@/components/common/custom-attachment";
 // local imports
 import { IssueAttachmentItemList } from "../../attachment/attachment-item-list";
 import { useAttachmentOperations } from "./helper";
@@ -19,10 +20,11 @@ type Props = {
   issueId: string;
   disabled: boolean;
   issueServiceType?: TIssueServiceType;
+  panelRef?: React.MutableRefObject<TUniversalAttachmentPanelHandle | null>;
 };
 
 export const IssueAttachmentsCollapsibleContent = observer(function IssueAttachmentsCollapsibleContent(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled, issueServiceType = EIssueServiceType.ISSUES } = props;
+  const { workspaceSlug, projectId, issueId, disabled, issueServiceType = EIssueServiceType.ISSUES, panelRef } = props;
   // helper
   const attachmentHelpers = useAttachmentOperations(workspaceSlug, projectId, issueId, issueServiceType);
   return (
@@ -33,6 +35,7 @@ export const IssueAttachmentsCollapsibleContent = observer(function IssueAttachm
       disabled={disabled}
       attachmentHelpers={attachmentHelpers}
       issueServiceType={issueServiceType}
+      panelRef={panelRef}
     />
   );
 });

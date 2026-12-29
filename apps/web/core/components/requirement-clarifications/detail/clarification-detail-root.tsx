@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { FileText, Link2, Link2Off, MoveDiagonal, Trash2, UserRound, X } from "lucide-react";
+import { FileText, Link2, Link2Off, MoveDiagonal, Paperclip, Trash2, UserRound, X } from "lucide-react";
 import { Link } from "react-router";
 import { observer } from "mobx-react";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -16,6 +16,7 @@ import type {
 } from "@plane/types";
 import { AlertModalCore, CustomMenu, CustomSelect, Loader } from "@plane/ui";
 import { cn, renderFormattedDateTime, renderFormattedPayloadDate } from "@plane/utils";
+import { useAttachmentSectionToggle } from "@/components/common/custom-attachment";
 import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
 import {
   MemberValueButton,
@@ -162,6 +163,27 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isReqPickerOpen, setIsReqPickerOpen] = useState(false);
+  const [hasActiveAttachmentUploads, setHasActiveAttachmentUploads] = useState(false);
+  const [isAttachmentsCollapsibleOpen, setIsAttachmentsCollapsibleOpen] = useState(true);
+
+  const currentClarificationEntityId = detail?.id ?? "";
+  const {
+    shouldShowSection: shouldShowAttachments,
+    sectionRef: attachmentSectionRef,
+    panelRef: attachmentPanelRef,
+    handleActionClick: handleAttachmentActionClick,
+  } = useAttachmentSectionToggle({
+    entityId: currentClarificationEntityId,
+    attachmentsCount: detail?.attachments.length ?? 0,
+    hasUploads: hasActiveAttachmentUploads,
+    disabled: !canEdit,
+    isCollapsibleOpen: isAttachmentsCollapsibleOpen,
+    setCollapsibleOpen: setIsAttachmentsCollapsibleOpen,
+  });
+  useEffect(() => {
+    setIsAttachmentsCollapsibleOpen(true);
+    setHasActiveAttachmentUploads(false);
+  }, [currentClarificationEntityId]);
 
   const titleSlot = useHeaderSlot(CLARIFICATION_HEADER_TITLE_ID);
   const actionsSlot = useHeaderSlot(CLARIFICATION_HEADER_ACTIONS_ID);
@@ -447,64 +469,86 @@ export const ClarificationDetailRoot = observer(function ClarificationDetailRoot
             )}
           </Section>
 
-          {/* 附件区 */}
-          <RiskAttachments
-            workspaceSlug={workspaceSlug}
-            projectId={projectId ?? ""}
-            attachments={mappedAttachments}
-            editable={canEdit}
-            onUpload={async (file, onProgress) => {
-              await service.uploadAttachment(workspaceSlug, scope, detail.id, file, onProgress);
-            }}
-            onBatchComplete={async () => {
-              const refreshed = await reload({ silent: true });
-              if (refreshed) onUpdated?.(refreshed);
-            }}
-            onUpdateMeta={async (assetId, patch) => {
-              await service.updateAttachmentMetadata(workspaceSlug, scope, detail.id, assetId, patch);
-              const refreshed = await reload({ silent: true });
-              if (refreshed) onUpdated?.(refreshed);
-            }}
-            onDownload={async (assetId) => {
-              try {
-                const { download_url } = await service.getAttachmentDownloadUrl(workspaceSlug, scope, detail.id, assetId);
-                triggerFileDownload(download_url);
-              } catch (err) {
-                setToast({
-                  type: TOAST_TYPE.ERROR,
-                  title: "下载失败",
-                  message: getDownloadErrorMessage(err, "下载失败，请稍后重试"),
-                });
-              }
-            }}
-            onDelete={async (assetId) => {
-              await service.deleteAttachment(workspaceSlug, scope, detail.id, assetId);
-              const refreshed = await reload({ silent: true });
-              if (refreshed) onUpdated?.(refreshed);
-            }}
-            getFileURL={async (assetId) => {
-              const { download_url } = await service.getAttachmentDownloadUrl(workspaceSlug, scope, detail.id, assetId);
-              return download_url;
-            }}
-          />
-
-          {/* 关联需求区：统一「关联需求」纯图标按钮 + 轻量折叠列表 */}
+          {/* 关联与附件区：顶部快捷按钮条 + 按需展开的关联列表与附件面板（0 附件默认隐藏） */}
           <div className="flex flex-col gap-3">
             {canEdit && (
-              <div className={WIDGET_GROUP_LAYOUT} role="group" aria-label="关联需求操作">
-                <Tooltip tooltipContent="关联需求" position="top" openDelay={200}>
-                  <div className="inline-flex h-full items-stretch">
-                    <IssueDetailWidgetButton
-                      title="关联需求"
-                      showLabel={false}
-                      variant="ghost"
-                      className={WIDGET_GROUP_TRIGGER_CLASS}
-                      icon={<Link2 className="size-3.5 shrink-0" strokeWidth={2} />}
-                      onClick={() => setIsReqPickerOpen(true)}
-                    />
-                  </div>
-                </Tooltip>
+              <div className={WIDGET_GROUP_LAYOUT} role="group" aria-label="关联与附件操作">
+                <div className="flex min-w-0 shrink-0 items-stretch">
+                  <Tooltip tooltipContent="关联需求" position="top" openDelay={200}>
+                    <div className="inline-flex h-full items-stretch">
+                      <IssueDetailWidgetButton
+                        title="关联需求"
+                        showLabel={false}
+                        variant="ghost"
+                        className={WIDGET_GROUP_TRIGGER_CLASS}
+                        icon={<Link2 className="size-3.5 shrink-0" strokeWidth={2} />}
+                        onClick={() => setIsReqPickerOpen(true)}
+                      />
+                    </div>
+                  </Tooltip>
+                </div>
+                <div className="flex min-w-0 shrink-0 items-stretch">
+                  <Tooltip tooltipContent="上传附件" position="top" openDelay={200}>
+                    <div className="inline-flex h-full items-stretch">
+                      <IssueDetailWidgetButton
+                        title="上传附件"
+                        showLabel={false}
+                        variant="ghost"
+                        className={WIDGET_GROUP_TRIGGER_CLASS}
+                        icon={<Paperclip className="size-3.5 shrink-0" strokeWidth={2} />}
+                        onClick={handleAttachmentActionClick}
+                      />
+                    </div>
+                  </Tooltip>
+                </div>
               </div>
+            )}
+
+            {shouldShowAttachments && (
+              <RiskAttachments
+                workspaceSlug={workspaceSlug}
+                projectId={projectId ?? ""}
+                attachments={mappedAttachments}
+                editable={canEdit}
+                isOpen={isAttachmentsCollapsibleOpen}
+                onOpenChange={setIsAttachmentsCollapsibleOpen}
+                sectionRef={attachmentSectionRef}
+                panelRef={attachmentPanelRef}
+                onActiveUploadsChange={setHasActiveAttachmentUploads}
+                onUpload={async (file, onProgress) => {
+                  await service.uploadAttachment(workspaceSlug, scope, detail.id, file, onProgress);
+                }}
+                onBatchComplete={async () => {
+                  const refreshed = await reload({ silent: true });
+                  if (refreshed) onUpdated?.(refreshed);
+                }}
+                onUpdateMeta={async (assetId, patch) => {
+                  await service.updateAttachmentMetadata(workspaceSlug, scope, detail.id, assetId, patch);
+                  const refreshed = await reload({ silent: true });
+                  if (refreshed) onUpdated?.(refreshed);
+                }}
+                onDownload={async (assetId) => {
+                  try {
+                    const { download_url } = await service.getAttachmentDownloadUrl(workspaceSlug, scope, detail.id, assetId);
+                    triggerFileDownload(download_url);
+                  } catch (err) {
+                    setToast({
+                      type: TOAST_TYPE.ERROR,
+                      title: "下载失败",
+                      message: getDownloadErrorMessage(err, "下载失败，请稍后重试"),
+                    });
+                  }
+                }}
+                onDelete={async (assetId) => {
+                  await service.deleteAttachment(workspaceSlug, scope, detail.id, assetId);
+                  const refreshed = await reload({ silent: true });
+                  if (refreshed) onUpdated?.(refreshed);
+                }}
+                getFileURL={async (assetId) => {
+                  const { download_url } = await service.getAttachmentDownloadUrl(workspaceSlug, scope, detail.id, assetId);
+                  return download_url;
+                }}
+              />
             )}
 
             {detail.dev_requirements.length > 0 && (

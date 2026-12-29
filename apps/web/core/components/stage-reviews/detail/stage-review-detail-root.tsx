@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ExternalLink, MoveDiagonal, MoveRight, Play, Plus, Send, Undo2 } from "lucide-react";
@@ -444,7 +444,26 @@ const DetailBody = (props: DetailBodyProps) => {
 
   // 从「补充」条点开、还没写东西的几项；换一条评审就清掉
   const [requested, setRequested] = useState<ReadonlySet<TStageReviewSupplement>>(new Set());
-  useEffect(() => setRequested(new Set()), [detail.id]);
+  const [hasActiveAttachmentUploads, setHasActiveAttachmentUploads] = useState(false);
+  const [attachmentTracker, setAttachmentTracker] = useState({ reviewId: detail.id, count: attachments.length });
+  const attachmentSectionRef = useRef<HTMLDivElement | null>(null);
+  const pendingAttachmentScrollRef = useRef(false);
+
+  if (attachmentTracker.reviewId !== detail.id || attachmentTracker.count !== attachments.length) {
+    const justClearedLastAttachment =
+      attachmentTracker.reviewId === detail.id &&
+      attachmentTracker.count > 0 &&
+      attachments.length === 0 &&
+      canUploadAttachments;
+    setAttachmentTracker({ reviewId: detail.id, count: attachments.length });
+    if (attachmentTracker.reviewId !== detail.id) {
+      setRequested(new Set());
+      setHasActiveAttachmentUploads(false);
+    } else if (justClearedLastAttachment) {
+      setRequested((prev) => (prev.has("attachments") ? prev : new Set(prev).add("attachments")));
+    }
+  }
+
   const request = (key: TStageReviewSupplement) => setRequested((prev) => new Set(prev).add(key));
   const dismiss = useCallback(
     (key: TStageReviewSupplement) =>
@@ -456,10 +475,21 @@ const DetailBody = (props: DetailBodyProps) => {
       }),
     []
   );
+  const isAttachmentsRequested = requested.has("attachments");
+
+  useEffect(() => {
+    if (!pendingAttachmentScrollRef.current || !isAttachmentsRequested) return;
+    pendingAttachmentScrollRef.current = false;
+    const raf = window.requestAnimationFrame(() => {
+      attachmentSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isAttachmentsRequested]);
+
   const { focusRowId, addRow } = useStageReviewRowAdd(detail, onCreateRow);
 
-  const supplements = (
-    editable
+  const supplements = [
+    ...(editable
       ? [
           {
             key: "description" as const,
@@ -480,8 +510,21 @@ const DetailBody = (props: DetailBodyProps) => {
             onClick: () => addRow("component_versions"),
           },
         ]
-      : []
-  ).filter((item) => item.isEmpty);
+      : []),
+    ...(canUploadAttachments
+      ? [
+          {
+            key: "attachments" as const,
+            label: t(`${I18N}.detail.attachments_title`),
+            isEmpty: attachments.length === 0 && !hasActiveAttachmentUploads && !isAttachmentsRequested,
+            onClick: () => {
+              pendingAttachmentScrollRef.current = true;
+              request("attachments");
+            },
+          },
+        ]
+      : []),
+  ].filter((item) => item.isEmpty);
   const getReviewPath = (reviewId: string) => getStageReviewDetailPath(workspaceSlug, detail.project_id, reviewId);
   const detailPath = getReviewPath(detail.id);
   /** 抽屉里就地换内容；带修饰键的点击留给浏览器开新标签 */
@@ -682,6 +725,10 @@ const DetailBody = (props: DetailBodyProps) => {
               (canManage || (isAssignedParticipant && Boolean(currentUserId) && asset.created_by_id === currentUserId))
             }
             isMutating={isMutating}
+            isRequested={isAttachmentsRequested}
+            onDismiss={() => dismiss("attachments")}
+            sectionRef={attachmentSectionRef}
+            onActiveUploadsChange={setHasActiveAttachmentUploads}
             onUpload={onUpload}
             onUploadBatchComplete={onUploadBatchComplete}
             onUpdateMeta={onUpdateAttachmentMeta}

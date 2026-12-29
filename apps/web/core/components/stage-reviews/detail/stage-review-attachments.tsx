@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "@plane/i18n";
 import type { TStageReviewAttachment } from "@plane/types";
 import {
@@ -23,6 +23,10 @@ export const StageReviewAttachments = ({
   editable,
   canDeleteAsset,
   isMutating,
+  isRequested = false,
+  onDismiss,
+  sectionRef,
+  onActiveUploadsChange,
   onUpload,
   onUploadBatchComplete,
   onUpdateMeta,
@@ -37,6 +41,12 @@ export const StageReviewAttachments = ({
   /** 逐条控制是否允许删除（未传时退回 editable）；审核人/负责人无 stage_review.edit 时仅可删本人附件 */
   canDeleteAsset?: (asset: TStageReviewAttachment) => boolean;
   isMutating: boolean;
+  /** 0 附件时是否已从顶部「补充」条点开 */
+  isRequested?: boolean;
+  /** 0 附件且无上传任务时点击「收起」收回顶部「补充」条 */
+  onDismiss?: () => void;
+  sectionRef?: RefObject<HTMLDivElement | null>;
+  onActiveUploadsChange?: (hasUploads: boolean) => void;
   onUpload: (file: File, onProgress: (percentage: number) => void) => Promise<unknown>;
   onUploadBatchComplete?: () => Promise<unknown> | void;
   onUpdateMeta: (assetId: string, patch: { name: string; description: string }) => Promise<unknown>;
@@ -45,7 +55,16 @@ export const StageReviewAttachments = ({
   getFileURL: (assetId: string) => Promise<string | undefined>;
 }) => {
   const { t } = useTranslation();
+  const [hasActiveUploads, setHasActiveUploads] = useState(false);
   const { requestPreview, previewModals } = useStageReviewAttachmentPreview({ workspaceSlug, projectId, getFileURL });
+
+  const handleActiveUploadsChange = useCallback(
+    (active: boolean) => {
+      setHasActiveUploads(active);
+      onActiveUploadsChange?.(active);
+    },
+    [onActiveUploadsChange]
+  );
 
   const assetMap = useMemo(() => {
     const map = new Map<string, TStageReviewAttachment>();
@@ -99,40 +118,55 @@ export const StageReviewAttachments = ({
     [getFileURL]
   );
 
-  if (attachments.length === 0 && !editable) return null;
+  // 0 附件且无上传任务时默认隐藏，点顶部「补充」条中的「附件」按钮后再按需展开
+  if (attachments.length === 0 && !hasActiveUploads && (!editable || !isRequested)) return null;
+
+  const dismissAction =
+    attachments.length === 0 && !hasActiveUploads && editable && onDismiss ? (
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="rounded-md px-2 py-1 text-12 text-tertiary transition-colors hover:bg-layer-2 hover:text-primary"
+      >
+        收起
+      </button>
+    ) : undefined;
 
   return (
-    <Block title={t(`${I18N}.detail.attachments_title`)} count={attachments.length}>
-      {previewModals}
-      <UniversalAttachmentPanel
-        items={items}
-        canUpload={editable}
-        canEditMeta={editable}
-        canDelete={canDeleteAny}
-        canDeleteItem={handleCanDeleteItem}
-        locked={isMutating}
-        onUploadFile={async (file, onProgress) => {
-          await onUpload(file, onProgress);
-        }}
-        onUploadBatchComplete={
-          onUploadBatchComplete
-            ? async () => {
-                await onUploadBatchComplete();
-              }
-            : undefined
-        }
-        onUpdateMeta={async (assetId, patch) => {
-          await onUpdateMeta(assetId, patch);
-        }}
-        onDelete={async (item) => {
-          await onDelete(item.id);
-        }}
-        confirmDelete
-        onPreview={handlePreview}
-        canPreviewItem={(item) => isAttachmentPreviewable({ name: item.name, type: item.type ?? "" })}
-        onDownload={(item) => onDownload(item.id)}
-        resolveThumbnailUrl={handleResolveThumbnailUrl}
-      />
-    </Block>
+    <div ref={sectionRef} className="min-w-0">
+      <Block title={t(`${I18N}.detail.attachments_title`)} count={attachments.length} action={dismissAction}>
+        {previewModals}
+        <UniversalAttachmentPanel
+          items={items}
+          canUpload={editable}
+          canEditMeta={editable}
+          canDelete={canDeleteAny}
+          canDeleteItem={handleCanDeleteItem}
+          locked={isMutating}
+          onUploadFile={async (file, onProgress) => {
+            await onUpload(file, onProgress);
+          }}
+          onUploadBatchComplete={
+            onUploadBatchComplete
+              ? async () => {
+                  await onUploadBatchComplete();
+                }
+              : undefined
+          }
+          onUpdateMeta={async (assetId, patch) => {
+            await onUpdateMeta(assetId, patch);
+          }}
+          onDelete={async (item) => {
+            await onDelete(item.id);
+          }}
+          confirmDelete
+          onPreview={handlePreview}
+          canPreviewItem={(item) => isAttachmentPreviewable({ name: item.name, type: item.type ?? "" })}
+          onDownload={(item) => onDownload(item.id)}
+          resolveThumbnailUrl={handleResolveThumbnailUrl}
+          onActiveUploadsChange={handleActiveUploadsChange}
+        />
+      </Block>
+    </div>
   );
 };

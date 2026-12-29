@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MoveDiagonal, RefreshCw, Trash2, X } from "lucide-react";
+import { MoveDiagonal, Paperclip, RefreshCw, Trash2, X } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
@@ -8,7 +8,9 @@ import { Tooltip } from "@plane/propel/tooltip";
 import type { TRiskDetail, TUpdateRiskPayload } from "@plane/types";
 import { Breadcrumbs, CustomMenu, Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
+import { useAttachmentSectionToggle } from "@/components/common/custom-attachment";
 import { DetailRecordNavigator } from "@/components/common/detail-record-navigator";
+import { IssueDetailWidgetButton } from "@/components/issues/issue-detail-widgets/widget-button";
 import { useRiskDetail } from "@/hooks/store/use-risk-detail";
 import { useAppRouter } from "@/hooks/use-app-router";
 import type { TDetailRecordNavController } from "@/hooks/use-detail-record-navigation";
@@ -125,6 +127,8 @@ export const RiskDetailRoot = ({
   const { t } = useTranslation();
   const router = useAppRouter();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [hasActiveAttachmentUploads, setHasActiveAttachmentUploads] = useState(false);
+  const [isAttachmentsCollapsibleOpen, setIsAttachmentsCollapsibleOpen] = useState(true);
 
   const navContextKey = workspaceSlug && projectId ? detailNavKeys.risk(workspaceSlug, projectId) : null;
   const standaloneNav = useStandaloneRecordNavigation({
@@ -159,6 +163,24 @@ export const RiskDetailRoot = ({
     deleteComment,
   } = useRiskDetail(workspaceSlug, projectId, riskId);
   const isDrawer = variant === "drawer";
+  const currentRiskEntityId = detail?.id ?? "";
+  const {
+    shouldShowSection: shouldShowAttachments,
+    sectionRef: attachmentSectionRef,
+    panelRef: attachmentPanelRef,
+    handleActionClick: handleAttachmentActionClick,
+  } = useAttachmentSectionToggle({
+    entityId: currentRiskEntityId,
+    attachmentsCount: attachments.length,
+    hasUploads: hasActiveAttachmentUploads,
+    disabled: !canEdit,
+    isCollapsibleOpen: isAttachmentsCollapsibleOpen,
+    setCollapsibleOpen: setIsAttachmentsCollapsibleOpen,
+  });
+  useEffect(() => {
+    setIsAttachmentsCollapsibleOpen(true);
+    setHasActiveAttachmentUploads(false);
+  }, [currentRiskEntityId]);
   // 独立页：编号与保存状态挂到路由顶栏；抽屉里这两个挂点不存在，拿到的是 null
   const titleHost = useRiskHeaderSlot(RISK_DETAIL_HEADER_TITLE_ID);
   const actionsHost = useRiskHeaderSlot(RISK_DETAIL_HEADER_ACTIONS_ID);
@@ -362,22 +384,55 @@ export const RiskDetailRoot = ({
         <div className="stage-review-drawer-body flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-7 pt-5 pb-8">
           <RiskContent session={session} />
 
+          {/* 快捷操作条：0 附件时隐藏附件区，点击后再按需展开 */}
+          {canEdit && (
+            <div
+              className="inline-flex w-fit max-w-full flex-nowrap items-stretch self-start divide-x divide-subtle overflow-hidden rounded-md border border-subtle bg-layer-1 shadow-raised-100"
+              role="group"
+              aria-label={t(`${RISK_I18N}.detail.attachments`)}
+            >
+              <Tooltip tooltipContent="上传附件" position="top" openDelay={200}>
+                <div className="inline-flex h-full items-stretch">
+                  <button
+                    type="button"
+                    onClick={handleAttachmentActionClick}
+                    className="inline-flex h-7 w-auto min-w-0 items-center justify-center gap-1 rounded-none !border-0 !bg-transparent px-2.5 text-secondary !shadow-none hover:bg-layer-2-hover"
+                  >
+                    <IssueDetailWidgetButton
+                      asContentOnly
+                      showLabel
+                      title="上传附件"
+                      icon={<Paperclip className="size-3.5 shrink-0" strokeWidth={2} />}
+                    />
+                  </button>
+                </div>
+              </Tooltip>
+            </div>
+          )}
+
           {/* 附件 / 关联缺陷 / 活动：各段之间一条分隔线，标题同一档（13 号加粗） */}
           <div className="flex min-w-0 flex-col">
-            <div className="border-t border-subtle pt-2 pb-4">
-              <RiskAttachments
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                attachments={attachments}
-                editable={canEdit}
-                onUpload={(file, onProgress) => uploadAttachmentFile(file, onProgress)}
-                onBatchComplete={() => refreshAttachments()}
-                onUpdateMeta={(assetId, patch) => updateAttachmentMeta(assetId, patch)}
-                onDownload={(assetId) => void downloadAttachment(assetId)}
-                onDelete={(assetId) => runSave(() => deleteAttachment(assetId))}
-                getFileURL={getAttachmentUrl}
-              />
-            </div>
+            {shouldShowAttachments && (
+              <div className="border-t border-subtle pt-2 pb-4">
+                <RiskAttachments
+                  workspaceSlug={workspaceSlug}
+                  projectId={projectId}
+                  attachments={attachments}
+                  editable={canEdit}
+                  isOpen={isAttachmentsCollapsibleOpen}
+                  onOpenChange={setIsAttachmentsCollapsibleOpen}
+                  sectionRef={attachmentSectionRef}
+                  panelRef={attachmentPanelRef}
+                  onActiveUploadsChange={setHasActiveAttachmentUploads}
+                  onUpload={(file, onProgress) => uploadAttachmentFile(file, onProgress)}
+                  onBatchComplete={() => refreshAttachments()}
+                  onUpdateMeta={(assetId, patch) => updateAttachmentMeta(assetId, patch)}
+                  onDownload={(assetId) => void downloadAttachment(assetId)}
+                  onDelete={(assetId) => runSave(() => deleteAttachment(assetId))}
+                  getFileURL={getAttachmentUrl}
+                />
+              </div>
+            )}
 
             <div className="border-t border-subtle pt-2 pb-4">
               <RiskIssues

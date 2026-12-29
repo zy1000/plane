@@ -269,51 +269,53 @@ export const CustomAttachmentField = ({
           </div>
         )}
 
-        {/* 顶部工具栏：分段视图切换 + 数量统计 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-surface-2 px-3 py-2">
-          <div className="inline-flex items-center gap-0.5 rounded-[7px] bg-layer-3 p-0.5" role="tablist" aria-label="附件视图切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "list"}
-              onClick={() => handleViewModeChange("list")}
-              className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
-                viewMode === "list"
-                  ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-                  : "font-medium text-secondary hover:text-primary"
-              }`}
-            >
-              <List className="size-3.5" />
-              列表
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "grid"}
-              onClick={() => handleViewModeChange("grid")}
-              className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
-                viewMode === "grid"
-                  ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-                  : "font-medium text-secondary hover:text-primary"
-              }`}
-            >
-              <LayoutGrid className="size-3.5" />
-              缩略图
-            </button>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {editable && onUploadFile && (hasItems || hasUploads) && (
+        {/* 顶部工具栏：仅在有文件或上传任务时展示，0 附件空态保持简洁 */}
+        {(hasItems || hasUploads) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-surface-2 px-3 py-2">
+            <div className="inline-flex items-center gap-0.5 rounded-[7px] bg-layer-3 p-0.5" role="tablist" aria-label="附件视图切换">
               <button
                 type="button"
-                onClick={open}
-                className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1"
+                role="tab"
+                aria-selected={viewMode === "list"}
+                onClick={() => handleViewModeChange("list")}
+                className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
+                  viewMode === "list"
+                    ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
+                    : "font-medium text-secondary hover:text-primary"
+                }`}
               >
-                上传
+                <List className="size-3.5" />
+                列表
               </button>
-            )}
-            <span className="text-[12px] text-tertiary tabular-nums">共 {value.length} 个文件</span>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "grid"}
+                onClick={() => handleViewModeChange("grid")}
+                className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
+                  viewMode === "grid"
+                    ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
+                    : "font-medium text-secondary hover:text-primary"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                缩略图
+              </button>
+            </div>
+            <div className="flex items-center gap-2.5">
+              {editable && onUploadFile && (hasItems || hasUploads) && (
+                <button
+                  type="button"
+                  onClick={open}
+                  className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1"
+                >
+                  上传
+                </button>
+              )}
+              <span className="text-[12px] text-tertiary tabular-nums">共 {value.length} 个文件</span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 列表视图 */}
         {hasItems && viewMode === "list" && (

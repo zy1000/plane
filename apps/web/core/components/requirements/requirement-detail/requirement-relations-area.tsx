@@ -17,6 +17,7 @@ import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type { TRequirement, TRequirementAssetRef } from "@plane/types";
 import { PERMISSION_KEYS } from "@plane/constants";
+import { useAttachmentSectionToggle } from "@/components/common/custom-attachment";
 import { useProductProjects } from "@/hooks/store/use-product-projects";
 import { useUserPermissions } from "@/hooks/store/user";
 import { RequirementClarificationsSection } from "./requirement-clarifications-section";
@@ -196,6 +197,28 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
       : Boolean(relations?.canCreate));
 
   const uploads = useRequirementAttachmentUploads({ workspaceSlug, entityId, onChange: onAttachmentsChange });
+  const [attachmentCollapsibleState, setAttachmentCollapsibleState] = useState<{ reqId: string; open: boolean }>({
+    reqId: requirement.id,
+    open: true,
+  });
+  const isAttachmentCollapsibleOpen =
+    attachmentCollapsibleState.reqId === requirement.id ? attachmentCollapsibleState.open : true;
+  const setAttachmentCollapsibleOpen = (open: boolean) => {
+    setAttachmentCollapsibleState({ reqId: requirement.id, open });
+  };
+  const {
+    isManuallyExpanded: isAttachmentsExpanded,
+    sectionRef: attachmentSectionRef,
+    panelRef: attachmentPanelRef,
+    handleActionClick: handleAttachmentActionClick,
+  } = useAttachmentSectionToggle({
+    entityId: requirement.id,
+    attachmentsCount: requirement.attachments?.length ?? 0,
+    hasUploads: uploads.uploadingItems.length > 0,
+    disabled: readOnly,
+    isCollapsibleOpen: isAttachmentCollapsibleOpen,
+    setCollapsibleOpen: setAttachmentCollapsibleOpen,
+  });
   const actions = useRelationActions({ workspaceSlug, productId, requirement, projectId: relations?.projectId });
   /** 拆分弹窗的预填来源：内容来自这一行，迭代只有项目侧能给 */
   const splitSeed = useMemo(
@@ -222,7 +245,7 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
             : undefined
         }
         onLinkDocument={canLinkDocuments ? (pickedId) => actions.beginIssueAction("document", pickedId) : undefined}
-        attachmentUploads={readOnly ? undefined : uploads}
+        onAttachmentClick={readOnly ? undefined : handleAttachmentActionClick}
       />
 
       {subRequirements.length > 0 && (
@@ -349,6 +372,11 @@ export const RequirementRelationsArea = observer(function RequirementRelationsAr
         readOnly={readOnly}
         onChange={onAttachmentsChange}
         uploads={uploads}
+        isExpanded={isAttachmentsExpanded}
+        isOpen={isAttachmentCollapsibleOpen}
+        onOpenChange={setAttachmentCollapsibleOpen}
+        sectionRef={attachmentSectionRef}
+        panelRef={attachmentPanelRef}
       />
     </div>
   );

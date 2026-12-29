@@ -52,6 +52,11 @@ export type TExternalUploadTask = {
   error?: string;
 };
 
+export type TUniversalAttachmentPanelHandle = {
+  /** 唤起面板内置的系统文件选择框 */
+  openFilePicker: () => void;
+};
+
 type TInternalUploadTask = TExternalUploadTask;
 
 export type TUniversalAttachmentPanelProps = {
@@ -106,6 +111,10 @@ export type TUniversalAttachmentPanelProps = {
   emptyText?: string;
   /** 额外操作区插槽（例如工具栏右侧附加按钮） */
   toolbarExtra?: React.ReactNode;
+  /** 命令式句柄（供外层快捷操作按钮在已有附件且已展开时直接唤起文件选择框） */
+  panelRef?: React.MutableRefObject<TUniversalAttachmentPanelHandle | null>;
+  /** 上传队列是否存在进行中/失败项的状态回调（供外层避免在上传期间误隐藏） */
+  onActiveUploadsChange?: (hasUploads: boolean) => void;
 };
 
 type TDraftRow = {
@@ -144,6 +153,8 @@ export const UniversalAttachmentPanel = ({
   isLoading = false,
   emptyText = "暂无附件",
   toolbarExtra,
+  panelRef,
+  onActiveUploadsChange,
 }: TUniversalAttachmentPanelProps) => {
   const { t } = useTranslation();
   const effectiveCanUpload = canUpload && !locked && Boolean(onUploadFile || onFilesSelected);
@@ -331,6 +342,14 @@ export const UniversalAttachmentPanel = ({
     noDragEventsBubbling: true,
     onDropAccepted: handleFiles,
   });
+
+  useEffect(() => {
+    if (!panelRef) return;
+    panelRef.current = { openFilePicker: open };
+    return () => {
+      panelRef.current = null;
+    };
+  }, [open, panelRef]);
 
   const getRowDraft = (item: TUniversalAttachmentItem): TDraftRow => {
     const existing = drafts[item.id];
@@ -537,6 +556,16 @@ export const UniversalAttachmentPanel = ({
 
   const hasItems = items.length > 0;
   const hasUploads = allUploads.length > 0;
+  const showToolbar = hasItems || hasUploads || Boolean(toolbarExtra);
+
+  const onActiveUploadsChangeRef = useRef(onActiveUploadsChange);
+  onActiveUploadsChangeRef.current = onActiveUploadsChange;
+  useEffect(() => {
+    onActiveUploadsChangeRef.current?.(hasUploads);
+    return () => {
+      if (hasUploads) onActiveUploadsChangeRef.current?.(false);
+    };
+  }, [hasUploads]);
 
   // 只读态且无任何附件时的轻量展示
   if (!effectiveCanUpload && !hasItems && !hasUploads && !isLoading) {
@@ -567,67 +596,69 @@ export const UniversalAttachmentPanel = ({
           </div>
         )}
 
-        {/* 顶部工具栏：默认列表 / 缩略图分段开关 + 数量与批量下载 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-surface-2 px-3 py-2">
-          <div
-            className="inline-flex items-center gap-0.5 rounded-[7px] bg-layer-3 p-0.5"
-            role="tablist"
-            aria-label="附件视图切换"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "list"}
-              onClick={() => setViewMode("list")}
-              className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
-                viewMode === "list"
-                  ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-                  : "font-medium text-secondary hover:text-primary"
-              }`}
+        {/* 顶部工具栏：仅在有文件 / 上传任务 / 额外工具项时展示，0 附件空态保持简洁 */}
+        {showToolbar && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle bg-surface-2 px-3 py-2">
+            <div
+              className="inline-flex items-center gap-0.5 rounded-[7px] bg-layer-3 p-0.5"
+              role="tablist"
+              aria-label="附件视图切换"
             >
-              <List className="size-3.5" />
-              列表
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "grid"}
-              onClick={() => setViewMode("grid")}
-              className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
-                viewMode === "grid"
-                  ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-                  : "font-medium text-secondary hover:text-primary"
-              }`}
-            >
-              <LayoutGrid className="size-3.5" />
-              缩略图
-            </button>
-          </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+                className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
+                  viewMode === "list"
+                    ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
+                    : "font-medium text-secondary hover:text-primary"
+                }`}
+              >
+                <List className="size-3.5" />
+                列表
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "grid"}
+                onClick={() => setViewMode("grid")}
+                className={`inline-flex h-[26px] items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] transition-all ${
+                  viewMode === "grid"
+                    ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
+                    : "font-medium text-secondary hover:text-primary"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                缩略图
+              </button>
+            </div>
 
-          <div className="flex items-center gap-2.5">
-            {showBatchSelect && selectedIds.size > 0 && (
-              <button
-                type="button"
-                disabled={batchDownloading}
-                onClick={() => void onBatchDownload?.(Array.from(selectedIds))}
-                className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1 disabled:opacity-50"
-              >
-                {batchDownloading ? "打包中..." : `批量下载 (${selectedIds.size})`}
-              </button>
-            )}
-            {effectiveCanUpload && (hasItems || hasUploads) && (
-              <button
-                type="button"
-                onClick={open}
-                className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1"
-              >
-                上传
-              </button>
-            )}
-            {toolbarExtra}
-            <span className="text-[12px] text-tertiary tabular-nums">共 {items.length} 个文件</span>
+            <div className="flex items-center gap-2.5">
+              {showBatchSelect && selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  disabled={batchDownloading}
+                  onClick={() => void onBatchDownload?.(Array.from(selectedIds))}
+                  className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1 disabled:opacity-50"
+                >
+                  {batchDownloading ? "打包中..." : `批量下载 (${selectedIds.size})`}
+                </button>
+              )}
+              {effectiveCanUpload && (hasItems || hasUploads) && (
+                <button
+                  type="button"
+                  onClick={open}
+                  className="rounded-md border border-subtle-1 bg-surface-1 px-2.5 py-1 text-[12px] font-medium text-accent-primary transition-colors hover:bg-layer-1"
+                >
+                  上传
+                </button>
+              )}
+              {toolbarExtra}
+              <span className="text-[12px] text-tertiary tabular-nums">共 {items.length} 个文件</span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 加载中 */}
         {isLoading && !hasItems && (

@@ -62,10 +62,11 @@ type Props = {
   disabled: boolean;
   issueServiceType: TIssueServiceType;
   hideWidgets?: TWorkItemWidgets[];
+  onAttachmentClick?: () => void;
 };
 
 export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidgetActionButtons(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled, issueServiceType, hideWidgets } = props;
+  const { workspaceSlug, projectId, issueId, disabled, issueServiceType, hideWidgets, onAttachmentClick } = props;
   // translation
   const { t } = useTranslation();
   const { fetchIssue } = useIssueDetail(issueServiceType);
@@ -263,9 +264,7 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
           <div className={WIDGET_GROUP_SEGMENT}>
             <WidgetGroupTooltip content={t("common.attach")}>
               <IssueAttachmentActionButton
-                workspaceSlug={workspaceSlug}
-                projectId={projectId}
-                issueId={issueId}
+                onClick={onAttachmentClick}
                 className={WIDGET_GROUP_TRIGGER_CLASS}
                 customButton={
                   <IssueDetailWidgetButton
@@ -277,7 +276,6 @@ export const IssueDetailWidgetActionButtons = observer(function IssueDetailWidge
                   />
                 }
                 disabled={disabled}
-                issueServiceType={issueServiceType}
               />
             </WidgetGroupTooltip>
           </div>

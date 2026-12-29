@@ -4,12 +4,13 @@
  * See the LICENSE file for details.
  */
 
-import type { FC } from "react";
 import React from "react";
 import { observer } from "mobx-react";
 // plane imports
 import type { TIssueServiceType } from "@plane/types";
 import { Collapsible } from "@plane/ui";
+// components
+import type { TUniversalAttachmentPanelHandle } from "@/components/common/custom-attachment";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // local imports
@@ -22,10 +23,12 @@ type Props = {
   issueId: string;
   disabled?: boolean;
   issueServiceType: TIssueServiceType;
+  sectionRef?: React.RefObject<HTMLDivElement | null>;
+  panelRef?: React.MutableRefObject<TUniversalAttachmentPanelHandle | null>;
 };
 
 export const AttachmentsCollapsible = observer(function AttachmentsCollapsible(props: Props) {
-  const { workspaceSlug, projectId, issueId, disabled = false, issueServiceType } = props;
+  const { workspaceSlug, projectId, issueId, disabled = false, issueServiceType, sectionRef, panelRef } = props;
   // store hooks
   const { openWidgets, toggleOpenWidget } = useIssueDetail(issueServiceType);
 
@@ -33,28 +36,31 @@ export const AttachmentsCollapsible = observer(function AttachmentsCollapsible(p
   const isCollapsibleOpen = openWidgets.includes("attachments");
 
   return (
-    <Collapsible
-      isOpen={isCollapsibleOpen}
-      onToggle={() => toggleOpenWidget("attachments")}
-      title={
-        <IssueAttachmentsCollapsibleTitle
-          isOpen={isCollapsibleOpen}
+    <div ref={sectionRef} className="min-w-0">
+      <Collapsible
+        isOpen={isCollapsibleOpen}
+        onToggle={() => toggleOpenWidget("attachments")}
+        title={
+          <IssueAttachmentsCollapsibleTitle
+            isOpen={isCollapsibleOpen}
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            issueId={issueId}
+            disabled={disabled}
+            issueServiceType={issueServiceType}
+          />
+        }
+        buttonClassName="w-full"
+      >
+        <IssueAttachmentsCollapsibleContent
           workspaceSlug={workspaceSlug}
           projectId={projectId}
           issueId={issueId}
           disabled={disabled}
           issueServiceType={issueServiceType}
+          panelRef={panelRef}
         />
-      }
-      buttonClassName="w-full"
-    >
-      <IssueAttachmentsCollapsibleContent
-        workspaceSlug={workspaceSlug}
-        projectId={projectId}
-        issueId={issueId}
-        disabled={disabled}
-        issueServiceType={issueServiceType}
-      />
-    </Collapsible>
+      </Collapsible>
+    </div>
   );
 });
