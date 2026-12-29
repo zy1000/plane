@@ -179,7 +179,6 @@ export const ProjectRepositoryScopeTree = ({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
-  const initializedExpandRef = useRef(false);
   const [activeModDrag, setActiveModDrag] = useState<TActiveModuleDrag | null>(null);
   const activeModDragRef = useRef<TActiveModuleDrag | null>(null);
   const [dropIndicator, setDropIndicator] = useState<TDropIndicator | null>(null);
@@ -254,36 +253,33 @@ export const ProjectRepositoryScopeTree = ({
     [groups]
   );
 
-  // 首屏数据到达时，默认展开包含用例库或目录的产品节点
-  useEffect(() => {
-    if (initializedExpandRef.current || loading || groups.length === 0) return;
-    initializedExpandRef.current = true;
-    const initialKeys: string[] = [];
-    for (const group of groups) {
-      if (group.repositories.length > 0 || group.repositoryModules.length > 0 || group.productIsSet) {
-        initialKeys.push(productKey(group.productId));
-      }
-    }
-    expandMany(initialKeys);
-  }, [loading, groups, expandMany]);
-
-  // URL / 面包屑切换选中项时，自动展开所在的产品集 → 产品 → 祖先目录链
-  useEffect(() => {
-    if (!selection.productId) return;
+  // 默认全部收起；仅当 URL / 面包屑定位到具体节点时，自动展开其祖先链（产品集 → 所在产品 → 祖先目录），不展开节点自身
+  const revealKeys = useMemo(() => {
+    if (!selection.productId) return [];
     const group = groups.find((item) => item.productId === selection.productId);
-    if (!group) return;
-    const keys: string[] = [productKey(group.productId)];
+    if (!group) return [];
+    const keys: string[] = [];
     if (group.productSetId && groups.some((item) => item.productId === group.productSetId)) {
       keys.push(productKey(group.productSetId));
     }
-    if (selection.kind === "module") {
+    if (selection.kind === "unassigned") {
+      keys.push(productKey(group.productId));
+    } else if (selection.kind === "module") {
+      keys.push(productKey(group.productId));
       const trail = findRepoModuleTrail(group.repositoryModules, selection.moduleId);
       if (trail) {
         trail.slice(0, -1).forEach((mod) => keys.push(repoModuleKey(group.productId, mod.id)));
       }
     }
-    expandMany(keys);
-  }, [selection, groups, expandMany]);
+    return keys;
+  }, [selection, groups]);
+
+  const revealSignature = `${selection.kind}:${selection.productId ?? ""}:${selection.moduleId ?? ""}|${revealKeys.join("|")}`;
+  useEffect(() => {
+    if (revealKeys.length > 0) expandMany(revealKeys);
+    // 仅在定位路径变化时自动展开，避免数据刷新打断用户手动收起
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealSignature, expandMany]);
 
   // 搜索过滤：命中产品名/编号保留整棵产品目录；命中目录名保留该目录子树及祖先
   const { visibleContentByProduct, visibleGroups, productTree } = useMemo(() => {
