@@ -295,35 +295,15 @@ export const FolderTable = ({
           ) : (
             <FileTypeIcon filename={row.file.name || row.file.filename} size="sm" />
           )}
-          <div className="flex min-w-0 flex-col items-start">
-            {row.kind === "file" && hasPreviewCapability && onPreviewFile ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  clearPendingRowClick();
-                  onPreviewFile(row.file);
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                }}
-                className={`max-w-full cursor-pointer truncate bg-transparent text-left font-medium transition-colors hover:text-accent-primary hover:underline hover:underline-offset-2 ${
-                  active ? "text-accent-primary" : "text-primary"
-                }`}
-                title={displayName}
-              >
-                {displayName}
-              </button>
-            ) : (
-              <span
-                className={`max-w-full truncate font-medium ${active ? "text-accent-primary" : "text-primary"}`}
-                title={displayName}
-              >
-                {displayName}
-              </span>
-            )}
+          <div className="flex min-w-0 flex-col">
+            <span
+              className={`truncate font-medium ${active ? "text-accent-primary" : "text-primary"}`}
+              title={displayName}
+            >
+              {displayName}
+            </span>
             {pathDisplay && (
-              <span className="max-w-full truncate text-[11px] text-tertiary" title={pathDisplay}>
+              <span className="truncate text-[11px] text-tertiary" title={pathDisplay}>
                 {pathDisplay}
               </span>
             )}
