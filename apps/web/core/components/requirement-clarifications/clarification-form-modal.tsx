@@ -126,7 +126,10 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   const attachments = useClarificationFormAttachments({ workspaceSlug, scope, isOpen });
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsReqPickerOpen(false);
+      return;
+    }
     discardClarificationAssetDeletions();
     setValue({
       originalRequirementHtml: initialSeed?.originalRequirementHtml ?? "",
@@ -230,15 +233,14 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
   const canClose = !isSubmitting && !attachments.isUploading;
 
   return (
-    <>
-      <ModalCore
-        isOpen={isOpen}
-        handleClose={() => canClose && onClose()}
-        position={EModalPosition.CENTER}
-        width={EModalWidth.XXXXL}
-        className="rounded-2xl sm:max-w-[74rem]"
-      >
-        <div className="flex h-[min(90vh,48rem)] min-h-0 flex-col overflow-hidden">
+    <ModalCore
+      isOpen={isOpen}
+      handleClose={() => canClose && !isReqPickerOpen && onClose()}
+      position={EModalPosition.CENTER}
+      width={EModalWidth.XXXXL}
+      className="rounded-2xl sm:max-w-[74rem]"
+    >
+      <div className="flex h-[min(90vh,48rem)] min-h-0 flex-col overflow-hidden">
           <div className="flex h-13 shrink-0 items-center justify-between border-b border-subtle px-5">
             <h2 className="text-16 font-semibold text-primary">{initialSeed?.modalTitle ?? "新建需求澄清"}</h2>
             <button
@@ -522,9 +524,9 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
               </Button>
             </div>
           </div>
-        </div>
-      </ModalCore>
+      </div>
 
+      {/* 必须渲染在外层 ModalCore 内部，Headless UI Dialog 才能通过 StackContext 识别嵌套弹窗，避免点击子框触发外层 outside-click 关闭 */}
       <ClarificationRequirementPickerModal
         workspaceSlug={workspaceSlug}
         scope={scope}
@@ -542,6 +544,6 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
           }
         }}
       />
-    </>
+    </ModalCore>
   );
 });
