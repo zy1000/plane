@@ -1,16 +1,19 @@
 import io
 import json
-from collections import defaultdict
-from datetime import timedelta, timezone as dt_timezone
+import logging
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone as dt_timezone
 from urllib.parse import quote
 from uuid import UUID
 
+import requests
 from django.db.models import Prefetch
 from django.http import FileResponse
 from django.utils import timezone
-from openpyxl import Workbook
-from rest_framework import serializers
+from openpyxl import Workbook, load_workbook
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 from plane.db.seed_data.issue_scheme import BUG as SYSTEM_BUG
@@ -478,11 +481,7 @@ class PublicBugReportExportAPIView(BaseAPIView):
         )
         return response
 
-    def get(self, request):
-        serializer = PublicBugReportExportQuerySerializer(data=request.query_params)
-        serializer.is_valid(raise_exception=True)
-        query_params = serializer.validated_data
-
+    def _get_local_rows(self, request, query_params):
         issues = list(
             self._get_queryset(
                 workspace_slug=query_params["workspace_slug"],
@@ -493,12 +492,173 @@ class PublicBugReportExportAPIView(BaseAPIView):
         open_assignee_ids_map, open_assignee_name_map = (
             self._prepare_open_assignee_context(issues)
         )
-        rows = self._serialize_issue_rows(
+        return self._serialize_issue_rows(
             request,
             issues,
             open_assignee_ids_map=open_assignee_ids_map,
             open_assignee_name_map=open_assignee_name_map,
         )
+
+    def get(self, request):
+        serializer = PublicBugReportExportQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        query_params = serializer.validated_data
+
+        rows = self._get_local_rows(request, query_params)
         workbook = self._build_workbook(rows)
+
+        return self._build_excel_response(workbook)
+
+
+logger = logging.getLogger(__name__)
+
+
+class PublicMergedBugReportExportAPIView(PublicBugReportExportAPIView):
+    """
+    临时公开聚合缺陷导出接口（无需鉴权）：
+    同时导出正式环境与小网环境的缺陷报告，按「标题 + 创建时间」去重，以正式环境为主。
+    """
+
+    SMALL_NET_EXPORT_URL = "http://192.168.100.225/api/bug-reports/export-excel/"
+    SMALL_NET_TIMEOUT = (10, 120)
+
+    @staticmethod
+    def _normalize_excel_cell(value):
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            return value.strftime("%Y-%m-%d %H:%M:%S")
+        return str(value)
+
+    @staticmethod
+    def _build_dedup_key(row):
+        title = str(row.get("标题") or "").strip()
+        created_at = str(row.get("创建时间") or "").strip()
+        return (title, created_at)
+
+    def _fetch_small_net_rows(self, query_params):
+        params = {
+            "workspace_slug": query_params["workspace_slug"],
+            "start_date": query_params["start_date"].isoformat(),
+        }
+        if query_params.get("end_date"):
+            params["end_date"] = query_params["end_date"].isoformat()
+
+        session = requests.Session()
+        session.trust_env = False
+        try:
+            response = session.get(
+                self.SMALL_NET_EXPORT_URL,
+                params=params,
+                timeout=self.SMALL_NET_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            logger.exception("Failed to fetch small-net bug report export")
+            raise RuntimeError(f"获取小网缺陷数据失败：{exc}") from exc
+        finally:
+            session.close()
+
+        if response.status_code != status.HTTP_200_OK:
+            logger.warning(
+                "Small-net bug report export returned status %s", response.status_code
+            )
+            raise RuntimeError(
+                f"小网缺陷导出接口返回异常状态码：{response.status_code}"
+            )
+
+        return self._parse_small_net_excel(response.content)
+
+    def _parse_small_net_excel(self, content):
+        try:
+            workbook = load_workbook(
+                io.BytesIO(content), read_only=True, data_only=True
+            )
+        except Exception as exc:
+            logger.exception("Failed to parse small-net bug report Excel")
+            raise RuntimeError("解析小网缺陷导出 Excel 失败。") from exc
+
+        try:
+            worksheet = workbook.active
+            if worksheet is None:
+                raise RuntimeError("小网缺陷导出 Excel 缺少工作表。")
+
+            row_iter = worksheet.iter_rows(values_only=True)
+            header_row = next(row_iter, None)
+            if not header_row:
+                raise RuntimeError("小网缺陷导出 Excel 缺少表头。")
+
+            headers = [
+                str(cell).strip() if cell is not None else "" for cell in header_row
+            ]
+            if "标题" not in headers or "创建时间" not in headers:
+                raise RuntimeError(
+                    "小网缺陷导出 Excel 表头缺少「标题」或「创建时间」列。"
+                )
+
+            rows = []
+            for raw_row in row_iter:
+                if not raw_row or all(
+                    cell is None or str(cell).strip() == "" for cell in raw_row
+                ):
+                    continue
+                row_map = {
+                    header: self._normalize_excel_cell(
+                        raw_row[idx] if idx < len(raw_row) else None
+                    )
+                    for idx, header in enumerate(headers)
+                    if header
+                }
+                rows.append(
+                    {column: row_map.get(column, "") for column in self.export_columns}
+                )
+            return rows
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            logger.exception("Failed to read small-net bug report Excel rows")
+            raise RuntimeError("解析小网缺陷导出 Excel 失败。") from exc
+        finally:
+            workbook.close()
+
+    def _merge_rows(self, formal_rows, small_net_rows):
+        formal_key_counts = Counter(
+            key
+            for key in (self._build_dedup_key(row) for row in formal_rows)
+            if key != ("", "")
+        )
+
+        kept_small_net_rows = []
+        for row in small_net_rows:
+            key = self._build_dedup_key(row)
+            if key != ("", "") and formal_key_counts[key] > 0:
+                formal_key_counts[key] -= 1
+                continue
+            kept_small_net_rows.append(row)
+
+        merged_rows = list(formal_rows) + kept_small_net_rows
+        merged_rows.sort(
+            key=lambda row: str(row.get("创建时间") or ""),
+            reverse=True,
+        )
+        for index, row in enumerate(merged_rows, start=1):
+            row["序号"] = index
+        return merged_rows
+
+    def get(self, request):
+        serializer = PublicBugReportExportQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        query_params = serializer.validated_data
+
+        try:
+            small_net_rows = self._fetch_small_net_rows(query_params)
+        except RuntimeError as exc:
+            return Response(
+                {"error": str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        formal_rows = self._get_local_rows(request, query_params)
+        merged_rows = self._merge_rows(formal_rows, small_net_rows)
+        workbook = self._build_workbook(merged_rows)
 
         return self._build_excel_response(workbook)
