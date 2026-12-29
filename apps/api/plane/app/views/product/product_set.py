@@ -9,6 +9,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from plane.app.permissions import PermissionKey, allow_fine_permission, allow_workspace_member
+from plane.app.permissions.base import bulk_product_permission_keys
 from plane.app.serializers.data_dictionary import DataDictionaryItemLiteSerializer
 from plane.app.serializers.product import ProductSetSerializer
 from plane.app.views.base import BaseAPIView
@@ -50,6 +51,8 @@ class ProductSetViewSet(ProductViewSet):
     @allow_workspace_member
     def list(self, request, slug):
         product_sets = list(self.get_queryset())
+        # 批量算完权限写入请求级缓存，序列化器逐行取值直接命中，不逐个查关联项目
+        bulk_product_permission_keys(request.user, product_sets)
         rows = self.get_serializer(product_sets, many=True).data
         stats = product_set_stats(product_sets, request.user)
         for row in rows:

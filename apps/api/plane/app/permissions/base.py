@@ -811,33 +811,65 @@ def _get_user_product_permission_keys(user, product) -> set:
 
 def bulk_product_permission_keys(user, products) -> dict:
     """列表一次算一批产品的 key（{产品 id: key 集合}），不逐个产品走 _get_user_product_permission_keys。
-    规则与它相同：直通身份全部一样；其余只取决于「是不是产品负责人」和「关联了哪些项目」，
-    按这两项分组、每组只算一个产品。那边的判断条件变了，这里的分组依据要跟着改。"""
+    规则与它相同：直通身份和产品负责人直接短路（不查关联项目）；其余一次批量算完关联项目的项目 key，
+    再按关联项目集合分组取并集，并同步写入请求级缓存供序列化器直接命中。"""
     products = list(products)
-    if _is_anonymous(user):
+    if _is_anonymous(user) or not products:
         return {product.id: frozenset() for product in products}
-    prime_linked_project_ids(user, products)
+
     cache = _cache(user)
-    passthrough_by_workspace, keys_by_group, result = {}, {}, {}
+    inactive = _inactive_keys(user)
+    by_workspace = {}
     for product in products:
-        passthrough = passthrough_by_workspace.get(product.workspace_id)
-        if passthrough is None:
-            passthrough = workspace_context(user, product.workspace).passthrough
-            passthrough_by_workspace[product.workspace_id] = passthrough
-        group = (
-            (product.workspace_id,)
-            if passthrough
-            else (
-                product.workspace_id,
-                product.is_set,
-                product.owner_id == user.id,
-                frozenset(cache[("product_links", product.id)]),
-            )
+        by_workspace.setdefault(product.workspace_id, []).append(product)
+
+    result = {}
+    for ws_products in by_workspace.values():
+        workspace = ws_products[0].workspace
+        context = workspace_context(user, workspace)
+        if not context.is_member:
+            for product in ws_products:
+                cache[("product", product.id)] = set()
+                result[product.id] = frozenset()
+            continue
+
+        need_links = []
+        for product in ws_products:
+            if context.passthrough or product.owner_id == user.id:
+                keys = set(context.keys)
+                if product.owner_id == user.id:
+                    keys.add(
+                        PermissionKey.WORKSPACE_PRODUCT_SET_EDIT.value
+                        if product.is_set
+                        else PermissionKey.WORKSPACE_PRODUCT_EDIT.value
+                    )
+                keys |= PROJECT_KEYS - inactive
+                cache[("product", product.id)] = keys
+                result[product.id] = frozenset(keys)
+            else:
+                need_links.append(product)
+
+        if not need_links:
+            continue
+
+        prime_linked_project_ids(user, need_links)
+        all_project_ids = {project_id for product in need_links for project_id in cache[("product_links", product.id)]}
+        project_keys_map = (
+            bulk_project_permission_keys(user, workspace, all_project_ids, PROJECT_KEYS)
+            if all_project_ids
+            else {}
         )
-        keys = keys_by_group.get(group)
-        if keys is None:
-            keys = keys_by_group[group] = frozenset(_get_user_product_permission_keys(user, product))
-        result[product.id] = keys
+        keys_by_group = {}
+        for product in need_links:
+            linked_ids = frozenset(cache[("product_links", product.id)])
+            keys = keys_by_group.get(linked_ids)
+            if keys is None:
+                merged = set(context.keys)
+                for project_id in linked_ids:
+                    merged |= project_keys_map.get(str(project_id), ())
+                keys = keys_by_group[linked_ids] = frozenset(merged)
+            cache[("product", product.id)] = set(keys)
+            result[product.id] = keys
     return result
 
 

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import { useNavigate } from "react-router";
 import { handleTableRowClick } from "@/helpers/table-interaction";
@@ -90,8 +90,11 @@ export const ProductSetsRoot = observer(function ProductSetsRoot() {
   const conditions = productSetFilter.allConditionsForDisplay;
   const hasConditions = conditions.length > 0;
 
-  // ProductsProvider 在列表与详情间一直挂着，需求 / 用例 / 缺陷数在详情里变了它不知道：每次进列表重拉一次
+  // ProductsProvider 在列表与详情间一直挂着，需求 / 用例 / 缺陷数在详情里变了它不知道：进列表时重拉一次。
+  // 首次进入时 Provider 的 SWR 正在拉（isLoading），再 mutate() 会打断它并丢掉先回来的结果，要跳过
+  const isInitialLoadRef = useRef(isLoading);
   useEffect(() => {
+    if (isInitialLoadRef.current) return;
     void fetchProductSets().catch(() => undefined);
   }, [fetchProductSets]);
 

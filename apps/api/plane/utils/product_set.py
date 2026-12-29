@@ -91,6 +91,17 @@ def product_set_stats(product_sets, user):
         ),
     }
 
+    unique_users = {}
+    for member in members:
+        for member_user in (member.owner, member.created_by, member.updated_by):
+            if member_user is not None:
+                unique_users.setdefault(member_user.id, member_user)
+    user_details = (
+        {str(row["id"]): row for row in UserLiteSerializer(list(unique_users.values()), many=True).data}
+        if unique_users
+        else {}
+    )
+
     for member in members:
         stats[str(member.product_set_id)]["products"].append(
             {
@@ -99,11 +110,11 @@ def product_set_stats(product_sets, user):
                 "short_name": member.short_name,
                 "identifier": member.identifier,
                 "code": member.code,
-                "owner_detail": UserLiteSerializer(member.owner).data if member.owner_id else None,
+                "owner_detail": user_details.get(str(member.owner_id)) if member.owner_id else None,
                 "created_at": member.created_at,
-                "created_by_detail": UserLiteSerializer(member.created_by).data if member.created_by_id else None,
+                "created_by_detail": user_details.get(str(member.created_by_id)) if member.created_by_id else None,
                 "updated_at": member.updated_at,
-                "updated_by_detail": UserLiteSerializer(member.updated_by).data if member.updated_by_id else None,
+                "updated_by_detail": user_details.get(str(member.updated_by_id)) if member.updated_by_id else None,
                 # 与 ProductSerializer.product_template_detail 同格式
                 "product_template_detail": (
                     {"id": str(member.product_template_id), "name": member.product_template.name}
