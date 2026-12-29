@@ -45,7 +45,7 @@ export function ResizableSidebar({
   setWidth,
   onWidthChange,
   minWidth = 180,
-  maxWidth = 350,
+  maxWidth,
   className = "",
   children,
   extendedSidebar,
@@ -74,7 +74,8 @@ export function ResizableSidebar({
       if (!isResizing) return;
 
       const deltaX = e.clientX - initialMouseXRef.current;
-      const newWidth = Math.min(Math.max(initialWidthRef.current + deltaX, minWidth), maxWidth);
+      const rawWidth = Math.max(initialWidthRef.current + deltaX, minWidth);
+      const newWidth = maxWidth !== undefined ? Math.min(rawWidth, maxWidth) : rawWidth;
       setWidth(newWidth);
     },
     [isResizing, minWidth, maxWidth, setWidth]
