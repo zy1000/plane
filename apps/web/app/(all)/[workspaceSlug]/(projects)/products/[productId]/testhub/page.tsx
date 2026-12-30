@@ -665,14 +665,16 @@ export default function TestManagementHomePage() {
         return (
           <HoverEditableCell
             canEdit={canEditModule}
+            editLabel="编辑所属模块"
             className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
           >
-            {({ closeEditing }) => (
+            {({ isEditing, closeEditing }) => (
               <RepositoryModuleInlineSelect
                 modules={moduleStore.modules}
                 value={moduleId ?? null}
                 pathMap={modulePathMap}
                 disabled={!canEditModule}
+                isEditing={isEditing}
                 onClose={closeEditing}
                 onChange={(nextModuleId) => moveRepositories([String(record.id)], nextModuleId, { notifySuccess: false })}
               />

@@ -13,10 +13,38 @@ export type TRequirementFieldType =
   | "form"
   | "rich_text"
   | "attachment"
+  | "parsed_attachment"
   | "image"
   | "boolean"
   | "rule"
   | "rule_value";
+
+export type TParsedAttachmentColumnKey =
+  | "file_name"
+  | "file_description"
+  | "file_type"
+  | "file_size"
+  | "uploader"
+  | "uploaded_at";
+
+export const PARSED_ATTACHMENT_COLUMN_KEYS: TParsedAttachmentColumnKey[] = [
+  "file_name",
+  "file_description",
+  "file_type",
+  "file_size",
+  "uploader",
+  "uploaded_at",
+];
+
+export type TParsedAttachmentColumnConfig = {
+  key: TParsedAttachmentColumnKey;
+  /** 可选自定义列标题；为空时使用默认解析列名 */
+  label?: string;
+  /** file_name 恒为 true */
+  visible: boolean;
+  /** 与同表单自定义子字段的 sort_order 处于同一排序空间 */
+  sort_order: number;
+};
 export type TRequirementSelectMode = "single" | "multiple";
 /** 动态取值超出规则时：block = 禁止保存；warn = 仅提示 */
 export type TRequirementRuleViolationMode = "block" | "warn";
@@ -288,6 +316,8 @@ export type TRequirementField = {
     rule_field_id?: string;
     /** 动态取值：超出规则时禁止保存还是仅提示，缺省 block */
     on_violation?: TRequirementRuleViolationMode;
+    /** 解析附件（仅子表单内）：自动解析出的文件属性列显隐、标题与同级混排顺序 */
+    columns?: TParsedAttachmentColumnConfig[];
   } & Record<string, unknown>;
   default_value: TRequirementValue;
   children: TRequirementField[];

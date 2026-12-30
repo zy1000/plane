@@ -746,14 +746,16 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
         return (
           <HoverEditableCell
             canEdit={record.canManage}
+            editLabel="编辑所属模块"
             className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
           >
-            {({ closeEditing }) => (
+            {({ isEditing, closeEditing }) => (
               <RepositoryModuleInlineSelect
                 modules={prodGroup?.repositoryModules ?? []}
                 value={moduleId ?? null}
                 pathMap={pathMap}
                 disabled={!record.canManage}
+                isEditing={isEditing}
                 onClose={closeEditing}
                 onChange={(nextModuleId) => moveRepositories([record], nextModuleId, { notifySuccess: false })}
               />
@@ -767,7 +769,6 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
       dataIndex: "caseCount",
       key: "case_count",
       width: widthOf("case_count"),
-      align: "right",
       onHeaderCell: leftColumnHeader("case_count", 72),
       render: (count?: number) => <span className="whitespace-nowrap tabular-nums">{(count ?? 0).toLocaleString()}</span>,
     },

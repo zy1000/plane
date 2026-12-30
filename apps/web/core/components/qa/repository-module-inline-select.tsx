@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Popover } from "antd";
 import { cn } from "@plane/utils";
 import {
@@ -26,16 +26,25 @@ type TProps = {
   value: string | null;
   pathMap: Map<string, string>;
   disabled?: boolean;
+  isEditing?: boolean;
   onChange: (moduleId: string | null) => Promise<void> | void;
   onClose?: () => void;
 };
 
 /**
  * 用例库列表「所属模块」列的原地切换器：
- * - 只读 / 产品集引用库时退化为纯文本展示；
- * - 可编辑时点击弹出带搜索的目录树，点选目标目录或「未归类」立刻保存。
+ * - 常态与只读态统一以无底色纯文本展示目录路径，未归类展示占位符「—」；
+ * - 配合外层 HoverEditableCell 点击右侧编辑图标后弹出带搜索的目录树，点选目标目录或「未归类」立刻保存。
  */
-export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled = false, onChange, onClose }: TProps) {
+export function RepositoryModuleInlineSelect({
+  modules,
+  value,
+  pathMap,
+  disabled = false,
+  isEditing,
+  onChange,
+  onClose,
+}: TProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
@@ -50,16 +59,22 @@ export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled
     setExpandedKeys(collectBranchKeys(treeNodes));
   }, [open, treeNodes]);
 
+  useEffect(() => {
+    if (isEditing === false && open) {
+      setOpen(false);
+    }
+  }, [isEditing, open]);
+
+  const displayContent = path ? (
+    <span className="block min-w-0 truncate text-13 text-secondary" title={path}>
+      {path}
+    </span>
+  ) : (
+    <span className="text-placeholder">—</span>
+  );
+
   if (disabled) {
-    if (!path) return <span className="text-placeholder">—</span>;
-    return (
-      <span
-        className="inline-block max-w-full truncate rounded-sm bg-layer-1 px-1.5 py-0.5 align-middle text-12 text-secondary"
-        title={path}
-      >
-        {path}
-      </span>
-    );
+    return displayContent;
   }
 
   const handleSelect = async (key: string) => {
@@ -125,18 +140,12 @@ export function RepositoryModuleInlineSelect({ modules, value, pathMap, disabled
         type="button"
         disabled={saving}
         onClick={(e) => e.stopPropagation()}
-        title={path ? `${path}（点击切换目录）` : "点击选择所属目录"}
         className={cn(
-          "group/mod inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm px-1.5 py-0.5 text-left align-middle text-12 transition-colors",
-          path
-            ? "bg-layer-1 text-secondary hover:bg-layer-1-hover hover:text-primary"
-            : "text-placeholder hover:bg-layer-1 hover:text-secondary",
-          open && "bg-accent-subtle text-accent-primary",
+          "flex h-full w-full min-w-0 cursor-pointer items-center bg-transparent p-0 text-left",
           saving && "cursor-wait opacity-60"
         )}
       >
-        <span className="min-w-0 truncate">{path ?? UNASSIGNED_MODULE_LABEL}</span>
-        <ChevronDown className="size-3 shrink-0 opacity-60 transition-opacity group-hover/mod:opacity-100" />
+        {displayContent}
       </button>
     </Popover>
   );
