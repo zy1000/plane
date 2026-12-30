@@ -233,6 +233,37 @@ def _write_extra_info(people, users, departments, leaders):
         extra.save(update_fields=["employee_id", "ad_account", "organization", "department", "leader"])
 
 
+def _complete_stuck_onboarding(workspace, user_ids):
+    """已有账号曾提前登录完成个人资料但因无工作区卡在引导页时，加入工作区后自动补全引导状态。"""
+    if not user_ids:
+        return
+    active_user_ids = WorkspaceMember.objects.filter(
+        workspace=workspace, member_id__in=user_ids, is_active=True
+    ).values_list("member_id", flat=True)
+    stuck_profiles = list(
+        Profile.objects.filter(
+            user_id__in=active_user_ids,
+            is_onboarded=False,
+            onboarding_step__profile_complete=True,
+        )
+    )
+    if not stuck_profiles:
+        return
+    for profile in stuck_profiles:
+        onboarding_step = profile.onboarding_step or {}
+        profile.is_onboarded = True
+        profile.onboarding_step = {
+            **onboarding_step,
+            "profile_complete": True,
+            "workspace_join": True,
+            "workspace_create": True,
+            "workspace_invite": True,
+        }
+        if not profile.last_workspace_id:
+            profile.last_workspace_id = workspace.id
+    Profile.objects.bulk_update(stuck_profiles, ["is_onboarded", "onboarding_step", "last_workspace_id"])
+
+
 def _add_workspace_members(workspace, users):
     """只给没有任何成员记录（含停用 / 软删）的人建 Member；返回新加入数。"""
     user_ids = [user.id for user in users.values()]
@@ -251,6 +282,7 @@ def _add_workspace_members(workspace, users):
         invalidate_cache_directly(
             path=f"/api/workspaces/{workspace.slug}/members/", url_params=False, user=False, multiple=True
         )
+    _complete_stuck_onboarding(workspace, user_ids)
     return len(to_add)
 
 

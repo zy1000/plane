@@ -30,18 +30,12 @@ function OnboardingPage() {
   const { fetchWorkspaces } = useWorkspace();
 
   // fetching workspaces list
-  useSWR(USER_WORKSPACES_LIST, () => {
-    if (user?.id) {
-      fetchWorkspaces();
-    }
-  });
+  const { isLoading: workspacesLoader } = useSWR(user?.id ? USER_WORKSPACES_LIST : null, () => fetchWorkspaces());
 
   // fetching user workspace invitations
   const { isLoading: invitationsLoader, data: invitations } = useSWR(
-    `USER_WORKSPACE_INVITATIONS_LIST_${user?.id}`,
-    () => {
-      if (user?.id) return workspaceService.userWorkspaceInvitations();
-    }
+    user?.id ? `USER_WORKSPACE_INVITATIONS_LIST_${user.id}` : null,
+    () => workspaceService.userWorkspaceInvitations()
   );
 
   return (
@@ -49,7 +43,7 @@ function OnboardingPage() {
       <div className="relative flex size-full overflow-hidden rounded-lg bg-canvas transition-all duration-300 ease-in-out">
         <div className="size-full flex-grow overflow-hidden p-2 transition-all duration-300 ease-in-out">
           <div className="shadow-md relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-subtle bg-surface-1">
-            {user && !invitationsLoader ? (
+            {user && !invitationsLoader && !workspacesLoader ? (
               <OnboardingRoot invitations={invitations ?? []} />
             ) : (
               <div className="grid h-full w-full place-items-center">
