@@ -620,8 +620,7 @@
 
 .feishu-doc-editor .document-editor .ProseMirror table {
   border-collapse: collapse;
-  border-radius: 6px;
-  overflow: hidden;
+  border-color: var(--border-color-strong);
 }
 
 .feishu-doc-editor .document-editor .ProseMirror th {
@@ -632,7 +631,7 @@
 .feishu-doc-editor .document-editor .ProseMirror th,
 .feishu-doc-editor .document-editor .ProseMirror td {
   padding: 9px 12px;
-  border-color: var(--border-color-subtle);
+  border-color: var(--border-color-strong);
 }
 
 /* ---------- Modal 全屏浮层态与丝滑过渡动画 ----------- */
