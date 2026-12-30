@@ -8,6 +8,9 @@
 两遍的合并成一个（记为「重复」跳过），所以前端预览与落库结果一致。
 """
 
+import uuid
+from collections import defaultdict
+
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from rest_framework import status
@@ -112,3 +115,74 @@ def bulk_create_response(*, model, scope, parent, raw_items, extra=None):
     except IntegrityError:
         return Response({"error": DUPLICATE_NAME_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
     return Response(result, status=status.HTTP_201_CREATED)
+
+
+def normalize_bulk_delete_ids(raw_ids):
+    """校验并去重请求里的 module_ids 列表，返回 list[UUID]。"""
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise BulkModuleError("请至少选择一个要删除的模块。")
+    result = []
+    seen = set()
+    for raw in raw_ids:
+        try:
+            uid = uuid.UUID(str(raw))
+        except (ValueError, TypeError, AttributeError):
+            raise BulkModuleError("模块 ID 格式不正确。")
+        if uid not in seen:
+            seen.add(uid)
+            result.append(uid)
+    return result
+
+
+def bulk_delete_module_response(*, model, scope, raw_ids, lock_check=None):
+    """批量硬删模块及其后代子树，挂靠条目经 SET_NULL 自动回到未归类。
+
+    lock_check(module) -> Response | None：对展开后的完整待删集合（含后代子模块）逐一校验，
+    混有任一受控模块即整批拒绝，不做部分删除。
+    """
+    try:
+        requested_ids = normalize_bulk_delete_ids(raw_ids)
+    except BulkModuleError as error:
+        return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+    all_modules = list(model.objects.filter(**scope).order_by("sort_order", "created_at", "id"))
+    by_id = {module.id: module for module in all_modules}
+    if any(uid not in by_id for uid in requested_ids):
+        return Response(
+            {"error": "部分模块不存在或已被删除，请刷新后重试。"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    children_by_parent = defaultdict(list)
+    for module in all_modules:
+        if module.parent_id is not None:
+            children_by_parent[module.parent_id].append(module)
+
+    targets = []
+    visited = set()
+
+    def collect(module):
+        if module.id in visited:
+            return
+        visited.add(module.id)
+        targets.append(module)
+        for child in children_by_parent.get(module.id, ()):
+            collect(child)
+
+    for uid in requested_ids:
+        collect(by_id[uid])
+
+    if lock_check is not None:
+        for target in targets:
+            locked_resp = lock_check(target)
+            if locked_resp is not None:
+                return locked_resp
+
+    target_ids = [module.id for module in targets]
+    with transaction.atomic():
+        model.objects.filter(id__in=target_ids, **scope).delete(soft=False)
+
+    return Response(
+        {"deleted": len(target_ids), "ids": [str(uid) for uid in target_ids]},
+        status=status.HTTP_200_OK,
+    )

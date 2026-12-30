@@ -493,6 +493,11 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
         await moduleStore.deleteModule(moduleId);
         void store.fetchRequirements().catch(() => undefined);
       },
+      bulkDeleteModules: async (moduleIds: string[]) => {
+        const result = await moduleStore.bulkDeleteModules(moduleIds);
+        void store.fetchRequirements().catch(() => undefined);
+        return result;
+      },
     }),
     [moduleStore, store]
   );
@@ -647,6 +652,7 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
               lockedNote={
                 lockedByDevModeName ? `由研发模式「${lockedByDevModeName}」统一维护` : undefined
               }
+              lockedBadgeText={lockedByDevModeName ? "研发模式受控" : undefined}
               topLevelBlockedNote={lockedByDevModeName ? "一级由研发模式统一维护" : undefined}
               onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
               allLabel="全部需求"

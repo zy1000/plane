@@ -4,7 +4,7 @@ import type {
   TMoveRequirementModulePayload,
   TUpdateRequirementModulePayload,
 } from "@plane/types";
-import type { TBulkModuleItem } from "@/services/qa/module-bulk.types";
+import type { TBulkDeleteModuleResult, TBulkModuleItem } from "@/services/qa/module-bulk.types";
 import { RequirementService, type TRequirementLibraryModule } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -124,6 +124,16 @@ export const useRequirementLibraryModules = (workspaceSlug: string | undefined) 
     [requireSlug, refresh]
   );
 
+  /** 批量删除分组模块（级联删除子模块）；模块下的标准库回到「未归类」 */
+  const bulkDeleteModules = useCallback(
+    async (moduleIds: string[]): Promise<TBulkDeleteModuleResult> => {
+      const response = await requirementService.bulkDeleteLibraryModules(requireSlug(), moduleIds);
+      await refresh();
+      return response;
+    },
+    [requireSlug, refresh]
+  );
+
   return {
     modules,
     /** 工作区全部标准库数，「全部标准库」的计数 */
@@ -137,6 +147,7 @@ export const useRequirementLibraryModules = (workspaceSlug: string | undefined) 
     updateModule,
     moveModule,
     deleteModule,
+    bulkDeleteModules,
   };
 };
 

@@ -53,7 +53,7 @@ from plane.utils.product_category import (
     root_lock_message,
     root_lock_violation,
 )
-from plane.utils.module_bulk import bulk_create_response
+from plane.utils.module_bulk import bulk_create_response, bulk_delete_module_response
 from plane.utils.requirement_module import build_module_tree_payload
 from plane.utils.requirement_scope import product_rows_queryset, referenced_requirement_ids
 from plane.utils.requirement_project import linked_requirement_ids
@@ -277,6 +277,25 @@ class RequirementModuleBulkAPIView(_RequirementModuleScopeMixin, BaseAPIView):
             parent=parent,
             raw_items=request.data.get("items"),
             extra={"workspace_id": owner.workspace_id},
+        )
+
+
+class RequirementModuleBulkDeleteAPIView(_RequirementModuleScopeMixin, BaseAPIView):
+    """批量硬删模块：请求体 ``{"module_ids": [...]}``，级联硬删子树，关联需求经 SET_NULL 回未归类。"""
+
+    model = RequirementModule
+
+    def post(self, request, slug, **kwargs):
+        owner, scope_filter, error = self.resolve_scope(require_write=True)
+        if error is not None:
+            return error
+        return bulk_delete_module_response(
+            model=RequirementModule,
+            scope=scope_filter,
+            raw_ids=request.data.get("module_ids"),
+            lock_check=lambda module: _root_locked_response(
+                owner, module=module, deleting=True
+            ),
         )
 
 

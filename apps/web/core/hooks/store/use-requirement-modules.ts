@@ -8,7 +8,7 @@ import type {
   TRequirementModuleTreeResponse,
   TUpdateRequirementModulePayload,
 } from "@plane/types";
-import type { TBulkModuleItem } from "@/services/qa/module-bulk.types";
+import type { TBulkDeleteModuleResult, TBulkModuleItem } from "@/services/qa/module-bulk.types";
 import { RequirementService } from "@/services/requirement.service";
 
 const requirementService = new RequirementService();
@@ -195,6 +195,22 @@ export const useRequirementModules = (
     [workspaceSlug, writeScope, refresh]
   );
 
+  /** 批量删除模块（级联删除子模块）；模块下的需求回到未归类 */
+  const bulkDeleteModules = useCallback(
+    async (moduleIds: string[]): Promise<TBulkDeleteModuleResult> => {
+      if (!workspaceSlug || !writeScope) throw new Error("Modules are read-only in this scope.");
+      setIsMutating(true);
+      try {
+        const response = await requirementService.bulkDeleteRequirementModules(workspaceSlug, writeScope, moduleIds);
+        await refresh();
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [workspaceSlug, writeScope, refresh]
+  );
+
   /** 批量挂靠 / 移动需求到模块；moduleId 传 null = 移回「全部」 */
   const moveRequirements = useCallback(
     async (requirementIds: string[], moduleId: string | null) => {
@@ -235,6 +251,7 @@ export const useRequirementModules = (
     updateModule,
     moveModule,
     deleteModule,
+    bulkDeleteModules,
     moveRequirements,
   };
 };

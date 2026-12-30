@@ -25,6 +25,7 @@ from .library import RequirementLibraryViewSet
 from .library_module import (
     RequirementLibraryModuleAPIView,
     RequirementLibraryModuleBulkAPIView,
+    RequirementLibraryModuleBulkDeleteAPIView,
     RequirementLibraryModuleDetailAPIView,
     RequirementLibraryModuleMoveAPIView,
     RequirementLibraryReorderAPIView,
@@ -45,6 +46,7 @@ from .module import (
     RequirementModuleDetailAPIView,
     RequirementModuleMoveAPIView,
     RequirementModuleBulkAPIView,
+    RequirementModuleBulkDeleteAPIView,
 )
 from .field_library import (
     RequirementFieldDefinitionViewSet,
@@ -82,6 +84,7 @@ __all__ = [
     "RequirementLibraryViewSet",
     "RequirementLibraryModuleAPIView",
     "RequirementLibraryModuleBulkAPIView",
+    "RequirementLibraryModuleBulkDeleteAPIView",
     "RequirementLibraryModuleDetailAPIView",
     "RequirementLibraryModuleMoveAPIView",
     "RequirementLibraryReorderAPIView",
@@ -89,6 +92,7 @@ __all__ = [
     "RequirementModuleDetailAPIView",
     "RequirementModuleMoveAPIView",
     "RequirementModuleBulkAPIView",
+    "RequirementModuleBulkDeleteAPIView",
     "RequirementProjectsViewSet",
     "RequirementTestCaseViewSet",
     "RequirementFieldDefinitionViewSet",

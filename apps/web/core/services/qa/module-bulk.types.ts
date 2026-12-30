@@ -7,3 +7,9 @@ export type TBulkModuleResult = {
   ids: string[];
   skipped: { name: string; reason: "exists" | "duplicate" }[];
 };
+
+/** 模块批量删除接口（.../bulk-delete/）的返回：含级联删除的子模块总数与全部被删 ID */
+export type TBulkDeleteModuleResult = {
+  deleted: number;
+  ids: string[];
+};

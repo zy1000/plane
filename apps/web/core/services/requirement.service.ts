@@ -68,7 +68,7 @@ import type {
   TUpdateRequirementLibraryPayload,
   TUpdateRequirementModulePayload,
 } from "@plane/types";
-import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
+import type { TBulkDeleteModuleResult, TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
 import { APIService } from "@/services/api.service";
 
 /** 标准库模块（工作区下给标准库分组的树）：节点形状与需求模块一致，侧栏共用 */
@@ -539,6 +539,17 @@ export class RequirementService extends APIService {
       });
   }
 
+  /** 批量删除标准库分组模块（级联删除子模块，挂靠的标准库回到未归类） */
+  async bulkDeleteLibraryModules(workspaceSlug: string, moduleIds: string[]): Promise<TBulkDeleteModuleResult> {
+    return this.post(`/api/workspaces/${workspaceSlug}/requirement-library-modules/bulk-delete/`, {
+      module_ids: moduleIds,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
   async getLibraryConfiguration(
     workspaceSlug: string,
     libraryId: string
@@ -829,6 +840,21 @@ export class RequirementService extends APIService {
     moduleId: string
   ): Promise<void> {
     return this.delete(`${this.modulesRoot(workspaceSlug, scope)}/${moduleId}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  /** 批量删除模块（级联硬删子模块，关联需求回到未归类） */
+  async bulkDeleteRequirementModules(
+    workspaceSlug: string,
+    scope: TRequirementModuleScope,
+    moduleIds: string[]
+  ): Promise<TBulkDeleteModuleResult> {
+    return this.post(`${this.modulesRoot(workspaceSlug, scope)}/bulk-delete/`, {
+      module_ids: moduleIds,
+    })
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

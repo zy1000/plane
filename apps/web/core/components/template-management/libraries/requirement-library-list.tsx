@@ -153,6 +153,11 @@ export const RequirementLibraryList = observer(function RequirementLibraryList()
       await moduleStore.deleteModule(moduleId);
       detachModules(removedIds);
     },
+    bulkDeleteModules: async (moduleIds: string[]) => {
+      const result = await moduleStore.bulkDeleteModules(moduleIds);
+      detachModules(new Set(result.ids));
+      return result;
+    },
   };
 
   const handleDelete = async () => {
@@ -305,6 +310,7 @@ export const RequirementLibraryList = observer(function RequirementLibraryList()
               onSelect={setSelectedModuleId}
               readonly={!canManageLibraries}
               allLabel="全部标准库"
+              itemLabel={{ noun: "标准库", unit: "个标准库" }}
               getDeleteConfirmContent={getModuleDeleteContent}
               externalDrop={
                 canManageLibraries ? { active: draggingLibraryId !== null, onDrop: handleDropToModule } : undefined

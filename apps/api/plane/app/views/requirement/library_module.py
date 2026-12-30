@@ -19,7 +19,7 @@ from plane.app.serializers.requirement_library_module import (
 from plane.app.views.base import BaseAPIView
 from plane.app.views.requirement.library import LIBRARY_READ_KEYS
 from plane.db.models import RequirementLibraryModule, Workspace
-from plane.utils.module_bulk import bulk_create_response
+from plane.utils.module_bulk import bulk_create_response, bulk_delete_module_response
 from plane.utils.requirement_library_module import (
     SORT_ORDER_STEP,
     build_library_module_tree_payload,
@@ -174,6 +174,23 @@ class RequirementLibraryModuleBulkAPIView(BaseAPIView):
             scope=scope,
             parent=parent,
             raw_items=request.data.get("items"),
+        )
+
+
+class RequirementLibraryModuleBulkDeleteAPIView(BaseAPIView):
+    """批量硬删标准库分组模块：请求体 ``{"module_ids": [...]}``，关联标准库经 SET_NULL 回未归类。"""
+
+    model = RequirementLibraryModule
+
+    @allow_fine_permission(LIBRARY_MANAGE, level="WORKSPACE")
+    def post(self, request, slug):
+        workspace = _workspace(slug)
+        if workspace is None:
+            return _workspace_not_found()
+        return bulk_delete_module_response(
+            model=RequirementLibraryModule,
+            scope={"workspace_id": workspace.id},
+            raw_ids=request.data.get("module_ids"),
         )
 
 

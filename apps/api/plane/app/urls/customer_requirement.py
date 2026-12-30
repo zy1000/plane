@@ -15,6 +15,7 @@ from plane.app.views.requirement import (
     ProjectCustomerRequirementViewSet,
     RequirementModuleAPIView,
     RequirementModuleBulkAPIView,
+    RequirementModuleBulkDeleteAPIView,
     RequirementModuleDetailAPIView,
     RequirementModuleMoveAPIView,
 )
@@ -198,6 +199,11 @@ urlpatterns = [
         f"{MODULES}/bulk/",
         RequirementModuleBulkAPIView.as_view(),
         name="customer-requirement-module-bulk",
+    ),
+    path(
+        f"{MODULES}/bulk-delete/",
+        RequirementModuleBulkDeleteAPIView.as_view(),
+        name="customer-requirement-module-bulk-delete",
     ),
     path(
         f"{MODULES}/<uuid:module_id>/",

@@ -26,3 +26,4 @@ export {
 export { MODULE_TREE_SKIN_CLASS, ModuleTreeSkinStyles, ModuleTreeTitle, moduleTreeSwitcherIcon } from "./antd-tree-skin";
 export * from "./module-bulk-utils";
 export { ModuleBulkCreateModal, type TModuleBulkCreateModalProps } from "./module-bulk-create-modal";
+export { ModuleBulkDeleteModal, type TModuleBulkDeleteModalProps } from "./module-bulk-delete-modal";

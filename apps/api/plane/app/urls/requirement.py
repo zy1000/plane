@@ -22,6 +22,7 @@ from plane.app.views.requirement import (
     RequirementLibraryViewSet,
     RequirementLibraryModuleAPIView,
     RequirementLibraryModuleBulkAPIView,
+    RequirementLibraryModuleBulkDeleteAPIView,
     RequirementLibraryModuleDetailAPIView,
     RequirementLibraryModuleMoveAPIView,
     RequirementLibraryReorderAPIView,
@@ -29,6 +30,7 @@ from plane.app.views.requirement import (
     RequirementModuleDetailAPIView,
     RequirementModuleMoveAPIView,
     RequirementModuleBulkAPIView,
+    RequirementModuleBulkDeleteAPIView,
     RequirementProjectsViewSet,
     RequirementTestCaseViewSet,
     RequirementTypeConfigurationAPIView,
@@ -116,6 +118,11 @@ urlpatterns = [
         "workspaces/<str:slug>/requirement-library-modules/bulk/",
         RequirementLibraryModuleBulkAPIView.as_view(),
         name="requirement-library-module-bulk",
+    ),
+    path(
+        "workspaces/<str:slug>/requirement-library-modules/bulk-delete/",
+        RequirementLibraryModuleBulkDeleteAPIView.as_view(),
+        name="requirement-library-module-bulk-delete",
     ),
     path(
         "workspaces/<str:slug>/requirement-library-modules/<uuid:module_id>/",
@@ -221,6 +228,11 @@ urlpatterns = [
         "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/modules/bulk/",
         RequirementModuleBulkAPIView.as_view(),
         name="requirement-library-module-bulk",
+    ),
+    path(
+        "workspaces/<str:slug>/requirement-libraries/<uuid:library_id>/modules/bulk-delete/",
+        RequirementModuleBulkDeleteAPIView.as_view(),
+        name="requirement-library-inner-module-bulk-delete",
     ),
     # 批量挂靠 / 移动条目到模块（module_id 显式传 null = 移回「全部」）
     path(
@@ -339,6 +351,11 @@ urlpatterns = [
         "workspaces/<str:slug>/products/<uuid:product_id>/requirement-modules/bulk/",
         RequirementModuleBulkAPIView.as_view(),
         name="product-requirement-module-bulk",
+    ),
+    path(
+        "workspaces/<str:slug>/products/<uuid:product_id>/requirement-modules/bulk-delete/",
+        RequirementModuleBulkDeleteAPIView.as_view(),
+        name="product-requirement-module-bulk-delete",
     ),
     path(
         "workspaces/<str:slug>/products/<uuid:product_id>/requirements/set-module/",

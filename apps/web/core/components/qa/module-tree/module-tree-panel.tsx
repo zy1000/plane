@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { PanelLeftClose, PanelLeftOpen, Plus, Search, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Plus, Search, Trash2, X } from "lucide-react";
 import { CustomMenu, Tooltip } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { ModuleTree, type TModuleTreeProps } from "./module-tree";
@@ -48,6 +48,8 @@ export type TModuleTreePanelProps = Omit<TModuleTreeProps, "query" | "className"
   onAddRoot?: () => void;
   /** 传了则「+」展开为「新建模块 / 批量新建」两项 */
   onBulkAdd?: () => void;
+  /** 传了则树头工具栏显示「批量删除」按钮（打开独立批量删除弹窗） */
+  onBulkDelete?: () => void;
   searchable?: boolean;
   collapsible?: boolean;
   /** 收起成窄条时竖排显示的文字（通常是当前选中项） */
@@ -68,6 +70,7 @@ export const ModuleTreePanel = ({
   bottom,
   onAddRoot,
   onBulkAdd,
+  onBulkDelete,
   searchable = true,
   collapsible = true,
   railLabel,
@@ -176,6 +179,11 @@ export const ModuleTreePanel = ({
                 <Plus className="size-[15px]" strokeWidth={2} />
               </IconButton>
             ) : null}
+            {onBulkDelete && (
+              <IconButton tip="批量删除" onClick={onBulkDelete}>
+                <Trash2 className="size-[15px]" strokeWidth={1.9} />
+              </IconButton>
+            )}
             {collapsible && (
               <IconButton tip="收起目录" onClick={() => setCollapsed(true)}>
                 <PanelLeftClose className="size-[15px]" strokeWidth={2} />

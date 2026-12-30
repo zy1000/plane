@@ -14,6 +14,7 @@ import { AlertModalCore } from "@plane/ui";
 import {
   MODULE_TREE_ROOT_KEY,
   ModuleBulkCreateModal,
+  ModuleBulkDeleteModal,
   ModuleFolderIcon,
   ModuleTreePanel,
   UNASSIGNED_MODULE_KEY,
@@ -27,7 +28,7 @@ import {
   type TModuleTreeNode,
   type TModuleTreeProps,
 } from "@/components/qa/module-tree";
-import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
+import type { TBulkDeleteModuleResult, TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
 
 /**
  * 侧栏用到的模块树数据入口：需求模块（useRequirementModules）与用例库模块
@@ -44,6 +45,8 @@ export type TModuleSidebarStore = {
   updateModule: (moduleId: string, payload: TUpdateRequirementModulePayload) => Promise<unknown>;
   moveModule: (payload: TMoveRequirementModulePayload) => Promise<unknown>;
   deleteModule: (moduleId: string) => Promise<void>;
+  /** 有则出「批量删除」入口 */
+  bulkDeleteModules?: (moduleIds: string[]) => Promise<TBulkDeleteModuleResult>;
 };
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -77,6 +80,15 @@ const collectLockedKeys = (list: TRequirementModule[], keys = new Set<string>())
   return keys;
 };
 
+const hasAnyUnlockedModule = (list: TRequirementModule[], lockedKeys: ReadonlySet<string>): boolean =>
+  list.some((item) => !lockedKeys.has(item.id) || (item.children ? hasAnyUnlockedModule(item.children, lockedKeys) : false));
+
+const collectNodeSubtreeKeys = (node: TModuleTreeNode, acc: string[] = []): string[] => {
+  if (!node.virtual) acc.push(node.key);
+  for (const child of node.children ?? []) collectNodeSubtreeKeys(child, acc);
+  return acc;
+};
+
 type TProps = {
   store: TModuleSidebarStore;
   selectedModuleId: string | null;
@@ -90,10 +102,16 @@ type TProps = {
   lockedRootCategoryName?: string;
   /** 自定义受控锁定提示语（不传则按产品大类词条生成） */
   lockedNote?: string;
+  /** 批量删除弹窗内受控节点的短标签，默认「产品大类受控」 */
+  lockedBadgeText?: string;
   /** 批量新建禁用「顶级」时的说明文案 */
   topLevelBlockedNote?: string;
+  /** 模块下挂靠条目的名称与量词（批量删除预览用），默认需求 */
+  itemLabel?: { noun: string; unit: string };
   /** 拖动模块成功后回调：选中的模块子树可能变了，页面据此重拉右侧列表 */
   onModuleMoved?: () => void;
+  /** 删除（单删或批量删）模块成功后回调，供页面按需刷新右侧列表上的所属模块显示 */
+  onModulesDeleted?: (deletedIds: string[], affectedItemCount: number, selectedReset: boolean) => void;
   /** 「全部」行的文字，默认「全部需求」 */
   allLabel?: string;
   /** 删除确认的正文，默认按需求的口径 */
@@ -131,8 +149,11 @@ export const RequirementModuleSidebar = (props: TProps) => {
     readonly = false,
     lockedRootCategoryName,
     lockedNote,
+    lockedBadgeText,
     topLevelBlockedNote,
+    itemLabel,
     onModuleMoved,
+    onModulesDeleted,
     allLabel: allLabelProp,
     getDeleteConfirmContent,
     referencedGroup,
@@ -148,12 +169,17 @@ export const RequirementModuleSidebar = (props: TProps) => {
   const [isDeleting, setIsDeleting] = useState(false);
   /** 批量新建弹窗：undefined = 关；null = 顶级；string = 上级模块 */
   const [bulkParent, setBulkParent] = useState<string | null | undefined>(undefined);
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const canBulk = !readonly && Boolean(store.bulkCreateModules);
 
   const treeNodes = useMemo(() => toTreeNodes(store.modules, isRootLocked), [store.modules, isRootLocked]);
   const lockedKeys = useMemo(
     () => (isRootLocked ? collectLockedKeys(store.modules) : new Set<string>()),
     [store.modules, isRootLocked]
+  );
+  const canBulkDelete = useMemo(
+    () => !readonly && Boolean(store.bulkDeleteModules) && hasAnyUnlockedModule(store.modules, lockedKeys),
+    [readonly, store.bulkDeleteModules, store.modules, lockedKeys]
   );
   const isUnassignedSelected = selectedModuleId === UNASSIGNED_MODULE_KEY;
   // 「全部」下第一行是「未归类」（有未归类数据就出，见 prependUnassignedNode）
@@ -245,12 +271,15 @@ export const RequirementModuleSidebar = (props: TProps) => {
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
+      const removedIds = collectNodeSubtreeKeys(deleteTarget);
+      const affectedCount = deleteTarget.count ?? 0;
       // 选中项落在被删子树里时要退回「全部」，子树关系得在删除前从当前树里算
       const selectedWillBeGone =
         selectedModuleId !== null &&
         (selectedModuleId === deleteTarget.key || isInSubtree(deleteTarget, selectedModuleId));
       await store.deleteModule(deleteTarget.key);
       if (selectedWillBeGone) onSelect(null);
+      onModulesDeleted?.(removedIds, affectedCount, selectedWillBeGone);
       setDeleteTarget(null);
     } catch (error) {
       showError(error, "requirement_modules.toast.delete_failed");
@@ -374,6 +403,7 @@ export const RequirementModuleSidebar = (props: TProps) => {
                 setBulkParent(selectedModuleId && !nodeByKey.get(selectedModuleId)?.virtual ? selectedModuleId : null)
             : undefined
         }
+        onBulkDelete={canBulkDelete ? () => setIsBulkDeleteOpen(true) : undefined}
         railLabel={(selectedModuleId && nodeByKey.get(selectedModuleId)?.label) || allLabel}
         loading={store.isLoading}
         emptyText={t("requirement_modules.empty")}
@@ -391,6 +421,27 @@ export const RequirementModuleSidebar = (props: TProps) => {
             // 展开上级和新建的模块，让新子树直接可见
             setExpandedKeys((prev) => Array.from(new Set([...prev, ...(parentKey ? [parentKey] : []), ...result.ids])))
           }
+        />
+      )}
+      {store.bulkDeleteModules && (
+        <ModuleBulkDeleteModal
+          isOpen={isBulkDeleteOpen}
+          onClose={() => setIsBulkDeleteOpen(false)}
+          nodes={treeNodes}
+          lockedKeys={lockedKeys}
+          lockedBadgeText={lockedBadgeText}
+          lockedNote={isRootLocked ? resolvedLockedNote : undefined}
+          itemLabel={itemLabel}
+          onSubmit={store.bulkDeleteModules}
+          onDeleted={(result, affectedCount) => {
+            const removedSet = new Set(result.ids);
+            const selectedWillBeGone =
+              selectedModuleId !== null &&
+              selectedModuleId !== UNASSIGNED_MODULE_KEY &&
+              removedSet.has(selectedModuleId);
+            if (selectedWillBeGone) onSelect(null);
+            onModulesDeleted?.(result.ids, affectedCount, selectedWillBeGone);
+          }}
         />
       )}
       <AlertModalCore

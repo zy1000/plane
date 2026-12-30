@@ -677,6 +677,11 @@ export const ProductRequirementsPage = observer(function ProductRequirementsPage
               readonly={!canManageModules}
               lockedRootCategoryName={productTemplate?.modules.length ? productTemplate.name : undefined}
               onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
+              onModulesDeleted={(_ids, affectedCount, selectedReset) => {
+                if (!selectedReset && affectedCount > 0) {
+                  void store.fetchRequirements().catch(() => undefined);
+                }
+              }}
               referencedGroup={
                 moduleStore.referenced
                   ? {

@@ -238,6 +238,11 @@ export const RequirementLibraryPage = observer(function RequirementLibraryPage()
               onSelect={setSelectedModuleId}
               readonly={!canManageLibraries}
               onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
+              onModulesDeleted={(_ids, affectedCount, selectedReset) => {
+                if (!selectedReset && affectedCount > 0) {
+                  void store.fetchRequirements().catch(() => undefined);
+                }
+              }}
             />
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {library && (
