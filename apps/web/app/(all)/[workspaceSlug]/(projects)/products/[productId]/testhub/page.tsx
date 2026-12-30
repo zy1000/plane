@@ -57,7 +57,7 @@ import styles from "./reviews/reviews.module.css";
 
 const repositoryService = new RepositoryService();
 
-const SELECTION_COLUMN_WIDTH = 42;
+const SELECTION_COLUMN_WIDTH = 50;
 /** 定长列保持紧凑恒定宽度，不随大屏放大留白；大屏富余空间只分给「用例库」与「描述」两列 */
 const FIXED_COLUMN_WIDTHS = {
   source: 88,
@@ -578,48 +578,18 @@ export default function TestManagementHomePage() {
       width: widthOf("name"),
       onHeaderCell: leftColumnHeader("name", 150),
       render: (text, record) => (
-        <div className="flex min-w-0 items-center gap-1.5">
-          {canManageRepositories && !record.is_reference && (
-            <span
-              draggable
-              data-row-click-ignore="true"
-              onClick={(event) => event.stopPropagation()}
-              title="按住拖动到左侧目录可更换归属"
-              onDragStart={(event) => {
-                const id = String(record.id);
-                // 拖动的是已勾选项之一时，将所选多个用例库一起拖入目标目录
-                const movingIds = selectedRepositoryIds.includes(id) ? selectedRepositoryIds : [id];
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", movingIds.join(","));
-                attachRepositoryDragGhost(
-                  event,
-                  movingIds.length > 1 ? `移动 ${movingIds.length} 个用例库` : String(record.name || "用例库")
-                );
-                draggingRepoIdsRef.current = movingIds;
-                setDraggingRepoIds(movingIds);
-              }}
-              onDragEnd={() => {
-                draggingRepoIdsRef.current = [];
-                setDraggingRepoIds([]);
-              }}
-              className="-ml-1 inline-flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-placeholder transition-colors hover:bg-layer-1 hover:text-secondary active:cursor-grabbing"
-            >
-              <GripVertical className="size-3.5" />
+        <HoverInlineTextCell
+          value={text}
+          canEdit={canManageRepositories && !record.is_reference}
+          editLabel="编辑用例库名称"
+          className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+          onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
+          renderDisplay={() => (
+            <span className="block w-full truncate font-medium text-primary" title={text || ""}>
+              {text || "-"}
             </span>
           )}
-          <HoverInlineTextCell
-            value={text}
-            canEdit={canManageRepositories && !record.is_reference}
-            editLabel="编辑用例库名称"
-            className="h-[46px] flex-1"
-            onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
-            renderDisplay={() => (
-              <span className="block min-w-0 flex-1 truncate font-medium text-primary" title={text || ""}>
-                {text || "-"}
-              </span>
-            )}
-          />
-        </div>
+        />
       ),
       ...getColumnSearchProps("name"),
     },
@@ -1033,6 +1003,57 @@ export default function TestManagementHomePage() {
                             selectedRowKeys: selectedRepositoryIds,
                             onChange: (keys) => setSelectedRepositoryIds(keys.map(String)),
                             getCheckboxProps: (record) => ({ disabled: Boolean(record.is_reference) }),
+                            onCell: () => ({
+                              onClick: (event) => event.stopPropagation(),
+                              className: "cursor-default",
+                            }),
+                            columnTitle: (checkboxNode) => (
+                              <div className="flex h-full w-full items-center justify-center gap-1">
+                                <span className="inline-block size-4 shrink-0" aria-hidden="true" />
+                                <span className="inline-flex shrink-0 items-center justify-center">{checkboxNode}</span>
+                              </div>
+                            ),
+                            renderCell: (_checked, record, _index, originNode) => (
+                              <div
+                                data-row-click-ignore="true"
+                                onClick={(event) => event.stopPropagation()}
+                                className="flex h-[46px] w-full items-center justify-center gap-1"
+                              >
+                                {!record.is_reference ? (
+                                  <span
+                                    draggable
+                                    title="按住拖动到左侧目录可更换归属"
+                                    onDragStart={(event) => {
+                                      const id = String(record.id);
+                                      // 拖动的是已勾选项之一时，将所选多个用例库一起拖入目标目录
+                                      const movingIds = selectedRepositoryIds.includes(id)
+                                        ? selectedRepositoryIds
+                                        : [id];
+                                      event.dataTransfer.effectAllowed = "move";
+                                      event.dataTransfer.setData("text/plain", movingIds.join(","));
+                                      attachRepositoryDragGhost(
+                                        event,
+                                        movingIds.length > 1
+                                          ? `移动 ${movingIds.length} 个用例库`
+                                          : String(record.name || "用例库")
+                                      );
+                                      draggingRepoIdsRef.current = movingIds;
+                                      setDraggingRepoIds(movingIds);
+                                    }}
+                                    onDragEnd={() => {
+                                      draggingRepoIdsRef.current = [];
+                                      setDraggingRepoIds([]);
+                                    }}
+                                    className="inline-flex size-4 shrink-0 cursor-grab items-center justify-center rounded-sm text-placeholder transition-colors hover:bg-layer-1 hover:text-secondary active:cursor-grabbing"
+                                  >
+                                    <GripVertical className="size-3.5" />
+                                  </span>
+                                ) : (
+                                  <span className="inline-block size-4 shrink-0" aria-hidden="true" />
+                                )}
+                                <span className="inline-flex shrink-0 items-center justify-center">{originNode}</span>
+                              </div>
+                            ),
                           }
                         : undefined
                     }

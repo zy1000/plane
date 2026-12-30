@@ -19,21 +19,7 @@ import { handleTableRowClick } from "@/helpers/table-interaction";
 import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import type { TCaseDisplayProperties, TCaseDisplayPropertyKey } from "@/components/qa/cases/cases-display-filters";
 
-const SELECT_HOST_ORDER: TCaseDisplayPropertyKey[] = [
-  "code",
-  "name",
-  "product",
-  "review",
-  "type",
-  "priority",
-  "module",
-  "last_execution_result",
-  "assignee",
-  "labels",
-  "updated_at",
-];
-
-const SELECT_HOST_PAD_CLASS = "pl-10 pr-page-x";
+const SELECT_COLUMN_WIDTH = 40;
 
 type TModule = {
   name?: string;
@@ -76,7 +62,6 @@ export type TCaseTableRecord = {
 type TResizableHeadProps = {
   children: ReactNode;
   className?: string;
-  hostSelect?: boolean;
   minWidth?: number;
   onResize?: (width: number) => void;
   style?: CSSProperties;
@@ -119,7 +104,7 @@ type TCasesTableProps = {
   renderActions?: (record: TCaseTableRecord) => ReactNode;
 };
 
-const ResizableHead = ({ children, className, hostSelect = false, minWidth = 80, onResize, style }: TResizableHeadProps) => {
+const ResizableHead = ({ children, className, minWidth = 80, onResize, style }: TResizableHeadProps) => {
   const thRef = useRef<HTMLTableCellElement>(null);
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -148,8 +133,7 @@ const ResizableHead = ({ children, className, hostSelect = false, minWidth = 80,
     <TableHead
       ref={thRef}
       className={cn(
-        "relative h-12 border-r border-b border-subtle py-0 align-middle text-13 font-medium text-secondary",
-        hostSelect ? `group/header ${SELECT_HOST_PAD_CLASS}` : "px-page-x",
+        "relative h-12 border-r border-b border-subtle px-page-x py-0 align-middle text-13 font-medium text-secondary",
         className
       )}
       style={style}
@@ -219,11 +203,9 @@ export const CasesTable = ({
 
   const isColumnVisible = (key: keyof TCaseDisplayProperties) =>
     key === "product" && !productName ? false : (displayProperties?.[key] ?? true);
-  const selectHost = SELECT_HOST_ORDER.find((key) => isColumnVisible(key)) ?? null;
   const hostCellClass = (key: TCaseDisplayPropertyKey, recordId?: string) =>
     cn(
-      "relative h-12 border-r border-b border-subtle py-0 transition-colors duration-700",
-      selectHost === key ? SELECT_HOST_PAD_CLASS : "px-page-x",
+      "relative h-12 border-r border-b border-subtle px-page-x py-0 transition-colors duration-700",
       recordId && flashedCells?.ids.has(recordId) && flashedCells.columns.has(key) && "bg-success-subtle"
     );
 
@@ -233,63 +215,11 @@ export const CasesTable = ({
       recordId && flashedCells?.ids.has(recordId) && flashedCells.columns.has(key) && "bg-success-subtle"
     );
 
-  const cellPaddingClass = (key: TCaseDisplayPropertyKey) =>
-    selectHost === key ? SELECT_HOST_PAD_CLASS : "px-page-x";
-
-  const renderHoverSelect = ({
-    checked,
-    forceVisible = false,
-    hoverGroup,
-    indeterminate,
-    onCheckedChange,
-  }: {
-    checked: boolean;
-    forceVisible?: boolean;
-    hoverGroup: "header" | "row";
-    indeterminate?: boolean;
-    onCheckedChange: (checked: boolean) => void;
-  }) => (
-    <div
-      className="absolute inset-y-0 left-1 z-[9] grid w-3.5 place-items-center"
-      data-row-click-ignore="true"
-      onClick={(event) => event.stopPropagation()}
-    >
-      <Checkbox
-        className="size-3.5 !outline-none"
-        iconClassName="size-3"
-        checked={checked}
-        indeterminate={indeterminate}
-        onChange={(event) => onCheckedChange(event.target.checked)}
-        containerClassName={cn(
-          "pointer-events-none opacity-0 transition-opacity",
-          hoverGroup === "header"
-            ? "group-hover/header:pointer-events-auto group-hover/header:opacity-100"
-            : "group-hover:pointer-events-auto group-hover:opacity-100",
-          (forceVisible || checked) && "pointer-events-auto opacity-100"
-        )}
-      />
-    </div>
-  );
-
-  const renderHeaderSelect = (key: TCaseDisplayPropertyKey) =>
-    selectHost === key
-      ? renderHoverSelect({
-          checked: allSelectedOnCurrentPage,
-          forceVisible: selectedOnCurrentPage.length > 0,
-          hoverGroup: "header",
-          indeterminate: isIndeterminate,
-          onCheckedChange: handleSelectAllOnPage,
-        })
-      : null;
-
-  const renderRowSelect = (key: TCaseDisplayPropertyKey, recordId: string) =>
-    selectHost === key
-      ? renderHoverSelect({
-          checked: selectedKeySet.has(recordId),
-          hoverGroup: "row",
-          onCheckedChange: (checked) => handleSelectRow(recordId, checked),
-        })
-      : null;
+  const selectColumnStyle: CSSProperties = {
+    width: SELECT_COLUMN_WIDTH,
+    minWidth: SELECT_COLUMN_WIDTH,
+    maxWidth: SELECT_COLUMN_WIDTH,
+  };
 
   const renderLabels = (labels?: TLabel[]) => {
     if (!labels || labels.length === 0) return <span className="text-placeholder">-</span>;
@@ -316,25 +246,34 @@ export const CasesTable = ({
     >
       <TableHeader className="sticky top-0 z-[2] bg-layer-1">
         <TableRow>
+          <TableHead
+            className="h-12 w-10 min-w-10 border-r border-b border-subtle px-0 py-0 align-middle"
+            style={selectColumnStyle}
+          >
+            <div className="flex h-12 w-full items-center justify-center">
+              <Checkbox
+                checked={allSelectedOnCurrentPage}
+                indeterminate={isIndeterminate}
+                onChange={(event) => handleSelectAllOnPage(event.target.checked)}
+              />
+            </div>
+          </TableHead>
+
           {isColumnVisible("code") && (
             <ResizableHead
-              hostSelect={selectHost === "code"}
               style={getWidthStyle("code", 160)}
               onResize={(width) => setColumnWidth("code", width)}
             >
               用例编号
-              {renderHeaderSelect("code")}
             </ResizableHead>
           )}
 
           {isColumnVisible("name") && (
             <ResizableHead
-              hostSelect={selectHost === "name"}
               style={getWidthStyle("name", 340)}
               onResize={(width) => setColumnWidth("name", width)}
             >
               名称
-              {renderHeaderSelect("name")}
             </ResizableHead>
           )}
 
@@ -346,100 +285,82 @@ export const CasesTable = ({
 
           {isColumnVisible("product") && (
             <ResizableHead
-              hostSelect={selectHost === "product"}
               style={getWidthStyle("product", 140)}
               onResize={(width) => setColumnWidth("product", width)}
             >
               所属产品
-              {renderHeaderSelect("product")}
             </ResizableHead>
           )}
 
           {isColumnVisible("review") && (
             <ResizableHead
-              hostSelect={selectHost === "review"}
               style={getWidthStyle("review", 100)}
               onResize={(width) => setColumnWidth("review", width)}
             >
               评审
-              {renderHeaderSelect("review")}
             </ResizableHead>
           )}
 
           {isColumnVisible("type") && (
             <ResizableHead
-              hostSelect={selectHost === "type"}
               style={getWidthStyle("type", 110)}
               onResize={(width) => setColumnWidth("type", width)}
             >
               类型
-              {renderHeaderSelect("type")}
             </ResizableHead>
           )}
 
           {isColumnVisible("priority") && (
             <ResizableHead
-              hostSelect={selectHost === "priority"}
               style={getWidthStyle("priority", 100)}
               onResize={(width) => setColumnWidth("priority", width)}
             >
               优先级
-              {renderHeaderSelect("priority")}
             </ResizableHead>
           )}
 
           {isColumnVisible("module") && (
             <ResizableHead
-              hostSelect={selectHost === "module"}
               style={getWidthStyle("module", 120)}
               onResize={(width) => setColumnWidth("module", width)}
             >
               模块
-              {renderHeaderSelect("module")}
             </ResizableHead>
           )}
 
           {isColumnVisible("last_execution_result") && (
             <ResizableHead
-              hostSelect={selectHost === "last_execution_result"}
               style={getWidthStyle("last_execution_result", 140)}
               onResize={(width) => setColumnWidth("last_execution_result", width)}
             >
               最近执行结果
-              {renderHeaderSelect("last_execution_result")}
             </ResizableHead>
           )}
 
           {isColumnVisible("assignee") && (
             <ResizableHead
-              hostSelect={selectHost === "assignee"}
               style={getWidthStyle("assignee", 150)}
               onResize={(width) => setColumnWidth("assignee", width)}
             >
               维护人
-              {renderHeaderSelect("assignee")}
             </ResizableHead>
           )}
 
           {isColumnVisible("labels") && (
             <ResizableHead
-              hostSelect={selectHost === "labels"}
               style={getWidthStyle("labels", 130)}
               onResize={(width) => setColumnWidth("labels", width)}
             >
               标签
-              {renderHeaderSelect("labels")}
             </ResizableHead>
           )}
 
           {isColumnVisible("updated_at") && (
             <ResizableHead
-              hostSelect={selectHost === "updated_at"}
               style={getWidthStyle("updated_at", 180)}
               onResize={(width) => setColumnWidth("updated_at", width)}
             >
               更新时间
-              {renderHeaderSelect("updated_at")}
             </ResizableHead>
           )}
 
@@ -480,12 +401,25 @@ export const CasesTable = ({
               onClick={(event) => handleTableRowClick(event, () => onViewCase(record))}
               className="group h-12 cursor-pointer bg-surface-1 transition-colors hover:bg-surface-2"
             >
+              <TableCell
+                data-row-click-ignore="true"
+                onClick={(event) => event.stopPropagation()}
+                className="h-12 w-10 min-w-10 cursor-default border-r border-b border-subtle px-0 py-0"
+                style={selectColumnStyle}
+              >
+                <div className="flex h-12 w-full items-center justify-center">
+                  <Checkbox
+                    checked={selectedKeySet.has(recordId)}
+                    onChange={(event) => handleSelectRow(recordId, event.target.checked)}
+                  />
+                </div>
+              </TableCell>
+
               {isColumnVisible("code") && (
                 <TableCell className={hostCellClass("code")} style={getWidthStyle("code", 160)}>
-                  {renderRowSelect("code", recordId)}
                   <span
                     className="block truncate text-left text-secondary"
-                    style={{ maxWidth: Math.max(40, codeWidth - (selectHost === "code" ? 48 : 20)) }}
+                    style={{ maxWidth: Math.max(40, codeWidth - 20) }}
                     title={record.code || ""}
                   >
                     {record.code || "-"}
@@ -495,13 +429,12 @@ export const CasesTable = ({
 
               {isColumnVisible("name") && (
                 <TableCell className={flushHostCellClass("name", recordId)} style={getWidthStyle("name", 340)}>
-                  {renderRowSelect("name", recordId)}
                   <HoverInlineTextCell
                     value={record.name}
                     canEdit={canInlineEditRow}
                     onSave={(name) => onInlineUpdateCase?.(record, { name })}
                     editLabel="编辑名称"
-                    className={cellPaddingClass("name")}
+                    className="px-page-x"
                     renderDisplay={() => (
                       <span
                         className="block min-w-0 flex-1 truncate text-left font-medium text-primary"
@@ -525,7 +458,6 @@ export const CasesTable = ({
 
               {isColumnVisible("product") && (
                 <TableCell className={hostCellClass("product")} style={getWidthStyle("product", 140)}>
-                  {renderRowSelect("product", recordId)}
                   <span className="block truncate" title={productName}>
                     {productName}
                   </span>
@@ -534,16 +466,14 @@ export const CasesTable = ({
 
               {isColumnVisible("review") && (
                 <TableCell className={hostCellClass("review")} style={getWidthStyle("review", 100)}>
-                  {renderRowSelect("review", recordId)}
                   {renderReviewTag(record.review)}
                 </TableCell>
               )}
               {isColumnVisible("type") && (
                 <TableCell className={flushHostCellClass("type", recordId)} style={getWidthStyle("type", 110)}>
-                  {renderRowSelect("type", recordId)}
                   <HoverEditableCell
                     canEdit={canEditType}
-                    className={cellPaddingClass("type")}
+                    className="px-page-x"
                     editLabel="编辑类型"
                     compactPadding
                   >
@@ -575,10 +505,9 @@ export const CasesTable = ({
               )}
               {isColumnVisible("priority") && (
                 <TableCell className={flushHostCellClass("priority", recordId)} style={getWidthStyle("priority", 100)}>
-                  {renderRowSelect("priority", recordId)}
                   <HoverEditableCell
                     canEdit={canEditPriority}
-                    className={cellPaddingClass("priority")}
+                    className="px-page-x"
                     editLabel="编辑优先级"
                     compactPadding
                   >
@@ -613,7 +542,6 @@ export const CasesTable = ({
               )}
               {isColumnVisible("module") && (
                 <TableCell className={hostCellClass("module")} style={getWidthStyle("module", 120)}>
-                  {renderRowSelect("module", recordId)}
                   {record.module?.name || "-"}
                 </TableCell>
               )}
@@ -622,17 +550,15 @@ export const CasesTable = ({
                   className={hostCellClass("last_execution_result")}
                   style={getWidthStyle("last_execution_result", 140)}
                 >
-                  {renderRowSelect("last_execution_result", recordId)}
                   {renderLastExecutionResult(record)}
                 </TableCell>
               )}
 
               {isColumnVisible("assignee") && (
                 <TableCell className={flushHostCellClass("assignee", recordId)} style={getWidthStyle("assignee", 150)}>
-                  {renderRowSelect("assignee", recordId)}
                   <HoverEditableCell
                     canEdit={canInlineEditRow}
-                    className={cellPaddingClass("assignee")}
+                    className="px-page-x"
                     editLabel="编辑维护人"
                   >
                     {({ isEditing, closeEditing }) =>
@@ -663,13 +589,11 @@ export const CasesTable = ({
 
               {isColumnVisible("labels") && (
                 <TableCell className={hostCellClass("labels", recordId)} style={getWidthStyle("labels", 130)}>
-                  {renderRowSelect("labels", recordId)}
                   {renderLabels(record.labels)}
                 </TableCell>
               )}
               {isColumnVisible("updated_at") && (
                 <TableCell className={hostCellClass("updated_at")} style={getWidthStyle("updated_at", 180)}>
-                  {renderRowSelect("updated_at", recordId)}
                   {renderUpdatedAt(record.updated_at)}
                 </TableCell>
               )}

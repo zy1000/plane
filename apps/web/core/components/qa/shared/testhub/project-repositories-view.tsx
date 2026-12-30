@@ -58,7 +58,7 @@ import { formatDateTime } from "./util";
 
 const repositoryService = new RepositoryService();
 
-const SELECTION_COLUMN_WIDTH = 42;
+const SELECTION_COLUMN_WIDTH = 50;
 const DESCRIPTION_MIN_WIDTH = 120;
 const FIXED_COLUMN_WIDTHS = {
   product: 176,
@@ -633,51 +633,18 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
       width: widthOf("name"),
       onHeaderCell: leftColumnHeader("name", 150),
       render: (text: string, record) => (
-        <div className="flex min-w-0 items-center gap-1.5">
-          {record.canManage && (
-            <span
-              draggable
-              data-row-click-ignore="true"
-              onClick={(event) => event.stopPropagation()}
-              title="按住拖动到左侧同产品目录可更换归属"
-              onDragStart={(event) => {
-                const sameProductSelected = selectedRows.filter(
-                  (item) => item.productId === record.productId && item.canManage
-                );
-                const isRecordSelected = sameProductSelected.some((item) => item.id === record.id);
-                const movingIds = isRecordSelected ? sameProductSelected.map((item) => item.id) : [record.id];
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", movingIds.join(","));
-                attachRepositoryDragGhost(
-                  event,
-                  movingIds.length > 1 ? `移动 ${movingIds.length} 个用例库` : String(record.name || "用例库")
-                );
-                const next = { productId: record.productId, repositoryIds: movingIds };
-                draggingPayloadRef.current = next;
-                setDraggingPayload(next);
-              }}
-              onDragEnd={() => {
-                draggingPayloadRef.current = null;
-                setDraggingPayload(null);
-              }}
-              className="-ml-1 inline-flex size-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-placeholder transition-colors hover:bg-layer-1 hover:text-secondary active:cursor-grabbing"
-            >
-              <GripVertical className="size-3.5" />
+        <HoverInlineTextCell
+          value={text}
+          canEdit={record.canManage}
+          editLabel="编辑用例库名称"
+          className="-mx-3 h-[46px] w-[calc(100%+24px)] px-3"
+          onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
+          renderDisplay={() => (
+            <span className="block w-full truncate font-medium text-primary" title={text || ""}>
+              {text || "-"}
             </span>
           )}
-          <HoverInlineTextCell
-            value={text}
-            canEdit={record.canManage}
-            editLabel="编辑用例库名称"
-            className="h-[46px] flex-1"
-            onSave={(nextName) => updateRepositoryField(record, { name: nextName })}
-            renderDisplay={() => (
-              <span className="block min-w-0 flex-1 truncate font-medium text-primary" title={text || ""}>
-                {text || "-"}
-              </span>
-            )}
-          />
-        </div>
+        />
       ),
     },
     ...(showProductColumn
@@ -1103,6 +1070,60 @@ export const ProjectRepositoriesView = ({ workspaceSlug, projectId }: TProps) =>
                             preserveSelectedRowKeys: true,
                             onChange: (keys) => setSelectedRowKeys(keys.map(String)),
                             getCheckboxProps: (record) => ({ disabled: !record.canManage }),
+                            onCell: () => ({
+                              onClick: (event) => event.stopPropagation(),
+                              className: "cursor-default",
+                            }),
+                            columnTitle: (checkboxNode) => (
+                              <div className="flex h-full w-full items-center justify-center gap-1">
+                                <span className="inline-block size-4 shrink-0" aria-hidden="true" />
+                                <span className="inline-flex shrink-0 items-center justify-center">{checkboxNode}</span>
+                              </div>
+                            ),
+                            renderCell: (_checked, record, _index, originNode) => (
+                              <div
+                                data-row-click-ignore="true"
+                                onClick={(event) => event.stopPropagation()}
+                                className="flex h-[46px] w-full items-center justify-center gap-1"
+                              >
+                                {record.canManage ? (
+                                  <span
+                                    draggable
+                                    title="按住拖动到左侧同产品目录可更换归属"
+                                    onDragStart={(event) => {
+                                      const sameProductSelected = selectedRows.filter(
+                                        (item) => item.productId === record.productId && item.canManage
+                                      );
+                                      const isRecordSelected = sameProductSelected.some((item) => item.id === record.id);
+                                      const movingIds = isRecordSelected
+                                        ? sameProductSelected.map((item) => item.id)
+                                        : [record.id];
+                                      event.dataTransfer.effectAllowed = "move";
+                                      event.dataTransfer.setData("text/plain", movingIds.join(","));
+                                      attachRepositoryDragGhost(
+                                        event,
+                                        movingIds.length > 1
+                                          ? `移动 ${movingIds.length} 个用例库`
+                                          : String(record.name || "用例库")
+                                      );
+                                      const next = { productId: record.productId, repositoryIds: movingIds };
+                                      draggingPayloadRef.current = next;
+                                      setDraggingPayload(next);
+                                    }}
+                                    onDragEnd={() => {
+                                      draggingPayloadRef.current = null;
+                                      setDraggingPayload(null);
+                                    }}
+                                    className="inline-flex size-4 shrink-0 cursor-grab items-center justify-center rounded-sm text-placeholder transition-colors hover:bg-layer-1 hover:text-secondary active:cursor-grabbing"
+                                  >
+                                    <GripVertical className="size-3.5" />
+                                  </span>
+                                ) : (
+                                  <span className="inline-block size-4 shrink-0" aria-hidden="true" />
+                                )}
+                                <span className="inline-flex shrink-0 items-center justify-center">{originNode}</span>
+                              </div>
+                            ),
                           }
                         : undefined
                     }
