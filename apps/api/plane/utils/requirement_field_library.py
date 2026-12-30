@@ -20,12 +20,14 @@ from django.db.models import Max
 from plane.db.models import (
     RequirementField,
     RequirementFieldDefinition,
+    RequirementFieldType,
     RequirementType,
 )
 from plane.utils.requirement import (
     RULE_FIELD_TYPES,
     SORT_ORDER_STEP,
     RequirementDataLossError,
+    assign_form_children_sort_orders,
     serialize_requirement_type_field_tree,
     sync_requirement_type_fields,
 )
@@ -340,13 +342,24 @@ def save_field_definition(
     _apply_values(definition, data)
     definition.save()
 
+    children_payloads = data.get("children") or []
+    child_sort_orders = (
+        assign_form_children_sort_orders(children_payloads)
+        if data.get("field_type") == RequirementFieldType.FORM and children_payloads
+        else []
+    )
+
     kept_ids = set()
-    for index, child_data in enumerate(data.get("children") or []):
+    for index, child_data in enumerate(children_payloads):
         child = existing_children.get(child_data.get("id"))
         if child is None:
             child = RequirementFieldDefinition(workspace=workspace, parent=definition)
         _apply_values(child, child_data)
-        child.sort_order = (index + 1) * SORT_ORDER_STEP
+        child.sort_order = (
+            child_sort_orders[index]
+            if index < len(child_sort_orders)
+            else (index + 1) * SORT_ORDER_STEP
+        )
         child.save()
         kept_ids.add(child.id)
     for child_id, child in existing_children.items():
@@ -412,11 +425,18 @@ def promote_field_to_definition(field):
     field.library_field = definition
     field.save(update_fields=["library_field", "updated_at"])
 
+    has_parsed_attachment = any(
+        child.field_type == RequirementFieldType.PARSED_ATTACHMENT for child in children
+    )
     for index, child in enumerate(children):
         child_definition = RequirementFieldDefinition(
             workspace_id=workspace_id,
             parent=definition,
-            sort_order=(index + 1) * SORT_ORDER_STEP,
+            sort_order=(
+                child.sort_order
+                if has_parsed_attachment
+                else (index + 1) * SORT_ORDER_STEP
+            ),
         )
         _apply_values(child_definition, _definition_values(child))
         child_definition.save()

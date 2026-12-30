@@ -35,6 +35,7 @@ class RequirementFieldType(models.TextChoices):
     FORM = "form", "表单"
     RICH_TEXT = "rich_text", "富文本框"
     ATTACHMENT = "attachment", "附件"
+    PARSED_ATTACHMENT = "parsed_attachment", "文件"
     IMAGE = "image", "图片"
     BOOLEAN = "boolean", "布尔值"
     # 成对使用（utils/requirement_rule.py）：取值规则是每条需求各填各的一段表达式
@@ -760,6 +761,10 @@ class RequirementField(BaseModel):
                 raise ValidationError(
                     {"field_type": "表单子字段不能继续使用表单类型。"}
                 )
+        elif self.field_type == RequirementFieldType.PARSED_ATTACHMENT:
+            raise ValidationError(
+                {"field_type": "文件字段只能作为可重复表单的子字段使用。"}
+            )
 
         if (
             not self._state.adding

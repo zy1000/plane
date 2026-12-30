@@ -873,8 +873,20 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
         referenced = {
             str(item.get("asset_id"))
             for item in (row.attachments or [])
-            if isinstance(item, dict)
+            if isinstance(item, dict) and item.get("asset_id")
         }
+        for val in (row.data or {}).values():
+            if isinstance(val, list):
+                for entry in val:
+                    if isinstance(entry, dict):
+                        if entry.get("asset_id"):
+                            referenced.add(str(entry["asset_id"]))
+                        elif isinstance(entry.get("values"), dict):
+                            for sub_val in entry["values"].values():
+                                if isinstance(sub_val, list):
+                                    for sub_item in sub_val:
+                                        if isinstance(sub_item, dict) and sub_item.get("asset_id"):
+                                            referenced.add(str(sub_item["asset_id"]))
         if any(str(asset_id) not in referenced for asset_id in asset_ids):
             return Response(
                 {"error": "Some assets do not belong to this requirement."},

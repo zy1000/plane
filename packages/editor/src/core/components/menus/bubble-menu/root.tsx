@@ -161,7 +161,15 @@ export function EditorBubbleMenu(props: Props) {
 
   useEffect(() => {
     function handleMouseDown(e: MouseEvent) {
-      if (menuRef.current?.contains(e.target as Node)) return;
+      const target = e.target;
+      if (target instanceof Node && menuRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        (target.closest("[data-editor-floating-menu]") || target.closest("[data-floating-ui-portal]"))
+      ) {
+        return;
+      }
+      if (target instanceof Node && !editor.view.dom.contains(target)) return;
 
       function handleMouseMove() {
         if (!editor.state.selection.empty) {
@@ -174,10 +182,12 @@ export function EditorBubbleMenu(props: Props) {
         setIsSelecting(false);
         document.removeEventListener("mousemove", handleMouseMove);
         document.removeEventListener("mouseup", handleMouseUp);
+        document.removeEventListener("dragend", handleMouseUp);
       }
 
       document.addEventListener("mousemove", handleMouseMove);
       document.addEventListener("mouseup", handleMouseUp);
+      document.addEventListener("dragend", handleMouseUp);
     }
 
     document.addEventListener("mousedown", handleMouseDown);

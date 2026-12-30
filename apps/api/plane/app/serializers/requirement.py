@@ -69,6 +69,17 @@ class RequirementFieldWriteSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
+        if attrs["field_type"] == RequirementFieldType.PARSED_ATTACHMENT:
+            from plane.utils.requirement import normalize_parsed_attachment_columns
+
+            config = attrs.get("config") or {}
+            attrs["default_value"] = None
+            attrs["is_required"] = True
+            attrs["config"] = {
+                **config,
+                "columns": normalize_parsed_attachment_columns(config.get("columns")),
+            }
+            return attrs
         if attrs["field_type"] in RULE_FIELD_TYPES:
             # 规则每条需求各填各的，取值要有规则才谈得上合法 —— 字段级默认值对这两类没有意义
             attrs["default_value"] = None
@@ -193,6 +204,10 @@ class RequirementFieldNodeWriteSerializer(RequirementFieldWriteSerializer):
                         )
                     }
                 )
+        if field_type == RequirementFieldType.PARSED_ATTACHMENT:
+            raise serializers.ValidationError(
+                {"field_type": "文件字段只能添加在可重复表单中。"}
+            )
         if field_type != RequirementFieldType.FORM and children:
             raise serializers.ValidationError(
                 {"children": "Only form fields can contain child fields."}
@@ -202,6 +217,17 @@ class RequirementFieldNodeWriteSerializer(RequirementFieldWriteSerializer):
         ):
             raise serializers.ValidationError(
                 {"children": "A form child cannot also be a form field."}
+            )
+        if (
+            sum(
+                1
+                for child in children
+                if child["field_type"] == RequirementFieldType.PARSED_ATTACHMENT
+            )
+            > 1
+        ):
+            raise serializers.ValidationError(
+                {"children": "同一个可重复表单最多只能包含一个文件字段。"}
             )
         if field_type == RequirementFieldType.FORM:
             attrs["default_value"] = None
@@ -270,6 +296,64 @@ def _canonical_asset_values(
     if err:
         raise serializers.ValidationError(err)
     return result
+
+
+def _split_filename_base_and_ext(filename):
+    text = str(filename or "").strip()
+    dot_idx = text.rfind(".")
+    if dot_idx <= 0 or dot_idx == len(text) - 1:
+        return text, ""
+    return text[:dot_idx], text[dot_idx:]
+
+
+def _canonical_parsed_attachment_value(owner, value, *, current_value=None):
+    """子表单文件字段值 -> 单元素附件数组（或空数组供外层按 enforce_required 判定）。
+
+    强制不变量：
+    1. 每一行最多且必须关联 1 个文件（不允许单格多文件）；
+    2. 显示名称可编辑主文件名，但若原文件含扩展名则锁定原扩展名不可篡改，且主文件名非空。
+    """
+    from plane.utils.attachment_field import _asset_default_name
+
+    if value in (None, "", []):
+        return []
+    if not isinstance(value, list):
+        raise serializers.ValidationError("文件字段值必须为数组。")
+    if len(value) > 1:
+        raise serializers.ValidationError("文件字段每行只能关联一个文件。")
+
+    canonical = _canonical_asset_values(
+        owner,
+        value,
+        with_meta=True,
+        current_value=current_value,
+        allow_editable_meta=True,
+        preserve_legacy_unchanged=False,
+    )
+    if not canonical:
+        return []
+    if len(canonical) > 1:
+        raise serializers.ValidationError("文件字段每行只能关联一个文件。")
+
+    item = canonical[0]
+    asset = FileAsset.objects.filter(
+        pk=item["asset_id"],
+        workspace_id=owner.workspace_id,
+    ).first()
+    if asset is not None:
+        _, orig_ext = _split_filename_base_and_ext(_asset_default_name(asset))
+        submitted_name = str(item.get("name") or "").strip()
+        if orig_ext:
+            if not submitted_name.lower().endswith(orig_ext.lower()):
+                raise serializers.ValidationError("文件扩展名不可修改。")
+            base_part = submitted_name[: len(submitted_name) - len(orig_ext)].strip()
+            if not base_part:
+                raise serializers.ValidationError("文件名称不能为空")
+            item["name"] = f"{base_part}{orig_ext}"
+        elif not submitted_name:
+            raise serializers.ValidationError("文件名称不能为空")
+
+    return [item]
 
 
 def _canonical_rule(field, value):
@@ -491,6 +575,12 @@ def validate_requirement_leaf_value(
             allow_editable_meta=True,
             preserve_legacy_unchanged=True,
         )
+    elif field_type == RequirementFieldType.PARSED_ATTACHMENT:
+        value = _canonical_parsed_attachment_value(
+            owner,
+            value,
+            current_value=current_value,
+        )
     elif field_type == RequirementFieldType.IMAGE:
         value = _canonical_asset_values(owner, value, image_only=True)
     elif field_type == RequirementFieldType.RULE:
@@ -598,6 +688,40 @@ def validate_requirement_data(*, owner, data, fields, current_data=None):
 
         child_fields = children_by_parent.get(field.id, [])
         child_ids = {str(child.id) for child in child_fields}
+        parsed_child = next(
+            (
+                child
+                for child in child_fields
+                if child.is_active
+                and child.field_type == RequirementFieldType.PARSED_ATTACHMENT
+            ),
+            None,
+        )
+        parsed_child_key = str(parsed_child.id) if parsed_child is not None else None
+        prev_parsed_name_counts = {}
+        if parsed_child_key is not None:
+            for prev_row in current_data.get(field_key) or []:
+                if not isinstance(prev_row, dict):
+                    continue
+                prev_vals = prev_row.get("values") or {}
+                prev_items = (
+                    prev_vals.get(parsed_child_key)
+                    if isinstance(prev_vals, dict)
+                    else None
+                )
+                if (
+                    isinstance(prev_items, list)
+                    and prev_items
+                    and isinstance(prev_items[0], dict)
+                ):
+                    prev_folded = (
+                        str(prev_items[0].get("name") or "").strip().casefold()
+                    )
+                    if prev_folded:
+                        prev_parsed_name_counts[prev_folded] = (
+                            prev_parsed_name_counts.get(prev_folded, 0) + 1
+                        )
+        seen_parsed_name_counts = {}
         current_rows_by_id = {
             str(item.get("id")): (item.get("values") or {})
             for item in (current_data.get(field_key) or [])
@@ -656,6 +780,25 @@ def validate_requirement_data(*, owner, data, fields, current_data=None):
                 canonical_values,
                 active=field.is_active,
             )
+            if field.is_active and parsed_child_key is not None:
+                parsed_items = canonical_values.get(parsed_child_key) or []
+                if isinstance(parsed_items, list) and parsed_items:
+                    file_name = str((parsed_items[0] or {}).get("name") or "").strip()
+                    folded_name = file_name.casefold()
+                    if folded_name:
+                        next_count = seen_parsed_name_counts.get(folded_name, 0) + 1
+                        # 只拦截新产生的同名项，避免早期已落库的历史同名行把整条需求的后续编辑与删除锁死
+                        max_allowed = max(1, prev_parsed_name_counts.get(folded_name, 0))
+                        if next_count > max_allowed:
+                            raise serializers.ValidationError(
+                                {
+                                    field_key: (
+                                        f"子表单「{field.name}」中已存在同名文件"
+                                        f"「{file_name}」，请勿重复上传或使用相同文件名。"
+                                    )
+                                }
+                            )
+                        seen_parsed_name_counts[folded_name] = next_count
             canonical_rows.append({"id": row_id, "values": canonical_values})
         canonical[field_key] = canonical_rows
     validate_rule_values(roots, data, current_data, canonical, active=True)

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   AlignLeft,
   FileImage,
+  FileSpreadsheet,
   ListChecks,
   Paperclip,
   ShieldCheck,
@@ -78,6 +79,7 @@ const CUSTOM_FIELD_ICONS: Record<TRequirementFieldType, LucideIcon> = {
   member: UserRound,
   boolean: ToggleLeft,
   attachment: Paperclip,
+  parsed_attachment: FileSpreadsheet,
   image: FileImage,
   form: ListChecks,
   rule: Type,
@@ -418,7 +420,11 @@ export const useProjectRequirementFiltersConfig = ({
             supportedOperatorConfigsMap: getMultiSelectOperatorConfigs(memberOpts, baseParams, true),
           })
         );
-      } else if (field.field_type === "attachment" || field.field_type === "image") {
+      } else if (
+        field.field_type === "attachment" ||
+        field.field_type === "parsed_attachment" ||
+        field.field_type === "image"
+      ) {
         list.push(
           createFilterConfig<TProjectRequirementFilterProperty>({
             id,

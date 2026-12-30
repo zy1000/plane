@@ -36,6 +36,10 @@ import {
   RequirementCustomAttachmentView,
 } from "./requirement-custom-attachment";
 import {
+  ObservedRequirementParsedAttachmentEditor,
+  RequirementParsedAttachmentValue,
+} from "./requirement-parsed-attachment-cells";
+import {
   RequirementRichTextCell,
   RequirementRichTextEditor,
   RequirementRichTextValue,
@@ -478,6 +482,17 @@ export const LeafValue = ({
       <span className={shortValueClass}>
         <RequirementMemberValue value={value} />
       </span>
+    );
+  }
+  if (field.field_type === "parsed_attachment") {
+    return (
+      <RequirementParsedAttachmentValue
+        field={field}
+        value={value}
+        workspaceSlug={workspaceSlug}
+        variant={variant}
+        className={className}
+      />
     );
   }
   // 动态取值存着图片（规则写的是「图片」）就照图片字段展示。凭值本身认，不看当前规则：
@@ -1445,7 +1460,7 @@ export const FIELD_HEADLINE_INPUT_CLASS =
 export const FIELD_DROPDOWN_CLASS = {
   grid: "h-11 w-full min-w-0 rounded-none !border-0 bg-transparent px-page-x",
   compact:
-    "h-8 w-full min-w-0 border !border-transparent bg-transparent px-2 transition-colors duration-150 hover:!border-subtle hover:bg-layer-1 focus:!border-accent-primary focus:bg-surface-1 motion-reduce:transition-none",
+    "h-7 w-full min-w-0 border !border-subtle-1 bg-layer-2 px-2 transition-colors duration-150 hover:!border-strong focus:!border-accent-strong focus:bg-surface-1 motion-reduce:transition-none",
   detail:
     "h-8 w-full min-w-0 -mx-2 border !border-transparent bg-transparent px-2 text-body-xs-medium transition-colors duration-150 hover:bg-layer-transparent-hover focus:!border-accent-primary focus:bg-surface-1 motion-reduce:transition-none",
   modal:
@@ -1456,7 +1471,7 @@ export const FIELD_DROPDOWN_CLASS = {
 const MULTI_SELECT_CLASS = {
   grid: "flex h-11 w-full min-w-0 items-center rounded-none border-0 bg-transparent px-page-x text-left",
   compact:
-    "flex h-8 w-full min-w-0 items-center rounded-md border border-transparent bg-transparent px-2 text-left transition-colors duration-150 hover:border-subtle hover:bg-layer-1 focus:border-accent-primary focus:bg-surface-1 motion-reduce:transition-none",
+    "flex h-7 w-full min-w-0 items-center rounded-md border border-subtle-1 bg-layer-2 px-2 text-left transition-colors duration-150 hover:border-strong focus:border-accent-strong focus:bg-surface-1 motion-reduce:transition-none",
   detail:
     "flex h-8 w-full min-w-0 -mx-2 items-center rounded-md border border-transparent bg-transparent px-2 text-left text-body-xs-medium transition-colors duration-150 hover:bg-layer-transparent-hover focus:border-accent-primary focus:bg-surface-1 motion-reduce:transition-none",
   modal:
@@ -1510,7 +1525,8 @@ export const LeafEditor = ({
   const { t } = useTranslation();
   // 表格形态（grid / compact）头上就有列名，空值不必再写「请选择」这类占位提示
   const isTableCell = variant === "grid" || variant === "compact";
-  const valueTextClass = variant === "detail" ? "text-body-xs-medium" : "text-13";
+  const valueTextClass =
+    variant === "detail" ? "text-body-xs-medium" : variant === "compact" ? "text-12" : "text-13";
   const rule = resolveSiblingRule(field, siblings);
   // 编辑态不靠值去猜：控件形态只跟当前规则走，不能因为旧值是 HTML 就放出富文本编辑器
   const isRichText = field.field_type === "rich_text" || (rule?.state === "ready" && rule.rule.rich);
@@ -1659,12 +1675,31 @@ export const LeafEditor = ({
         buttonClassName={
           variant === "modal"
             ? "!h-[38px] !w-full !rounded !px-3 !py-2 !text-13"
-            : cn(FIELD_DROPDOWN_CLASS[variant], variant === "detail" ? "text-body-xs-medium" : "text-14")
+            : cn(
+                FIELD_DROPDOWN_CLASS[variant],
+                variant === "detail"
+                  ? "text-body-xs-medium"
+                  : variant === "compact"
+                    ? "text-12"
+                    : "text-14"
+              )
         }
         buttonContainerClassName="w-full min-w-0"
         // 网格有列头，空值不必再写「选择成员」；与上面选择器的 emptyLabel 同一口径
         placeholder={isTableCell ? "" : (field.config.placeholder ?? t("requirement_grid.data.select_member"))}
         showUserDetails
+      />
+    );
+  }
+  if (field.field_type === "parsed_attachment") {
+    return (
+      <ObservedRequirementParsedAttachmentEditor
+        field={field}
+        value={value}
+        workspaceSlug={workspaceSlug}
+        variant={variant}
+        deferCommit={deferTextCommit ?? variant === "detail"}
+        onChange={onChange}
       />
     );
   }

@@ -10,6 +10,11 @@ import type {
 import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { IssueTypeTag } from "@/components/project-issue-types/field-display";
+import {
+  PARSED_ATTACHMENT_META,
+  buildSubformInterleavedItems,
+  getParsedColumnDisplayLabel,
+} from "@/components/requirements/parsed-attachment";
 import { FIELD_ICONS } from "@/components/requirements/requirement-builder-items";
 import { getRequirementSelectMode, getRequirementSelectOptions } from "@/components/requirements/requirement-select";
 
@@ -160,6 +165,49 @@ export function RequirementCommonFieldList(props: TCommonFieldListProps) {
 export function RequirementCommonChildRows({ fields }: { fields: TRequirementFieldDraft[] }) {
   const { t } = useTranslation();
   if (fields.length === 0) return <p className="py-1 text-12 text-tertiary">暂无子字段</p>;
+  const { parsedField, visibleItems } = buildSubformInterleavedItems(fields);
+
+  if (parsedField) {
+    return (
+      <div className="space-y-2">
+        {visibleItems.map((item) =>
+          item.kind === "parsed" ? (
+            <div
+              key={item.sortKey}
+              className="flex items-center gap-3 rounded-md border border-subtle bg-surface-1 px-3 py-2 text-sm"
+            >
+              <Lock className="size-4 shrink-0 text-placeholder" />
+              <span className="flex min-w-0 flex-1 items-center gap-2 truncate font-medium text-primary">
+                <span className="truncate">{getParsedColumnDisplayLabel(item.colConfig)}</span>
+                {PARSED_ATTACHMENT_META[item.parsedKey].lockedVisible && (
+                  <span className="shrink-0 font-normal text-secondary">({t("requirement_fields.fields.required")})</span>
+                )}
+                <span className="shrink-0 rounded border border-accent-subtle bg-accent-subtle px-1.5 py-0.5 text-11 font-medium text-accent-primary">
+                  {t("requirement_fields.builder.auto_parsed_badge")}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-secondary">{PARSED_ATTACHMENT_META[item.parsedKey].summary}</span>
+            </div>
+          ) : (
+            <div
+              key={item.sortKey}
+              className="flex items-center gap-3 rounded-md border border-subtle bg-surface-1 px-3 py-2 text-sm"
+            >
+              <Lock className="size-4 shrink-0 text-placeholder" />
+              <span className="min-w-0 flex-1 truncate font-medium text-primary">
+                {item.field.name}
+                {item.field.is_required && (
+                  <span className="ml-1 font-normal text-secondary">({t("requirement_fields.fields.required")})</span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs text-secondary">{describeRequirementFieldType(t, item.field)}</span>
+            </div>
+          )
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2">
       {fields.map((child) => (

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FILTER_EMPTY_VALUE } from "@plane/constants";
 import type {
   TRequirementData,
@@ -7,6 +8,7 @@ import type {
   TRequirementValue,
 } from "@plane/types";
 import { cn, stripAndTruncateHTML } from "@plane/utils";
+import { getSubformColumnDataFieldId } from "./parsed-attachment";
 import {
   getFormRows,
   getPinnedBodyClass,
@@ -144,6 +146,8 @@ export const resolveRequirementSubformVisibility = ({
 
     const childById = new Map<string, TRequirementField>();
     for (const child of form.children) {
+      const dataFieldId = getSubformColumnDataFieldId(child);
+      if (!childById.has(dataFieldId)) childById.set(dataFieldId, child);
       childById.set(child.id, child);
     }
 
@@ -172,7 +176,7 @@ export const resolveRequirementSubformVisibility = ({
     const matchedRowIds = new Set<string>();
     for (const row of fullRows) {
       const matched = formFilters.every(({ filter, child }) =>
-        matchRequirementFilterValue(row.values?.[child.id], filter, child)
+        matchRequirementFilterValue(row.values?.[getSubformColumnDataFieldId(child)], filter, child)
       );
       if (matched) matchedRowIds.add(row.id);
     }
@@ -292,7 +296,9 @@ export function SubformAddRowCells({
   pinnedRowTone,
   isEmptyOnly,
   label,
+  dropHint,
   onAdd,
+  onDropFiles,
 }: {
   form: TRequirementField;
   showActionGutter: boolean;
@@ -301,8 +307,11 @@ export function SubformAddRowCells({
   /** 该条需求当前没有任何子行且仅占这一行时为 true，保持 44px 正常行高与白底不压扁行高 */
   isEmptyOnly: boolean;
   label: string;
+  dropHint?: string;
   onAdd: () => void;
+  onDropFiles?: (files: File[]) => void;
 }) {
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const leafIds = [
     ...(showActionGutter ? [`${form.id}::row-number`] : []),
     ...form.children.map((child) => child.id),
@@ -311,14 +320,17 @@ export function SubformAddRowCells({
   let renderedContent = false;
 
   const actionContent = (
-    <div className={cn("flex items-center px-2.5", isEmptyOnly ? "h-11" : "h-8")}>
+    <div className={cn("flex items-center gap-2 px-2.5", isEmptyOnly ? "h-11" : "h-8")}>
       <button
         type="button"
         onClick={onAdd}
         className="rounded px-2 py-0.5 text-12 font-medium text-accent-primary transition-colors hover:bg-accent-subtle hover:underline"
       >
-        {label}
+        {isFileDragOver && dropHint ? dropHint : label}
       </button>
+      {onDropFiles && !isFileDragOver && (
+        <span className="text-11 text-placeholder select-none">或将文件拖入此处</span>
+      )}
     </div>
   );
 
@@ -337,10 +349,44 @@ export function SubformAddRowCells({
           <td
             key={`${form.id}-add-row-${idx}`}
             colSpan={seg.colSpan}
+            onDragOver={
+              onDropFiles
+                ? (event) => {
+                    if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!isFileDragOver) setIsFileDragOver(true);
+                    }
+                  }
+                : undefined
+            }
+            onDragLeave={
+              onDropFiles
+                ? (event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setIsFileDragOver(false);
+                    }
+                  }
+                : undefined
+            }
+            onDrop={
+              onDropFiles
+                ? (event) => {
+                    setIsFileDragOver(false);
+                    const files = Array.from(event.dataTransfer?.files ?? []);
+                    if (files.length > 0) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onDropFiles(files);
+                    }
+                  }
+                : undefined
+            }
             className={cn(
               REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
               getPinnedBodyClass(pinState, { tone: pinnedRowTone }),
-              !isEmptyOnly && "!bg-surface-2"
+              !isEmptyOnly && "!bg-surface-2",
+              isFileDragOver && "!bg-accent-subtle outline outline-1 -outline-offset-1 outline-accent-strong"
             )}
             style={seg.isPinned && seg.left !== undefined ? { left: seg.left } : undefined}
           >

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   AlignLeft,
   FileImage,
+  FileSpreadsheet,
   Folder,
   ListChecks,
   Paperclip,
@@ -79,6 +80,7 @@ const CUSTOM_FIELD_ICONS: Record<TRequirementFieldType, LucideIcon> = {
   member: UserRound,
   boolean: ToggleLeft,
   attachment: Paperclip,
+  parsed_attachment: FileSpreadsheet,
   image: FileImage,
   form: ListChecks,
   // 取值规则 / 动态取值暂不支持筛选，下面不会为它们生成筛选项；这里只为凑齐类型
@@ -472,7 +474,11 @@ export const useRequirementGridFiltersConfig = ({
         continue;
       }
 
-      if (field.field_type === "attachment" || field.field_type === "image") {
+      if (
+        field.field_type === "attachment" ||
+        field.field_type === "parsed_attachment" ||
+        field.field_type === "image"
+      ) {
         nextConfigs.push(
           createFilterConfig<TRequirementGridFilterProperty>({
             id: field.id,

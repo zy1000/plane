@@ -20,6 +20,7 @@ import type {
 import { EModalPosition, EModalWidth, Input, Loader, ModalCore } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { areCustomAttachmentUploadsDone, hasBlankAttachmentName } from "@/components/common/custom-attachment";
+import { findDuplicateParsedFilename } from "@/components/requirements/parsed-attachment";
 import { useOptionalProductsContext } from "@/components/products/context";
 import { useMember } from "@/hooks/store/use-member";
 import { useRequirementTypeFields } from "@/hooks/store/use-requirement-type-fields";
@@ -418,6 +419,15 @@ export const RequirementCreateModal = observer(({
       setToast({ type: TOAST_TYPE.ERROR, title: "无法提交", message: "自定义附件的文件名称不能为空。" });
       return;
     }
+    const duplicateFile = findDuplicateParsedFilename(data, formFields);
+    if (duplicateFile) {
+      setToast({
+        type: TOAST_TYPE.ERROR,
+        title: "存在同名文件",
+        message: `「${duplicateFile.formName}」中存在同名文件「${duplicateFile.fileName}」，请修改文件名或移除重复文件。`,
+      });
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {
@@ -701,6 +711,8 @@ export const RequirementCreateModal = observer(({
                 storageKey={`requirement-create:subforms:${typeId ?? entityId}`}
                 onChange={setData}
                 onUpload={handleUpload}
+                onRemoveAsset={discardAsset}
+                onAssetUpload={registerAsset}
               />
             )}
           </div>

@@ -24,6 +24,11 @@ import type {
 import { cn } from "@plane/utils";
 import { htmlToPlainText } from "@/components/common/inline-text-diff";
 import { ColumnResizeHandle, useColumnWidths } from "@/components/common/resizable-table-head";
+import {
+  expandFormForDisplay,
+  extractSubformCellComparableValue,
+  getSubformColumnDataFieldId,
+} from "@/components/requirements/parsed-attachment";
 import { BuiltinCellValue } from "@/components/requirements/requirement-builtin-fields";
 import {
   mergeBuiltinAndFields,
@@ -412,7 +417,8 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
         />
       ))}
 
-      {formFields.map((form) => {
+      {formFields.map((rawForm) => {
+        const form = expandFormForDisplay(rawForm);
         const aligned = alignFormRows(before?.data ?? {}, after?.data ?? {}, form.id);
         const changedRows = aligned.filter((row) => row.state !== "same");
         if (!changedRows.length && !showAll) return null;
@@ -504,8 +510,13 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
                         )}
                       </td>
                       {children.map((child) => {
-                        const beforeValue = row.before?.[child.id];
-                        const afterValue = row.after?.[child.id];
+                        const dataFieldId = getSubformColumnDataFieldId(child);
+                        const beforeValue = row.before?.[dataFieldId];
+                        const afterValue = row.after?.[dataFieldId];
+                        const cellUnchanged = isEqual(
+                          extractSubformCellComparableValue(child, beforeValue),
+                          extractSubformCellComparableValue(child, afterValue)
+                        );
                         return (
                           <td
                             key={child.id}
@@ -527,7 +538,7 @@ export function ChangeRequestRequirementDiff({ item, fields, builtinLayout = nul
                                 workspaceSlug={workspaceSlug}
                                 tone="old"
                               />
-                            ) : isEqual(beforeValue, afterValue) ? (
+                            ) : cellUnchanged ? (
                               <SideValue
                                 field={child}
                                 value={afterValue}

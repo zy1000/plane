@@ -79,12 +79,14 @@ export function BubbleMenuColorSelector(props: Props) {
                 style={{
                   backgroundColor: color.textColor,
                 }}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => TextColorItem(editor).command({ color: color.key })}
               />
             ))}
             <button
               type="button"
               className="grid size-6 flex-shrink-0 place-items-center rounded-sm border-[0.5px] border-strong-1 text-tertiary transition-colors hover:bg-layer-1"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => TextColorItem(editor).command({ color: undefined })}
             >
               <Ban className="size-4" />
@@ -102,12 +104,14 @@ export function BubbleMenuColorSelector(props: Props) {
                 style={{
                   backgroundColor: color.backgroundColor,
                 }}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => BackgroundColorItem(editor).command({ color: color.key })}
               />
             ))}
             <button
               type="button"
               className="grid size-6 flex-shrink-0 place-items-center rounded-sm border-[0.5px] border-strong-1 text-tertiary transition-colors hover:bg-layer-1"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => BackgroundColorItem(editor).command({ color: undefined })}
             >
               <Ban className="size-4" />

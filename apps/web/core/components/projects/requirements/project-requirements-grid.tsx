@@ -33,6 +33,7 @@ import { Loader } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { BulkOperationsBar } from "@/components/common/bulk-operations-bar";
 import { HoverEditableCell } from "@/components/common/hover-editable-cell";
+import { expandFieldsForDisplay, isParsedActionsColumn } from "@/components/requirements/parsed-attachment";
 import { handleTableRowClick } from "@/helpers/table-interaction";
 import { FiltersDropdown } from "@/components/issues/issue-layouts/filters";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
@@ -283,14 +284,12 @@ export const ProjectRequirementsGrid = (props: TProps) => {
         id: entry.key,
         name: t(entry.column.labelKey),
       })),
-      ...activeRequirementType.fields
-        .filter((field) => field.is_active)
-        .flatMap((field) =>
+      ...expandFieldsForDisplay(activeRequirementType.fields.filter((field) => field.is_active)).flatMap((field) =>
           field.field_type === "form"
             ? [
                 { id: field.id, name: field.name },
                 ...field.children
-                  .filter((child) => child.is_active)
+                  .filter((child) => child.is_active && !isParsedActionsColumn(child))
                   .map((child) => ({ id: child.id, name: `${field.name} / ${child.name}`, parentId: field.id })),
               ]
             : [{ id: field.id, name: field.name }]

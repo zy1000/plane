@@ -35,6 +35,137 @@ from plane.db.models import (
 
 SORT_ORDER_STEP = 1000
 
+PARSED_ATTACHMENT_COLUMN_SPECS = (
+    ("file_name", "文件名", True),
+    ("file_description", "文件描述", True),
+    ("file_type", "文件类型", True),
+    ("file_size", "文件大小", True),
+    ("uploader", "上传人", True),
+    ("uploaded_at", "上传时间", False),
+)
+PARSED_ATTACHMENT_COLUMN_KEYS = tuple(key for key, _, _ in PARSED_ATTACHMENT_COLUMN_SPECS)
+_PARSED_ATTACHMENT_DEFAULT_LABELS = {
+    key: label for key, label, _ in PARSED_ATTACHMENT_COLUMN_SPECS
+}
+
+
+def normalize_parsed_attachment_columns(raw_columns):
+    """校验并归一化解析附件子字段的 config.columns（固定 6 项，file_name 恒为 visible=True）。"""
+    by_key = {}
+    if isinstance(raw_columns, list):
+        for entry in raw_columns:
+            if isinstance(entry, dict) and entry.get("key") in _PARSED_ATTACHMENT_DEFAULT_LABELS:
+                key = entry["key"]
+                if key not in by_key:
+                    by_key[key] = entry
+
+    normalized = []
+    for index, (key, default_label, default_visible) in enumerate(PARSED_ATTACHMENT_COLUMN_SPECS):
+        entry = by_key.get(key)
+        if entry is not None:
+            visible = True if key == "file_name" else bool(entry.get("visible", default_visible))
+            raw_label = str(entry.get("label") or "").strip()[:255]
+            raw_order = entry.get("sort_order")
+            try:
+                order_val = int(round(float(raw_order))) if raw_order is not None else 0
+            except (TypeError, ValueError):
+                order_val = 0
+            sort_order = order_val if order_val > 0 else (index + 1) * SORT_ORDER_STEP
+        else:
+            visible = default_visible
+            raw_label = ""
+            sort_order = (1000 + index + 1) * SORT_ORDER_STEP
+
+        col = {
+            "key": key,
+            "visible": visible,
+            "sort_order": sort_order,
+        }
+        if raw_label and raw_label != default_label:
+            col["label"] = raw_label
+        normalized.append(col)
+
+    normalized.sort(
+        key=lambda item: (item["sort_order"], PARSED_ATTACHMENT_COLUMN_KEYS.index(item["key"]))
+    )
+    return normalized
+
+
+def assign_form_children_sort_orders(children_payloads):
+    """为可重复表单的子字段计算与解析附件列互补的 sort_order（就地规范化 parsed_attachment.config.columns）。
+
+    - 不含启用中的 parsed_attachment 时：按数组下标赋 (index + 1) * SORT_ORDER_STEP（与历史行为完全一致）；
+    - 含启用中的 parsed_attachment 时：6 个解析列与其余启用子字段共享 0..(6 + N - 1) 槽位空间，
+      读侧将 config.columns 与其余子字段按 sort_order 归并即可无损还原任意混排列序，零 UUID 耦合。
+    """
+    children = list(children_payloads or [])
+    if not children:
+        return []
+
+    parsed_idx = next(
+        (
+            idx
+            for idx, item in enumerate(children)
+            if item.get("field_type") == RequirementFieldType.PARSED_ATTACHMENT
+            and item.get("is_active", True)
+        ),
+        None,
+    )
+    if parsed_idx is None:
+        return [(idx + 1) * SORT_ORDER_STEP for idx in range(len(children))]
+
+    parsed_payload = children[parsed_idx]
+    other_active_indices = [
+        idx
+        for idx, item in enumerate(children)
+        if idx != parsed_idx and item.get("is_active", True)
+    ]
+    inactive_indices = [
+        idx for idx, item in enumerate(children) if not item.get("is_active", True)
+    ]
+
+    raw_config = dict(parsed_payload.get("config") or {})
+    cols = normalize_parsed_attachment_columns(raw_config.get("columns"))
+    total_slots = len(PARSED_ATTACHMENT_COLUMN_SPECS) + len(other_active_indices)
+
+    taken_slots = set()
+    for col in cols:
+        desired = int(round(col["sort_order"] / SORT_ORDER_STEP)) - 1
+        slot = max(0, min(total_slots - 1, desired))
+        if slot in taken_slots:
+            # 向后找最近空闲槽位，找不到再从头找
+            free_after = next((s for s in range(slot + 1, total_slots) if s not in taken_slots), None)
+            slot = (
+                free_after
+                if free_after is not None
+                else next(s for s in range(total_slots) if s not in taken_slots)
+            )
+        taken_slots.add(slot)
+        col["sort_order"] = (slot + 1) * SORT_ORDER_STEP
+
+    cols.sort(
+        key=lambda item: (item["sort_order"], PARSED_ATTACHMENT_COLUMN_KEYS.index(item["key"]))
+    )
+    raw_config["columns"] = cols
+    parsed_payload["config"] = raw_config
+
+    free_slots = [s for s in range(total_slots) if s not in taken_slots]
+    sort_orders = [0] * len(children)
+
+    file_name_order = next(
+        (col["sort_order"] for col in cols if col["key"] == "file_name"),
+        SORT_ORDER_STEP,
+    )
+    sort_orders[parsed_idx] = file_name_order
+
+    for pos_idx, child_idx in enumerate(other_active_indices):
+        sort_orders[child_idx] = (free_slots[pos_idx] + 1) * SORT_ORDER_STEP
+
+    for bin_offset, child_idx in enumerate(inactive_indices):
+        sort_orders[child_idx] = (total_slots + bin_offset + 1) * SORT_ORDER_STEP
+
+    return sort_orders
+
 # 八个内置字段。它们不是 RequirementField，而是条目表上的真实列 —— 要排序、筛选、
 # 建索引，负责人与父项还要靠外键防悬挂，塞进 data 会让这些能力全部退化成 JSONB 取值。
 #
@@ -960,7 +1091,7 @@ def sync_requirement_type_fields(
     data_loss_fields = []
     reset_select_fields = {}
 
-    def save_field(payload, parent=None, index=0):
+    def save_field(payload, parent=None, index=0, explicit_sort_order=None):
         field_id = payload.get("id")
         if field_id:
             field = existing_fields.get(field_id)
@@ -987,12 +1118,23 @@ def sync_requirement_type_fields(
                 library_field_id=payload.get("library_field_id"),
             )
 
+        children_payloads = payload.get("children") or []
+        child_sort_orders = (
+            assign_form_children_sort_orders(children_payloads)
+            if payload["field_type"] == RequirementFieldType.FORM and children_payloads
+            else []
+        )
+
         field.name = payload["name"]
         field.field_type = payload["field_type"]
         field.is_required = payload["is_required"]
         field.is_active = payload["is_active"]
         if not (keep_root_order and field_id and parent is None):
-            field.sort_order = (index + 1) * SORT_ORDER_STEP
+            field.sort_order = (
+                explicit_sort_order
+                if explicit_sort_order is not None
+                else (index + 1) * SORT_ORDER_STEP
+            )
         field.config = deepcopy(payload.get("config") or {})
         field.default_value = deepcopy(payload.get("default_value"))
         field.show_in_library = payload["show_in_library"]
@@ -1006,8 +1148,17 @@ def sync_requirement_type_fields(
         if client_id:
             created_field_ids[str(client_id)] = str(field.id)
 
-        for child_index, child_payload in enumerate(payload.get("children") or []):
-            save_field(child_payload, parent=field, index=child_index)
+        for child_index, child_payload in enumerate(children_payloads):
+            save_field(
+                child_payload,
+                parent=field,
+                index=child_index,
+                explicit_sort_order=(
+                    child_sort_orders[child_index]
+                    if child_index < len(child_sort_orders)
+                    else None
+                ),
+            )
         return field
 
     if builtin_layout is not None:
@@ -2235,12 +2386,13 @@ def filter_requirement_row_ids(
             )
         if field_type in (
             RequirementFieldType.ATTACHMENT,
+            RequirementFieldType.PARSED_ATTACHMENT,
             RequirementFieldType.IMAGE,
         ):
             if not isinstance(value, list):
                 return ""
             return " ".join(
-                str(item.get("name") or "")
+                f"{item.get('name') or ''} {item.get('description') or ''}".strip()
                 for item in value
                 if isinstance(item, dict)
             )

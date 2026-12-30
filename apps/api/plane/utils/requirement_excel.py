@@ -130,7 +130,11 @@ _BUILTIN_LABELS = {spec["id"]: spec["name"] for spec in builtin_filter_specs()}
 
 #: 不出列的字段类型。见模块头注释第 3 条。
 UNSUPPORTED_FIELD_TYPES = frozenset(
-    {RequirementFieldType.ATTACHMENT, RequirementFieldType.IMAGE}
+    {
+        RequirementFieldType.ATTACHMENT,
+        RequirementFieldType.PARSED_ATTACHMENT,
+        RequirementFieldType.IMAGE,
+    }
 )
 
 #: 多选值在单元格里的分隔符。导出用第一个，导入全收。
@@ -311,6 +315,8 @@ class FormGroup:
     columns: tuple
     #: 表单根字段本身的定义。必填校验要看它（「这个表单至少得有一条子记录」）
     spec: Optional[Any] = None
+    #: 表单内启用且必填的不出列子字段（如解析附件），用于拦截 Excel 新增无文件子行
+    required_unsupported_children: tuple = ()
 
 
 @dataclass
@@ -462,6 +468,14 @@ def build_sheet_spec(
             )
             return
 
+        raw_children = children_by_parent.get(field_id, [])
+        req_unsupported_children = tuple(
+            child
+            for child in raw_children
+            if field_attr(child, "is_active", True)
+            and field_attr(child, "is_required", False)
+            and field_attr(child, "field_type") in UNSUPPORTED_FIELD_TYPES
+        )
         child_columns = tuple(
             ExcelColumn(
                 key=str(field_attr(child, "id")),
@@ -470,15 +484,27 @@ def build_sheet_spec(
                 spec=child,
                 form_id=field_id,
             )
-            for child in children_by_parent.get(field_id, [])
+            for child in raw_children
             if _is_exportable(child)
         )
         # 一个子列都没有的表单在 Excel 里没有落点（子字段全是附件，或者压根没配）——
         # 整组跳过，而不是留一个空的跨列表头让导入端去猜。
         if not child_columns:
+            if (
+                field_attr(spec, "is_active", True)
+                and field_attr(spec, "is_required", False)
+                and req_unsupported_children
+            ):
+                required_unsupported.append(name)
             return
         form_groups.append(
-            FormGroup(field_id=field_id, label=name, columns=child_columns, spec=spec)
+            FormGroup(
+                field_id=field_id,
+                label=name,
+                columns=child_columns,
+                spec=spec,
+                required_unsupported_children=req_unsupported_children,
+            )
         )
         columns.extend(child_columns)
 
@@ -2967,6 +2993,19 @@ class RequirementImportResolver:
                 base = existing_rows[index] if index < len(existing_rows) else None
                 base_values = dict((base or {}).get("values") or {})
                 row_values = dict(base_values)
+                for req_child in form_group.required_unsupported_children:
+                    req_child_id = str(field_attr(req_child, "id"))
+                    if not row_values.get(req_child_id):
+                        req_child_name = field_attr(req_child, "name") or ""
+                        result.add_error(
+                            f"子表单「{form_group.label}」需通过上传文件生成明细行，无法在 Excel 中新增无文件子行。",
+                            excel_row=sub_excel_row,
+                            field=f"{form_group.label} / {req_child_name}",
+                            ident_label=ident_label,
+                            ident_value=ident_value,
+                            form_id=form_group.field_id,
+                            col_key=req_child_id,
+                        )
                 for child in sorted(form_group.columns, key=self._is_rule_value_column):
                     if child.key not in raw_row:
                         continue

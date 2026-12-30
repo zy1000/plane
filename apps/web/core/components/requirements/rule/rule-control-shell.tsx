@@ -19,7 +19,7 @@ export type TRuleControlVariant = TExpandableCellVariant;
 export const RULE_TRIGGER_CLASS: Record<TRuleControlVariant, string> = {
   grid: "flex h-11 w-full min-w-0 items-center gap-1.5 rounded-none border-0 bg-transparent px-page-x text-left",
   compact:
-    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 text-left transition-colors duration-150 hover:border-subtle hover:bg-layer-1 motion-reduce:transition-none",
+    "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md border border-subtle-1 bg-layer-2 px-2 text-left transition-colors duration-150 hover:border-strong motion-reduce:transition-none",
   detail:
     "-mx-2 flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 text-left transition-colors duration-150 hover:bg-layer-transparent-hover motion-reduce:transition-none",
   modal:
@@ -38,7 +38,7 @@ export const RULE_TRIGGER_OPEN_CLASS: Record<TRuleControlVariant, string> = {
 export const RULE_INPUT_SHELL_CLASS: Record<TRuleControlVariant, string> = {
   grid: "flex h-11 w-full min-w-0 items-center gap-1.5 px-page-x",
   compact:
-    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 transition-colors duration-150 hover:border-subtle hover:bg-layer-1 focus-within:border-accent-strong focus-within:bg-surface-1 motion-reduce:transition-none",
+    "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md border border-subtle-1 bg-layer-2 px-2 transition-colors duration-150 hover:border-strong focus-within:border-accent-strong focus-within:bg-surface-1 motion-reduce:transition-none",
   detail:
     "-mx-2 flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-transparent px-2 transition-colors duration-150 hover:bg-layer-transparent-hover focus-within:border-accent-strong focus-within:bg-surface-1 motion-reduce:transition-none",
   modal:
@@ -46,7 +46,7 @@ export const RULE_INPUT_SHELL_CLASS: Record<TRuleControlVariant, string> = {
 };
 
 export const ruleValueTextClass = (variant: TRuleControlVariant) =>
-  variant === "detail" ? "text-body-xs-medium" : "text-13";
+  variant === "detail" ? "text-body-xs-medium" : variant === "compact" ? "text-12" : "text-13";
 
 /** 规则上的「多选 / 可自定义」小标签；纯区间规则的「*」叫法不同，由调用方传（见 allowCustomLabel） */
 export const RuleFlagTags = ({

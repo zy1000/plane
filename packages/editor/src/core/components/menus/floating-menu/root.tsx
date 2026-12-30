@@ -45,6 +45,7 @@ export function FloatingMenuRoot(props: Props) {
         <FloatingPortal>
           {/* Backdrop */}
           <FloatingOverlay
+            data-editor-floating-menu=""
             style={{
               zIndex: 99,
             }}
@@ -52,6 +53,7 @@ export function FloatingMenuRoot(props: Props) {
           />
           <div
             ref={refs.setFloating}
+            data-editor-floating-menu=""
             {...getFloatingProps()}
             style={{
               ...floatingStyles,

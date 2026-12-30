@@ -26,6 +26,11 @@ import type {
 import { Loader, ToggleSwitch } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { PaginationBar } from "@/components/common/pagination-bar";
+import {
+  expandFieldsForDisplay,
+  extractSubformCellComparableValue,
+  getSubformColumnDataFieldId,
+} from "@/components/requirements/parsed-attachment";
 import { BuiltinCellValue } from "@/components/requirements/requirement-builtin-fields";
 import {
   mergeBuiltinAndFields,
@@ -311,7 +316,7 @@ export function RequirementDiffGrid(props: TProps) {
   const valueClassName = isComfortable ? "text-14" : undefined;
 
   const rootFields = useMemo(() => {
-    const active = fields.filter((field) => field.is_active);
+    const active = expandFieldsForDisplay(fields.filter((field) => field.is_active));
     if (!changedColumnsOnly || !changedFieldIds.length) return active;
     const changed = active.filter((field) => changedFieldIds.includes(field.id));
     // changedFieldIds 是跨类型的全集：当前需求类型一列都没命中时退回全列，别渲染出空表
@@ -503,10 +508,16 @@ export function RequirementDiffGrid(props: TProps) {
                 // 子行的增删只给该子表单区域着色，行级着色已经由 rowToneClass 处理
                 const subToneClass = item.change_type === "update" ? SUB_ROW_TONE[subState] : "";
                 const childCells = form.children.map((child) => {
-                  const beforeValue = subRow?.before?.[child.id];
-                  const afterValue = subRow?.after?.[child.id];
+                  const dataFieldId = getSubformColumnDataFieldId(child);
+                  const beforeValue = subRow?.before?.[dataFieldId];
+                  const afterValue = subRow?.after?.[dataFieldId];
                   const hasChanged =
-                    item.change_type === "update" && subState === "updated" && !isEqual(beforeValue, afterValue);
+                    item.change_type === "update" &&
+                    subState === "updated" &&
+                    !isEqual(
+                      extractSubformCellComparableValue(child, beforeValue),
+                      extractSubformCellComparableValue(child, afterValue)
+                    );
                   const cellChangeType: TRequirementChangeType =
                     item.change_type === "update" && subState === "created"
                       ? "create"

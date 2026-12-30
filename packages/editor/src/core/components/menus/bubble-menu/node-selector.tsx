@@ -86,6 +86,7 @@ export function BubbleMenuNodeSelector(props: Props) {
           <button
             key={item.name}
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               item.command();
               context.onOpenChange(false);

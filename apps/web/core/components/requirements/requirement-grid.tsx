@@ -1,4 +1,5 @@
 import {
+  type DragEvent,
   forwardRef,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -13,6 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { observer } from "mobx-react";
 import {
+  AlertCircle,
   ArrowDownToLine,
   ArrowUpToLine,
   BookMarked,
@@ -37,6 +39,7 @@ import { Button } from "@plane/propel/button";
 import { IconButton } from "@plane/propel/icon-button";
 import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
+import { Tooltip } from "@plane/propel/tooltip";
 import type {
   TRequirement,
   TRequirementBatchSavePayload,
@@ -61,7 +64,19 @@ import {
   useRequirementGridFilter,
   useRequirementGridFiltersConfig,
 } from "@/components/requirements/filters";
+import {
+  expandFieldsForDisplay,
+  getFormRowFileAsset,
+  getSubformColumnDataFieldId,
+  getSubformColumnDefaultWidth,
+  isFileDrivenForm,
+  isParsedActionsColumn,
+} from "@/components/requirements/parsed-attachment";
 import { RequirementDisplayProperties } from "@/components/requirements/requirement-display-properties";
+import {
+  RequirementParsedAttachmentActionsCell,
+  useParsedSubformFileUploader,
+} from "@/components/requirements/requirement-parsed-attachment-cells";
 import { FiltersRow } from "@/components/rich-filters/filters-row";
 import { FiltersToggle } from "@/components/rich-filters/filters-toggle";
 import {
@@ -577,9 +592,21 @@ export const RequirementGrid = observer(
     }, [search, filtersSignature, selectionResetKey, clearSubRowSelection]);
 
     // Preserve configured root-field order; only filter visibility / inactive children.
+    const expandedActiveFields = useMemo(
+      () =>
+        expandFieldsForDisplay(activeFields, {
+          includeActionsColumn: true,
+          actionsLabel: t("requirement_fields.fields.actions"),
+        }),
+      [activeFields, t]
+    );
+    const rawFormById = useMemo(
+      () => new Map(activeFields.filter((field) => field.field_type === "form").map((field) => [field.id, field])),
+      [activeFields]
+    );
     const visibleRootFields = useMemo(
       () =>
-        activeFields
+        expandedActiveFields
           .filter((field) => !hiddenFieldIds.includes(field.id))
           .map((field) =>
             field.field_type === "form"
@@ -588,7 +615,7 @@ export const RequirementGrid = observer(
                 })
               : field
           ),
-      [activeFields, hiddenFieldIds]
+      [expandedActiveFields, hiddenFieldIds]
     );
     const customFilterFields = useMemo(() => collectRequirementGridFilterFields(activeFields), [activeFields]);
     const { configs: filterConfigs, areAllConfigsInitialized } = useRequirementGridFiltersConfig({
@@ -618,18 +645,18 @@ export const RequirementGrid = observer(
         ...extraColumns.map((column) => ({ id: column.key, name: column.label })),
         ...(showApprovalColumnProp ? [{ id: "approval", name: t("requirement_approval.column") }] : []),
         ...allBuiltinEntries.map((entry) => ({ id: entry.key, name: t(entry.column.labelKey) })),
-        ...activeFields.flatMap((field) =>
+        ...expandedActiveFields.flatMap((field) =>
           field.field_type === "form"
             ? [
                 { id: field.id, name: field.name },
                 ...field.children
-                  .filter((child) => child.is_active)
+                  .filter((child) => child.is_active && !isParsedActionsColumn(child))
                   .map((child) => ({ id: child.id, name: `${field.name} / ${child.name}`, parentId: field.id })),
               ]
             : [{ id: field.id, name: field.name }]
         ),
       ],
-      [activeFields, allBuiltinEntries, entityKind, extraColumns, showApprovalColumnProp, t]
+      [allBuiltinEntries, entityKind, expandedActiveFields, extraColumns, showApprovalColumnProp, t]
     );
     const toggleDisplayColumn = (id: string) =>
       setHiddenFieldIds((current) => {
@@ -723,7 +750,10 @@ export const RequirementGrid = observer(
           if (field.field_type !== "form" || !field.children.length) return sum + REQUIREMENT_GRID_COLUMN_WIDTH;
           return (
             sum +
-            field.children.length * REQUIREMENT_GRID_COLUMN_WIDTH +
+            field.children.reduce(
+              (acc, child) => acc + getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH),
+              0
+            ) +
             (showActionGutter ? FORM_ROW_NUMBER_COLUMN_WIDTH : 0)
           );
         }, 0),
@@ -756,7 +786,7 @@ export const RequirementGrid = observer(
           return;
         }
         field.children.forEach((child) => {
-          snapshot[child.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
+          snapshot[child.id] = getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH);
         });
       });
       return snapshot;
@@ -848,7 +878,7 @@ export const RequirementGrid = observer(
           cols.push({
             id: child.id,
             label: `${field.name} / ${child.name}`,
-            width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
+            width: getWidth(child.id, getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH)),
           });
         });
       });
@@ -921,6 +951,54 @@ export const RequirementGrid = observer(
      * 要把孤儿删掉」这一步。弹窗建行仍要清理，那套逻辑在弹窗自己里。
      */
     const uploadAsset = useRequirementAssetUpload({ workspaceSlug, entityId });
+    const {
+      isUploading: isGridSubformUploading,
+      uploadFilesToFormRows,
+      conflictModal: subformConflictModal,
+    } = useParsedSubformFileUploader({
+      workspaceSlug,
+    });
+    const gridFileInputRef = useRef<HTMLInputElement | null>(null);
+    const [pendingGridFileTarget, setPendingGridFileTarget] = useState<{
+      requirementId: string;
+      form: TRequirementField;
+    } | null>(null);
+    const [fileDragTargetKey, setFileDragTargetKey] = useState<string | null>(null);
+
+    const triggerGridFormUpload = (requirementId: string, form: TRequirementField) => {
+      const rawForm = rawFormById.get(form.id) ?? form;
+      setPendingGridFileTarget({ requirementId, form: rawForm });
+      gridFileInputRef.current?.click();
+    };
+
+    const handleGridFilesUpload = async (requirementId: string, rawForm: TRequirementField, files: File[]) => {
+      if (files.length === 0) return;
+      const currentData =
+        autosave.getRow(requirementId)?.data ??
+        requirements.find((r) => r.id === requirementId)?.data ??
+        {};
+      await uploadFilesToFormRows({
+        files,
+        form: rawForm,
+        existingRows: getFormRows(currentData, rawForm.id),
+        entityId,
+        fallbackUpload: uploadAsset,
+        applyRows: (updater, meta) => {
+          if (filters.length > 0 && meta?.affectedRowIds.length) {
+            setPinnedSubRowIds((prev) => {
+              const next = new Set(prev);
+              meta.affectedRowIds.forEach((id) => next.add(id));
+              return next;
+            });
+          }
+          autosave.updateData(requirementId, (data) => {
+            const currentRows = getFormRows(data, rawForm.id);
+            const nextRows = updater(currentRows);
+            return nextRows === currentRows ? data : { ...data, [rawForm.id]: nextRows };
+          });
+        },
+      });
+    };
 
     const setRootValue = (requirementId: string, fieldId: string, value: TRequirementValue) => {
       autosave.updateData(requirementId, (data) => ({ ...data, [fieldId]: value }));
@@ -1079,11 +1157,20 @@ export const RequirementGrid = observer(
               <MenuRowLabel icon={MessageCircleQuestion} label="发起澄清" />
             </CustomMenu.MenuItem>
           )}
-          {addableForms.map((form) => (
-            <CustomMenu.MenuItem key={`add-child-${form.id}`} onClick={() => insertFormRow(requirement.id, form)}>
-              <MenuRowLabel icon={Plus} label={t("requirement_grid.data.add_form_child", { name: form.name })} />
-            </CustomMenu.MenuItem>
-          ))}
+          {addableForms.map((form) => {
+            const rawForm = rawFormById.get(form.id) ?? form;
+            const fileDriven = isFileDrivenForm(rawForm);
+            return (
+              <CustomMenu.MenuItem
+                key={`add-child-${form.id}`}
+                onClick={() =>
+                  fileDriven ? triggerGridFormUpload(requirement.id, rawForm) : insertFormRow(requirement.id, rawForm)
+                }
+              >
+                <MenuRowLabel icon={Plus} label={t("requirement_grid.data.add_form_child", { name: form.name })} />
+              </CustomMenu.MenuItem>
+            );
+          })}
           <CustomMenu.MenuItem onClick={() => void addRow({ beforeId: requirement.id })}>
             <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
           </CustomMenu.MenuItem>
@@ -1253,10 +1340,20 @@ export const RequirementGrid = observer(
           hoverGroup="requirement"
         />
       );
-      const saveConflictBadge = saveState.error ? (
-        <span className="shrink-0 text-11 text-danger-primary" title={saveState.error}>
-          {t("requirement_grid.data.conflict")}
-        </span>
+      const saveErrorMessage = saveState.error
+        ? saveState.error === "version_conflict" || saveState.error === "in_review" || saveState.error === "closed"
+          ? t("requirement_grid.data.conflict")
+          : saveState.error
+        : null;
+      const saveConflictBadge = saveErrorMessage ? (
+        <Tooltip tooltipContent={saveErrorMessage}>
+          <span
+            className="grid size-5 shrink-0 place-items-center text-danger-primary"
+            aria-label={saveErrorMessage}
+          >
+            <AlertCircle className="size-3.5" />
+          </span>
+        </Tooltip>
       ) : null;
 
       return (
@@ -1694,6 +1791,8 @@ export const RequirementGrid = observer(
                     ];
                   }
                   if (rowIndex === addRowIndex) {
+                    const rawForm = rawFormById.get(form.id) ?? form;
+                    const fileDriven = isFileDrivenForm(rawForm);
                     return [
                       <SubformAddRowCells
                         key={`${form.id}-add-row`}
@@ -1702,8 +1801,20 @@ export const RequirementGrid = observer(
                         pinning={pinning}
                         pinnedRowTone={pinnedRowTone}
                         isEmptyOnly={visibleFormRows.length === 0 && totalRows === 1}
-                        label={t("requirement_grid.data.add_row")}
-                        onAdd={() => insertFormRow(key, form)}
+                        label={
+                          fileDriven
+                            ? t(
+                                isGridSubformUploading
+                                  ? "requirement_detail.subform.uploading_files"
+                                  : "requirement_detail.subform.upload_file"
+                              )
+                            : t("requirement_grid.data.add_row")
+                        }
+                        dropHint={fileDriven ? t("requirement_detail.subform.drop_files_hint") : undefined}
+                        onAdd={() => (fileDriven ? triggerGridFormUpload(key, rawForm) : insertFormRow(key, rawForm))}
+                        onDropFiles={
+                          fileDriven ? (files) => void handleGridFilesUpload(key, rawForm, files) : undefined
+                        }
                       />,
                     ];
                   }
@@ -1727,18 +1838,51 @@ export const RequirementGrid = observer(
                     ? cn(getSubformDropEdgeClass(dropEdgeOf(dragRowKey)), isDragging(dragRowKey) && "opacity-40")
                     : "";
                   const dragPayload = { groupId: dragGroupId, rowId: row?.id ?? "", rowKey: dragRowKey };
+                  const rawForm = rawFormById.get(form.id) ?? form;
+                  const fileDriven = isFileDrivenForm(rawForm);
+                  const fileDropGroupKey = `${key}:${form.id}`;
+                  const isFileDropHighlight = fileDragTargetKey === fileDropGroupKey;
+                  const canDropFilesOnCells = fileDriven && isRowEditable;
+                  const fileCellDragProps = canDropFilesOnCells
+                    ? {
+                        onDragOver: (event: DragEvent<HTMLTableCellElement>) => {
+                          if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (fileDragTargetKey !== fileDropGroupKey) setFileDragTargetKey(fileDropGroupKey);
+                          }
+                        },
+                        onDragLeave: (event: DragEvent<HTMLTableCellElement>) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                            setFileDragTargetKey((curr) => (curr === fileDropGroupKey ? null : curr));
+                          }
+                        },
+                        onDrop: (event: DragEvent<HTMLTableCellElement>) => {
+                          setFileDragTargetKey((curr) => (curr === fileDropGroupKey ? null : curr));
+                          const files = Array.from(event.dataTransfer?.files ?? []);
+                          if (files.length > 0) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            void handleGridFilesUpload(key, rawForm, files);
+                          }
+                        },
+                      }
+                    : {};
                   const childCells = form.children.map((child) => {
-                    const currentValue = row?.values[child.id];
+                    const dataFieldId = getSubformColumnDataFieldId(child);
+                    const isActionsCol = isParsedActionsColumn(child);
+                    const currentValue = row?.values[dataFieldId];
                     const isChildFlashed = Boolean(
-                      row && bulkEdit.isSubformCellFlashed(key, form.id, row.id, child.id)
+                      row && !isActionsCol && bulkEdit.isSubformCellFlashed(key, form.id, row.id, dataFieldId)
                     );
                     const childPin = pinning.getColumnPinState(child.id);
-                    const childEditable = Boolean(row && isRowEditable);
+                    const childEditable = Boolean(row && isRowEditable && !isActionsCol);
                     return (
                       <td
                         key={`${form.id}-${child.id}`}
                         /* 整组单元格都接放置，落点范围跟测试步骤那张表一样是整行，不是编号那一格 */
                         ref={isRowDraggable ? getDropRef(`${dragRowKey}#${child.id}`, dragPayload) : undefined}
+                        {...fileCellDragProps}
                         /* 编辑控件铺满整格；hover / 焦点画在格子上（见 FIELD_INPUT_CLASS.grid） */
                         className={cn(
                           REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
@@ -1749,19 +1893,32 @@ export const RequirementGrid = observer(
                           getPinnedBodyClass(childPin, { tone: subRowPinnedTone, editable: childEditable }),
                           isUnmatchedSubRow && childPin.isPinned && "opacity-70",
                           isChildFlashed && "!bg-success-subtle",
+                          isFileDropHighlight && "!bg-accent-subtle/40",
                           dragCellClass
                         )}
                         style={getPinnedCellStyle(childPin)}
                       >
                         {row ? (
-                          isRowEditable ? (
+                          isActionsCol ? (
+                            <div className={REQUIREMENT_GRID_CELL_PAD_CLASS}>
+                              <RequirementParsedAttachmentActionsCell
+                                value={currentValue}
+                                workspaceSlug={workspaceSlug}
+                                onDelete={
+                                  isRowEditable
+                                    ? () => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })
+                                    : undefined
+                                }
+                              />
+                            </div>
+                          ) : isRowEditable ? (
                             <LeafEditor
                               field={child}
                               value={currentValue}
                               siblings={row.values}
                               workspaceSlug={workspaceSlug}
                               entityId={entityId}
-                              onChange={(value) => setChildValue(key, form.id, row.id, child.id, value)}
+                              onChange={(value) => setChildValue(key, form.id, row.id, dataFieldId, value)}
                               onUpload={uploadAsset}
                               deferTextCommit
                             />
@@ -1795,16 +1952,20 @@ export const RequirementGrid = observer(
                         placement="bottom-start"
                         portalElement={menuPortalEl}
                       >
-                        <CustomMenu.MenuItem
-                          onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
-                        >
-                          <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
-                        </CustomMenu.MenuItem>
-                        <CustomMenu.MenuItem
-                          onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
-                        >
-                          <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
-                        </CustomMenu.MenuItem>
+                        {!fileDriven && (
+                          <>
+                            <CustomMenu.MenuItem
+                              onClick={() => insertFormRow(key, rawForm, { beforeRowId: row.id })}
+                            >
+                              <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
+                            </CustomMenu.MenuItem>
+                            <CustomMenu.MenuItem
+                              onClick={() => insertFormRow(key, rawForm, { afterRowId: row.id })}
+                            >
+                              <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
+                            </CustomMenu.MenuItem>
+                          </>
+                        )}
                         <CustomMenu.MenuItem
                           onClick={() => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })}
                         >
@@ -2088,7 +2249,15 @@ export const RequirementGrid = observer(
                           ? [<col key={`${field.id}-row-number`} style={{ width: FORM_ROW_NUMBER_COLUMN_WIDTH }} />]
                           : []),
                         ...field.children.map((child) => (
-                          <col key={child.id} style={{ width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />
+                          <col
+                            key={child.id}
+                            style={{
+                              width: getWidth(
+                                child.id,
+                                getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH)
+                              ),
+                            }}
+                          />
                         )),
                       ];
                 })}
@@ -2537,13 +2706,50 @@ export const RequirementGrid = observer(
           secondaryButtonText={t("cancel")}
         />
 
+        <input
+          ref={gridFileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const picked = Array.from(event.target.files ?? []);
+            const target = pendingGridFileTarget;
+            setPendingGridFileTarget(null);
+            event.target.value = "";
+            if (target && picked.length > 0) {
+              void handleGridFilesUpload(target.requirementId, target.form, picked);
+            }
+          }}
+        />
+
+        {subformConflictModal}
+
         <AlertModalCore
           isOpen={childRowToDelete !== null}
           isSubmitting={isMutating}
           handleClose={() => setChildRowToDelete(null)}
           handleSubmit={confirmDeleteFormRow}
-          title={t("requirement_grid.data.delete_child_title")}
-          content={t("requirement_grid.data.delete_child_description")}
+          title={t(
+            childRowToDelete && isFileDrivenForm(rawFormById.get(childRowToDelete.formId))
+              ? "requirement_detail.subform.delete_file_row_title"
+              : "requirement_grid.data.delete_child_title"
+          )}
+          content={
+            childRowToDelete && isFileDrivenForm(rawFormById.get(childRowToDelete.formId))
+              ? t("requirement_detail.subform.delete_file_row_description", {
+                  name: (() => {
+                    const rawForm = rawFormById.get(childRowToDelete.formId);
+                    if (!rawForm) return "";
+                    const reqData =
+                      autosave.getRow(childRowToDelete.requirementId)?.data ??
+                      requirements.find((r) => r.id === childRowToDelete.requirementId)?.data ??
+                      {};
+                    const targetRow = getFormRows(reqData, rawForm.id).find((r) => r.id === childRowToDelete.rowId);
+                    return getFormRowFileAsset(rawForm, targetRow)?.name ?? "";
+                  })(),
+                })
+              : t("requirement_grid.data.delete_child_description")
+          }
           primaryButtonText={{ default: t("delete"), loading: t("deleting") }}
           secondaryButtonText={t("cancel")}
         />

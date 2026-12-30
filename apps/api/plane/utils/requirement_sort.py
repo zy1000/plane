@@ -38,6 +38,7 @@ UNSORTABLE_FIELD_TYPES = frozenset(
     {
         RequirementFieldType.FORM,
         RequirementFieldType.ATTACHMENT,
+        RequirementFieldType.PARSED_ATTACHMENT,
         RequirementFieldType.IMAGE,
     }
 )

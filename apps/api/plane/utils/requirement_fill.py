@@ -314,7 +314,11 @@ def _format_leaf_text(value: Any, spec_or_builtin: Any, user_names: dict[str, st
             labels = [id_to_label.get(str(item), str(item)) for item in value if item]
             return "、".join(item for item in labels if item)
         return id_to_label.get(str(value), str(value))
-    if field_type in (RequirementFieldType.ATTACHMENT, RequirementFieldType.IMAGE):
+    if field_type in (
+        RequirementFieldType.ATTACHMENT,
+        RequirementFieldType.PARSED_ATTACHMENT,
+        RequirementFieldType.IMAGE,
+    ):
         if not isinstance(value, list):
             return ""
         names = [
@@ -402,7 +406,11 @@ def _empty_value_for_target(target_spec_or_builtin: Any) -> Any:
         return RequirementPriority.NONE.value
     if key in ("description_html", "assignee_id", "start_date", "target_date"):
         return None
-    if field_type in (RequirementFieldType.ATTACHMENT, RequirementFieldType.IMAGE):
+    if field_type in (
+        RequirementFieldType.ATTACHMENT,
+        RequirementFieldType.PARSED_ATTACHMENT,
+        RequirementFieldType.IMAGE,
+    ):
         return []
     if field_type == RequirementFieldType.SELECT and get_requirement_select_mode(target_spec_or_builtin) == "multiple":
         return []
@@ -528,11 +536,17 @@ def _adapt_leaf_value(
             return (resolved_ids[0] if resolved_ids else None), None
         return resolved_ids, None
 
-    if target_type in (RequirementFieldType.ATTACHMENT, RequirementFieldType.IMAGE):
+    if target_type in (
+        RequirementFieldType.ATTACHMENT,
+        RequirementFieldType.PARSED_ATTACHMENT,
+        RequirementFieldType.IMAGE,
+    ):
         if not isinstance(raw_source_value, list) or any(
             not isinstance(item, dict) or not item.get("asset_id") for item in raw_source_value
         ):
             return None, f"字段「{target_name}」仅支持从附件或图片字段填充"
+        if target_type == RequirementFieldType.PARSED_ATTACHMENT and len(raw_source_value) > 1:
+            return None, f"文件字段「{target_name}」每行只能包含一个文件"
         return deepcopy(raw_source_value), None
 
     if target_type == RequirementFieldType.RULE:

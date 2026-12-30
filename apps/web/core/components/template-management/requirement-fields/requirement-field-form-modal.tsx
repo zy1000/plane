@@ -17,6 +17,13 @@ import { TemplateRichTextEditor, normalizeTemplateRichText } from "@/components/
 import { IssueTypeTag } from "@/components/project-issue-types/field-display";
 import { LockedSelectBox } from "@/components/requirements/requirement-common-fields";
 import {
+  PARSED_ATTACHMENT_COLUMN_KEYS,
+  PARSED_ATTACHMENT_META,
+  PARSED_ATTACHMENT_STEP,
+  createDefaultParsedAttachmentColumns,
+  normalizeParsedAttachmentColumns,
+} from "@/components/requirements/parsed-attachment";
+import {
   LIBRARY_CHILD_FIELD_TYPES,
   LIBRARY_ROOT_FIELD_TYPES,
 } from "@/components/requirements/requirement-field-builder";
@@ -137,8 +144,28 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
   const defaultOptionLabels = [1, 2].map((index) => t("requirement_fields.builder.default_option", { index }));
   const rootOptions = root.field_type === "select" ? getRequirementSelectOptions(root) : [];
 
+  /** 通用字段弹窗按整块调整子字段顺序：将「文件」的 6 个解析列槽位对齐到其当前下标，使前后自定义列顺序与拖拽结果一致 */
+  const alignParsedColumnsToChildIndex = (list: TNodeDraft[]): TNodeDraft[] => {
+    const parsedIdx = list.findIndex((item) => item.field_type === "parsed_attachment");
+    if (parsedIdx < 0) return list;
+    return list.map((item, idx) => {
+      if (idx !== parsedIdx) return item;
+      const cols = normalizeParsedAttachmentColumns(item.config?.columns).map((col, colIdx) => ({
+        ...col,
+        sort_order: (parsedIdx + colIdx + 1) * PARSED_ATTACHMENT_STEP,
+      }));
+      return {
+        ...item,
+        config: {
+          ...item.config,
+          columns: cols,
+        },
+      };
+    });
+  };
+
   /** 换类型：说明与输入提示留着，其余配置按新类型重置 */
-  const withType = (node: TNodeDraft, fieldType: TRequirementFieldType): TNodeDraft => {
+  const withType = (node: TNodeDraft, fieldType: TRequirementFieldType, startSlot = 0): TNodeDraft => {
     const kept = {
       ...(node.config.description ? { description: node.config.description } : {}),
       ...(node.config.placeholder ? { placeholder: node.config.placeholder } : {}),
@@ -146,6 +173,7 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
     return {
       ...node,
       field_type: fieldType,
+      is_required: fieldType === "parsed_attachment" ? true : node.is_required,
       default_value: null,
       config:
         fieldType === "select"
@@ -154,7 +182,12 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
               selection_mode: "single",
               options: defaultOptionLabels.map((label) => ({ id: uuidv4(), label })),
             }
-          : kept,
+          : fieldType === "parsed_attachment"
+            ? {
+                ...kept,
+                columns: createDefaultParsedAttachmentColumns(startSlot),
+              }
+            : kept,
     };
   };
   const withMode = (node: TNodeDraft, mode: "single" | "multiple"): TNodeDraft => ({
@@ -211,6 +244,8 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
       if (children.some((child) => !child.name.trim())) return setError("请填写子字段名称。");
       const names = children.map((child) => child.name.trim().toLocaleLowerCase());
       if (new Set(names).size !== names.length) return setError("子字段名称不能重复。");
+      if (children.filter((child) => child.field_type === "parsed_attachment").length > 1)
+        return setError(t("requirement_fields.builder.parsed_attachment_limit_one"));
       if (children.some((child) => child.field_type === "select" && !hasValidRequirementSelectOptions(child)))
         return setError("选择器类型的子字段至少需要一个选项，选项名称不能为空或重复。");
     }
@@ -439,8 +474,8 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
                   data={children}
                   keyExtractor={(child) => child.key}
                   containerClassName="mb-2 last:mb-0"
-                  onChange={setChildren}
-                  render={(child) => (
+                  onChange={(nextChildren) => setChildren(alignParsedColumnsToChildIndex(nextChildren))}
+                  render={(child, childIndex) => (
                     <div>
                       <div className="grid grid-cols-[20px_minmax(0,1fr)_168px_32px] items-center gap-2.5">
                         <span
@@ -465,25 +500,76 @@ export function RequirementFieldFormModal({ isOpen, field, onClose, onSubmit }: 
                           aria-label="子字段类型"
                           onChange={(event) =>
                             updateChild(child.key, (current) =>
-                              withType(current, event.target.value as TRequirementFieldType)
+                              withType(current, event.target.value as TRequirementFieldType, childIndex)
                             )
                           }
                         >
-                          {LIBRARY_CHILD_FIELD_TYPES.map((type) => (
-                            <option key={type} value={type}>
-                              {typeLabel(type)}
-                            </option>
-                          ))}
+                          {LIBRARY_CHILD_FIELD_TYPES.map((type) => {
+                            const hasOtherParsed =
+                              type === "parsed_attachment" &&
+                              children.some(
+                                (other) => other.key !== child.key && other.field_type === "parsed_attachment"
+                              );
+                            return (
+                              <option key={type} value={type} disabled={hasOtherParsed}>
+                                {typeLabel(type)}
+                              </option>
+                            );
+                          })}
                         </select>
                         <button
                           type="button"
                           className={ICON_BUTTON}
                           aria-label="删除子字段"
-                          onClick={() => setChildren((current) => current.filter((item) => item.key !== child.key))}
+                          onClick={() =>
+                            setChildren((current) =>
+                              alignParsedColumnsToChildIndex(current.filter((item) => item.key !== child.key))
+                            )
+                          }
                         >
                           <X className="size-4" />
                         </button>
                       </div>
+                      {child.field_type === "parsed_attachment" && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 pl-[30px] text-12 text-secondary">
+                          {PARSED_ATTACHMENT_COLUMN_KEYS.map((pKey) => {
+                            const cols = normalizeParsedAttachmentColumns(child.config?.columns);
+                            const col = cols.find((c) => c.key === pKey)!;
+                            const meta = PARSED_ATTACHMENT_META[pKey];
+                            return (
+                              <label
+                                key={pKey}
+                                className={cn(
+                                  "inline-flex items-center gap-1.5 select-none",
+                                  meta.lockedVisible ? "text-tertiary" : "cursor-pointer"
+                                )}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={col.visible}
+                                  disabled={meta.lockedVisible}
+                                  onChange={(event) =>
+                                    updateChild(child.key, (current) => ({
+                                      ...current,
+                                      config: {
+                                        ...current.config,
+                                        columns: normalizeParsedAttachmentColumns(current.config?.columns).map((item) =>
+                                          item.key === pKey ? { ...item, visible: event.target.checked } : item
+                                        ),
+                                      },
+                                    }))
+                                  }
+                                  className="size-3.5 rounded border border-subtle accent-accent-primary"
+                                />
+                                <span>
+                                  {meta.defaultLabel}
+                                  {meta.lockedVisible ? "（必选）" : ""}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                       {child.field_type === "select" && (
                         <div className="mt-1.5 flex items-center gap-4 pl-[30px] text-13 text-secondary">
                           <select

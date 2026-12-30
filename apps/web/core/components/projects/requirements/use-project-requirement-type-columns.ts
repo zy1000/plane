@@ -2,6 +2,10 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "@plane/i18n";
 import type { TProjectRequirement, TRequirementTypeSchema } from "@plane/types";
 import {
+  expandFieldsForDisplay,
+  getSubformColumnDefaultWidth,
+} from "@/components/requirements/parsed-attachment";
+import {
   mergeBuiltinAndFields,
   REQUIREMENT_BUILTIN_TITLE_COLUMN,
 } from "@/components/requirements/requirement-builtin-layout";
@@ -85,8 +89,17 @@ export const useProjectRequirementTypeColumnLayout = ({
 
   const isHidden = useCallback((id: string) => hiddenIds.includes(id), [hiddenIds]);
   const activeFields = useMemo(
-    () => (requirementType ? requirementType.fields.filter((field) => field.is_active) : []),
-    [requirementType]
+    () =>
+      requirementType
+        ? expandFieldsForDisplay(
+            requirementType.fields.filter((field) => field.is_active),
+            {
+              includeActionsColumn: true,
+              actionsLabel: t("requirement_fields.fields.actions"),
+            }
+          )
+        : [],
+    [requirementType, t]
   );
   // 保留类型里配置的字段顺序，只按显隐 / 停用过滤（子表单的子字段同理）
   const visibleRootFields = useMemo(
@@ -157,7 +170,10 @@ export const useProjectRequirementTypeColumnLayout = ({
       if (descriptor.kind === "builtin") return sum + getRequirementColumnWidth(descriptor.entry.key);
       const field = descriptor.field;
       if (field.field_type !== "form" || !field.children.length) return sum + REQUIREMENT_GRID_COLUMN_WIDTH;
-      return sum + field.children.length * REQUIREMENT_GRID_COLUMN_WIDTH;
+      return field.children.reduce(
+        (acc, child) => acc + getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH),
+        0
+      );
     }, 0) +
     gutterWidth +
     (showIssuesColumn ? REQUIREMENT_GRID_COLUMN_WIDTH : 0) +
@@ -183,7 +199,7 @@ export const useProjectRequirementTypeColumnLayout = ({
         return;
       }
       field.children.forEach((child) => {
-        snapshot[child.id] = REQUIREMENT_GRID_COLUMN_WIDTH;
+        snapshot[child.id] = getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH);
       });
     });
     if (showIssuesColumn) snapshot.issues = REQUIREMENT_GRID_COLUMN_WIDTH;
@@ -261,7 +277,7 @@ export const useProjectRequirementTypeColumnLayout = ({
         cols.push({
           id: child.id,
           label: `${field.name} / ${child.name}`,
-          width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH),
+          width: getWidth(child.id, getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH)),
         });
       });
     });

@@ -1,5 +1,9 @@
 import { useTranslation } from "@plane/i18n";
 import type { TRequirementFieldType } from "@plane/types";
+import {
+  getParsedColumnDisplayLabel,
+  normalizeParsedAttachmentColumns,
+} from "@/components/requirements/parsed-attachment";
 
 /**
  * 预览只需要这几个属性。写成结构类型而不是 TRequirementField | TRequirementFieldDraft
@@ -11,10 +15,36 @@ export type TPreviewField = {
   name: string;
   field_type: TRequirementFieldType;
   is_active: boolean;
+  sort_order?: number;
+  config?: Record<string, unknown>;
   children: TPreviewField[];
 };
 
 const previewFieldKey = (field: TPreviewField) => field.id ?? field.client_id ?? field.name;
+
+const expandPreviewFormChildren = (form: TPreviewField): Array<{ key: string; name: string }> => {
+  const active = form.children.filter((child) => child.is_active);
+  const parsed = active.find((child) => child.field_type === "parsed_attachment");
+  if (!parsed) {
+    return active.map((child) => ({ key: previewFieldKey(child), name: child.name }));
+  }
+  const cols = normalizeParsedAttachmentColumns(parsed.config?.columns);
+  const parsedItems = cols
+    .filter((col) => col.visible)
+    .map((col) => ({
+      key: `${previewFieldKey(parsed)}::${col.key}`,
+      name: getParsedColumnDisplayLabel(col),
+      sortOrder: col.sort_order,
+    }));
+  const customItems = active
+    .filter((child) => child !== parsed)
+    .map((child, idx) => ({
+      key: previewFieldKey(child),
+      name: child.name,
+      sortOrder: child.sort_order ?? (cols.length + idx + 1) * 1000,
+    }));
+  return [...parsedItems, ...customItems].sort((a, b) => a.sortOrder - b.sortOrder);
+};
 
 /**
  * 启用字段展开成明细表后的列数。
@@ -26,7 +56,7 @@ export const countRequirementColumns = (fields: TPreviewField[]) =>
     .filter((field) => field.is_active)
     .reduce((count, field) => {
       if (field.field_type !== "form") return count + 1;
-      return count + Math.max(field.children.filter((child) => child.is_active).length, 1);
+      return count + Math.max(expandPreviewFormChildren(field).length, 1);
     }, 0);
 
 /**
@@ -50,7 +80,7 @@ export function RequirementFieldsPreview({ fields }: { fields: TPreviewField[] }
               field.field_type === "form" ? (
                 <th
                   key={previewFieldKey(field)}
-                  colSpan={Math.max(field.children.filter((child) => child.is_active).length, 1)}
+                  colSpan={Math.max(expandPreviewFormChildren(field).length, 1)}
                   className="min-w-40 border-r border-subtle px-3 py-1 text-center text-11 font-medium text-primary"
                 >
                   {field.name || t("requirement_fields.fields.untitled")}
@@ -69,10 +99,10 @@ export function RequirementFieldsPreview({ fields }: { fields: TPreviewField[] }
           {hasForms && (
             <tr className="border-b border-subtle">
               {formFields.flatMap((field) => {
-                const children = field.children.filter((child) => child.is_active);
+                const children = expandPreviewFormChildren(field);
                 return children.length ? (
                   children.map((child) => (
-                    <th key={previewFieldKey(child)} className="min-w-40 border-r border-subtle px-3 py-2">
+                    <th key={child.key} className="min-w-40 border-r border-subtle px-3 py-2">
                       {child.name || t("requirement_fields.fields.untitled")}
                     </th>
                   ))

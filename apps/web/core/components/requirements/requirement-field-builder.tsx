@@ -22,6 +22,7 @@ import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
+  TParsedAttachmentColumnKey,
   TRequirementFieldDraft,
   TRequirementFieldType,
   TRequirementSelectOption,
@@ -29,6 +30,21 @@ import type {
 import { CustomMenu, Sortable } from "@plane/ui";
 import { cn } from "@plane/utils";
 import { TemplateRichTextEditor, normalizeTemplateRichText } from "@/components/editor/rich-text";
+import {
+  PARSED_ATTACHMENT_META,
+  buildSubformInterleavedItems,
+  createDefaultParsedAttachmentColumns,
+  getActiveParsedAttachmentChild,
+  hasAnyParsedAttachmentChild,
+  isFileDrivenForm,
+  normalizeParsedAttachmentColumns,
+  reconcileSubformChildrenOrder,
+  type TSubformBuilderColumnItem,
+} from "@/components/requirements/parsed-attachment";
+import {
+  ParsedAttachmentColumnRow,
+  ParsedAttachmentConfigBar,
+} from "@/components/requirements/parsed-attachment-builder-panel";
 import {
   FIELD_ICONS,
   binEntryTarget,
@@ -158,12 +174,16 @@ type TFieldRowProps = {
   onOpenLibrary?: () => void;
   /** 动态取值字段所跟随的取值规则字段名，显示在行尾的类型摘要里 */
   ruleSourceName?: string;
+  /** 子表单是否包含解析附件（用于展示「按文件成行」与「自定义列」标识） */
+  inFileDrivenForm?: boolean;
   children?: React.ReactNode;
 };
 
 type TFieldInlineFormProps = {
   field: TRequirementFieldDraft;
   isChild: boolean;
+  /** 所在子表单已存在其他解析附件字段时，禁止将普通子字段切换为解析附件 */
+  disableParsedAttachmentOption?: boolean;
   showLibraryOption?: boolean;
   /** 同级可选的规则来源（启用中的「取值规则」字段），动态取值字段的配置区用 */
   ruleSources: TRuleSourceOption[];
@@ -187,7 +207,18 @@ export const ROOT_FIELD_TYPES: TRequirementFieldType[] = [
   "image",
   "form",
 ];
-export const CHILD_FIELD_TYPES = ROOT_FIELD_TYPES.filter((type) => type !== "form");
+export const CHILD_FIELD_TYPES: TRequirementFieldType[] = [
+  "text",
+  "rich_text",
+  "member",
+  "select",
+  "boolean",
+  "rule",
+  "rule_value",
+  "parsed_attachment",
+  "attachment",
+  "image",
+];
 /** 通用字段库能建的类型：取值规则 / 动态取值不进字段库（见 isRuleFieldType） */
 export const LIBRARY_ROOT_FIELD_TYPES = ROOT_FIELD_TYPES.filter((type) => !isRuleFieldType(type));
 export const LIBRARY_CHILD_FIELD_TYPES = CHILD_FIELD_TYPES.filter((type) => !isRuleFieldType(type));
@@ -206,7 +237,7 @@ const FIELD_LIBRARY_GROUPS: Array<{
   },
   {
     labelKey: "requirement_fields.builder.media_fields",
-    types: ["attachment", "image"],
+    types: ["parsed_attachment", "attachment", "image"],
   },
   {
     labelKey: "requirement_fields.builder.structure_fields",
@@ -232,7 +263,7 @@ const createField = (
   client_id: uuidv4(),
   name,
   field_type: type,
-  is_required: false,
+  is_required: type === "parsed_attachment",
   is_active: true,
   show_in_library: true,
   config:
@@ -243,7 +274,9 @@ const createField = (
         }
       : type === "rule_value"
         ? { on_violation: "block", ...(ruleSources.length === 1 ? { rule_field_id: ruleSources[0].key } : {}) }
-        : {},
+        : type === "parsed_attachment"
+          ? { columns: createDefaultParsedAttachmentColumns(0) }
+          : {},
   default_value: null,
   children: [],
 });
@@ -400,9 +433,12 @@ function FieldLibrary(props: TFieldLibraryProps) {
                         <span className="grid size-6 shrink-0 place-items-center rounded border border-subtle bg-layer-1 text-secondary">
                           <Icon className="size-3.5" />
                         </span>
-                        <span className="truncate text-12 font-medium text-primary">
+                        <span className="min-w-0 flex-1 truncate text-12 font-medium text-primary">
                           {t(`requirement_fields.field_types.${type}`)}
                         </span>
+                        {type === "parsed_attachment" && (
+                          <span className="shrink-0 text-11 text-tertiary">仅子表单</span>
+                        )}
                       </div>
                     );
                   })}
@@ -446,14 +482,25 @@ function RequirementFieldRow(props: TFieldRowProps) {
     onPromote,
     onOpenLibrary,
     ruleSourceName,
+    inFileDrivenForm = false,
     children,
   } = props;
   const { t } = useTranslation();
   const isForm = field.field_type === "form" && !isChild;
+  const fileDrivenForm = isForm && isFileDrivenForm(field);
   const canBin = Boolean(field.id);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const parsedInfo = fileDrivenForm ? buildSubformInterleavedItems(field.children) : null;
+  const visibleParsedCount = parsedInfo
+    ? parsedInfo.allParsedColumns.filter((col) => col.visible).length
+    : 0;
+  const visibleCustomCount = parsedInfo
+    ? parsedInfo.visibleItems.filter((item) => item.kind === "custom").length
+    : 0;
   const fieldTypeDescription =
-    field.field_type === "select"
+    fileDrivenForm
+      ? `${t("requirement_fields.field_types.form")} · ${visibleParsedCount} 个解析列 + ${visibleCustomCount} 个自定义列`
+      : field.field_type === "select"
       ? t("requirement_fields.builder.selector_summary", {
           mode: t(
             `requirement_fields.builder.${
@@ -536,6 +583,16 @@ function RequirementFieldRow(props: TFieldRowProps) {
             {field.is_required && (
               <span className="ml-1 font-normal text-secondary">({t("requirement_fields.fields.required")})</span>
             )}
+            {fileDrivenForm && (
+              <span className="ml-2 rounded border border-accent-subtle bg-accent-subtle px-1.5 py-0.5 align-middle text-11 font-medium text-accent-primary">
+                {t("requirement_fields.builder.file_driven_badge")}
+              </span>
+            )}
+            {isChild && inFileDrivenForm && (
+              <span className="ml-2 rounded bg-layer-2 px-1.5 py-0.5 align-middle text-11 font-medium text-secondary">
+                {t("requirement_fields.builder.custom_column_badge")}
+              </span>
+            )}
             {isCommon && <span className={cn(COMMON_FIELD_BADGE, "ml-2 align-middle")}>通用字段</span>}
           </span>
           <span className="shrink-0 text-xs text-secondary">{fieldTypeDescription}</span>
@@ -613,9 +670,22 @@ function RequirementFieldRow(props: TFieldRowProps) {
  * 「取消」还原到展开时的样子，「完成」只是收起。
  */
 function FieldInlineForm(props: TFieldInlineFormProps) {
-  const { field, isChild, showLibraryOption = true, ruleSources, onChange, onCancel, onDone } = props;
+  const {
+    field,
+    isChild,
+    disableParsedAttachmentOption = false,
+    showLibraryOption = true,
+    ruleSources,
+    onChange,
+    onCancel,
+    onDone,
+  } = props;
   const { t } = useTranslation();
-  const availableTypes = isChild ? CHILD_FIELD_TYPES : ROOT_FIELD_TYPES;
+  const availableTypes = isChild
+    ? CHILD_FIELD_TYPES.filter(
+        (tp) => tp !== "parsed_attachment" || field.field_type === "parsed_attachment" || !disableParsedAttachmentOption
+      )
+    : ROOT_FIELD_TYPES;
   const [isBulkOptionsModalOpen, setIsBulkOptionsModalOpen] = useState(false);
   /*
    * 不进标准库的字段不能设必填 —— 标准库只按纳入库的字段校验，库条目天生不带它们，
@@ -647,6 +717,7 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
     onChange({
       ...field,
       field_type: fieldType,
+      is_required: fieldType === "parsed_attachment" ? true : field.is_required,
       default_value: null,
       config:
         fieldType === "select"
@@ -662,7 +733,12 @@ function FieldInlineForm(props: TFieldInlineFormProps) {
                 // 同级只有一个取值规则字段时直接跟它，省一次选择
                 ...(ruleSources.length === 1 ? { rule_field_id: ruleSources[0].key } : {}),
               }
-            : commonConfig,
+            : fieldType === "parsed_attachment"
+              ? {
+                  ...commonConfig,
+                  columns: createDefaultParsedAttachmentColumns(0),
+                }
+              : commonConfig,
       children: fieldType === "form" ? field.children : [],
     });
   };
@@ -1036,6 +1112,10 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
   const [draggedCommonFieldId, setDraggedCommonFieldId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TFieldDropTarget | null>(null);
   const [isBinOpen, setIsBinOpen] = useState(false);
+  const [editingParsedCol, setEditingParsedCol] = useState<{
+    rootKey: string;
+    parsedKey: TParsedAttachmentColumnKey;
+  } | null>(null);
 
   // 回收站里的根字段恒在 items 尾部，主列表只渲染 active 段（见 requirement-builder-items.ts）
   const { active: activeItems, inactive: inactiveItems } = splitBuilderItems(items);
@@ -1082,6 +1162,7 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
   }, [selection, selectedField]);
 
   const openEditor = (next: TFieldSelection, field: TRequirementFieldDraft, isNew = false) => {
+    setEditingParsedCol(null);
     setSelection(next);
     setEditSnapshot({ field, isNew });
   };
@@ -1127,29 +1208,36 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
       ? ruleSourceOptions(siblingsOf(target)).find((source) => source.key === field.config.rule_field_id)?.name
       : undefined;
 
-  const renderFieldEditor = (target: TFieldSelection, field: TRequirementFieldDraft) => (
-    <>
-      <FieldInlineForm
-        field={field}
-        isChild={Boolean(target.childKey)}
-        showLibraryOption={showLibraryOption}
-        // 自己不会是「取值规则」类型的候选（类型不同），不必排除
-        ruleSources={ruleSourceOptions(siblingsOf(target))}
-        onChange={updateSelectedField}
-        onCancel={cancelEditing}
-        onDone={closeEditor}
-      />
-      {field.field_type === "rich_text" && (
-        <FieldRichTextDefault
-          key={fieldKey(field)}
+  const renderFieldEditor = (target: TFieldSelection, field: TRequirementFieldDraft) => {
+    const siblings = siblingsOf(target);
+    const hasOtherParsed =
+      Boolean(target.childKey) &&
+      siblings.some((candidate) => fieldKey(candidate) !== fieldKey(field) && candidate.field_type === "parsed_attachment");
+    return (
+      <>
+        <FieldInlineForm
           field={field}
+          isChild={Boolean(target.childKey)}
+          disableParsedAttachmentOption={hasOtherParsed}
+          showLibraryOption={showLibraryOption}
+          // 自己不会是「取值规则」类型的候选（类型不同），不必排除
+          ruleSources={ruleSourceOptions(siblings)}
           onChange={updateSelectedField}
           onCancel={cancelEditing}
           onDone={closeEditor}
         />
-      )}
-    </>
-  );
+        {field.field_type === "rich_text" && (
+          <FieldRichTextDefault
+            key={fieldKey(field)}
+            field={field}
+            onChange={updateSelectedField}
+            onCancel={cancelEditing}
+            onDone={closeEditor}
+          />
+        )}
+      </>
+    );
+  };
 
   /** 绑定了通用字段的根字段展开后是只读卡片：研发需求下仅可改「纳入标准库」，客户需求下全只读 */
   const renderCommonFieldCard = (rootKey: string, field: TRequirementFieldDraft) => (
@@ -1198,14 +1286,71 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
   };
 
   const insertChildField = (rootKey: string, index: number, type: TRequirementFieldType) => {
+    const parentForm = findCustomField(rootKey);
+    if (!parentForm) return;
+
+    if (type === "parsed_attachment") {
+      if (getActiveParsedAttachmentChild(parentForm.children)) {
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("error"),
+          message: t("requirement_fields.builder.parsed_attachment_limit_one"),
+        });
+        return;
+      }
+      if (hasAnyParsedAttachmentChild(parentForm.children)) {
+        setToast({
+          type: TOAST_TYPE.ERROR,
+          title: t("error"),
+          message: t("requirement_fields.builder.parsed_attachment_in_bin"),
+        });
+        return;
+      }
+      const nextParsedField = createField(
+        "parsed_attachment",
+        t("requirement_fields.field_types.parsed_attachment"),
+        defaultSelectOptionLabels
+      );
+      closeEditor();
+      onChange(
+        mapCustomItem(rootKey, (field) => {
+          const { active, inactive } = splitFieldsByActive(field.children);
+          const combined = [nextParsedField, ...active, ...inactive];
+          const { visibleItems } = buildSubformInterleavedItems(combined);
+          return {
+            ...field,
+            children: reconcileSubformChildrenOrder(combined, visibleItems),
+          };
+        })
+      );
+      return;
+    }
+
     const nextField = createField(
       type,
       t(`requirement_fields.field_types.${type}`),
       defaultSelectOptionLabels,
-      ruleSourceOptions(findCustomField(rootKey)?.children ?? [])
+      ruleSourceOptions(parentForm.children)
     );
     onChange(
       mapCustomItem(rootKey, (field) => {
+        const hasParsed = Boolean(getActiveParsedAttachmentChild(field.children));
+        if (hasParsed) {
+          const { visibleItems } = buildSubformInterleavedItems(field.children);
+          const nextCustomItem: TSubformBuilderColumnItem = {
+            kind: "custom",
+            sortKey: fieldKey(nextField),
+            field: nextField,
+            sortOrder: (visibleItems.length + 1) * 1000,
+          };
+          const nextVisible = [...visibleItems];
+          const targetIdx = Math.max(0, Math.min(nextVisible.length, index));
+          nextVisible.splice(targetIdx, 0, nextCustomItem);
+          return {
+            ...field,
+            children: reconcileSubformChildrenOrder([...field.children, nextField], nextVisible),
+          };
+        }
         const { active, inactive } = splitFieldsByActive(field.children);
         active.splice(index, 0, nextField);
         return { ...field, children: [...active, ...inactive] };
@@ -1237,6 +1382,14 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
     event.preventDefault();
     event.stopPropagation();
     if (!isCommonDrag && !isCommonForm && draggedLibraryFieldType && isChildFieldType(draggedLibraryFieldType)) {
+      if (draggedLibraryFieldType === "parsed_attachment") {
+        const targetForm = findCustomField(rootKey);
+        if (targetForm && hasAnyParsedAttachmentChild(targetForm.children)) {
+          event.dataTransfer.dropEffect = "none";
+          setDropTarget({ kind: "invalid-child", rootKey });
+          return;
+        }
+      }
       event.dataTransfer.dropEffect = "copy";
       setDropTarget({ kind: "child", rootKey });
       return;
@@ -1321,18 +1474,96 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
     closeEditor();
   };
 
-  const restoreBinEntry = (entry: TRequirementBinEntry) =>
-    onChange(restoreFieldFromBin(items, binEntryTarget(entry)));
+    const restoreBinEntry = (entry: TRequirementBinEntry) => {
+      if (entry.kind === "child" && entry.field.field_type === "parsed_attachment") {
+        const parentForm = findCustomField(fieldKey(entry.parent));
+        if (parentForm && getActiveParsedAttachmentChild(parentForm.children)) {
+          setToast({
+            type: TOAST_TYPE.ERROR,
+            title: t("error"),
+            message: t("requirement_fields.builder.parsed_attachment_limit_one"),
+          });
+          return;
+        }
+      }
+      onChange(restoreFieldFromBin(items, binEntryTarget(entry)));
+    };
   /** 确认弹窗在回收站组件里弹；这里就是原来的硬删，保存时再由后端的数据丢失确认把关 */
   const deleteBinEntryForever = (entry: TRequirementBinEntry) => removeSelection(binEntryTarget(entry));
+
+  const toggleParsedColumnVisible = (
+    rootKey: string,
+    parsedKey: TParsedAttachmentColumnKey,
+    visible: boolean
+  ) => {
+    if (PARSED_ATTACHMENT_META[parsedKey].lockedVisible) return;
+    if (
+      !visible &&
+      editingParsedCol?.rootKey === rootKey &&
+      editingParsedCol?.parsedKey === parsedKey
+    ) {
+      setEditingParsedCol(null);
+    }
+    onChange(
+      mapCustomItem(rootKey, (formField) => {
+        const { parsedField, visibleItems } = buildSubformInterleavedItems(formField.children);
+        if (!parsedField) return formField;
+        const nextCols = normalizeParsedAttachmentColumns(parsedField.config?.columns).map((col) =>
+          col.key === parsedKey ? { ...col, visible } : col
+        );
+        const filteredVisible = visible
+          ? visibleItems
+          : visibleItems.filter((item) => !(item.kind === "parsed" && item.parsedKey === parsedKey));
+        return {
+          ...formField,
+          children: reconcileSubformChildrenOrder(formField.children, filteredVisible, nextCols),
+        };
+      })
+    );
+  };
+
+  const updateParsedColumnLabel = (
+    rootKey: string,
+    parsedKey: TParsedAttachmentColumnKey,
+    nextLabel: string
+  ) => {
+    const defaultLabel = PARSED_ATTACHMENT_META[parsedKey].defaultLabel;
+    onChange(
+      mapCustomItem(rootKey, (formField) => {
+        const parsedField = getActiveParsedAttachmentChild(formField.children);
+        if (!parsedField) return formField;
+        const trimmed = nextLabel.slice(0, 255);
+        const nextCols = normalizeParsedAttachmentColumns(parsedField.config?.columns).map((col) => {
+          if (col.key !== parsedKey) return col;
+          const next = { ...col };
+          if (!trimmed || trimmed === defaultLabel) delete next.label;
+          else next.label = trimmed;
+          return next;
+        });
+        return {
+          ...formField,
+          children: formField.children.map((child) =>
+            child === parsedField
+              ? { ...child, config: { ...child.config, columns: nextCols } }
+              : child
+          ),
+        };
+      })
+    );
+  };
 
   const renderRootField = (field: TRequirementFieldDraft, rootIndex: number) => {
     const rootKey = fieldKey(field);
     const { active: activeChildren } = splitFieldsByActive(field.children);
+    const interleaved = field.field_type === "form" ? buildSubformInterleavedItems(field.children) : null;
+    const activeParsedField = interleaved?.parsedField ?? null;
+    const hasAnyParsedInForm = field.field_type === "form" && hasAnyParsedAttachmentChild(field.children);
     // 绑定了通用字段：定义与子字段整组取自库，本类型里只读
     const isCommon = Boolean(field.library_field_id);
     const isEditing = selection?.rootKey === rootKey && !selection.childKey;
-    const hasSelectedChild = selection?.rootKey === rootKey && Boolean(selection.childKey);
+    const hasSelectedChild =
+      (selection?.rootKey === rootKey && Boolean(selection.childKey)) ||
+      editingParsedCol?.rootKey === rootKey;
     const isChildDropTarget = dropTarget?.kind === "child" && dropTarget.rootKey === rootKey;
     const isInvalidChildDropTarget = dropTarget?.kind === "invalid-child" && dropTarget.rootKey === rootKey;
     // 落不进这个表单时说明原因（判定见 handleChildFieldDragOver）
@@ -1342,7 +1573,13 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
           ? "通用字段只能作为一级字段，不能放进表单。"
           : isCommon
             ? "该表单是通用字段，子字段在模板中心「通用字段」里统一维护。"
-            : t("requirement_fields.builder.nested_form_not_supported")}
+            : draggedLibraryFieldType === "parsed_attachment" && hasAnyParsedInForm
+              ? t(
+                  activeParsedField
+                    ? "requirement_fields.builder.parsed_attachment_limit_one"
+                    : "requirement_fields.builder.parsed_attachment_in_bin"
+                )
+              : t("requirement_fields.builder.nested_form_not_supported")}
       </div>
     );
     return (
@@ -1351,7 +1588,13 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
           if (field.field_type === "form") handleChildFieldDragOver(event, rootKey, isCommon);
         }}
         onDrop={(event) => {
-          if (field.field_type === "form") handleChildFieldDrop(event, rootKey, activeChildren.length, isCommon);
+          if (field.field_type === "form")
+            handleChildFieldDrop(
+              event,
+              rootKey,
+              interleaved && activeParsedField ? interleaved.visibleItems.length : activeChildren.length,
+              isCommon
+            );
         }}
       >
         <RequirementFieldRow
@@ -1399,41 +1642,117 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
               className={cn("border-t border-subtle bg-layer-1/50 px-3", compactLayout ? "py-2 sm:pl-7" : "py-3 sm:pl-9")}
             >
               {invalidDropNotice}
-              {activeChildren.length > 0 && (
-                <Sortable
-                  id={`requirement-form-${rootKey}`}
-                  data={activeChildren}
-                  keyExtractor={fieldKey}
-                  containerClassName="mb-2 last:mb-0"
-                  onChange={(children) =>
-                    onChange(
-                      mapCustomItem(rootKey, (item) => ({
-                        ...item,
-                        // 回收站里的子字段不在 Sortable 里，拼回尾部
-                        children: [...children, ...item.children.filter((child) => !child.is_active)],
-                      }))
-                    )
-                  }
-                  render={(child, childIndex) => {
-                    const childKey = fieldKey(child);
-                    const isChildEditing = selection?.rootKey === rootKey && selection.childKey === childKey;
-                    return (
-                      <RequirementFieldRow
-                        field={child}
-                        isChild
-                        isEditing={isChildEditing}
-                        editor={isChildEditing ? renderFieldEditor({ rootKey, childKey }, child) : undefined}
-                        ruleSourceName={ruleSourceNameOf({ rootKey, childKey }, child)}
-                        onSelect={() => openEditor({ rootKey, childKey }, child)}
-                        onInsert={(position) =>
-                          insertChildField(rootKey, childIndex + (position === "below" ? 1 : 0), "text")
+              {activeParsedField && interleaved ? (
+                <>
+                  <ParsedAttachmentConfigBar
+                    columns={interleaved.allParsedColumns}
+                    onToggleColumn={(pKey, nextVisible) => toggleParsedColumnVisible(rootKey, pKey, nextVisible)}
+                    onRemoveGroup={() => discardSelection({ rootKey, childKey: fieldKey(activeParsedField) })}
+                  />
+                  {interleaved.visibleItems.length > 0 && (
+                    <Sortable
+                      id={`requirement-form-interleaved-${rootKey}`}
+                      data={interleaved.visibleItems}
+                      keyExtractor={(item) => item.sortKey}
+                      containerClassName="mb-2 last:mb-0"
+                      onChange={(nextVisible) =>
+                        onChange(
+                          mapCustomItem(rootKey, (item) => ({
+                            ...item,
+                            children: reconcileSubformChildrenOrder(item.children, nextVisible),
+                          }))
+                        )
+                      }
+                      render={(item, visibleIdx) => {
+                        if (item.kind === "parsed") {
+                          const isColEditing =
+                            editingParsedCol?.rootKey === rootKey && editingParsedCol.parsedKey === item.parsedKey;
+                          return (
+                            <ParsedAttachmentColumnRow
+                              col={item.colConfig}
+                              parsedField={activeParsedField}
+                              isEditing={isColEditing}
+                              showLibraryOption={showLibraryOption}
+                              onStartEdit={() => {
+                                closeEditor();
+                                setEditingParsedCol({ rootKey, parsedKey: item.parsedKey });
+                              }}
+                              onFinishEdit={() => setEditingParsedCol(null)}
+                              onUpdateLabel={(label) => updateParsedColumnLabel(rootKey, item.parsedKey, label)}
+                              onToggleShowInLibrary={(next) =>
+                                writeField(
+                                  { rootKey, childKey: fieldKey(activeParsedField) },
+                                  { ...activeParsedField, show_in_library: next }
+                                )
+                              }
+                              onHide={
+                                PARSED_ATTACHMENT_META[item.parsedKey].lockedVisible
+                                  ? undefined
+                                  : () => toggleParsedColumnVisible(rootKey, item.parsedKey, false)
+                              }
+                            />
+                          );
                         }
-                        onDuplicate={() => duplicateSelection({ rootKey, childKey })}
-                        onRemove={() => discardSelection({ rootKey, childKey })}
-                      />
-                    );
-                  }}
-                />
+                        const child = item.field;
+                        const childKey = fieldKey(child);
+                        const isChildEditing = selection?.rootKey === rootKey && selection.childKey === childKey;
+                        return (
+                          <RequirementFieldRow
+                            field={child}
+                            isChild
+                            inFileDrivenForm
+                            isEditing={isChildEditing}
+                            editor={isChildEditing ? renderFieldEditor({ rootKey, childKey }, child) : undefined}
+                            ruleSourceName={ruleSourceNameOf({ rootKey, childKey }, child)}
+                            onSelect={() => openEditor({ rootKey, childKey }, child)}
+                            onInsert={(position) =>
+                              insertChildField(rootKey, visibleIdx + (position === "below" ? 1 : 0), "text")
+                            }
+                            onDuplicate={() => duplicateSelection({ rootKey, childKey })}
+                            onRemove={() => discardSelection({ rootKey, childKey })}
+                          />
+                        );
+                      }}
+                    />
+                  )}
+                </>
+              ) : (
+                activeChildren.length > 0 && (
+                  <Sortable
+                    id={`requirement-form-${rootKey}`}
+                    data={activeChildren}
+                    keyExtractor={fieldKey}
+                    containerClassName="mb-2 last:mb-0"
+                    onChange={(children) =>
+                      onChange(
+                        mapCustomItem(rootKey, (item) => ({
+                          ...item,
+                          // 回收站里的子字段不在 Sortable 里，拼回尾部
+                          children: [...children, ...item.children.filter((child) => !child.is_active)],
+                        }))
+                      )
+                    }
+                    render={(child, childIndex) => {
+                      const childKey = fieldKey(child);
+                      const isChildEditing = selection?.rootKey === rootKey && selection.childKey === childKey;
+                      return (
+                        <RequirementFieldRow
+                          field={child}
+                          isChild
+                          isEditing={isChildEditing}
+                          editor={isChildEditing ? renderFieldEditor({ rootKey, childKey }, child) : undefined}
+                          ruleSourceName={ruleSourceNameOf({ rootKey, childKey }, child)}
+                          onSelect={() => openEditor({ rootKey, childKey }, child)}
+                          onInsert={(position) =>
+                            insertChildField(rootKey, childIndex + (position === "below" ? 1 : 0), "text")
+                          }
+                          onDuplicate={() => duplicateSelection({ rootKey, childKey })}
+                          onRemove={() => discardSelection({ rootKey, childKey })}
+                        />
+                      );
+                    }}
+                  />
+                )
               )}
               <CustomMenu
                 customButton={
@@ -1441,7 +1760,9 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
                     className={cn(
                       "mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-subtle text-11 font-medium text-accent-primary hover:border-accent-subtle hover:bg-accent-subtle",
                       {
-                        "mt-0": activeChildren.length === 0,
+                        "mt-0": activeParsedField
+                          ? (interleaved?.visibleItems.length ?? 0) === 0
+                          : activeChildren.length === 0,
                         "border-accent-strong bg-accent-subtle": isChildDropTarget,
                       }
                     )}
@@ -1462,10 +1783,18 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
               >
                 {CHILD_FIELD_TYPES.map((type) => {
                   const Icon = FIELD_ICONS[type];
+                  const isDisabledParsed = type === "parsed_attachment" && Boolean(activeParsedField);
                   return (
                     <CustomMenu.MenuItem
                       key={type}
-                      onClick={() => insertChildField(rootKey, activeChildren.length, type)}
+                      disabled={isDisabledParsed}
+                      onClick={() =>
+                        insertChildField(
+                          rootKey,
+                          interleaved && activeParsedField ? interleaved.visibleItems.length : activeChildren.length,
+                          type
+                        )
+                      }
                     >
                       <MenuRowLabel icon={Icon} label={t(`requirement_fields.field_types.${type}`)} />
                     </CustomMenu.MenuItem>
@@ -1601,6 +1930,16 @@ export function RequirementFieldBuilder(props: TRequirementFieldBuilderProps) {
               return;
             }
             const fieldType = event.dataTransfer.getData(FIELD_LIBRARY_DRAG_TYPE) as TRequirementFieldType;
+            if (fieldType === "parsed_attachment") {
+              event.preventDefault();
+              setToast({
+                type: TOAST_TYPE.ERROR,
+                title: t("error"),
+                message: t("requirement_fields.builder.parsed_attachment_child_only"),
+              });
+              resetLibraryDrag();
+              return;
+            }
             if (!ROOT_FIELD_TYPES.includes(fieldType)) return;
             event.preventDefault();
             insertRootField(activeItems.length, fieldType);

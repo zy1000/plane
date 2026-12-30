@@ -11,8 +11,26 @@
  *    不在评审中、未关闭；写入打这一行所属产品的 bulk-save，父项候选、附件归属也按行取产品。
  * 2. 项目侧特有的列（所属产品、工作项、审批）照旧显示；所属产品只在跨产品浏览时出现。
  */
-import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowUpToLine, FolderOpenDot, Hash, Lock, Maximize2, MoreHorizontal, Trash2 } from "lucide-react";
+import {
+  type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AlertCircle,
+  ArrowDownToLine,
+  ArrowUpToLine,
+  FolderOpenDot,
+  Hash,
+  Lock,
+  Maximize2,
+  MoreHorizontal,
+  Trash2,
+} from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 import { useTranslation } from "@plane/i18n";
 import { Tooltip } from "@plane/propel/tooltip";
@@ -33,11 +51,22 @@ import { ProductChip } from "@/components/products/product-chip";
 import { RequirementApprovalCell } from "@/components/products/requirements/approval/requirement-approval-cell";
 import { RequirementClarificationCountCell } from "@/components/requirement-clarifications";
 import {
+  getFormRowFileAsset,
+  getSubformColumnDataFieldId,
+  getSubformColumnDefaultWidth,
+  isFileDrivenForm,
+  isParsedActionsColumn,
+} from "@/components/requirements/parsed-attachment";
+import {
   BuiltinCellEditor,
   BuiltinCellValue,
   pickBuiltinValues,
 } from "@/components/requirements/requirement-builtin-fields";
 import { REQUIREMENT_BUILTIN_TITLE_COLUMN } from "@/components/requirements/requirement-builtin-layout";
+import {
+  RequirementParsedAttachmentActionsCell,
+  useParsedSubformFileUploader,
+} from "@/components/requirements/requirement-parsed-attachment-cells";
 import {
   FORM_ROW_NUMBER_COLUMN_WIDTH,
   getFormRows,
@@ -195,6 +224,69 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
   );
   const autosave = useRequirementRowAutosave({ requirements, onSave: saveRow });
   const uploadFor = useRequirementAssetUploadByEntity({ workspaceSlug });
+  const {
+    isUploading: isGridSubformUploading,
+    uploadFilesToFormRows,
+    conflictModal: subformConflictModal,
+  } = useParsedSubformFileUploader({
+    workspaceSlug,
+  });
+  const gridFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingGridFileTarget, setPendingGridFileTarget] = useState<{
+    requirementId: string;
+    productId: string;
+    form: TRequirementField;
+  } | null>(null);
+  const [fileDragTargetKey, setFileDragTargetKey] = useState<string | null>(null);
+  const rawFormById = useMemo(
+    () =>
+      new Map(
+        (requirementType?.fields ?? [])
+          .filter((field) => field.is_active && field.field_type === "form")
+          .map((field) => [field.id, field])
+      ),
+    [requirementType]
+  );
+
+  const triggerGridFormUpload = (requirementId: string, productId: string, form: TRequirementField) => {
+    const rawForm = rawFormById.get(form.id) ?? form;
+    setPendingGridFileTarget({ requirementId, productId, form: rawForm });
+    gridFileInputRef.current?.click();
+  };
+
+  const handleGridFilesUpload = async (
+    requirementId: string,
+    productId: string,
+    rawForm: TRequirementField,
+    files: File[]
+  ) => {
+    if (files.length === 0) return;
+    const currentData =
+      autosave.getRow(requirementId)?.data ??
+      requirementsById.get(requirementId)?.data ??
+      {};
+    await uploadFilesToFormRows({
+      files,
+      form: rawForm,
+      existingRows: getFormRows(currentData, rawForm.id),
+      entityId: productId,
+      fallbackUpload: uploadFor(productId),
+      applyRows: (updater, meta) => {
+        if (filters?.length && meta?.affectedRowIds.length) {
+          setPinnedSubRowIds((prev) => {
+            const next = new Set(prev);
+            meta.affectedRowIds.forEach((id) => next.add(id));
+            return next;
+          });
+        }
+        autosave.updateData(requirementId, (data) => {
+          const currentRows = getFormRows(data, rawForm.id);
+          const nextRows = updater(currentRows);
+          return nextRows === currentRows ? data : { ...data, [rawForm.id]: nextRows };
+        });
+      },
+    });
+  };
 
   // --- 列（与工具栏共用 useProjectRequirementTypeColumnLayout）--------------
   const {
@@ -391,11 +483,22 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
             </span>
           </Tooltip>
         )}
-        {saveState.error && (
-          <span className="shrink-0 text-11 text-danger-primary" title={saveState.error}>
-            {t("requirement_grid.data.conflict")}
-          </span>
-        )}
+        {saveState.error && (() => {
+          const saveErrorMessage =
+            saveState.error === "version_conflict" || saveState.error === "in_review" || saveState.error === "closed"
+              ? t("requirement_grid.data.conflict")
+              : saveState.error;
+          return (
+            <Tooltip tooltipContent={saveErrorMessage}>
+              <span
+                className="grid size-5 shrink-0 place-items-center text-danger-primary"
+                aria-label={saveErrorMessage}
+              >
+                <AlertCircle className="size-3.5" />
+              </span>
+            </Tooltip>
+          );
+        })()}
       </>
     );
 
@@ -733,6 +836,8 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   ];
                 }
                 if (rowIndex === addRowIndex) {
+                  const rawForm = rawFormById.get(form.id) ?? form;
+                  const fileDriven = isFileDrivenForm(rawForm);
                   return [
                     <SubformAddRowCells
                       key={`${form.id}-add-row`}
@@ -741,8 +846,26 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       pinning={pinning}
                       pinnedRowTone={pinnedRowTone}
                       isEmptyOnly={visibleFormRows.length === 0 && totalRows === 1}
-                      label={t("requirement_grid.data.add_row")}
-                      onAdd={() => insertFormRow(key, form)}
+                      label={
+                        fileDriven
+                          ? t(
+                              isGridSubformUploading
+                                ? "requirement_detail.subform.uploading_files"
+                                : "requirement_detail.subform.upload_file"
+                            )
+                          : t("requirement_grid.data.add_row")
+                      }
+                      dropHint={fileDriven ? t("requirement_detail.subform.drop_files_hint") : undefined}
+                      onAdd={() =>
+                        fileDriven
+                          ? triggerGridFormUpload(key, productId, rawForm)
+                          : insertFormRow(key, rawForm)
+                      }
+                      onDropFiles={
+                        fileDriven
+                          ? (files) => void handleGridFilesUpload(key, productId, rawForm, files)
+                          : undefined
+                      }
                     />,
                   ];
                 }
@@ -759,13 +882,46 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                   ? cn(getSubformDropEdgeClass(dropEdgeOf(dragRowKey)), isDragging(dragRowKey) && "opacity-40")
                   : "";
                 const dragPayload = { groupId: dragGroupId, rowId: row?.id ?? "", rowKey: dragRowKey };
+                const rawForm = rawFormById.get(form.id) ?? form;
+                const fileDriven = isFileDrivenForm(rawForm);
+                const fileDropGroupKey = `${key}:${form.id}`;
+                const isFileDropHighlight = fileDragTargetKey === fileDropGroupKey;
+                const canDropFilesOnCells = fileDriven && isRowEditable;
+                const fileCellDragProps = canDropFilesOnCells
+                  ? {
+                      onDragOver: (event: DragEvent<HTMLTableCellElement>) => {
+                        if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (fileDragTargetKey !== fileDropGroupKey) setFileDragTargetKey(fileDropGroupKey);
+                        }
+                      },
+                      onDragLeave: (event: DragEvent<HTMLTableCellElement>) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setFileDragTargetKey((curr) => (curr === fileDropGroupKey ? null : curr));
+                        }
+                      },
+                      onDrop: (event: DragEvent<HTMLTableCellElement>) => {
+                        setFileDragTargetKey((curr) => (curr === fileDropGroupKey ? null : curr));
+                        const files = Array.from(event.dataTransfer?.files ?? []);
+                        if (files.length > 0) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void handleGridFilesUpload(key, productId, rawForm, files);
+                        }
+                      },
+                    }
+                  : {};
                 const childCells = form.children.map((child) => {
+                  const dataFieldId = getSubformColumnDataFieldId(child);
+                  const isActionsCol = isParsedActionsColumn(child);
                   const childPin = pinning.getColumnPinState(child.id);
-                  const childEditable = Boolean(row && isRowEditable);
+                  const childEditable = Boolean(row && isRowEditable && !isActionsCol);
                   return (
                     <td
                       key={`${form.id}-${child.id}`}
                       ref={isRowDraggable ? getDropRef(`${dragRowKey}#${child.id}`, dragPayload) : undefined}
+                      {...fileCellDragProps}
                       className={cn(
                         REQUIREMENT_GRID_BODY_CELL_FLUSH_CLASS,
                         groupCellClass,
@@ -773,19 +929,32 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                         !childPin.isPinned && unmatchedCellClass,
                         getPinnedBodyClass(childPin, { tone: pinnedRowTone, editable: childEditable }),
                         isUnmatchedSubRow && childPin.isPinned && "opacity-70",
+                        isFileDropHighlight && "!bg-accent-subtle/40",
                         dragCellClass
                       )}
                       style={getPinnedCellStyle(childPin)}
                     >
                       {row ? (
-                        isRowEditable ? (
+                        isActionsCol ? (
+                          <div className={REQUIREMENT_GRID_CELL_PAD_CLASS}>
+                            <RequirementParsedAttachmentActionsCell
+                              value={row.values[dataFieldId]}
+                              workspaceSlug={workspaceSlug}
+                              onDelete={
+                                isRowEditable
+                                  ? () => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        ) : isRowEditable ? (
                           <LeafEditor
                             field={child}
-                            value={row.values[child.id]}
+                            value={row.values[dataFieldId]}
                             siblings={row.values}
                             workspaceSlug={workspaceSlug}
                             entityId={productId}
-                            onChange={(value) => setChildValue(key, form.id, row.id, child.id, value)}
+                            onChange={(value) => setChildValue(key, form.id, row.id, dataFieldId, value)}
                             onUpload={uploadAsset}
                             deferTextCommit
                           />
@@ -793,7 +962,7 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                           <div className={REQUIREMENT_GRID_CELL_PAD_CLASS}>
                             <LeafValue
                               field={child}
-                              value={row.values[child.id]}
+                              value={row.values[dataFieldId]}
                               siblings={row.values}
                               workspaceSlug={workspaceSlug}
                             />
@@ -817,16 +986,20 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                       placement="bottom-start"
                       portalElement={menuPortalEl}
                     >
-                      <CustomMenu.MenuItem
-                        onClick={() => insertFormRow(key, form, { beforeRowId: row.id })}
-                      >
-                        <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
-                      </CustomMenu.MenuItem>
-                      <CustomMenu.MenuItem
-                        onClick={() => insertFormRow(key, form, { afterRowId: row.id })}
-                      >
-                        <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
-                      </CustomMenu.MenuItem>
+                      {!fileDriven && (
+                        <>
+                          <CustomMenu.MenuItem
+                            onClick={() => insertFormRow(key, rawForm, { beforeRowId: row.id })}
+                          >
+                            <MenuRowLabel icon={ArrowUpToLine} label={t("requirement_grid.data.insert_above")} />
+                          </CustomMenu.MenuItem>
+                          <CustomMenu.MenuItem
+                            onClick={() => insertFormRow(key, rawForm, { afterRowId: row.id })}
+                          >
+                            <MenuRowLabel icon={ArrowDownToLine} label={t("requirement_grid.data.insert_below")} />
+                          </CustomMenu.MenuItem>
+                        </>
+                      )}
                       <CustomMenu.MenuItem
                         onClick={() => setChildRowToDelete({ requirementId: key, formId: form.id, rowId: row.id })}
                       >
@@ -954,7 +1127,15 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
                     ? [<col key={`${field.id}-row-number`} style={{ width: FORM_ROW_NUMBER_COLUMN_WIDTH }} />]
                     : []),
                   ...field.children.map((child) => (
-                    <col key={child.id} style={{ width: getWidth(child.id, REQUIREMENT_GRID_COLUMN_WIDTH) }} />
+                    <col
+                      key={child.id}
+                      style={{
+                        width: getWidth(
+                          child.id,
+                          getSubformColumnDefaultWidth(child, REQUIREMENT_GRID_COLUMN_WIDTH)
+                        ),
+                      }}
+                    />
                   )),
                 ];
           })}
@@ -1137,13 +1318,50 @@ export const ProjectRequirementTypeTable = (props: TProps) => {
         {visibleRequirements.map(renderRequirementRows)}
       </table>
 
+      <input
+        ref={gridFileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          const picked = Array.from(event.target.files ?? []);
+          const target = pendingGridFileTarget;
+          setPendingGridFileTarget(null);
+          event.target.value = "";
+          if (target && picked.length > 0) {
+            void handleGridFilesUpload(target.requirementId, target.productId, target.form, picked);
+          }
+        }}
+      />
+
+      {subformConflictModal}
+
       <AlertModalCore
         isOpen={childRowToDelete !== null}
         handleClose={() => setChildRowToDelete(null)}
         handleSubmit={confirmDeleteFormRow}
         isSubmitting={false}
-        title={t("requirement_grid.data.delete_child_title")}
-        content={t("requirement_grid.data.delete_child_description")}
+        title={t(
+          childRowToDelete && isFileDrivenForm(rawFormById.get(childRowToDelete.formId))
+            ? "requirement_detail.subform.delete_file_row_title"
+            : "requirement_grid.data.delete_child_title"
+        )}
+        content={
+          childRowToDelete && isFileDrivenForm(rawFormById.get(childRowToDelete.formId))
+            ? t("requirement_detail.subform.delete_file_row_description", {
+                name: (() => {
+                  const rawForm = rawFormById.get(childRowToDelete.formId);
+                  if (!rawForm) return "";
+                  const reqData =
+                    autosave.getRow(childRowToDelete.requirementId)?.data ??
+                    requirementsById.get(childRowToDelete.requirementId)?.data ??
+                    {};
+                  const targetRow = getFormRows(reqData, rawForm.id).find((r) => r.id === childRowToDelete.rowId);
+                  return getFormRowFileAsset(rawForm, targetRow)?.name ?? "";
+                })(),
+              })
+            : t("requirement_grid.data.delete_child_description")
+        }
         primaryButtonText={{ default: t("delete"), loading: t("deleting") }}
         secondaryButtonText={t("cancel")}
       />
