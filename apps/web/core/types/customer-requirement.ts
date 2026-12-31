@@ -2,14 +2,26 @@ import type {
   IUserLite,
   TDataDictionary,
   TDataDictionaryItemLite,
+  TCustomerRequirementEffectiveApprovalState,
+  TCustomerRequirementFieldDiff,
+  TCustomerRequirementImplementationSummary,
+  TCustomerRequirementLifecycleStage,
+  TCustomerRequirementOriginRef,
+  TCustomerRequirementVerifyMethod,
+  TRequirement,
   TRequirementApprovalState,
   TRequirementApprovalType,
   TRequirementBuiltinFieldConfig,
+  TRequirementChangeRequestDetail,
   TRequirementData,
   TRequirementField,
   TRequirementFieldWritePayload,
+  TRequirementItemStatus,
   TRequirementPriority,
+  TRequirementVersion,
+  TRisk,
   TRiskAttachment,
+  TStateGroups,
 } from "@plane/types";
 
 /**
@@ -198,3 +210,213 @@ export type TCustomerRequirementBulkResult = {
 
 /** 附件的形状与风险附件一致，附件区组件直接共用 */
 export type TCustomerRequirementAttachment = TRiskAttachment;
+
+/* ==========================================================================
+ * 客户需求全生命周期工作台扩展类型
+ * ========================================================================== */
+
+export type TCustomerRequirementLeftGroupBy = "module" | "category";
+export type TCustomerRequirementQuickKpi =
+  | "all"
+  | "analysis_incomplete"
+  | "question"
+  | "ac_open"
+  | "review";
+
+export type TCustomerRequirementAnalysisStance = "aligned" | "question";
+
+export const CUSTOMER_REQUIREMENT_VERIFY_METHODS: {
+  key: TCustomerRequirementVerifyMethod;
+  label: string;
+}[] = [
+  { key: "internal", label: "内部验证" },
+  { key: "demo", label: "实机演示" },
+  { key: "joint", label: "联合验收" },
+  { key: "third_party", label: "第三方检测" },
+  { key: "doc_review", label: "文档审查" },
+  { key: "simulation", label: "仿真分析" },
+];
+
+export type TCustomerRequirementVerifyStatus = "pending" | "passed" | "failed";
+
+export const CUSTOMER_REQUIREMENT_LIFECYCLE_STAGES: {
+  key: TCustomerRequirementLifecycleStage;
+  num: number;
+  name: string;
+  anchorId: string;
+}[] = [
+  { key: "intake", num: 1, name: "提出与录入", anchorId: "sec-cr-definition" },
+  { key: "align", num: 2, name: "分析与澄清", anchorId: "sec-cr-analysis" },
+  { key: "review", num: 3, name: "需求评审", anchorId: "sec-cr-governance" },
+  { key: "implement", num: 4, name: "拆解与实现", anchorId: "sec-cr-implementation" },
+  { key: "verify", num: 5, name: "测试与验收", anchorId: "sec-cr-acceptance" },
+  { key: "closed", num: 6, name: "关闭与归档", anchorId: "sec-cr-definition" },
+];
+
+export type TCustomerRequirementLifecycleStep = {
+  key: TCustomerRequirementLifecycleStage;
+  num: number;
+  name: string;
+  state: "done" | "active" | "rejected" | "pending" | "skipped" | "closed";
+  state_label?: string;
+  owner_name: string;
+  time_label: string;
+  summary: string;
+};
+
+export type TCustomerRequirementAnalysis = {
+  id: string;
+  requirement_id: string;
+  author_id: string;
+  author_detail: IUserLite | null;
+  role_label: string;
+  stance: TCustomerRequirementAnalysisStance;
+  content: string;
+  assumptions: string[];
+  linked_clarification_id: string | null;
+  linked_clarification_code: string | null;
+  linked_clarification_status: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TCustomerRequirementAcceptanceCriterion = {
+  id: string;
+  requirement_id: string;
+  code: string;
+  text: string;
+  method: TCustomerRequirementVerifyMethod;
+  method_label: string;
+  test_case_id: string | null;
+  test_case_code: string;
+  effective_test_case_code: string;
+  test_case_title: string;
+  status: TCustomerRequirementVerifyStatus;
+  verifier_id: string | null;
+  verifier_detail: IUserLite | null;
+  verified_at: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TCustomerRequirementLinkedTestCase = {
+  id: string;
+  code: string;
+  name: string;
+  priority: number;
+  type: number;
+  repository_id: string;
+  repository_name: string;
+  product_id: string | null;
+  product_name: string;
+  module_id: string | null;
+  module_name: string | null;
+  latest_execution_result: string;
+  execution_status: "passed" | "failed" | "blocked" | "pending";
+};
+
+export type TCustomerRequirementWorkbenchDevReq = {
+  id: string;
+  display_id: string;
+  title: string;
+  status: TRequirementItemStatus;
+  priority: TRequirementPriority;
+  product_id: string | null;
+  product_name: string;
+  assignee_id: string | null;
+  assignee_detail: IUserLite | null;
+  target_date: string | null;
+};
+
+export type TCustomerRequirementWorkbenchIssue = {
+  id: string;
+  sequence_id: number;
+  code: string;
+  name: string;
+  priority: TRequirementPriority;
+  project_id: string;
+  type_id: string | null;
+  type_name: string;
+  type_category_name: string;
+  state_id: string | null;
+  state_name: string;
+  state_group: TStateGroups;
+  state_color: string;
+  assignee_ids: string[];
+  assignees_detail: IUserLite[];
+  target_date: string | null;
+  archived_at: string | null;
+};
+
+export type TCustomerRequirementWorkbenchClarification = {
+  id: string;
+  code: string;
+  question_stripped: string;
+  answer_stripped: string;
+  status: "open" | "pending" | "closed";
+  open_date: string | null;
+  close_date: string | null;
+  assignee_id: string | null;
+  assignee_detail: IUserLite | null;
+};
+
+export type TCustomerRequirementLifecycleLog = {
+  id: string;
+  requirement_id: string;
+  actor_id: string | null;
+  actor_detail: IUserLite | null;
+  action: string;
+  tone: "info" | "ok" | "warn" | "danger";
+  verb: string;
+  field: string;
+  old_value: string;
+  new_value: string;
+  extra: Record<string, unknown>;
+  created_at: string;
+};
+
+export type TCustomerRequirementWorkbenchData = {
+  requirement: TRequirement;
+  lifecycle_steps: TCustomerRequirementLifecycleStep[];
+  baseline_diffs: TCustomerRequirementFieldDiff[];
+  analyses: TCustomerRequirementAnalysis[];
+  acceptance_criteria: TCustomerRequirementAcceptanceCriterion[];
+  implementation: {
+    summary: TCustomerRequirementImplementationSummary;
+    dev_requirements: TCustomerRequirementWorkbenchDevReq[];
+    tasks: TCustomerRequirementWorkbenchIssue[];
+    test_cases: TCustomerRequirementLinkedTestCase[];
+    defects: TCustomerRequirementWorkbenchIssue[];
+    risks: TRisk[];
+  };
+  clarifications: TCustomerRequirementWorkbenchClarification[];
+  versions: TRequirementVersion[];
+  pending_change_request: TRequirementChangeRequestDetail | null;
+  activities: TCustomerRequirementLifecycleLog[];
+};
+
+export type TCustomerRequirementCreateFormPayload = {
+  title: string;
+  description_html: string;
+  customer_category_id: string | null;
+  customer_source_id: string | null;
+  customer_stakeholder_ids?: string[];
+  module_id: string | null;
+  priority: TRequirementPriority;
+  assignee_id: string | null;
+  assignee_ids?: string[];
+  start_date: string | null;
+  target_date: string | null;
+  origin_ref: TCustomerRequirementOriginRef;
+  first_acceptance_criterion?: string;
+};
+
+export type {
+  TCustomerRequirementEffectiveApprovalState,
+  TCustomerRequirementFieldDiff,
+  TCustomerRequirementImplementationSummary,
+  TCustomerRequirementLifecycleStage,
+  TCustomerRequirementOriginRef,
+  TCustomerRequirementVerifyMethod,
+};

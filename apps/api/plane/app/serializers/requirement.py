@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
@@ -1061,6 +1063,26 @@ ROW_FIELDS = [
     "close_reason_detail",
     "close_reason_note",
     "closed_at",
+    # 客户需求全生命周期工作台扩展字段
+    "customer_category_id",
+    "customer_category_detail",
+    "customer_source_id",
+    "customer_source_detail",
+    "customer_stakeholder_ids",
+    "customer_stakeholders_detail",
+    "origin_ref",
+    "lifecycle_stage",
+    "lifecycle_stage_override",
+    "effective_approval_state",
+    "last_change_rejected",
+    "consensus_summary",
+    "analysis_completion",
+    "acceptance_summary",
+    "implementation_summary",
+    "assignee_detail",
+    "assignee_ids",
+    "assignees_detail",
+    "created_by_detail",
     # 模块挂靠（只读输出）。模块不是内容：不在 BUILTIN_COLUMNS 里、不进版本
     # 快照与变更单 diff，写入口是 set-module 端点与创建时的 module_id。
     # module_name 随行拍平，网格模块列与详情抽屉直接用，不用前端再解析树。
@@ -1117,6 +1139,21 @@ class RequirementSerializer(BaseSerializer):
     clarification_count = serializers.SerializerMethodField()
     module_name = serializers.SerializerMethodField()
     close_reason_detail = serializers.SerializerMethodField()
+    customer_category_detail = serializers.SerializerMethodField()
+    customer_source_detail = serializers.SerializerMethodField()
+    customer_stakeholder_ids = serializers.SerializerMethodField()
+    customer_stakeholders_detail = serializers.SerializerMethodField()
+    origin_ref = serializers.SerializerMethodField()
+    lifecycle_stage = serializers.SerializerMethodField()
+    effective_approval_state = serializers.CharField(read_only=True)
+    consensus_summary = serializers.SerializerMethodField()
+    analysis_completion = serializers.SerializerMethodField()
+    acceptance_summary = serializers.SerializerMethodField()
+    implementation_summary = serializers.SerializerMethodField()
+    assignee_detail = serializers.SerializerMethodField()
+    assignee_ids = serializers.SerializerMethodField()
+    assignees_detail = serializers.SerializerMethodField()
+    created_by_detail = serializers.SerializerMethodField()
 
     def to_representation(self, instance):
         from plane.utils.attachment_field import (
@@ -1210,6 +1247,129 @@ class RequirementSerializer(BaseSerializer):
         if item is None:
             return None
         return {"id": str(item.id), "label": item.label, "color": item.color}
+
+    def _dict_item_detail(self, obj, attr_id, attr_obj):
+        item_id = getattr(obj, attr_id, None)
+        if not item_id:
+            return None
+        dict_map = self.context.get("dict_item_map") or self.context.get("close_reason_map")
+        if dict_map is not None and str(item_id) in dict_map:
+            return dict_map.get(str(item_id))
+        item = getattr(obj, attr_obj, None)
+        if item is None:
+            return None
+        return {"id": str(item.id), "label": item.label, "color": item.color}
+
+    def get_customer_category_detail(self, obj):
+        return self._dict_item_detail(obj, "customer_category_id", "customer_category")
+
+    def get_customer_source_detail(self, obj):
+        return self._dict_item_detail(obj, "customer_source_id", "customer_source")
+
+    def _stakeholders_detail_list(self, obj):
+        raw_ids = getattr(obj, "customer_stakeholder_ids", None)
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return []
+        ordered = []
+        seen = set()
+        for raw in raw_ids:
+            if not raw:
+                continue
+            sid = str(raw).strip()
+            if sid and sid not in seen:
+                seen.add(sid)
+                ordered.append(sid)
+        if not ordered:
+            return []
+        dict_map = self.context.get("dict_item_map")
+        if dict_map is not None:
+            return [dict_map[sid] for sid in ordered if sid in dict_map]
+        from plane.db.models import DataDictionaryItem
+
+        found = {
+            str(item.id): {"id": str(item.id), "label": item.label, "color": item.color}
+            for item in DataDictionaryItem.objects.filter(id__in=ordered).only(
+                "id", "label", "color"
+            )
+        }
+        return [found[sid] for sid in ordered if sid in found]
+
+    def get_customer_stakeholder_ids(self, obj):
+        return [item["id"] for item in self._stakeholders_detail_list(obj)]
+
+    def get_customer_stakeholders_detail(self, obj):
+        return self._stakeholders_detail_list(obj)
+
+    def get_origin_ref(self, obj):
+        if not obj.project_id:
+            return None
+        from plane.utils.customer_requirement_workbench import normalize_origin_ref
+
+        return normalize_origin_ref(getattr(obj, "origin_ref", None))
+
+    def _workbench_metrics(self, obj):
+        if not obj.project_id:
+            return None
+        metrics_map = self.context.get("customer_workbench_metrics")
+        if metrics_map is not None and str(obj.id) in metrics_map:
+            return metrics_map[str(obj.id)]
+        from plane.utils.customer_requirement_workbench import (
+            prefetch_customer_workbench_metrics,
+        )
+
+        computed = prefetch_customer_workbench_metrics([obj])
+        return computed.get(str(obj.id))
+
+    def get_lifecycle_stage(self, obj):
+        m = self._workbench_metrics(obj)
+        return m.get("lifecycle_stage") if m else None
+
+    def get_consensus_summary(self, obj):
+        m = self._workbench_metrics(obj)
+        return m.get("consensus_summary") if m else None
+
+    def get_analysis_completion(self, obj):
+        m = self._workbench_metrics(obj)
+        return m.get("analysis_completion") if m else None
+
+    def get_acceptance_summary(self, obj):
+        m = self._workbench_metrics(obj)
+        return m.get("acceptance_summary") if m else None
+
+    def get_implementation_summary(self, obj):
+        m = self._workbench_metrics(obj)
+        return m.get("implementation_summary") if m else None
+
+    def _user_detail(self, user_id):
+        if not user_id:
+            return None
+        user_map = self.context.get("user_lite_map")
+        if user_map is not None:
+            return user_map.get(str(user_id))
+        return None
+
+    def get_assignee_detail(self, obj):
+        return self._user_detail(obj.assignee_id)
+
+    def get_assignee_ids(self, obj):
+        m = self._workbench_metrics(obj)
+        if m and isinstance(m.get("assignee_ids"), list):
+            return m["assignee_ids"]
+        return [str(obj.assignee_id)] if obj.assignee_id else []
+
+    def get_assignees_detail(self, obj):
+        ids = self.get_assignee_ids(obj)
+        if not ids:
+            return []
+        details = []
+        for uid in ids:
+            item = self._user_detail(uid)
+            if item is not None:
+                details.append(item)
+        return details
+
+    def get_created_by_detail(self, obj):
+        return self._user_detail(obj.created_by_id)
 
     def _origin_identifiers(self, obj):
         """「转为自有」来源产品集的编号映射。_row_context 按批给；别的入口没带时
@@ -1348,8 +1508,80 @@ class _RequirementCodeWriteMixin:
         return attrs
 
 
+class _RequirementCustomerExtensionWriteMixin:
+    """项目客户需求专属结构化属性校验（分类、来源、原始需求出处）。"""
+
+    def resolve_customer_extensions(self, attrs):
+        owner = self.context.get("owner")
+        project_id = getattr(owner, "project_id", None)
+        if not project_id:
+            return attrs
+
+        from plane.utils.customer_requirement_workbench import (
+            normalize_origin_ref,
+            validate_customer_dictionary_item,
+            validate_customer_dictionary_items,
+        )
+
+        if "customer_category_id" in attrs and attrs["customer_category_id"] is not None:
+            item = validate_customer_dictionary_item(
+                owner.workspace_id,
+                attrs["customer_category_id"],
+                "customer_requirement_type",
+            )
+            if item is None:
+                raise serializers.ValidationError(
+                    {"customer_category_id": "无效的客户需求分类字典项。"}
+                )
+
+        if "customer_source_id" in attrs and attrs["customer_source_id"] is not None:
+            item = validate_customer_dictionary_item(
+                owner.workspace_id,
+                attrs["customer_source_id"],
+                "customer_requirement_source",
+            )
+            if item is None:
+                raise serializers.ValidationError(
+                    {"customer_source_id": "无效的客户需求来源字典项。"}
+                )
+
+        if "customer_stakeholder_ids" in attrs:
+            ordered_ids, invalid_ids = validate_customer_dictionary_items(
+                owner.workspace_id,
+                attrs["customer_stakeholder_ids"],
+                "customer_requirement_stakeholder",
+            )
+            if invalid_ids:
+                raise serializers.ValidationError(
+                    {"customer_stakeholder_ids": "部分所选需求相关方不是有效的字典项。"}
+                )
+            attrs["customer_stakeholder_ids"] = ordered_ids
+
+        if "origin_ref" in attrs:
+            attrs["origin_ref"] = normalize_origin_ref(attrs["origin_ref"])
+
+        if "assignee_ids" in attrs:
+            raw_ids = list(dict.fromkeys(attrs["assignee_ids"] or []))
+            if raw_ids:
+                eligible_ids = get_requirement_eligible_user_ids(
+                    workspace_id=owner.workspace_id,
+                    user_ids=raw_ids,
+                )
+                invalid = [uid for uid in raw_ids if uid not in eligible_ids]
+                if invalid:
+                    raise serializers.ValidationError(
+                        {"assignee_ids": "部分所选负责人不是当前工作区的活跃成员。"}
+                    )
+            attrs["assignee_ids"] = raw_ids
+
+        return attrs
+
+
 class RequirementCreateSerializer(
-    _RequirementBuiltinWriteMixin, _RequirementCodeWriteMixin, serializers.Serializer
+    _RequirementBuiltinWriteMixin,
+    _RequirementCodeWriteMixin,
+    _RequirementCustomerExtensionWriteMixin,
+    serializers.Serializer,
 ):
     """新增一条需求。
 
@@ -1357,7 +1589,7 @@ class RequirementCreateSerializer(
     标准库的条目不用传，库本身就固定了类型（default_requirement_type_id）。
     """
 
-    data = serializers.DictField()
+    data = serializers.DictField(required=False, default=dict)
     builtin = RequirementBuiltinWriteSerializer(required=False, default=dict)
     requirement_type_id = serializers.UUIDField(required=False)
     before_id = serializers.UUIDField(required=False, allow_null=True)
@@ -1368,6 +1600,55 @@ class RequirementCreateSerializer(
     # 库条目手填编号，库作用域必填（resolve_code）；产品/项目路径不接受。
     # 顶层字段而不是 builtin 键 —— builtin 同时是产品路径的写载荷。
     code = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    attachments = serializers.JSONField(required=False)
+    # 项目客户需求扩展写字段
+    customer_category_id = serializers.UUIDField(required=False, allow_null=True)
+    customer_source_id = serializers.UUIDField(required=False, allow_null=True)
+    customer_stakeholder_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False
+    )
+    origin_ref = serializers.DictField(required=False)
+    assignee_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False
+    )
+    first_acceptance_criterion = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000
+    )
+
+    _TOP_LEVEL_BUILTIN_KEYS = (
+        "title",
+        "description_html",
+        "status",
+        "priority",
+        "assignee_id",
+        "start_date",
+        "target_date",
+        "parent_id",
+    )
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and any(
+            k in data for k in self._TOP_LEVEL_BUILTIN_KEYS
+        ):
+            copied = dict(data)
+            raw_builtin = copied.get("builtin")
+            merged_builtin = dict(raw_builtin) if isinstance(raw_builtin, dict) else {}
+            for k in self._TOP_LEVEL_BUILTIN_KEYS:
+                if k in copied and k not in merged_builtin:
+                    merged_builtin[k] = copied[k]
+            copied["builtin"] = merged_builtin
+            data = copied
+        return super().to_internal_value(data)
+
+    def validate_attachments(self, value):
+        return _canonical_asset_values(
+            self.context["owner"],
+            value,
+            with_meta=True,
+            current_value=None,
+            allow_editable_meta=True,
+            preserve_legacy_unchanged=True,
+        )
 
     def validate(self, attrs):
         if attrs.get("before_id") and attrs.get("after_id"):
@@ -1399,17 +1680,27 @@ class RequirementCreateSerializer(
             )
 
         attrs["requirement_type_id"] = requirement_type_id
-        attrs["data"] = validate_requirement_data(
-            owner=self.context["owner"],
-            data=attrs["data"],
-            fields=resolver.specs(requirement_type_id),
-        )
+        owner = self.context["owner"]
+        specs = resolver.specs(requirement_type_id)
+        if getattr(owner, "project_id", None) and not attrs.get("data"):
+            # 项目客户需求采用固定核心属性，未传自定义字段 data 时跳过必填自定义字段阻塞
+            attrs["data"] = {}
+        else:
+            attrs["data"] = validate_requirement_data(
+                owner=owner,
+                data=attrs.get("data") or {},
+                fields=specs,
+            )
         attrs["builtin"] = self.resolve_builtin(attrs)
+        attrs = self.resolve_customer_extensions(attrs)
         return self.resolve_code(attrs, on_create=True)
 
 
 class RequirementUpdateSerializer(
-    _RequirementBuiltinWriteMixin, _RequirementCodeWriteMixin, serializers.Serializer
+    _RequirementBuiltinWriteMixin,
+    _RequirementCodeWriteMixin,
+    _RequirementCustomerExtensionWriteMixin,
+    serializers.Serializer,
 ):
     """更新一条需求。
 
@@ -1417,13 +1708,23 @@ class RequirementUpdateSerializer(
     已存的 requirement_type_id 取字段传进 context["fields"]。
     """
 
-    data = serializers.DictField()
+    data = serializers.DictField(required=False)
     builtin = RequirementBuiltinWriteSerializer(required=False, default=dict)
     version = serializers.IntegerField(min_value=1)
     # 库条目手填编号；不带 = 不改。产品/项目路径不接受。
     code = serializers.CharField(required=False, allow_blank=True, max_length=255)
     # 需求级附件整组替换；不带 = 不改。产品与库条目两侧都收。
     attachments = serializers.JSONField(required=False)
+    # 项目客户需求扩展写字段
+    customer_category_id = serializers.UUIDField(required=False, allow_null=True)
+    customer_source_id = serializers.UUIDField(required=False, allow_null=True)
+    customer_stakeholder_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False
+    )
+    origin_ref = serializers.DictField(required=False)
+    assignee_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False
+    )
 
     def validate_data(self, value):
         current_row = self.context.get("current_row")
@@ -1446,11 +1747,15 @@ class RequirementUpdateSerializer(
         )
 
     def validate(self, attrs):
+        current_row = self.context.get("current_row")
+        if "data" not in attrs:
+            attrs["data"] = deepcopy(getattr(current_row, "data", None) or {})
         attrs["builtin"] = self.resolve_builtin(
             attrs,
             row_id=self.context["row_id"],
-            current_row=self.context.get("current_row"),
+            current_row=current_row,
         )
+        attrs = self.resolve_customer_extensions(attrs)
         return self.resolve_code(
             attrs, on_create=False, row_id=self.context["row_id"]
         )

@@ -82,7 +82,7 @@ def requirement_row_snapshot(row):
     而基线恰恰是最需要稳定编号的场景。
     历史快照没有这三个 key，读侧一律 .get()，前端拿不到就不显示编号。
     """
-    return {
+    base_snap = {
         "id": str(row.id),
         "requirement_type_id": str(row.requirement_type_id),
         "sequence_id": row.sequence_id,
@@ -96,6 +96,13 @@ def requirement_row_snapshot(row):
         "attachments": deepcopy(row.attachments or []),
         "sort_order": row.sort_order,
     }
+    if getattr(row, "project_id", None):
+        from plane.utils.customer_requirement_workbench import (
+            customer_requirement_extra_snapshot,
+        )
+
+        base_snap.update(customer_requirement_extra_snapshot(row))
+    return base_snap
 
 
 def _form_rows_signature(rows):
@@ -130,11 +137,16 @@ def _row_compare_values(row):
     优先级 / 负责人 / 日期是排期属性，同样不进 diff（见 NON_CONTENT_BUILTIN_COLUMNS）。
     """
     row = row or {}
+    from plane.utils.customer_requirement_workbench import (
+        customer_snapshot_compare_fields,
+    )
+
     return {
         **{column: row.get(column) for column in CONTENT_BUILTIN_COLUMNS},
         # 上线前的旧快照没有这个键，落成 [] 才不会把「没有附件」判成变了
         "attachments": row.get("attachments") or [],
         **(row.get("data") or {}),
+        **customer_snapshot_compare_fields(row),
     }
 
 
@@ -276,6 +288,7 @@ def submit_change_request(
     approval_type,
     required_count=None,
     reason="",
+    impact="",
     actor=None,
 ):
     """提交 1..N 条需求进入评审。
@@ -402,6 +415,7 @@ def submit_change_request(
         ),
         completed_at=timezone.now() if is_auto_approved else None,
         reason=reason or "",
+        impact=impact or "",
         created_by=actor,
         updated_by=actor,
     )
@@ -500,9 +514,27 @@ def submit_change_request(
         if item is None:
             continue
         row.pending_change_item = item
+        row.last_change_rejected = False
         locked_rows.append(row)
     if locked_rows:
-        Requirement.objects.bulk_update(locked_rows, ["pending_change_item"])
+        Requirement.objects.bulk_update(
+            locked_rows, ["pending_change_item", "last_change_rejected"]
+        )
+        if scope.project_id:
+            from plane.utils.customer_requirement_workbench import (
+                record_customer_lifecycle_log,
+            )
+
+            for row in locked_rows:
+                record_customer_lifecycle_log(
+                    row,
+                    actor=actor,
+                    action=f"提交评审，生成变更单 CR-{change_request.sequence_id:03d}",
+                    tone="info",
+                    verb="submitted_review",
+                    field="change_request",
+                    new_value=f"CR-{change_request.sequence_id:03d}",
+                )
 
     return change_request
 
@@ -607,15 +639,31 @@ def _apply_approved_items(change_request, *, actor):
             continue
 
         row.approved_row_version = row.version
+        row.last_change_rejected = False
         row.save(
             update_fields=[
                 "approved_version",
                 "approved_row_version",
                 "pending_change_item",
+                "last_change_rejected",
                 "updated_at",
                 "updated_by",
             ]
         )
+        if row.project_id:
+            from plane.utils.customer_requirement_workbench import (
+                record_customer_lifecycle_log,
+            )
+
+            record_customer_lifecycle_log(
+                row,
+                actor=actor,
+                action=f"审批通过变更单 CR-{change_request.sequence_id:03d}，发布基线 v{version.version}",
+                tone="ok",
+                verb="approved_review",
+                field="approved_version",
+                new_value=f"v{version.version}",
+            )
 
     return versions
 
@@ -696,9 +744,38 @@ def act_on_change_request(*, change_request, approver, action, comment="", rever
         change_request.save(
             update_fields=["status", "completed_at", "updated_at", "updated_by"]
         )
+        target_rows = (
+            list(
+                Requirement.objects.filter(
+                    pending_change_item__change_request=change_request
+                )
+            )
+            if change_request.project_id
+            else []
+        )
         _clear_pending(change_request, actor=approver)
         if revert:
             _revert_rejected_items(change_request, actor=approver)
+        elif target_rows:
+            Requirement.objects.filter(
+                id__in=[r.id for r in target_rows]
+            ).update(last_change_rejected=True)
+        if target_rows:
+            from plane.utils.customer_requirement_workbench import (
+                record_customer_lifecycle_log,
+            )
+
+            note = f"（意见：{comment}）" if comment else ""
+            for r in target_rows:
+                record_customer_lifecycle_log(
+                    r,
+                    actor=approver,
+                    action=f"驳回变更单 CR-{change_request.sequence_id:03d}{note}",
+                    tone="danger",
+                    verb="rejected_review",
+                    field="change_request",
+                    new_value="rejected",
+                )
         notify_review_settled(change_request, actor=approver)
         # 任一拒绝即驳回，其余人不用再看了
         notify_rejected_by_approver(change_request, actor=approver)
@@ -727,6 +804,15 @@ def cancel_change_request(*, change_request, actor=None):
             "This change request has already been closed.",
             code="REQUIREMENT_CHANGE_CLOSED",
         )
+    target_rows = (
+        list(
+            Requirement.objects.filter(
+                pending_change_item__change_request=change_request
+            )
+        )
+        if change_request.project_id
+        else []
+    )
     change_request.status = RequirementChangeStatus.CANCELLED
     change_request.completed_at = timezone.now()
     change_request.updated_by = actor
@@ -734,6 +820,20 @@ def cancel_change_request(*, change_request, actor=None):
         update_fields=["status", "completed_at", "updated_at", "updated_by"]
     )
     _clear_pending(change_request, actor=actor)
+    if target_rows:
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+        )
+
+        for r in target_rows:
+            record_customer_lifecycle_log(
+                r,
+                actor=actor,
+                action=f"撤回变更单 CR-{change_request.sequence_id:03d}",
+                tone="warn",
+                verb="cancelled_review",
+                field="change_request",
+            )
     notify_review_withdrawn(change_request, actor=actor)
     return change_request
 
@@ -856,6 +956,16 @@ def rollback_requirement_to_version(*, requirement, version_number, actor):
     )
     # 上线前的版本没有这个键：那一版就是没有附件，回滚照样清掉
     requirement.attachments = deepcopy(snapshot.get("attachments") or [])
+    extra_update_fields = []
+    if requirement.project_id:
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+            restore_customer_requirement_from_snapshot,
+        )
+
+        extra_update_fields = restore_customer_requirement_from_snapshot(
+            requirement, snapshot, actor=actor
+        )
     requirement.version += 1
     requirement.updated_by = actor
     # 回到已通过的那一版 = 放弃改动，内容与已批准的重新一致，行判回 approved。
@@ -864,14 +974,29 @@ def rollback_requirement_to_version(*, requirement, version_number, actor):
     if requirement.approved_version == version_number:
         requirement.approved_row_version = requirement.version
     requirement.save(
-        update_fields=[
-            *ROLLBACK_RESTORED_COLUMNS,
-            "data",
-            "attachments",
-            "version",
-            "approved_row_version",
-            "updated_at",
-            "updated_by",
-        ]
+        update_fields=list(
+            dict.fromkeys(
+                [
+                    *ROLLBACK_RESTORED_COLUMNS,
+                    *extra_update_fields,
+                    "data",
+                    "attachments",
+                    "version",
+                    "approved_row_version",
+                    "updated_at",
+                    "updated_by",
+                ]
+            )
+        )
     )
+    if requirement.project_id:
+        record_customer_lifecycle_log(
+            requirement,
+            actor=actor,
+            action=f"放弃未提交改动，恢复至基线版本 v{version_number}",
+            tone="info",
+            verb="rollback",
+            field="version",
+            new_value=f"v{version_number}",
+        )
     return requirement

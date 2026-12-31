@@ -3,6 +3,7 @@ import { API_BASE_URL } from "@plane/constants";
 import type {
   TCreateRequirementLibraryPayload,
   TCreateRequirementModulePayload,
+  TCustomerRequirementOriginRef,
   TLinkableRequirementsResponse,
   TLinkableTestCasesResponse,
   TProductProject,
@@ -976,6 +977,12 @@ export class RequirementService extends APIService {
       /** 客户需求选择器：排除已关联到工作项/研发需求的行 */
       excludeIssueId?: string;
       excludeRequirementId?: string;
+      /** 客户需求全生命周期工作台筛选 */
+      customerCategoryId?: string;
+      lifecycleStage?: string;
+      effectiveApprovalState?: string;
+      quickKpi?: string;
+      pendingAuthorId?: string;
       /** 列头排序字段 key 与方向 */
       orderBy?: string;
       order?: "asc" | "desc";
@@ -995,6 +1002,19 @@ export class RequirementService extends APIService {
         ...(params.source ? { source: params.source } : {}),
         ...(params.excludeIssueId ? { exclude_issue_id: params.excludeIssueId } : {}),
         ...(params.excludeRequirementId ? { exclude_requirement_id: params.excludeRequirementId } : {}),
+        ...(params.customerCategoryId && params.customerCategoryId !== "all"
+          ? { customer_category_id: params.customerCategoryId }
+          : {}),
+        ...(params.lifecycleStage && params.lifecycleStage !== "all"
+          ? { lifecycle_stage: params.lifecycleStage }
+          : {}),
+        ...(params.effectiveApprovalState && params.effectiveApprovalState !== "all"
+          ? { effective_approval_state: params.effectiveApprovalState }
+          : {}),
+        ...(params.quickKpi && params.quickKpi !== "all" ? { quick_kpi: params.quickKpi } : {}),
+        ...(params.pendingAuthorId && params.pendingAuthorId !== "all"
+          ? { pending_author_id: params.pendingAuthorId }
+          : {}),
         ...(params.orderBy ? { order_by: params.orderBy, order: params.order ?? "desc" } : {}),
       },
     })
@@ -1014,6 +1034,11 @@ export class RequirementService extends APIService {
       requirementTypeId?: string;
       moduleId?: string;
       source?: TRequirementSource;
+      customerCategoryId?: string;
+      lifecycleStage?: string;
+      effectiveApprovalState?: string;
+      quickKpi?: string;
+      pendingAuthorId?: string;
     } = {}
   ): Promise<TRequirementSelectionSummary[]> {
     return this.get(`${this.requirementsRoot(workspaceSlug, target)}/`, {
@@ -1024,6 +1049,19 @@ export class RequirementService extends APIService {
         ...(params.requirementTypeId ? { requirement_type_id: params.requirementTypeId } : {}),
         ...(params.moduleId ? { module_id: params.moduleId } : {}),
         ...(params.source ? { source: params.source } : {}),
+        ...(params.customerCategoryId && params.customerCategoryId !== "all"
+          ? { customer_category_id: params.customerCategoryId }
+          : {}),
+        ...(params.lifecycleStage && params.lifecycleStage !== "all"
+          ? { lifecycle_stage: params.lifecycleStage }
+          : {}),
+        ...(params.effectiveApprovalState && params.effectiveApprovalState !== "all"
+          ? { effective_approval_state: params.effectiveApprovalState }
+          : {}),
+        ...(params.quickKpi && params.quickKpi !== "all" ? { quick_kpi: params.quickKpi } : {}),
+        ...(params.pendingAuthorId && params.pendingAuthorId !== "all"
+          ? { pending_author_id: params.pendingAuthorId }
+          : {}),
       },
     })
       .then((response) => (response?.data?.items ?? []) as TRequirementSelectionSummary[])
@@ -1123,13 +1161,21 @@ export class RequirementService extends APIService {
     workspaceSlug: string,
     target: TRequirementOwnerTarget,
     payload: {
-      data: TRequirementData;
-      /** 新行绑定哪个需求类型 —— 字段与校验都以它为准 */
-      requirement_type_id: string;
+      data?: TRequirementData;
+      builtin?: Partial<TRequirementBuiltinValues>;
+      /** 新行绑定哪个需求类型 —— 项目客户需求省略时服务端使用工作区默认客户需求类型 */
+      requirement_type_id?: string;
       before_id?: string;
       after_id?: string;
       /** 左侧树选中模块后新建自动挂靠 */
       module_id?: string | null;
+      attachments?: TRequirementAssetRef[];
+      customer_category_id?: string | null;
+      customer_source_id?: string | null;
+      customer_stakeholder_ids?: string[];
+      origin_ref?: TCustomerRequirementOriginRef;
+      assignee_ids?: string[];
+      first_acceptance_criterion?: string;
     }
   ): Promise<TRequirement> {
     return this.post(`${this.requirementsRoot(workspaceSlug, target)}/`, payload)
@@ -1174,11 +1220,16 @@ export class RequirementService extends APIService {
     target: TRequirementOwnerTarget,
     requirementId: string,
     payload: {
-      data: TRequirementData;
-      builtin: TRequirementBuiltinValues;
+      data?: TRequirementData;
+      builtin: Partial<TRequirementBuiltinValues>;
       version: number;
       /** 需求级附件整组替换；不带 = 不改 */
       attachments?: TRequirementAssetRef[];
+      customer_category_id?: string | null;
+      customer_source_id?: string | null;
+      customer_stakeholder_ids?: string[];
+      origin_ref?: TCustomerRequirementOriginRef;
+      assignee_ids?: string[];
     }
   ): Promise<TRequirement> {
     return this.patch(`${this.requirementsRoot(workspaceSlug, target)}/${requirementId}/`, payload)

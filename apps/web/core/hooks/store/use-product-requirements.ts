@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@plane/i18n";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
+  TCustomerRequirementOriginRef,
+  TCustomerRequirementSummaryCounts,
+  TDataDictionaryItemLite,
   TRequirement,
+  TRequirementAssetRef,
   TRequirementCloseReasonDetail,
   TRequirementConfiguration,
   TRequirementBatchSavePayload,
@@ -12,6 +16,7 @@ import type {
   TRequirementFilter,
   TRequirementImportPayload,
   TRequirementItemStatus,
+  TRequirementPriority,
   TRequirementSource,
   TRequirementsResponse,
   TRequirementStatusUpdatePayload,
@@ -42,6 +47,20 @@ const EMPTY_PAGE: TRequirementsResponse = {
 /** 稳定引用，避免每次渲染都产生新数组把下游 memo 打穿 */
 const EMPTY_REQUIREMENT_TYPES: TRequirementTypeSchema[] = [];
 const EMPTY_CLOSE_REASONS: TRequirementCloseReasonDetail[] = [];
+const EMPTY_DICT_ITEMS: TDataDictionaryItemLite[] = [];
+const EMPTY_CATEGORY_COUNTS: Record<string, number> = {};
+const EMPTY_PENDING_BY_MEMBER: Record<string, number> = {};
+const EMPTY_SUMMARY_COUNTS: TCustomerRequirementSummaryCounts = {
+  total: 0,
+  closed: 0,
+  analysis_incomplete: 0,
+  analysis_missing_slots: 0,
+  question: 0,
+  ac_open: 0,
+  ac_failed_items: 0,
+  review: 0,
+  pending_change_orders: 0,
+};
 
 /**
  * 产品研发需求 / 项目客户需求的统一数据入口：只读配置（写权限 / 待审计数 / 字段与需求类型）+ 游标分页的需求条目。
@@ -53,6 +72,7 @@ export const useProductRequirements = ({
   productId,
   ownerScope,
   initialModuleId,
+  initialCategoryId,
 }: {
   workspaceSlug: string | undefined;
   productId?: string | undefined;
@@ -60,6 +80,7 @@ export const useProductRequirements = ({
   ownerScope?: { kind: "product" | "project_customer"; id: string };
   /** 首屏就带着模块过滤（URL ?moduleId=）时传进来，免得挂载后再追平初值、多打一次列表 */
   initialModuleId?: string | null;
+  initialCategoryId?: string | null;
 }) => {
   const { t } = useTranslation();
   const scopeKind = ownerScope?.kind ?? "product";
@@ -84,6 +105,12 @@ export const useProductRequirements = ({
   const [requirementTypeFilter, setRequirementTypeFilter] = useState<string | undefined>();
   /** 左侧模块树的过滤（含子模块）；null = 「全部」（含未挂靠的需求） */
   const [moduleId, setModuleId] = useState<string | null>(initialModuleId ?? null);
+  /** 客户需求工作台扩展筛选状态 */
+  const [customerCategoryId, setCustomerCategoryId] = useState<string>(initialCategoryId ?? "all");
+  const [lifecycleStage, setLifecycleStage] = useState<string>("all");
+  const [effectiveApprovalState, setEffectiveApprovalState] = useState<string>("all");
+  const [quickKpi, setQuickKpi] = useState<string>("all");
+  const [pendingAuthorId, setPendingAuthorId] = useState<string>("all");
   /** 产品属于某个产品集时的「全部 / 自有 / 引用」分段；undefined = 全部 */
   const [source, setSource] = useState<TRequirementSource | undefined>();
   /** 当前页面会话内的表头排序（不计入用户偏好） */
@@ -122,6 +149,11 @@ export const useProductRequirements = ({
           requirementTypeId: requirementTypeFilter,
           moduleId: moduleId ?? undefined,
           source: scopeKind === "product" ? source : undefined,
+          customerCategoryId: scopeKind === "project_customer" ? customerCategoryId : undefined,
+          lifecycleStage: scopeKind === "project_customer" ? lifecycleStage : undefined,
+          effectiveApprovalState: scopeKind === "project_customer" ? effectiveApprovalState : undefined,
+          quickKpi: scopeKind === "project_customer" ? quickKpi : undefined,
+          pendingAuthorId: scopeKind === "project_customer" ? pendingAuthorId : undefined,
           orderBy: sort?.field,
           order: sort?.order,
         });
@@ -140,7 +172,24 @@ export const useProductRequirements = ({
         }
       }
     },
-    [cursor, filters, moduleId, ownerTarget, perPage, requirementTypeFilter, scopeKind, search, sort, source, workspaceSlug]
+    [
+      cursor,
+      customerCategoryId,
+      effectiveApprovalState,
+      filters,
+      lifecycleStage,
+      moduleId,
+      ownerTarget,
+      pendingAuthorId,
+      perPage,
+      quickKpi,
+      requirementTypeFilter,
+      scopeKind,
+      search,
+      sort,
+      source,
+      workspaceSlug,
+    ]
   );
 
   const loadPageByCursor = useCallback(
@@ -154,14 +203,25 @@ export const useProductRequirements = ({
     [cursor, fetchRequirements]
   );
 
+  const initialModuleIdRef = useRef(initialModuleId);
+  initialModuleIdRef.current = initialModuleId;
+  const initialCategoryIdRef = useRef(initialCategoryId);
+  initialCategoryIdRef.current = initialCategoryId;
+
   useEffect(() => {
     fetchReqSeqRef.current += 1;
     setConfiguration(null);
     setRequirementsPage(EMPTY_PAGE);
     setCursor(undefined);
-    // 「自有 / 引用」分段只对当前产品有意义：换到不属于产品集的产品时分段被隐藏，残留的「引用」会让列表一直为空
+    // 「自有 / 引用」分段与客户需求工作台筛选仅对当前作用域有意义，切换产品/项目时统一清回初值，避免残留筛选把新列表筛空
     setSource(undefined);
     setSortState(null);
+    setModuleId(initialModuleIdRef.current ?? null);
+    setCustomerCategoryId(initialCategoryIdRef.current ?? "all");
+    setLifecycleStage("all");
+    setEffectiveApprovalState("all");
+    setQuickKpi("all");
+    setPendingAuthorId("all");
     void fetchConfiguration().catch(() => undefined);
   }, [fetchConfiguration]);
 
@@ -194,6 +254,65 @@ export const useProductRequirements = ({
       }
     },
     [fetchRequirements, ownerTarget, workspaceSlug]
+  );
+
+  const createCustomerRequirement = useCallback(
+    async (payload: {
+      builtin?: Partial<TRequirementBuiltinValues>;
+      title?: string;
+      description_html?: string | null;
+      priority?: TRequirementPriority;
+      assignee_id?: string | null;
+      assignee_ids?: string[];
+      start_date?: string | null;
+      target_date?: string | null;
+      module_id?: string | null;
+      customer_category_id?: string | null;
+      customer_source_id?: string | null;
+      customer_stakeholder_ids?: string[];
+      origin_ref?: TCustomerRequirementOriginRef;
+      first_acceptance_criterion?: string;
+      attachments?: TRequirementAssetRef[];
+    }) => {
+      if (!workspaceSlug || !ownerTarget) throw new Error("Scope entity is required.");
+      setIsMutating(true);
+      try {
+        const effectiveAssigneeId =
+          payload.assignee_ids !== undefined
+            ? (payload.assignee_ids[0] ?? null)
+            : payload.assignee_id;
+        const mergedBuiltin: Partial<TRequirementBuiltinValues> = {
+          ...(payload.builtin ?? {}),
+          ...(payload.title !== undefined ? { title: payload.title } : {}),
+          ...(payload.description_html !== undefined
+            ? { description_html: payload.description_html }
+            : {}),
+          ...(payload.priority !== undefined ? { priority: payload.priority } : {}),
+          ...(effectiveAssigneeId !== undefined ? { assignee_id: effectiveAssigneeId } : {}),
+          ...(payload.start_date !== undefined ? { start_date: payload.start_date } : {}),
+          ...(payload.target_date !== undefined ? { target_date: payload.target_date } : {}),
+        };
+        const response = await requirementService.createRequirement(workspaceSlug, ownerTarget, {
+          data: {},
+          builtin: mergedBuiltin,
+          module_id: payload.module_id,
+          customer_category_id: payload.customer_category_id,
+          customer_source_id: payload.customer_source_id,
+          ...(payload.customer_stakeholder_ids !== undefined
+            ? { customer_stakeholder_ids: payload.customer_stakeholder_ids }
+            : {}),
+          origin_ref: payload.origin_ref,
+          ...(payload.assignee_ids !== undefined ? { assignee_ids: payload.assignee_ids } : {}),
+          first_acceptance_criterion: payload.first_acceptance_criterion,
+          attachments: payload.attachments,
+        });
+        await Promise.all([fetchRequirements(), fetchConfiguration()]);
+        return response;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [fetchConfiguration, fetchRequirements, ownerTarget, workspaceSlug]
   );
 
   /**
@@ -275,7 +394,8 @@ export const useProductRequirements = ({
   const updateStatus = useCallback(
     async (
       requirementId: string,
-      statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload
+      statusOrPayload: TRequirementItemStatus | TRequirementStatusUpdatePayload,
+      options?: { rethrow?: boolean }
     ) => {
       if (!workspaceSlug || !ownerTarget) return null;
       try {
@@ -297,12 +417,19 @@ export const useProductRequirements = ({
                   close_reason_detail: response.close_reason_detail,
                   close_reason_note: response.close_reason_note,
                   closed_at: response.closed_at,
+                  ...(response.lifecycle_stage !== undefined
+                    ? { lifecycle_stage: response.lifecycle_stage }
+                    : {}),
+                  ...(response.lifecycle_stage_override !== undefined
+                    ? { lifecycle_stage_override: response.lifecycle_stage_override }
+                    : {}),
                 }
               : item
           ),
         }));
         return response;
       } catch (requestError) {
+        if (options?.rethrow) throw requestError;
         const payload = requestError as { error?: string; detail?: string } | null;
         setToast({
           type: TOAST_TYPE.ERROR,
@@ -415,8 +542,27 @@ export const useProductRequirements = ({
       requirementTypeId: requirementTypeFilter,
       moduleId: moduleId ?? undefined,
       source: scopeKind === "product" ? source : undefined,
+      customerCategoryId: scopeKind === "project_customer" ? customerCategoryId : undefined,
+      lifecycleStage: scopeKind === "project_customer" ? lifecycleStage : undefined,
+      effectiveApprovalState: scopeKind === "project_customer" ? effectiveApprovalState : undefined,
+      quickKpi: scopeKind === "project_customer" ? quickKpi : undefined,
+      pendingAuthorId: scopeKind === "project_customer" ? pendingAuthorId : undefined,
     });
-  }, [filters, moduleId, ownerTarget, requirementTypeFilter, scopeKind, search, source, workspaceSlug]);
+  }, [
+    customerCategoryId,
+    effectiveApprovalState,
+    filters,
+    lifecycleStage,
+    moduleId,
+    ownerTarget,
+    pendingAuthorId,
+    quickKpi,
+    requirementTypeFilter,
+    scopeKind,
+    search,
+    source,
+    workspaceSlug,
+  ]);
 
   const bulkUpdateProperties = useCallback(
     async (payload: TRequirementBulkUpdatePayload) => {
@@ -450,6 +596,36 @@ export const useProductRequirements = ({
   const updateModuleId = useCallback((value: string | null) => {
     setCursor(undefined);
     setModuleId(value);
+  }, []);
+  const updateCustomerCategoryId = useCallback((value: string) => {
+    setCursor(undefined);
+    setCustomerCategoryId(value);
+  }, []);
+  const updateLifecycleStage = useCallback((value: string) => {
+    setCursor(undefined);
+    setLifecycleStage(value);
+  }, []);
+  const updateEffectiveApprovalState = useCallback((value: string) => {
+    setCursor(undefined);
+    setEffectiveApprovalState(value);
+  }, []);
+  const updateQuickKpi = useCallback((value: string) => {
+    setCursor(undefined);
+    setQuickKpi(value);
+  }, []);
+  const updatePendingAuthorId = useCallback((value: string) => {
+    setCursor(undefined);
+    setPendingAuthorId(value);
+  }, []);
+  const resetCustomerFilters = useCallback(() => {
+    setCursor(undefined);
+    setSearch("");
+    setFilters([]);
+    setCustomerCategoryId("all");
+    setLifecycleStage("all");
+    setEffectiveApprovalState("all");
+    setQuickKpi("all");
+    setPendingAuthorId("all");
   }, []);
   const updateSource = useCallback((value: TRequirementSource | undefined) => {
     setCursor(undefined);
@@ -488,6 +664,12 @@ export const useProductRequirements = ({
     pendingChangeRequestCount: configuration?.pending_change_request_count ?? 0,
     requirementTypes: configuration?.requirement_types ?? EMPTY_REQUIREMENT_TYPES,
     closeReasons: configuration?.close_reasons ?? EMPTY_CLOSE_REASONS,
+    categories: configuration?.categories ?? EMPTY_DICT_ITEMS,
+    sources: configuration?.sources ?? EMPTY_DICT_ITEMS,
+    stakeholders: configuration?.stakeholders ?? EMPTY_DICT_ITEMS,
+    summaryCounts: configuration?.summary_counts ?? EMPTY_SUMMARY_COUNTS,
+    categoryCounts: configuration?.category_counts ?? EMPTY_CATEGORY_COUNTS,
+    pendingAnalysisByMember: configuration?.pending_analysis_by_member ?? EMPTY_PENDING_BY_MEMBER,
     lockedByDevModeName: configuration?.locked_by_dev_mode_name ?? null,
     scopeIdentifier: configuration?.scope_identifier,
     requirementsPage,
@@ -499,6 +681,11 @@ export const useProductRequirements = ({
     search,
     filters,
     moduleId,
+    customerCategoryId,
+    lifecycleStage,
+    effectiveApprovalState,
+    quickKpi,
+    pendingAuthorId,
     source,
     sort,
     cursor,
@@ -507,6 +694,12 @@ export const useProductRequirements = ({
     setSearch: updateSearch,
     setFilters: updateFilters,
     setModuleId: updateModuleId,
+    setCustomerCategoryId: updateCustomerCategoryId,
+    setLifecycleStage: updateLifecycleStage,
+    setEffectiveApprovalState: updateEffectiveApprovalState,
+    setQuickKpi: updateQuickKpi,
+    setPendingAuthorId: updatePendingAuthorId,
+    resetCustomerFilters,
     setSource: updateSource,
     setSort: updateSort,
     setCursor,
@@ -516,6 +709,7 @@ export const useProductRequirements = ({
     fetchRequirements,
     loadPageByCursor,
     createRequirement,
+    createCustomerRequirement,
     updateRequirement,
     updateStatus,
     convertReferences,
@@ -535,10 +729,12 @@ export const useProjectCustomerRequirements = ({
   workspaceSlug,
   projectId,
   initialModuleId,
+  initialCategoryId,
 }: {
   workspaceSlug: string | undefined;
   projectId: string | undefined;
   initialModuleId?: string | null;
+  initialCategoryId?: string | null;
 }) => {
   const ownerScope = useMemo(
     () => (projectId ? ({ kind: "project_customer", id: projectId } as const) : undefined),
@@ -548,5 +744,6 @@ export const useProjectCustomerRequirements = ({
     workspaceSlug,
     ownerScope,
     initialModuleId,
+    initialCategoryId,
   });
 };

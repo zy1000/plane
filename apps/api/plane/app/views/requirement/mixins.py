@@ -113,6 +113,15 @@ def resolve_row_layer(scope):
     fields, fields_by_requirement_type = field_specs_for_requirement_types(
         requirement_type_ids
     )
+    default_type_id = None
+    if scope.project_id and scope.project is not None:
+        from plane.utils.customer_requirement_workbench import (
+            ensure_default_customer_requirement_type,
+        )
+
+        default_type_id = ensure_default_customer_requirement_type(
+            scope.project.workspace
+        ).id
     return RowLayer(
         # 不要在这条 queryset 上 select_related("module")：module 可空，会引入
         # LEFT OUTER JOIN，而 partial_update / rollback 直接在 layer.queryset 上
@@ -143,7 +152,7 @@ def resolve_row_layer(scope):
                 else RequirementTypeScope.CUSTOMER
             ),
         ),
-        default_requirement_type_id=None,
+        default_requirement_type_id=default_type_id,
         insert=lambda **kwargs: insert_baseline_requirement(scope=scope, **kwargs),
         save_batch=lambda **kwargs: save_baseline_requirement_batch(
             scope=scope, **kwargs

@@ -160,6 +160,7 @@ from .product import (
     ProductTeamAssignment,
 )
 from .requirement import (
+    CustomerRequirementLifecycleStage,
     Requirement,
     RequirementApprovalAction,
     RequirementApprovalState,
@@ -239,18 +240,28 @@ from .risk import (
 )
 from .customer_requirement import (
     CustomerRequirement,
+    CustomerRequirementAcceptanceCriterion,
     CustomerRequirementActivity,
+    CustomerRequirementAnalysis,
+    CustomerRequirementAnalysisStance,
+    CustomerRequirementAssignee,
+    CustomerRequirementAuditTone,
     CustomerRequirementDevRequirement,
     CustomerRequirementField,
     CustomerRequirementIssue,
+    CustomerRequirementLifecycleLog,
     CustomerRequirementModule,
     CustomerRequirementReview,
     CustomerRequirementReviewDecision,
     CustomerRequirementReviewer,
     CustomerRequirementReviewRoundStatus,
     CustomerRequirementReviewStatus,
+    CustomerRequirementRisk,
     CustomerRequirementSchemaConfig,
     CustomerRequirementStatus,
+    CustomerRequirementTestCase,
+    CustomerRequirementVerifyMethod,
+    CustomerRequirementVerifyStatus,
 )
 from .requirement_clarification import (
     RequirementClarification,

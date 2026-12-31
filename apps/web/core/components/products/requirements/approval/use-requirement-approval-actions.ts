@@ -53,7 +53,7 @@ export const useRequirementApprovalActions = ({
 
   /** spec 是弹窗里本次选定的评审人与规则，原样进 payload */
   const submit = useCallback(
-    async (spec: TRequirementApprovalSpec & { reason: string }) => {
+    async (spec: TRequirementApprovalSpec & { reason: string; impact?: string }) => {
       if (!pendingSelection.length) return;
       try {
         const changeRequest = await changesStore.submitReview({

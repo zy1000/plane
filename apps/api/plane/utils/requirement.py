@@ -409,11 +409,19 @@ def requirement_content_values(row):
     不剔掉的话只改个优先级也会被判成内容变化，而提交时 diff 又是空的 → REQUIREMENT_NO_CHANGES。
     """
     values = serialize_builtin_values(row)
+    extra_sig = None
+    if getattr(row, "project_id", None):
+        from plane.utils.customer_requirement_workbench import (
+            customer_requirement_content_signature,
+        )
+
+        extra_sig = customer_requirement_content_signature(row)
     return (
         tuple(values[column] for column in CONTENT_BUILTIN_COLUMNS),
         deepcopy({key: value for key, value in (row.data or {}).items() if value is not None}),
         # 需求级附件算内容但不是内置列，显式带上（见模型字段注释）
         deepcopy(row.attachments or []),
+        extra_sig,
     )
 
 
@@ -1747,7 +1755,12 @@ def soft_delete_requirement_references(requirement_ids):
     ):
         link_model.objects.filter(requirement_id__in=ids).delete()
     from plane.db.models import (
+        CustomerRequirementAcceptanceCriterion,
+        CustomerRequirementAnalysis,
         CustomerRequirementIssue,
+        CustomerRequirementLifecycleLog,
+        CustomerRequirementRisk,
+        CustomerRequirementTestCase,
         RequirementClarificationCustomerRequirement,
         RequirementClarificationDevRequirement,
     )
@@ -1756,6 +1769,13 @@ def soft_delete_requirement_references(requirement_ids):
     CustomerRequirementDevRequirement.objects.filter(
         customer_requirement_id__in=ids
     ).delete()
+    CustomerRequirementTestCase.objects.filter(customer_requirement_id__in=ids).delete()
+    CustomerRequirementRisk.objects.filter(customer_requirement_id__in=ids).delete()
+    CustomerRequirementAnalysis.objects.filter(requirement_id__in=ids).delete()
+    CustomerRequirementAcceptanceCriterion.objects.filter(
+        requirement_id__in=ids
+    ).delete()
+    CustomerRequirementLifecycleLog.objects.filter(requirement_id__in=ids).delete()
     RequirementClarificationDevRequirement.objects.filter(requirement_id__in=ids).delete()
     RequirementClarificationCustomerRequirement.objects.filter(
         customer_requirement_id__in=ids

@@ -117,20 +117,23 @@ class Reader:
 
 
 def source_connection(dsn):
-    import psycopg2
+    try:
+        import psycopg2 as driver
+    except ImportError:
+        import psycopg as driver
 
     if not dsn:
         from django.db import connection
 
         conf = connection.settings_dict
-        return psycopg2.connect(
+        return driver.connect(
             host=conf.get("HOST") or "localhost",
             port=conf.get("PORT") or 5432,
             dbname=conf.get("NAME"),
             user=conf.get("USER"),
             password=conf.get("PASSWORD"),
         )
-    return psycopg2.connect(dsn)
+    return driver.connect(dsn)
 
 
 def source_storage(args):
@@ -256,7 +259,13 @@ def storage_keys(reader, assets):
 
 def cmd_export(args):
     connection = source_connection(args.source_dsn)
-    connection.set_session(isolation_level="REPEATABLE READ", readonly=True)
+    if hasattr(connection, "set_session"):
+        connection.set_session(isolation_level="REPEATABLE READ", readonly=True)
+    else:
+        import psycopg
+
+        connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        connection.read_only = True
     try:
         cursor = connection.cursor()
         cursor.execute("SELECT current_setting('server_version'), inet_server_addr(), current_database()")
@@ -385,7 +394,19 @@ def depth_order(rows, parent_key):
 
 
 class Importer:
-    def __init__(self, bundle_path, manifest, data, workspace, target, operator, commit, email_domains):
+    def __init__(
+        self,
+        bundle_path,
+        manifest,
+        data,
+        workspace,
+        target,
+        operator,
+        commit,
+        email_domains,
+        email_map=None,
+        root_module=None,
+    ):
         self.bundle_path = bundle_path
         self.manifest = manifest
         self.data = data
@@ -397,6 +418,8 @@ class Importer:
         self.operator_id = str(operator.id)
         self.commit = commit
         self.email_domains = email_domains or {}
+        self.email_map = email_map or {}
+        self.root_module = (root_module or "").strip() or None
         self.source_product = manifest["product"]
 
         self.idmap = {}
@@ -515,9 +538,12 @@ class Importer:
         candidates = {}
         for row in self.data["users"]:
             email = (row.get("email") or "").strip().lower()
+            mapped = self.email_map.get(email)
             local, _, domain = email.rpartition("@")
             alias = self.email_domains.get(domain)
-            candidates[row["id"]] = [item for item in (email, f"{local}@{alias}" if local and alias else "") if item]
+            candidates[row["id"]] = [
+                item for item in (mapped, email, f"{local}@{alias}" if local and alias else "") if item
+            ]
         wanted = {email for emails in candidates.values() for email in emails}
         targets = {
             email: (str(pk), name)
@@ -533,7 +559,7 @@ class Importer:
                 continue
             target_id, target_name = targets[hit]
             self.user_map[row["id"]] = self.idmap[row["id"]] = target_id
-            if hit != emails[0]:
+            if hit != (row.get("email") or "").strip().lower():
                 self.users_by_domain.append((row, hit, target_name))
 
     def map_types(self):
@@ -808,6 +834,14 @@ class Importer:
 
         existing = list(RequirementModule.objects.filter(product_id=self.target_id))
         by_key = {(str(module.parent_id) if module.parent_id else None, module.name): module for module in existing}
+        root_anchor = None
+        if self.root_module:
+            root_anchor = by_key.get((None, self.root_module))
+            if root_anchor is None:
+                raise ImportAbort(
+                    f"目标「{self.target.name}」（{self.target.identifier}）没有名为「{self.root_module}」的需求一级模块"
+                    "（请检查目标产品的产品模板配置）"
+                )
         taken = set(
             str(pk)
             for pk in RequirementModule.all_objects.filter(id__in=[row["id"] for row in self.data["requirement_modules"]]).values_list(
@@ -821,6 +855,12 @@ class Importer:
                 parent_id = self.module_map.get(row["parent_id"])
                 if parent_id is None:
                     continue  # 父模块已删的残留
+            elif root_anchor is not None:
+                if row["name"] == self.root_module:
+                    self.module_map[row["id"]] = self.idmap[row["id"]] = str(root_anchor.id)
+                    self.merged_modules.append(row)
+                    continue
+                parent_id = str(root_anchor.id)
             hit = by_key.get((parent_id, row["name"]))
             if hit is not None:
                 self.module_map[row["id"]] = self.idmap[row["id"]] = str(hit.id)
@@ -1155,7 +1195,9 @@ class Importer:
         self.say(
             f"模块 {len(data['requirement_modules'])} 个：并入已有 {len(self.merged_modules)}，新建 {len(self.created_modules)}"
         )
-        if self.target.product_template_id:
+        if self.root_module:
+            self.say(f"  原一级模块已统一挂入受控一级模块「{self.root_module}」下")
+        elif self.target.product_template_id:
             roots = [row["name"] for row in self.created_modules if not row.get("parent_id")]
             if roots:
                 self.say(f"  ! 目标有产品大类，新建了大类之外的一级模块：{'、'.join(roots)}")
@@ -1261,7 +1303,18 @@ def cmd_import(args):
     )
     print("模式：" + ("落库" if args.commit else "预检（不写入，加 --commit 才落库）"))
 
-    importer = Importer(args.input, manifest, data, workspace, target, operator, args.commit, args.email_domain)
+    importer = Importer(
+        args.input,
+        manifest,
+        data,
+        workspace,
+        target,
+        operator,
+        args.commit,
+        args.email_domain,
+        email_map=args.email_map,
+        root_module=args.root_module,
+    )
     try:
         with impersonate(operator), transaction.atomic():
             importer.run()
@@ -1321,6 +1374,18 @@ def main():
         metavar="源域名=本环境域名",
         help="两边邮箱只差域名时用，如 security.kaifa.cn=kaifa.cn；可写多次",
     )
+    load.add_argument(
+        "--email-map",
+        action="append",
+        default=[],
+        metavar="源邮箱=本环境邮箱",
+        help="个别人员邮箱在两边不同时显式对应，如 a@security.kaifa.cn=a1@kaifa.cn；可写多次",
+    )
+    load.add_argument(
+        "--root-module",
+        metavar="一级模块名",
+        help="把源产品原有一级需求模块全部挂到目标产品已有的该受控一级模块下（如 软件）",
+    )
     load.add_argument("--number-map", help="输出新旧编号对照 csv")
     load.add_argument("--commit", action="store_true", help="真正写入；不加只预检")
 
@@ -1338,6 +1403,13 @@ def main():
                 parser.error(f"--email-domain 要写成 源域名=本环境域名，收到的是：{item}")
             domains[source] = target
         args.email_domain = domains
+        email_map = {}
+        for item in args.email_map:
+            source, _, target = (part.strip().lower() for part in item.partition("="))
+            if not source or not target:
+                parser.error(f"--email-map 要写成 源邮箱=本环境邮箱，收到的是：{item}")
+            email_map[source] = target
+        args.email_map = email_map
     bootstrap()
     {"export": cmd_export, "import": cmd_import}[args.command](args)
 

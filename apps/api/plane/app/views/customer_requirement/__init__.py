@@ -19,3 +19,13 @@ from .link import (
     IssueCustomerRequirementViewSet,
     RequirementCustomerRequirementViewSet,
 )
+from .workbench import (
+    CustomerRequirementAcceptanceCriterionViewSet,
+    CustomerRequirementAnalysisViewSet,
+    CustomerRequirementCandidateTestCasesAPIView,
+    CustomerRequirementCsvExportAPIView,
+    CustomerRequirementLifecycleStageAPIView,
+    CustomerRequirementRiskViewSet,
+    CustomerRequirementTestCaseViewSet,
+    CustomerRequirementWorkbenchAPIView,
+)

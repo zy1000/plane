@@ -1,50 +1,40 @@
 /**
- * 项目需求页里「客户需求」这一类的内容（外壳见 projects/requirements/project-requirements-root.tsx）。
+ * 项目需求页「客户需求」全生命周期列表与变更单主页面。
  *
- * 复用统一需求引擎（Requirement(project=当前项目)）：支持多类型客户需求模板、子表单与自定义字段、
- * 研发模式受控模块树、Excel 批量导入/导出、批量修改、关闭原因弹窗、变更单审批与版本回滚。
+ * 布局层次：
+ * 1. 顶部 ViewTabsRoot（研发需求 | 客户需求 | 需求澄清）+ 右侧「需求列表 | 变更单」分段切换与待我审批入口
+ * 2. 下方主体左右分栏：
+ *    - 左栏：保留模块树（可在「显示」中切换为按需求分类侧栏）
+ *    - 右栏（语义浅灰画布，12px 14px 14px 内边距，12px 纵向间距）：
+ *      ① 5 张汇总快捷筛选卡
+ *      ② 搜索 + 生命周期/审批/分类/待分析负责人筛选 + 重置 | 显示 + 导入 + 导出 + 新建客户需求
+ *      ③ 客户需求数据表格卡片
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react";
+import { ChevronDown } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
 import { PERMISSION_KEYS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { Button } from "@plane/propel/button";
-import { EmptyStateDetailed } from "@plane/propel/empty-state";
+import { CloseIcon, SearchIcon } from "@plane/propel/icons";
 import { TOAST_TYPE, setToast } from "@plane/propel/toast";
 import type {
   IProjectView,
   IUserLite,
   TRequirement,
-  TRequirementBatchSavePayload,
-  TRequirementItemStatus,
   TRequirementStatusUpdatePayload,
 } from "@plane/types";
-import { cn } from "@plane/utils";
+import { Avatar, CustomMenu } from "@plane/ui";
+import { getFileURL } from "@plane/utils";
 import { NotAuthorizedView } from "@/components/auth-screens/not-authorized-view";
 import { ContentWrapper } from "@/components/core/content-wrapper";
 import { PageHead } from "@/components/core/page-title";
 import { ApprovalInboxModal } from "@/components/products/requirements/approval/approval-inbox-modal";
-import { SubmitReviewModal } from "@/components/products/requirements/approval/submit-review-modal";
 import { useRequirementApprovalActions } from "@/components/products/requirements/approval/use-requirement-approval-actions";
-import { RequirementChangesTab } from "@/components/products/requirements/change/requirement-changes-tab";
-import { RequirementCreateActions } from "@/components/products/requirements/requirement-create-actions";
-import {
-  DEFAULT_VIEW_KEY,
-  getViewKey,
-  RequirementDataViewSwitcher,
-  resolveRequirementDataView,
-  type TRequirementDataView,
-} from "@/components/products/requirements/requirement-data-views";
-import {
-  RequirementDefaultViewGrid,
-  type TRequirementExtraColumn,
-} from "@/components/products/requirements/requirement-default-view-grid";
-import {
-  RequirementClarificationCountCell,
-  RequirementClarifyModal,
-} from "@/components/requirement-clarifications";
 import type { TModuleTreeNode } from "@/components/qa/module-tree";
+import { RequirementClarifyModal } from "@/components/requirement-clarifications";
+import { RequirementExcelImportModal, useRequirementExcelActions } from "@/components/requirements/excel";
 import {
   findRequirementModuleName,
   MoveToModuleModal,
@@ -52,36 +42,103 @@ import {
   toAssignableModuleId,
   type TModuleSidebarStore,
 } from "@/components/requirements/module-tree";
-import { pickBuiltinValues } from "@/components/requirements/requirement-builtin-fields";
-import { RequirementCreateModal } from "@/components/requirements/requirement-create-modal";
-import { REQUIREMENT_TOOLBAR_BUTTON_CLASS } from "@/components/requirements/requirement-data-toolbar";
-import { RequirementPeekOverview } from "@/components/requirements/requirement-detail";
-import { getCurrentPageOffset } from "@/components/requirements/requirement-grid-shared";
-import { RequirementGrid, type TRequirementGridHandle } from "@/components/requirements/requirement-grid";
-import {
-  notifyRequirementPlanningError,
-  type TRequirementContentPatch,
-} from "@/components/requirements/requirement-planning-inline-cells";
 import { useRequirementAssetUpload } from "@/components/requirements/use-requirement-asset-upload";
 import { ViewTabsRoot } from "@/components/views/in-page";
 import type { TViewKindsParams, TViewSnapshot, TViewSummaryRow } from "@/components/views/in-page";
+import { getUserAvatarFallbackBackgroundColor } from "@/helpers/user-avatar.helper";
 import { useMember } from "@/hooks/store/use-member";
 import { useProjectCustomerRequirements } from "@/hooks/store/use-product-requirements";
 import { useProject } from "@/hooks/store/use-project";
 import { useRequirementApprovalInbox, useRequirementChangeRequests } from "@/hooks/store/use-requirement-changes";
 import { useRequirementModules } from "@/hooks/store/use-requirement-modules";
 import { useUserPermissions } from "@/hooks/store/user";
+import { useAppRouter } from "@/hooks/use-app-router";
+import { CustomerRequirementService } from "@/services/customer-requirement.service";
+import {
+  CUSTOMER_REQUIREMENT_LIFECYCLE_STAGES,
+  type TCustomerRequirementLeftGroupBy,
+  type TCustomerRequirementQuickKpi,
+} from "@/types/customer-requirement";
+import { CustomerChangeOrdersView } from "./change-orders/customer-change-orders-view";
 import { CustomerRequirementCloseModal } from "./close-modal";
-import { CUSTOMER_REQUIREMENT_PEEK_PARAM } from "./constants";
-import { CustomerRequirementRelations } from "./detail/customer-requirement-relations";
+import {
+  CUSTOMER_REQUIREMENT_PEEK_PARAM,
+  customerRequirementDetailPath,
+  cx,
+} from "./constants";
+import { DetailSelect, type TDetailSelectOption } from "./detail/detail-select";
+import { CustomerCategorySidebar } from "./list/customer-category-sidebar";
+import { CustomerDisplayDropdown } from "./list/customer-display-dropdown";
+import { CustomerRequirementsTable } from "./list/customer-requirements-table";
+import { CustomerSummaryCards } from "./list/customer-summary-cards";
+import { CustomerRequirementCreateModal } from "./modals/customer-requirement-create-modal";
+import { CustomerSubmitReviewModal } from "./modals/customer-submit-review-modal";
 import { useCustomerRequirementPermissions } from "./permissions";
+
+const customerRequirementService = new CustomerRequirementService();
 
 const SUB_TABS = ["data", "changes"] as const;
 type TCustomerSubTab = (typeof SUB_TABS)[number];
 
+type TDisplayPrefs = {
+  version?: number;
+  leftGroupBy: TCustomerRequirementLeftGroupBy;
+  showSummaryCards: boolean;
+  hiddenColumns: string[];
+};
+
 type TCustomerViewDisplayProps = {
   kind?: string;
-  active_view?: string;
+  left_group_by?: TCustomerRequirementLeftGroupBy;
+  show_summary_cards?: boolean;
+  hidden_columns?: string[];
+};
+
+const DISPLAY_PREFS_VERSION = 2;
+const V2_DEFAULT_HIDDEN_COLUMNS = ["category", "source"] as const;
+
+const DEFAULT_DISPLAY_PREFS: TDisplayPrefs = {
+  version: DISPLAY_PREFS_VERSION,
+  leftGroupBy: "module",
+  showSummaryCards: true,
+  hiddenColumns: ["module", "category", "source", "priority", "target_date", "clarifications"],
+};
+
+const readStoredPrefs = (projectId: string): TDisplayPrefs => {
+  if (typeof window === "undefined" || !projectId) return DEFAULT_DISPLAY_PREFS;
+  try {
+    const raw = window.localStorage.getItem(`plane:cr-display:${projectId}`);
+    if (!raw) return DEFAULT_DISPLAY_PREFS;
+    const parsed = JSON.parse(raw) as Partial<TDisplayPrefs>;
+    const rawHidden = Array.isArray(parsed.hiddenColumns)
+      ? parsed.hiddenColumns
+      : DEFAULT_DISPLAY_PREFS.hiddenColumns;
+    // 兼容旧版缓存：首次升级到 v2 时将新增可选列（需求分类 / 来源）默认置为隐藏，避免列表突然变宽
+    const hiddenColumns =
+      (parsed.version ?? 1) < DISPLAY_PREFS_VERSION
+        ? Array.from(new Set([...rawHidden, ...V2_DEFAULT_HIDDEN_COLUMNS]))
+        : rawHidden;
+    return {
+      version: DISPLAY_PREFS_VERSION,
+      leftGroupBy: parsed.leftGroupBy === "category" ? "category" : "module",
+      showSummaryCards: typeof parsed.showSummaryCards === "boolean" ? parsed.showSummaryCards : true,
+      hiddenColumns,
+    };
+  } catch {
+    return DEFAULT_DISPLAY_PREFS;
+  }
+};
+
+const writeStoredPrefs = (projectId: string, prefs: TDisplayPrefs) => {
+  if (typeof window === "undefined" || !projectId) return;
+  try {
+    window.localStorage.setItem(
+      `plane:cr-display:${projectId}`,
+      JSON.stringify({ ...prefs, version: DISPLAY_PREFS_VERSION })
+    );
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const countDescendants = (node: TModuleTreeNode): number =>
@@ -96,12 +153,19 @@ const getModuleDeleteContent = (node: TModuleTreeNode) => {
   return parts.join("");
 };
 
+const TOOLBAR_SEC_BTN_CLASS =
+  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5 text-13 font-medium whitespace-nowrap text-secondary transition-colors hover:border-strong hover:bg-layer-1-hover hover:text-primary disabled:opacity-45";
+
+const HEADER_SEC_BTN_CLASS =
+  "inline-flex h-[30px] items-center justify-center gap-1.5 rounded-md border border-subtle bg-surface-1 px-2.5 text-12 font-medium whitespace-nowrap text-secondary transition-colors hover:border-strong hover:bg-layer-1-hover hover:text-primary disabled:opacity-45";
+
 export const CustomerRequirementsPage = observer(function CustomerRequirementsPage({
   viewKinds,
 }: {
   viewKinds: TViewKindsParams;
 }) {
   const { t } = useTranslation();
+  const router = useAppRouter();
   const { workspaceSlug, projectId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const slug = workspaceSlug?.toString() ?? "";
@@ -115,7 +179,6 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     project: { getProjectMemberIds, fetchProjectMembers },
   } = useMember();
 
-  // 项目成员作为审批人候选池
   const projectMemberIds = getProjectMemberIds(project, false) ?? [];
   useEffect(() => {
     if (slug && project && projectMemberIds.length === 0) {
@@ -137,10 +200,29 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   );
 
   const urlModuleId = searchParams.get("moduleId");
+  const urlCategoryId = searchParams.get("categoryId");
+
+  const [displayPrefs, setDisplayPrefs] = useState<TDisplayPrefs>(() => readStoredPrefs(project));
+  useEffect(() => {
+    setDisplayPrefs(readStoredPrefs(project));
+  }, [project]);
+
+  const updateDisplayPrefs = useCallback(
+    (updater: (prev: TDisplayPrefs) => TDisplayPrefs) => {
+      setDisplayPrefs((prev) => {
+        const next = updater(prev);
+        writeStoredPrefs(project, next);
+        return next;
+      });
+    },
+    [project]
+  );
+
   const store = useProjectCustomerRequirements({
     workspaceSlug: slug || undefined,
     projectId: project || undefined,
     initialModuleId: urlModuleId,
+    initialCategoryId: urlCategoryId,
   });
   const moduleStore = useRequirementModules(
     slug || undefined,
@@ -155,26 +237,66 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     projectId: project || undefined,
   });
 
-  const [dataToolbarHost, setDataToolbarHost] = useState<HTMLDivElement | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
+  const [isCsvExporting, setIsCsvExporting] = useState(false);
   const [moveIds, setMoveIds] = useState<string[]>([]);
   const [clarifyTargets, setClarifyTargets] = useState<TRequirement[]>([]);
-  const [pendingCloseRow, setPendingCloseRow] = useState<TRequirement | null>(null);
-  const pendingCloseConfirmRef = useRef<((payload: TRequirementStatusUpdatePayload) => Promise<boolean>) | null>(null);
+  const [pendingCloseRows, setPendingCloseRows] = useState<TRequirement[]>([]);
   const [isClosing, setIsClosing] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
-  const [peekRefreshToken, setPeekRefreshToken] = useState(0);
-  const gridRef = useRef<TRequirementGridHandle | null>(null);
 
-  // 进页时地址里已带明确视图/页签/详情深链，避免 applyOnMount 覆盖 URL 意图
+  const [searchInput, setSearchInput] = useState(store.search);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (document.activeElement !== searchInputRef.current) {
+      setSearchInput(store.search);
+    }
+  }, [store.search]);
+
+  useEffect(
+    () => () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    },
+    []
+  );
+
+  const scheduleSearch = (val: string) => {
+    setSearchInput(val);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => store.setSearch(val), 300);
+  };
+
+  const commitSearch = (val: string) => {
+    setSearchInput(val);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    store.setSearch(val);
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") commitSearch(searchInput.trim());
+    if (event.key === "Escape") {
+      if (searchInput) commitSearch("");
+      else searchInputRef.current?.blur();
+    }
+  };
+
+  const legacyPeekId = searchParams.get(CUSTOMER_REQUIREMENT_PEEK_PARAM) ?? searchParams.get("peek");
+  useEffect(() => {
+    if (legacyPeekId && slug && project) {
+      router.replace(customerRequirementDetailPath(slug, project, legacyPeekId));
+    }
+  }, [legacyPeekId, project, router, slug]);
+
   const hasInitialUrlIntent = useRef(
     Boolean(
-      searchParams.get("view") ||
-        searchParams.get("tab") ||
+      searchParams.get("tab") ||
         searchParams.get("cr") ||
-        searchParams.get(CUSTOMER_REQUIREMENT_PEEK_PARAM) ||
-        searchParams.get("peek")
+        searchParams.get("moduleId") ||
+        searchParams.get("categoryId") ||
+        legacyPeekId
     )
   ).current;
 
@@ -182,42 +304,6 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const activeTab: TCustomerSubTab = requestedTab && SUB_TABS.includes(requestedTab) ? requestedTab : "data";
   const openedChangeRequestId = searchParams.get("cr");
 
-  // 详情抽屉：兼容 ?ur= 与 ?peek=
-  const urlPeekId = searchParams.get(CUSTOMER_REQUIREMENT_PEEK_PARAM) ?? searchParams.get("peek");
-  const [peekRequirementId, setPeekRequirementId] = useState<string | null>(urlPeekId);
-  const syncedPeekRef = useRef(urlPeekId);
-  useEffect(() => {
-    if (urlPeekId === syncedPeekRef.current) return;
-    syncedPeekRef.current = urlPeekId;
-    setPeekRequirementId(urlPeekId);
-  }, [urlPeekId]);
-  useEffect(() => {
-    if (urlPeekId === peekRequirementId) return;
-    syncedPeekRef.current = peekRequirementId;
-    const next = new URLSearchParams(searchParams);
-    next.delete("peek");
-    if (peekRequirementId) next.set(CUSTOMER_REQUIREMENT_PEEK_PARAM, peekRequirementId);
-    else next.delete(CUSTOMER_REQUIREMENT_PEEK_PARAM);
-    setSearchParams(next, { replace: true });
-  }, [peekRequirementId, searchParams, setSearchParams, urlPeekId]);
-
-  const requirementTypes = store.requirementTypes;
-  const activeView = useMemo(
-    () => resolveRequirementDataView(requirementTypes, searchParams.get("view")),
-    [requirementTypes, searchParams]
-  );
-  const activeType =
-    activeView.kind === "requirementType"
-      ? requirementTypes.find((item) => item.id === activeView.requirementTypeId)
-      : undefined;
-
-  const { requirementTypeFilter, setRequirementTypeFilter } = store;
-  useEffect(() => {
-    const nextFilter = activeView.kind === "requirementType" ? activeView.requirementTypeId : undefined;
-    if (requirementTypeFilter !== nextFilter) setRequirementTypeFilter(nextFilter);
-  }, [activeView, requirementTypeFilter, setRequirementTypeFilter]);
-
-  // 模块树选中同步 ?moduleId=
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(urlModuleId);
   const selectedModuleName = useMemo(
     () => findRequirementModuleName(moduleStore.modules, selectedModuleId),
@@ -244,6 +330,27 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     setModuleId(selectedModuleId);
   }, [selectedModuleId, setModuleId]);
 
+  const handleChangeLeftGroupBy = useCallback(
+    (nextGroupBy: TCustomerRequirementLeftGroupBy) => {
+      updateDisplayPrefs((prev) => ({ ...prev, leftGroupBy: nextGroupBy }));
+      if (nextGroupBy === "category" && selectedModuleId) {
+        setSelectedModuleId(null);
+      }
+    },
+    [selectedModuleId, updateDisplayPrefs]
+  );
+
+  const handleSelectCategory = useCallback(
+    (categoryId: string) => {
+      store.setCustomerCategoryId(categoryId);
+      const next = new URLSearchParams(searchParams);
+      if (categoryId && categoryId !== "all") next.set("categoryId", categoryId);
+      else next.delete("categoryId");
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams, store]
+  );
+
   const uploadAsset = useRequirementAssetUpload({
     workspaceSlug: slug,
     entityId: project,
@@ -255,48 +362,13 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
   const canExport = store.configuration ? store.canExport : permissions.canExport;
   const canManageModules = store.configuration ? store.canManageModules : permissions.canManageModules;
   const canSubmitReview = store.configuration ? store.canSubmitReview : permissions.canSubmit;
-  const canCreateClarification = allowProjectPermissionKeys([PERMISSION_KEYS.PROJECT_REQUIREMENT_CREATE], slug, project);
+  const canCreateClarification = allowProjectPermissionKeys(
+    [PERMISSION_KEYS.PROJECT_REQUIREMENT_CREATE],
+    slug,
+    project
+  );
   const pendingCount = store.pendingChangeRequestCount;
 
-  const clarificationCountColumn: TRequirementExtraColumn = {
-    key: "clarifications",
-    label: t("workspace_products.requirements.tabs.clarifications"),
-    width: 104,
-    position: "after-title",
-    render: (requirement) => <RequirementClarificationCountCell count={requirement.clarification_count} />,
-  };
-  const customerDefaultExtraColumns: TRequirementExtraColumn[] = [
-    clarificationCountColumn,
-    ...(canCreateClarification
-      ? [
-          {
-            key: "clarify_action",
-            label: "操作",
-            width: 104,
-            position: "end" as const,
-            render: (requirement: TRequirement) =>
-              requirement.status !== "closed" ? (
-                <button
-                  type="button"
-                  data-row-click-ignore="true"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setClarifyTargets([requirement]);
-                  }}
-                  className="text-13 whitespace-nowrap text-accent-primary transition-opacity hover:opacity-80"
-                >
-                  发起澄清
-                </button>
-              ) : (
-                <span className="text-placeholder">—</span>
-              ),
-          },
-        ]
-      : []),
-  ];
-  const customerTypeExtraColumns: TRequirementExtraColumn[] = [clarificationCountColumn];
-
-  const { saveRequirementBatch, deleteRequirements } = store;
   const { refresh: refreshModules } = moduleStore;
 
   const refreshLayer = useCallback(() => {
@@ -304,43 +376,15 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     void store.fetchRequirements().catch(() => undefined);
     void changesStore.fetchChangeRequests().catch(() => undefined);
     void approvalInbox.fetchInbox({ silent: true }).catch(() => undefined);
-  }, [approvalInbox, changesStore, store]);
+    void refreshModules().catch(() => undefined);
+  }, [approvalInbox, changesStore, refreshModules, store]);
 
-  const handleBulkSave = useCallback(
-    async (payload: TRequirementBatchSavePayload) => {
-      const response = await saveRequirementBatch(payload);
-      if (payload.creates.length || payload.deletes.length) {
-        void refreshModules().catch(() => undefined);
-      }
-      return response;
-    },
-    [refreshModules, saveRequirementBatch]
-  );
-
-  const handleDeleteRequirements = useCallback(
-    async (requirementIds: string[]) => {
-      await deleteRequirements(requirementIds);
-      void refreshModules().catch(() => undefined);
-    },
-    [deleteRequirements, refreshModules]
-  );
-
-  const setTab = (tab: TCustomerSubTab) => {
-    const next = new URLSearchParams(searchParams);
-    if (tab === "data") next.delete("tab");
-    else next.set("tab", tab);
-    next.delete("cr");
-    next.delete(CUSTOMER_REQUIREMENT_PEEK_PARAM);
-    next.delete("peek");
-    setPeekRequirementId(null);
-    setSearchParams(next, { replace: true });
-  };
-
-  const changeView = useCallback(
-    (view: TRequirementDataView) => {
+  const setTab = useCallback(
+    (tab: TCustomerSubTab) => {
       const next = new URLSearchParams(searchParams);
-      if (getViewKey(view) === DEFAULT_VIEW_KEY) next.delete("view");
-      else next.set("view", getViewKey(view));
+      if (tab === "data") next.delete("tab");
+      else next.set("tab", tab);
+      next.delete("cr");
       setSearchParams(next, { replace: true });
     },
     [searchParams, setSearchParams]
@@ -357,70 +401,45 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     [searchParams, setSearchParams]
   );
 
+  const openRequirementDetail = useCallback(
+    (requirementId: string) => {
+      router.push(customerRequirementDetailPath(slug, project, requirementId));
+    },
+    [project, router, slug]
+  );
+
   const approvalActions = useRequirementApprovalActions({
     changesStore,
     onSettled: refreshLayer,
     onSubmitted: () => {
       setTab("changes");
-      setPeekRefreshToken((token) => token + 1);
     },
   });
 
-  // 关闭客户需求：先拦截弹关闭原因弹窗，禁止关闭评审中的需求
-  const openCloseModalForRow = useCallback(
-    (row: TRequirement, onConfirm?: (payload: TRequirementStatusUpdatePayload) => Promise<boolean>) => {
-      if (row.is_locked) {
-        setToast({
-          type: TOAST_TYPE.WARNING,
-          title: "无法关闭",
-          message: "评审中的客户需求不允许关闭，请等待评审结束或先撤回变更单。",
-        });
-        return;
-      }
-      pendingCloseConfirmRef.current = onConfirm ?? null;
-      setCloseError(null);
-      setPendingCloseRow(row);
-    },
-    []
-  );
-
-  const handleStatusChange = useCallback(
-    (requirementId: string, status: TRequirementItemStatus) => {
-      if (status === "closed") {
-        const row = store.requirementsPage.results.find((item) => item.id === requirementId);
-        if (row) {
-          openCloseModalForRow(row);
-          return;
-        }
-      }
-      void store.updateStatus(requirementId, status).then((updated) => {
-        if (updated && peekRequirementId === requirementId) {
-          setPeekRefreshToken((token) => token + 1);
-        }
+  const handleRequestCloseRows = useCallback((rows: TRequirement[]) => {
+    const valid = rows.filter((r) => !r.is_locked && r.status !== "closed");
+    if (!valid.length) {
+      setToast({
+        type: TOAST_TYPE.WARNING,
+        title: "无法关闭",
+        message: "评审中或已关闭的客户需求不能执行关闭操作。",
       });
-    },
-    [openCloseModalForRow, peekRequirementId, store]
-  );
+      return;
+    }
+    setCloseError(null);
+    setPendingCloseRows(valid);
+  }, []);
 
   const handleConfirmClose = async (payload: TRequirementStatusUpdatePayload) => {
-    if (!pendingCloseRow) return;
+    if (!pendingCloseRows.length) return;
     setIsClosing(true);
     setCloseError(null);
     try {
-      const customConfirm = pendingCloseConfirmRef.current;
-      if (customConfirm) {
-        await customConfirm(payload);
-        pendingCloseConfirmRef.current = null;
-        setPendingCloseRow(null);
-        return;
+      for (const row of pendingCloseRows) {
+        await store.updateStatus(row.id, payload, { rethrow: true });
       }
-      const updated = await store.updateStatus(pendingCloseRow.id, payload);
-      if (updated) {
-        if (peekRequirementId === pendingCloseRow.id) {
-          setPeekRefreshToken((token) => token + 1);
-        }
-        setPendingCloseRow(null);
-      }
+      setPendingCloseRows([]);
+      void store.fetchConfiguration().catch(() => undefined);
     } catch (error) {
       const err = error as { error?: string; detail?: string } | null;
       setCloseError(err?.error ?? err?.detail ?? "关闭失败，请稍后重试。");
@@ -429,62 +448,92 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     }
   };
 
-  // Excel 导入/导出配置
-  const excelProps = useMemo(
-    () => ({
-      workspaceSlug: slug,
-      scope: "project_customer" as const,
-      entityId: project,
-      search: store.search,
-      filters: store.filters,
-      requirementTypeIds: activeView.kind === "requirementType" ? [activeView.requirementTypeId] : undefined,
-      onImported: () => {
-        refreshLayer();
-        void refreshModules().catch(() => undefined);
-      },
-    }),
-    [activeView, project, refreshLayer, refreshModules, slug, store.filters, store.search]
+  const handleDeleteRequirements = useCallback(
+    async (requirementIds: string[]) => {
+      await store.deleteRequirements(requirementIds);
+      void store.fetchConfiguration().catch(() => undefined);
+      void refreshModules().catch(() => undefined);
+    },
+    [refreshModules, store]
   );
 
-  // 视图页签快照：记住分类与当前类型视图，对旧版已保存客户需求视图安全降级不报错
+  const excelActions = useRequirementExcelActions({
+    workspaceSlug: slug,
+    scope: "project_customer",
+    entityId: project,
+    search: store.search,
+    filters: store.filters,
+    onImported: () => {
+      refreshLayer();
+    },
+  });
+
+  const handleExportCsv = async () => {
+    if (!slug || !project || isCsvExporting) return;
+    setIsCsvExporting(true);
+    try {
+      const { blob, filename } = await customerRequirementService.exportCsv(slug, project, {
+        search: store.search || undefined,
+        moduleId: selectedModuleId,
+        customerCategoryId: store.customerCategoryId !== "all" ? store.customerCategoryId : undefined,
+        lifecycleStage: store.lifecycleStage !== "all" ? store.lifecycleStage : undefined,
+        effectiveApprovalState:
+          store.effectiveApprovalState !== "all" ? store.effectiveApprovalState : undefined,
+        quickKpi: store.quickKpi !== "all" ? store.quickKpi : undefined,
+        pendingAuthorId: store.pendingAuthorId !== "all" ? store.pendingAuthorId : undefined,
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename || `客户需求台账_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setToast({ type: TOAST_TYPE.SUCCESS, title: "已导出 CSV 台账" });
+    } catch {
+      setToast({ type: TOAST_TYPE.ERROR, title: "导出 CSV 失败", message: "请稍后重试。" });
+    } finally {
+      setIsCsvExporting(false);
+    }
+  };
+
   const currentViewSnapshot = useMemo<TViewSnapshot>(
     () => ({
       rich_filters: {} as IProjectView["rich_filters"],
       display_properties: {
         kind: "customer",
-        active_view: getViewKey(activeView),
+        left_group_by: displayPrefs.leftGroupBy,
+        show_summary_cards: displayPrefs.showSummaryCards,
+        hidden_columns: displayPrefs.hiddenColumns,
       } as unknown as IProjectView["display_properties"],
     }),
-    [activeView]
+    [displayPrefs.hiddenColumns, displayPrefs.leftGroupBy, displayPrefs.showSummaryCards]
   );
 
   const applyViewSnapshot = useCallback(
     (snapshot: TViewSnapshot | null) => {
       store.setSort(null);
       const props = snapshot?.display_properties as unknown as TCustomerViewDisplayProps | undefined;
-      if (props?.active_view) {
-        const resolved = resolveRequirementDataView(requirementTypes, props.active_view);
-        changeView(resolved);
-      } else {
-        changeView({ kind: "default" });
-      }
+      if (!props) return;
+      updateDisplayPrefs((prev) => ({
+        leftGroupBy: props.left_group_by === "category" ? "category" : (props.left_group_by ?? prev.leftGroupBy),
+        showSummaryCards:
+          typeof props.show_summary_cards === "boolean" ? props.show_summary_cards : prev.showSummaryCards,
+        hiddenColumns: Array.isArray(props.hidden_columns) ? props.hidden_columns : prev.hiddenColumns,
+      }));
     },
-    [changeView, requirementTypes, store.setSort]
+    [store, updateDisplayPrefs]
   );
 
-  const getViewSummary = useCallback(
-    (snapshot: TViewSnapshot): TViewSummaryRow[] => {
-      const props = snapshot.display_properties as unknown as TCustomerViewDisplayProps | undefined;
-      const typeName = props?.active_view
-        ? requirementTypes.find((item) => item.id === props.active_view)?.name
-        : undefined;
-      return [
-        { kind: "scope", label: "需求分类", text: "客户需求" },
-        ...(typeName ? [{ kind: "properties" as const, label: "类型视图", text: typeName }] : []),
-      ];
-    },
-    [requirementTypes]
-  );
+  const getViewSummary = useCallback((snapshot: TViewSnapshot): TViewSummaryRow[] => {
+    const props = snapshot.display_properties as unknown as TCustomerViewDisplayProps | undefined;
+    const groupText = props?.left_group_by === "category" ? "按需求分类" : "按模块";
+    return [
+      { kind: "scope", label: "需求分类", text: "客户需求" },
+      { kind: "properties", label: "左侧分组", text: groupText },
+    ];
+  }, []);
 
   const sidebarStore: TModuleSidebarStore = useMemo(
     () => ({
@@ -502,9 +551,97 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
     [moduleStore, store]
   );
 
+  const handleResetFilters = () => {
+    setSearchInput("");
+    store.resetCustomerFilters();
+    const next = new URLSearchParams(searchParams);
+    next.delete("categoryId");
+    setSearchParams(next, { replace: true });
+  };
+
+  const lifecycleStageOptions = useMemo<TDetailSelectOption[]>(
+    () => [
+      { value: "all", label: "全部阶段" },
+      ...CUSTOMER_REQUIREMENT_LIFECYCLE_STAGES.map((s) => ({
+        value: s.key,
+        label: `${s.num} ${s.name}`,
+      })),
+    ],
+    []
+  );
+
+  const approvalStateOptions = useMemo<TDetailSelectOption[]>(
+    () => [
+      { value: "all", label: "全部审批" },
+      { value: "draft", label: "草稿" },
+      { value: "modified", label: "变更中" },
+      { value: "in_review", label: "评审中" },
+      { value: "approved", label: "已通过" },
+      { value: "rejected", label: "已驳回" },
+    ],
+    []
+  );
+
+  const categoryFilterOptions = useMemo<TDetailSelectOption[]>(
+    () => [
+      { value: "all", label: "全部分类" },
+      ...store.categories.map((cat) => ({
+        value: cat.id,
+        label: cat.label,
+      })),
+      { value: "__unassigned__", label: "未分类" },
+    ],
+    [store.categories]
+  );
+
+  const hasActiveFilters = Boolean(
+    searchInput.trim() ||
+      store.search.trim() ||
+      store.lifecycleStage !== "all" ||
+      store.effectiveApprovalState !== "all" ||
+      store.customerCategoryId !== "all" ||
+      store.pendingAuthorId !== "all" ||
+      store.quickKpi !== "all"
+  );
+
+  const pendingAuthorOptions = useMemo<TDetailSelectOption[]>(() => {
+    const byMember = store.pendingAnalysisByMember;
+    const sortedMembers = [...projectMembers].sort((a, b) => {
+      const ca = byMember[a.id] ?? 0;
+      const cb = byMember[b.id] ?? 0;
+      if (ca !== cb) return cb - ca;
+      return (a.display_name || "").localeCompare(b.display_name || "", "zh-CN");
+    });
+    return [
+      { value: "all", label: "待分析负责人" },
+      ...sortedMembers.map((m) => {
+        const cnt = byMember[m.id] ?? 0;
+        return {
+          value: m.id,
+          label: `${m.display_name || m.email}（${cnt > 0 ? `${cnt} 条未填` : "已全填"}）`,
+          dotColor: cnt > 0 ? "#f59e0b" : "#10b981",
+        };
+      }),
+    ];
+  }, [projectMembers, store.pendingAnalysisByMember]);
+
+  const selectedPendingAuthor = useMemo(
+    () =>
+      store.pendingAuthorId !== "all"
+        ? projectMembers.find((m) => m.id === store.pendingAuthorId) ??
+          getUserDetails(store.pendingAuthorId) ??
+          null
+        : null,
+    [getUserDetails, projectMembers, store.pendingAuthorId]
+  );
+
+  const selectedPendingTotal =
+    store.pendingAuthorId !== "all"
+      ? (store.pendingAnalysisByMember[store.pendingAuthorId] ?? 0)
+      : 0;
+
   if (!slug || !project) return null;
 
-  // 权限加载中不闪 403
   if ((workspaceUserInfo && !permissions.canView) || store.configuration?.can_view === false) {
     return <NotAuthorizedView section="general" isProjectView className="h-auto" />;
   }
@@ -515,17 +652,21 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
 
   const headerTrailing = (
     <div className="flex items-center gap-2">
-      <div className="inline-flex items-center gap-0.5 rounded-lg bg-layer-3 p-0.5" role="tablist" aria-label="客户需求子视图">
+      <div
+        className="inline-flex items-center gap-0.5 rounded-lg bg-layer-3 p-0.5"
+        role="tablist"
+        aria-label="客户需求子视图"
+      >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "data"}
           onClick={() => setTab("data")}
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-13 whitespace-nowrap transition",
+          className={cx(
+            "inline-flex h-[26px] items-center gap-1.5 rounded-md px-2.5 text-12 whitespace-nowrap transition-all",
             activeTab === "data"
               ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-              : "text-secondary hover:text-primary"
+              : "font-medium text-secondary hover:text-primary"
           )}
         >
           需求列表
@@ -535,35 +676,35 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
           role="tab"
           aria-selected={activeTab === "changes"}
           onClick={() => setTab("changes")}
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-13 whitespace-nowrap transition",
+          className={cx(
+            "inline-flex h-[26px] items-center gap-1.5 rounded-md px-2.5 text-12 whitespace-nowrap transition-all",
             activeTab === "changes"
               ? "bg-surface-1 font-semibold text-accent-primary shadow-raised-100 ring-1 ring-accent-subtle"
-              : "text-secondary hover:text-primary"
+              : "font-medium text-secondary hover:text-primary"
           )}
         >
-          变更单
+          <span>变更单</span>
           {pendingCount > 0 && (
-            <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-warning-primary px-[5px] text-11 font-semibold text-on-color tabular-nums">
+            <span className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-warning-subtle bg-warning-subtle px-1 text-11 font-semibold text-warning-primary tabular-nums">
               {pendingCount}
             </span>
           )}
         </button>
       </div>
+
       {(approvalInbox.inbox.pending_count > 0 || isInboxOpen) && (
-        <Button
-          variant="secondary"
-          size="xl"
-          className={REQUIREMENT_TOOLBAR_BUTTON_CLASS}
+        <button
+          type="button"
           onClick={() => setIsInboxOpen(true)}
+          className={HEADER_SEC_BTN_CLASS}
         >
-          {t("workspace_products.requirements.inbox.entry")}
+          <span>{t("workspace_products.requirements.inbox.entry")}</span>
           {approvalInbox.inbox.pending_count > 0 && (
-            <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-warning-primary px-[5px] text-11 font-semibold text-on-color tabular-nums">
+            <span className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full border border-warning-subtle bg-warning-subtle px-1 text-11 font-semibold text-warning-primary tabular-nums">
               {approvalInbox.inbox.pending_count}
             </span>
           )}
-        </Button>
+        </button>
       )}
     </div>
   );
@@ -588,41 +729,15 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
           trailing={headerTrailing}
         />
 
-        {activeTab === "data" && requirementTypes.length > 0 && (
-          <div className="relative z-20 flex h-14 shrink-0 items-center gap-3 border-b border-subtle px-4 md:px-6">
-            <RequirementDataViewSwitcher
-              requirementTypes={requirementTypes}
-              activeKey={getViewKey(activeView)}
-              onChange={changeView}
-            />
-            <div className="ml-auto flex min-w-0 items-center gap-2">
-              <div ref={setDataToolbarHost} className="flex min-w-0 items-center" />
-              {(canCreate || canExport) && <span aria-hidden className="mx-1 h-5 shrink-0 border-l border-subtle" />}
-              {(canCreate || canExport) && (
-                <RequirementCreateActions
-                  canCreate={canCreate}
-                  canExport={canExport}
-                  canImportFromLibrary={false}
-                  createButtonLabel="新建需求"
-                  onManualEntry={() =>
-                    activeView.kind === "requirementType" ? gridRef.current?.addRow() : setIsCreateOpen(true)
-                  }
-                  excel={excelProps}
-                />
-              )}
-            </div>
-          </div>
-        )}
-
         {store.configurationError && !store.configuration ? (
           <div className="grid flex-1 place-items-center p-6 text-center">
             <div>
               <p className="text-13 font-medium text-primary">客户需求加载失败</p>
               <p className="mt-1 text-12 text-secondary">{store.configurationError}</p>
               <Button
-                className={cn("mt-3", REQUIREMENT_TOOLBAR_BUTTON_CLASS)}
+                className="mt-3"
                 variant="secondary"
-                size="xl"
+                size="lg"
                 onClick={() => void store.fetchConfiguration().catch(() => undefined)}
               >
                 {t("retry")}
@@ -630,225 +745,294 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
             </div>
           </div>
         ) : activeTab === "changes" ? (
-          <RequirementChangesTab
+          <CustomerChangeOrdersView
             workspaceSlug={slug}
-            ownerScope={ownerScope}
-            fields={store.configuration?.fields ?? []}
-            requirementTypes={requirementTypes}
-            members={projectMembers}
+            projectId={project}
             store={changesStore}
+            members={projectMembers}
+            categories={store.categories}
+            sources={store.sources}
+            stakeholders={store.stakeholders}
             openedChangeRequestId={openedChangeRequestId}
-            onOpenChangeRequest={openChangeRequest}
+            onSelectChangeRequest={openChangeRequest}
+            onOpenRequirementDetail={openRequirementDetail}
             onSettled={refreshLayer}
           />
         ) : (
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <RequirementModuleSidebar
-              store={sidebarStore}
-              selectedModuleId={selectedModuleId}
-              onSelect={setSelectedModuleId}
-              readonly={!canManageModules}
-              lockedRootCategoryName={lockedByDevModeName ?? undefined}
-              lockedNote={
-                lockedByDevModeName ? `由研发模式「${lockedByDevModeName}」统一维护` : undefined
-              }
-              lockedBadgeText={lockedByDevModeName ? "研发模式受控" : undefined}
-              topLevelBlockedNote={lockedByDevModeName ? "一级由研发模式统一维护" : undefined}
-              onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
-              allLabel="全部需求"
-              getDeleteConfirmContent={getModuleDeleteContent}
-            />
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {!isLoading && requirementTypes.length === 0 ? (
-                <EmptyStateDetailed
-                  assetKey="work-item"
-                  title="暂无客户需求"
-                  description="按客户需求模板新建或通过 Excel 批量导入本项目的客户需求。"
-                  customButton={
-                    canCreate ? (
-                      <RequirementCreateActions
-                        canCreate={canCreate}
-                        canExport={false}
-                        canImportFromLibrary={false}
-                        createButtonLabel="新建需求"
-                        onManualEntry={() => setIsCreateOpen(true)}
-                        excel={excelProps}
-                      />
-                    ) : undefined
-                  }
-                />
-              ) : activeView.kind === "default" ? (
-                <RequirementDefaultViewGrid
-                  workspaceSlug={slug}
-                  productId={project}
-                  entityKind="project_customer"
-                  closeReasons={store.closeReasons}
-                  requirementTypes={requirementTypes}
-                  requirements={store.requirementsPage.results}
-                  totalCount={store.requirementsPage.total_count ?? 0}
-                  perPage={store.perPage}
-                  nextCursor={store.requirementsPage.next_cursor}
-                  prevCursor={store.requirementsPage.prev_cursor}
-                  nextPageResults={store.requirementsPage.next_page_results}
-                  prevPageResults={store.requirementsPage.prev_page_results}
-                  isLoading={isLoading || store.isRequirementsLoading}
-                  isMutating={store.isMutating}
-                  error={store.requirementsError}
-                  readOnly={!canEdit}
-                  canCreate={canCreate}
-                  canDelete={canDelete}
-                  search={store.search}
-                  filters={store.filters}
-                  sort={store.sort}
-                  onSearchChange={store.setSearch}
-                  onFiltersChange={store.setFilters}
-                  onCursorChange={store.setCursor}
-                  onPerPageChange={store.setPerPage}
-                  onSortChange={store.setSort}
-                  onDelete={handleDeleteRequirements}
-                  onDuplicate={async ({ requirementTypeId, data, afterId }) => {
-                    const response = await store.createRequirement(data, requirementTypeId, { after_id: afterId });
-                    void refreshModules().catch(() => undefined);
-                    return response;
-                  }}
-                  onOpenRequirementTypeView={(requirementTypeId) =>
-                    changeView({ kind: "requirementType", requirementTypeId })
-                  }
-                  onOpenDetail={setPeekRequirementId}
-                  onOpenChangeRequest={openChangeRequest}
-                  onSubmitReview={canSubmitReview ? approvalActions.openSubmitModal : undefined}
-                  onWithdrawReview={canSubmitReview ? approvalActions.withdraw : undefined}
-                  onStatusChange={canEdit ? handleStatusChange : undefined}
-                  toolbarPortalEl={dataToolbarHost}
-                  onMoveToModule={canEdit ? setMoveIds : undefined}
-                  filterModules={moduleStore.modules}
-                  extraColumns={customerDefaultExtraColumns}
-                  onClarify={canCreateClarification ? setClarifyTargets : undefined}
-                  onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
-                  onBulkUpdateProperties={
-                    canEdit
-                      ? async (payload) => {
-                          const res = await store.bulkUpdateProperties(payload);
-                          if (peekRequirementId && res.updated_ids.includes(peekRequirementId)) {
-                            setPeekRefreshToken((token) => token + 1);
-                          }
-                          return res;
-                        }
-                      : undefined
-                  }
-                  onUpdateContent={
-                    canEdit
-                      ? async (requirement, patch: TRequirementContentPatch) => {
-                          try {
-                            await store.updateRequirement(requirement.id, {
-                              data: requirement.data,
-                              builtin: { ...pickBuiltinValues(requirement), ...patch },
-                              version: requirement.version,
-                            });
-                            if (peekRequirementId === requirement.id) {
-                              setPeekRefreshToken((token) => token + 1);
-                            }
-                          } catch (error) {
-                            notifyRequirementPlanningError(error, "保存失败，请稍后重试。");
-                          }
-                        }
-                      : undefined
-                  }
-                  onModuleChange={
-                    canEdit
-                      ? async (requirement, moduleId, moduleName) => {
-                          try {
-                            await moduleStore.moveRequirements([requirement.id], moduleId);
-                            store.syncRequirements([
-                              { ...requirement, module_id: moduleId, module_name: moduleName },
-                            ]);
-                            if (selectedModuleId) {
-                              void store.fetchRequirements().catch(() => undefined);
-                            }
-                            if (peekRequirementId === requirement.id) {
-                              setPeekRefreshToken((token) => token + 1);
-                            }
-                          } catch (error) {
-                            notifyRequirementPlanningError(error, "修改模块失败，请稍后重试。");
-                          }
-                        }
-                      : undefined
-                  }
-                  selectionResetKey={selectedModuleId ?? ""}
-                />
-              ) : (
-                <RequirementGrid
-                  ref={gridRef}
-                  hideToolbarAdd
-                  labeledToolbar
-                  key={activeView.requirementTypeId}
-                  workspaceSlug={slug}
-                  entityId={project}
-                  entityKind="project_customer"
-                  closeReasons={store.closeReasons}
-                  showApprovalColumn
-                  readOnly={!canEdit}
-                  canCreate={canCreate}
-                  canDelete={canDelete}
-                  createRequirementTypeId={activeView.requirementTypeId}
-                  createModalContext={{ entityName: projectName, typeName: activeType?.name }}
-                  columnStorageId={activeView.requirementTypeId}
-                  builtinLayout={activeType?.builtin_fields ?? null}
-                  fields={activeType?.fields ?? []}
-                  requirements={
-                    store.requirementTypeFilter === activeView.requirementTypeId ? store.requirementsPage.results : []
-                  }
-                  totalCount={store.requirementsPage.total_count ?? 0}
-                  totalPages={store.requirementsPage.total_pages ?? 0}
-                  nextCursor={store.requirementsPage.next_cursor}
-                  prevCursor={store.requirementsPage.prev_cursor}
-                  nextPageResults={store.requirementsPage.next_page_results}
-                  prevPageResults={store.requirementsPage.prev_page_results}
-                  isLoading={isLoading || store.isRequirementsLoading}
-                  isMutating={store.isMutating}
-                  error={store.requirementsError}
-                  search={store.search}
-                  filters={store.filters}
-                  perPage={store.perPage}
-                  sort={store.sort}
-                  onSearchChange={store.setSearch}
-                  onFiltersChange={store.setFilters}
-                  onPerPageChange={store.setPerPage}
-                  onCursorChange={store.setCursor}
-                  onSortChange={store.setSort}
-                  onRefresh={store.fetchRequirements}
-                  onBulkSave={handleBulkSave}
-                  onOpenDetail={setPeekRequirementId}
-                  onSubmitReview={canSubmitReview ? approvalActions.openSubmitModal : undefined}
-                  onWithdrawReview={canSubmitReview ? approvalActions.withdraw : undefined}
-                  onOpenChangeRequest={openChangeRequest}
-                  onStatusChange={canEdit ? handleStatusChange : undefined}
-                  toolbarPortalEl={dataToolbarHost}
-                  createModuleId={assignableModuleId}
-                  createModuleName={selectedModuleName}
-                  onMoveToModule={canEdit ? setMoveIds : undefined}
-                  filterModules={moduleStore.modules}
-                  extraColumns={customerTypeExtraColumns}
-                  onClarify={canCreateClarification ? setClarifyTargets : undefined}
-                  onFetchAllIds={canEdit ? store.fetchAllMatchingIds : undefined}
-                  onBulkUpdateProperties={
-                    canEdit
-                      ? async (payload) => {
-                          const res = await store.bulkUpdateProperties(payload);
-                          if (peekRequirementId && res.updated_ids.includes(peekRequirementId)) {
-                            setPeekRefreshToken((token) => token + 1);
-                          }
-                          return res;
-                        }
-                      : undefined
-                  }
-                  selectionResetKey={selectedModuleId ?? ""}
+            {/* 左侧树（紧接 ViewTabsRoot 下方直通到底，保留模块树或切换为需求分类树） */}
+            {displayPrefs.leftGroupBy === "module" ? (
+              <RequirementModuleSidebar
+                store={sidebarStore}
+                selectedModuleId={selectedModuleId}
+                onSelect={setSelectedModuleId}
+                readonly={!canManageModules}
+                lockedRootCategoryName={lockedByDevModeName ?? undefined}
+                lockedNote={
+                  lockedByDevModeName ? `由研发模式「${lockedByDevModeName}」统一维护` : undefined
+                }
+                lockedBadgeText={lockedByDevModeName ? "研发模式受控" : undefined}
+                topLevelBlockedNote={lockedByDevModeName ? "一级由研发模式统一维护" : undefined}
+                onModuleMoved={() => void store.fetchRequirements().catch(() => undefined)}
+                allLabel="全部客户需求"
+                getDeleteConfirmContent={getModuleDeleteContent}
+              />
+            ) : (
+              <CustomerCategorySidebar
+                categories={store.categories}
+                categoryCounts={store.categoryCounts}
+                selectedCategoryId={store.customerCategoryId}
+                onSelect={handleSelectCategory}
+              />
+            )}
+
+            {/* 右侧列表主工作区：保留 5 张汇总卡，收紧外围边距并统一筛选工具栏与表格样式 */}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-surface-2 px-3.5 pt-3 pb-3.5 dark:bg-layer-1">
+              {displayPrefs.showSummaryCards && (
+                <CustomerSummaryCards
+                  counts={store.summaryCounts}
+                  activeKpi={store.quickKpi as TCustomerRequirementQuickKpi}
+                  onSelectKpi={(nextKpi) => store.setQuickKpi(nextKpi)}
                 />
               )}
+
+              {/* 工具栏与筛选（统一 32px / 13px 自定义控件，文字按钮无前置图标） */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="relative">
+                    <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-placeholder" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchInput}
+                      onChange={(e) => scheduleSearch(e.target.value)}
+                      onKeyDown={handleSearchKeyDown}
+                      placeholder="搜索编号、标题..."
+                      className="h-8 w-[168px] rounded-md border border-subtle bg-surface-1 pr-6 pl-[29px] text-13 text-primary outline-none transition-colors placeholder:text-placeholder hover:border-strong focus:border-accent-strong focus:ring-2 focus:ring-accent-subtle 2xl:w-[210px]"
+                    />
+                    {searchInput && (
+                      <button
+                        type="button"
+                        onClick={() => commitSearch("")}
+                        aria-label="清除搜索"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 text-placeholder hover:text-primary"
+                      >
+                        <CloseIcon className="size-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <DetailSelect
+                    inline
+                    value={store.lifecycleStage}
+                    options={lifecycleStageOptions}
+                    onChange={(val) => store.setLifecycleStage(val)}
+                    active={store.lifecycleStage !== "all"}
+                    ariaLabel="全部阶段"
+                    menuClassName="min-w-[152px]"
+                  />
+
+                  <DetailSelect
+                    inline
+                    value={store.effectiveApprovalState}
+                    options={approvalStateOptions}
+                    onChange={(val) => store.setEffectiveApprovalState(val)}
+                    active={store.effectiveApprovalState !== "all"}
+                    ariaLabel="全部审批"
+                    menuClassName="min-w-[136px]"
+                  />
+
+                  <DetailSelect
+                    inline
+                    value={store.customerCategoryId}
+                    options={categoryFilterOptions}
+                    onChange={handleSelectCategory}
+                    active={store.customerCategoryId !== "all"}
+                    ariaLabel="全部分类"
+                    className="max-w-[156px]"
+                    menuClassName="min-w-[156px]"
+                  />
+
+                  <DetailSelect
+                    inline
+                    value={store.pendingAuthorId}
+                    options={pendingAuthorOptions}
+                    onChange={(val) => store.setPendingAuthorId(val)}
+                    active={store.pendingAuthorId !== "all"}
+                    ariaLabel="待分析负责人筛选"
+                    className="max-w-[168px]"
+                    menuClassName="min-w-[210px]"
+                    renderValue={(sel) => (
+                      <span className="truncate">
+                        {sel ? sel.label.replace(/（.*）$/, "") : "待分析负责人"}
+                      </span>
+                    )}
+                  />
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="inline-flex h-8 items-center justify-center rounded-md px-2.5 text-13 font-medium text-secondary transition-colors hover:bg-layer-1-hover hover:text-primary"
+                    >
+                      重置
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <CustomerDisplayDropdown
+                    leftGroupBy={displayPrefs.leftGroupBy}
+                    onChangeLeftGroupBy={handleChangeLeftGroupBy}
+                    showSummaryCards={displayPrefs.showSummaryCards}
+                    onToggleSummaryCards={() =>
+                      updateDisplayPrefs((prev) => ({
+                        ...prev,
+                        showSummaryCards: !prev.showSummaryCards,
+                      }))
+                    }
+                    hiddenColumns={displayPrefs.hiddenColumns}
+                    onToggleColumn={(colId) =>
+                      updateDisplayPrefs((prev) => ({
+                        ...prev,
+                        hiddenColumns: prev.hiddenColumns.includes(colId)
+                          ? prev.hiddenColumns.filter((id) => id !== colId)
+                          : [...prev.hiddenColumns, colId],
+                      }))
+                    }
+                  />
+
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={excelActions.openImport}
+                      className={TOOLBAR_SEC_BTN_CLASS}
+                    >
+                      导入
+                    </button>
+                  )}
+
+                  {canExport && (
+                    <CustomMenu
+                      placement="bottom-end"
+                      closeOnSelect
+                      customButtonClassName={TOOLBAR_SEC_BTN_CLASS}
+                      customButton={
+                        <>
+                          <span>导出</span>
+                          <ChevronDown className="size-3.5 text-placeholder" />
+                        </>
+                      }
+                      ariaLabel="导出客户需求"
+                    >
+                      <CustomMenu.MenuItem
+                        disabled={excelActions.isExporting}
+                        onClick={() => void excelActions.handleExport()}
+                      >
+                        导出 Excel (.xlsx)
+                      </CustomMenu.MenuItem>
+                      <CustomMenu.MenuItem disabled={isCsvExporting} onClick={() => void handleExportCsv()}>
+                        导出 CSV 台账 (.csv)
+                      </CustomMenu.MenuItem>
+                    </CustomMenu>
+                  )}
+
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateOpen(true)}
+                      className="inline-flex h-8 items-center justify-center rounded-md border border-accent-primary bg-accent-primary px-3.5 text-13 font-medium whitespace-nowrap text-on-color transition-colors hover:border-accent-primary-hover hover:bg-accent-primary-hover"
+                    >
+                      新建客户需求
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {store.pendingAuthorId !== "all" && (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-subtle bg-warning-subtle px-4 py-2 text-13 text-warning-primary">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {selectedPendingAuthor && (
+                      <Avatar
+                        name={selectedPendingAuthor.display_name}
+                        src={getFileURL(selectedPendingAuthor.avatar_url ?? "")}
+                        fallbackBackgroundColor={getUserAvatarFallbackBackgroundColor(
+                          selectedPendingAuthor
+                        )}
+                        size={18}
+                        showTooltip={false}
+                      />
+                    )}
+                    <span>
+                      待分析筛选 ·{" "}
+                      <strong className="font-semibold">
+                        {selectedPendingAuthor?.display_name ?? "已选负责人"}
+                      </strong>
+                      ：共 <strong className="font-semibold tabular-nums">{selectedPendingTotal}</strong>{" "}
+                      条客户需求尚未填写需求分析
+                      {(store.requirementsPage.total_count ?? 0) !== selectedPendingTotal
+                        ? `（当前筛选命中 ${store.requirementsPage.total_count ?? 0} 条）`
+                        : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => store.setPendingAuthorId("all")}
+                    className="inline-flex h-7 items-center justify-center rounded-md border border-subtle bg-surface-1 px-2.5 text-12 font-medium text-primary transition-colors hover:border-strong hover:bg-layer-1-hover"
+                  >
+                    清除筛选
+                  </button>
+                </div>
+              )}
+
+              <CustomerRequirementsTable
+                requirements={store.requirementsPage.results}
+                totalCount={store.requirementsPage.total_count ?? 0}
+                perPage={store.perPage}
+                nextCursor={store.requirementsPage.next_cursor}
+                isLoading={isLoading || store.isRequirementsLoading}
+                isMutating={store.isMutating}
+                error={store.requirementsError}
+                hiddenColumns={displayPrefs.hiddenColumns}
+                canEdit={canEdit}
+                canDelete={canDelete}
+                canSubmitReview={canSubmitReview}
+                canCreateClarification={canCreateClarification}
+                selectionResetKey={`${selectedModuleId ?? ""}:${store.customerCategoryId}:${store.lifecycleStage}:${store.effectiveApprovalState}:${store.quickKpi}:${store.pendingAuthorId}`}
+                onOpenDetail={openRequirementDetail}
+                onCursorChange={store.setCursor}
+                onPerPageChange={store.setPerPage}
+                onSubmitReview={canSubmitReview ? (ids) => approvalActions.openSubmitModal(ids) : undefined}
+                onMoveToModule={canEdit ? setMoveIds : undefined}
+                onClarify={canCreateClarification ? setClarifyTargets : undefined}
+                onCloseRequirements={canEdit ? handleRequestCloseRows : undefined}
+                onDeleteRequirements={canDelete ? handleDeleteRequirements : undefined}
+              />
             </div>
           </div>
         )}
       </ContentWrapper>
+
+      <CustomerRequirementCreateModal
+        isOpen={isCreateOpen}
+        workspaceSlug={slug}
+        projectId={project}
+        categories={store.categories}
+        sources={store.sources}
+        stakeholders={store.stakeholders}
+        members={projectMembers}
+        defaultModuleId={assignableModuleId}
+        defaultModuleName={selectedModuleName}
+        defaultCategoryId={store.customerCategoryId}
+        onUploadAsset={uploadAsset}
+        onClose={() => setIsCreateOpen(false)}
+        onCreate={async (payload) => {
+          const created = await store.createCustomerRequirement(payload);
+          void refreshModules().catch(() => undefined);
+          return created;
+        }}
+        onCreatedAndOpen={(created) => openRequirementDetail(created.id)}
+      />
 
       <MoveToModuleModal
         isOpen={moveIds.length > 0}
@@ -860,100 +1044,19 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
         }}
       />
 
-      <RequirementPeekOverview
-        workspaceSlug={slug}
-        projectCustomerId={project}
-        requirementId={activeTab === "changes" ? null : peekRequirementId}
-        requirementTypes={requirementTypes}
-        rows={store.requirementsPage.results}
-        canEdit={canEdit}
-        onClose={() => setPeekRequirementId(null)}
-        onOpenRequirement={setPeekRequirementId}
-        onRequestCloseStatus={openCloseModalForRow}
-        onSubmitReview={
-          canSubmitReview ? (requirementId) => approvalActions.openSubmitModal([requirementId]) : undefined
-        }
-        onWithdrawReview={
-          canSubmitReview
-            ? (changeRequestId) =>
-                void approvalActions.withdraw(changeRequestId).then(() => setPeekRefreshToken((token) => token + 1))
-            : undefined
-        }
-        onOpenChangeRequest={(changeRequestId) => {
-          setPeekRequirementId(null);
-          openChangeRequest(changeRequestId);
-        }}
-        isApprovalMutating={changesStore.isMutating}
-        refreshToken={peekRefreshToken}
-        onRequirementUpdated={(requirement) => {
-          const previous = store.requirementsPage.results.find((row) => row.id === requirement.id);
-          if (previous && previous.module_id !== requirement.module_id) {
-            void refreshModules().catch(() => undefined);
-          }
-          store.syncRequirements([requirement]);
-        }}
-        extraRelations={(req) => (
-          <CustomerRequirementRelations
-            workspaceSlug={slug}
-            projectId={project}
-            requirement={req}
-            editable={canEdit && req.status !== "closed"}
-            onChanged={() => void store.fetchRequirements().catch(() => undefined)}
-          />
-        )}
-        pagination={{
-          totalCount: store.requirementsPage.total_count ?? 0,
-          pageOffset:
-            getCurrentPageOffset(
-              store.requirementsPage.prev_cursor,
-              store.requirementsPage.next_cursor,
-              store.requirementsPage.prev_page_results,
-              store.requirementsPage.next_page_results
-            ) * store.perPage,
-          hasPrevPage: Boolean(store.requirementsPage.prev_page_results && store.requirementsPage.prev_cursor),
-          hasNextPage: Boolean(store.requirementsPage.next_page_results && store.requirementsPage.next_cursor),
-          onLoadPrevPage: store.requirementsPage.prev_cursor
-            ? async () => (await store.loadPageByCursor(store.requirementsPage.prev_cursor)).results
-            : undefined,
-          onLoadNextPage: store.requirementsPage.next_cursor
-            ? async () => (await store.loadPageByCursor(store.requirementsPage.next_cursor)).results
-            : undefined,
-        }}
-      />
-
-      {isCreateOpen && (
-        <RequirementCreateModal
-          isOpen
-          workspaceSlug={slug}
-          entityId={project}
-          entityKind="project_customer"
-          allowTypeSelection
-          moduleId={assignableModuleId}
-          moduleName={selectedModuleName}
-          context={{ entityName: projectName }}
-          onClose={() => setIsCreateOpen(false)}
-          onSave={handleBulkSave}
-          onUpload={uploadAsset}
-        />
-      )}
-
       <CustomerRequirementCloseModal
-        isOpen={Boolean(pendingCloseRow)}
-        requirements={pendingCloseRow ? [pendingCloseRow] : []}
+        isOpen={pendingCloseRows.length > 0}
+        requirements={pendingCloseRows}
         closeReasons={store.closeReasons}
         isSubmitting={isClosing}
         error={closeError}
-        onClose={() => {
-          pendingCloseConfirmRef.current = null;
-          setPendingCloseRow(null);
-        }}
+        onClose={() => setPendingCloseRows([])}
         onSubmit={(payload) => void handleConfirmClose(payload)}
       />
 
-      <SubmitReviewModal
+      <CustomerSubmitReviewModal
         isOpen={approvalActions.isSubmitModalOpen}
         isSubmitting={changesStore.isMutating}
-        workspaceSlug={slug}
         memberOptions={projectMembers}
         changeType={approvalActions.pendingChangeType}
         requirementIds={approvalActions.pendingSelection}
@@ -972,6 +1075,17 @@ export const CustomerRequirementsPage = observer(function CustomerRequirementsPa
         }}
         onSettled={refreshLayer}
       />
+
+      {canCreate && (
+        <RequirementExcelImportModal
+          isOpen={excelActions.isImportOpen}
+          onClose={excelActions.closeImport}
+          workspaceSlug={slug}
+          scope="project_customer"
+          entityId={project}
+          onImported={() => refreshLayer()}
+        />
+      )}
 
       {canCreateClarification && project && (
         <RequirementClarifyModal

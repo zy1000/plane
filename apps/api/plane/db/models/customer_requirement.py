@@ -526,3 +526,321 @@ class CustomerRequirementField(BaseModel):
 
     def __str__(self):
         return f"{self.name} ({self.field_type})"
+
+
+# ==============================================================================
+# 客户需求全生命周期工作台扩展模型（绑定统一引擎 db.Requirement(project=...)）
+# ==============================================================================
+
+
+class CustomerRequirementAnalysisStance(models.TextChoices):
+    ALIGNED = "aligned", "理解一致"
+    QUESTION = "question", "存在疑问"
+
+
+class CustomerRequirementVerifyMethod(models.TextChoices):
+    INTERNAL = "internal", "内部验证"
+    DEMO = "demo", "实机演示"
+    JOINT = "joint", "联合验收"
+    THIRD_PARTY = "third_party", "第三方检测"
+    DOC_REVIEW = "doc_review", "文档审查"
+    SIMULATION = "simulation", "仿真分析"
+
+
+class CustomerRequirementVerifyStatus(models.TextChoices):
+    PENDING = "pending", "待验收"
+    PASSED = "passed", "已通过"
+    FAILED = "failed", "未通过"
+
+
+class CustomerRequirementAuditTone(models.TextChoices):
+    INFO = "info", "信息"
+    OK = "ok", "通过"
+    WARN = "warn", "提示"
+    DANGER = "danger", "警示"
+
+
+class CustomerRequirementAssignee(ProjectBaseModel):
+    """客户需求多选负责人关联表（第一位同步回写 Requirement.assignee 以兼容单选读写路径）。"""
+
+    requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_assignees",
+        verbose_name="客户需求",
+    )
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="assigned_customer_requirement_links",
+        verbose_name="需求负责人",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_assignees"
+        ordering = ("created_at", "id")
+        verbose_name = "Customer Requirement Assignee"
+        verbose_name_plural = "Customer Requirement Assignees"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requirement", "assignee"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_assignee_unique_active",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["project", "assignee"],
+                name="cust_req_assignee_proj_user",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id} -> {self.assignee_id}"
+
+
+class CustomerRequirementAnalysis(ProjectBaseModel):
+    """多人需求分析卡片：每位项目成员对一条客户需求的解读、前提假设与立场，疑问可一键转需求澄清并回链。"""
+
+    requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_analyses",
+        verbose_name="客户需求",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_analyses",
+        verbose_name="分析人",
+    )
+    role_label = models.CharField(
+        max_length=64, blank=True, default="", verbose_name="角色标签"
+    )
+    stance = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementAnalysisStance.choices,
+        default=CustomerRequirementAnalysisStance.ALIGNED,
+        db_index=True,
+        verbose_name="理解立场",
+    )
+    content = models.TextField(verbose_name="需求分析内容")
+    assumptions = models.JSONField(
+        default=list, blank=True, verbose_name="关键前提与假设"
+    )
+    linked_clarification = models.ForeignKey(
+        "db.RequirementClarification",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="source_customer_analyses",
+        verbose_name="已转需求澄清",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_analyses"
+        ordering = ("created_at", "id")
+        verbose_name = "Customer Requirement Analysis"
+        verbose_name_plural = "Customer Requirement Analyses"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requirement", "author"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_analysis_unique_author_active",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["requirement", "stance"],
+                name="cust_req_analysis_req_stance",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id} - {self.author_id} ({self.stance})"
+
+
+class CustomerRequirementAcceptanceCriterion(ProjectBaseModel):
+    """结构化验收标准（AC-1, AC-2...）：定义变更受基线版本管控，验收状态切换自动记录验证人与时间。"""
+
+    requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_acceptance_criteria",
+        verbose_name="客户需求",
+    )
+    code = models.CharField(max_length=20, verbose_name="验收标准编号")
+    text = models.TextField(verbose_name="验收标准描述")
+    method = models.CharField(
+        max_length=30,
+        choices=CustomerRequirementVerifyMethod.choices,
+        default=CustomerRequirementVerifyMethod.INTERNAL,
+        verbose_name="验收方式",
+    )
+    test_case = models.ForeignKey(
+        "db.TestCase",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customer_acceptance_criteria",
+        verbose_name="关联测试用例",
+    )
+    test_case_code = models.CharField(
+        max_length=50, blank=True, default="", verbose_name="关联用例编号备注"
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementVerifyStatus.choices,
+        default=CustomerRequirementVerifyStatus.PENDING,
+        db_index=True,
+        verbose_name="验收状态",
+    )
+    verifier = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="verified_customer_acceptance_criteria",
+        verbose_name="验证人",
+    )
+    verified_at = models.DateTimeField(null=True, blank=True, verbose_name="验证时间")
+    sort_order = models.FloatField(default=65535, verbose_name="排序")
+
+    class Meta:
+        db_table = "customer_requirement_acceptance_criteria"
+        ordering = ("sort_order", "created_at", "id")
+        verbose_name = "Customer Requirement Acceptance Criterion"
+        verbose_name_plural = "Customer Requirement Acceptance Criteria"
+        indexes = [
+            models.Index(
+                fields=["requirement", "sort_order"],
+                name="cust_req_ac_req_sort",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id} {self.code}"
+
+
+class CustomerRequirementTestCase(ProjectBaseModel):
+    """客户需求 ↔ 测试用例（限本项目关联产品的用例库）。"""
+
+    customer_requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_test_case_links",
+        verbose_name="客户需求",
+    )
+    test_case = models.ForeignKey(
+        "db.TestCase",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_links",
+        verbose_name="测试用例",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_test_cases"
+        ordering = ("-created_at",)
+        verbose_name = "Customer Requirement Test Case"
+        verbose_name_plural = "Customer Requirement Test Cases"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_requirement", "test_case"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_tc_unique_active",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["test_case", "customer_requirement"],
+                name="cust_req_tc_by_case",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.customer_requirement_id} @ case {self.test_case_id}"
+
+
+class CustomerRequirementRisk(ProjectBaseModel):
+    """客户需求 ↔ 项目风险（限本项目）。"""
+
+    customer_requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_risk_links",
+        verbose_name="客户需求",
+    )
+    risk = models.ForeignKey(
+        "db.Risk",
+        on_delete=models.CASCADE,
+        related_name="customer_requirement_links",
+        verbose_name="项目风险",
+    )
+
+    class Meta:
+        db_table = "customer_requirement_risks"
+        ordering = ("-created_at",)
+        verbose_name = "Customer Requirement Risk"
+        verbose_name_plural = "Customer Requirement Risks"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_requirement", "risk"],
+                condition=Q(deleted_at__isnull=True),
+                name="cust_req_risk_unique_active",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["risk", "customer_requirement"],
+                name="cust_req_risk_by_risk",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.customer_requirement_id} @ risk {self.risk_id}"
+
+
+class CustomerRequirementLifecycleLog(ProjectBaseModel):
+    """客户需求全周期操作动态（涵盖属性、出处、需求分析、需求澄清、验收标准、关联及评审关单）。"""
+
+    requirement = models.ForeignKey(
+        "db.Requirement",
+        on_delete=models.CASCADE,
+        related_name="customer_lifecycle_logs",
+        verbose_name="客户需求",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="customer_requirement_lifecycle_logs",
+        verbose_name="操作人",
+    )
+    action = models.TextField(verbose_name="操作动态描述")
+    tone = models.CharField(
+        max_length=16,
+        choices=CustomerRequirementAuditTone.choices,
+        default=CustomerRequirementAuditTone.INFO,
+        verbose_name="状态色调",
+    )
+    verb = models.CharField(max_length=64, blank=True, default="", verbose_name="动作标识")
+    field = models.CharField(max_length=64, blank=True, default="", verbose_name="关联字段")
+    old_value = models.TextField(blank=True, default="", verbose_name="旧值")
+    new_value = models.TextField(blank=True, default="", verbose_name="新值")
+    extra = models.JSONField(default=dict, blank=True, verbose_name="附加元数据")
+
+    class Meta:
+        db_table = "customer_requirement_lifecycle_logs"
+        ordering = ("-created_at", "-id")
+        verbose_name = "Customer Requirement Lifecycle Log"
+        verbose_name_plural = "Customer Requirement Lifecycle Logs"
+        indexes = [
+            models.Index(
+                fields=["requirement", "-created_at"],
+                name="cust_req_lclog_req_time",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.requirement_id}: {self.action[:40]}"

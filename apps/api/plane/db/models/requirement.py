@@ -28,6 +28,17 @@ class RequirementTypeScope(models.TextChoices):
     CUSTOMER = "customer", "客户需求"
 
 
+class CustomerRequirementLifecycleStage(models.TextChoices):
+    """客户需求 6 阶段全生命周期。"""
+
+    INTAKE = "intake", "提出与录入"
+    ALIGN = "align", "分析与澄清"
+    REVIEW = "review", "需求评审"
+    IMPLEMENT = "implement", "拆解与实现"
+    VERIFY = "verify", "测试与验收"
+    CLOSED = "closed", "关闭与归档"
+
+
 class RequirementFieldType(models.TextChoices):
     TEXT = "text", "文本"
     MEMBER = "member", "成员"
@@ -900,6 +911,44 @@ class Requirement(BaseModel):
         blank=True, default="", verbose_name="关闭原因说明"
     )
     closed_at = models.DateTimeField(null=True, blank=True, verbose_name="关闭时间")
+    # 客户需求工作台核心结构化属性（仅 project 作用域使用；产品/标准库行为空或默认）
+    customer_category = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="客户需求分类",
+    )
+    customer_source = models.ForeignKey(
+        "db.DataDictionaryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="客户需求来源",
+    )
+    customer_stakeholder_ids = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="客户需求相关方ID列表",
+    )
+    origin_ref = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="原始需求出处（doc / section / link_url）",
+    )
+    lifecycle_stage_override = models.CharField(
+        max_length=20,
+        choices=CustomerRequirementLifecycleStage.choices,
+        null=True,
+        blank=True,
+        verbose_name="生命周期阶段手动覆盖",
+    )
+    last_change_rejected = models.BooleanField(
+        default=False,
+        verbose_name="最近一次评审是否被驳回",
+    )
     priority = models.CharField(
         max_length=30,
         choices=RequirementPriority.choices,
@@ -1121,6 +1170,17 @@ class Requirement(BaseModel):
         return RequirementApprovalState.APPROVED
 
     @property
+    def effective_approval_state(self):
+        """客户需求 5 态审批展示：在上次变更单被驳回且尚未产生新修改时呈现 rejected。"""
+        state = self.approval_state
+        if self.last_change_rejected and state in (
+            RequirementApprovalState.DRAFT,
+            RequirementApprovalState.MODIFIED,
+        ):
+            return "rejected"
+        return state
+
+    @property
     def is_locked(self):
         """在评审中的行内容只读。删除待审同样锁住 —— 否则批准删除时落库的内容
         与审批人看到的已经不是同一份。"""
@@ -1233,6 +1293,7 @@ class RequirementChangeRequest(BaseModel):
         verbose_name="审批状态",
     )
     reason = models.TextField(blank=True, default="", verbose_name="变更原因")
+    impact = models.TextField(blank=True, default="", verbose_name="影响范围评估")
     completed_at = models.DateTimeField(null=True, blank=True, verbose_name="完成时间")
 
     class Meta:

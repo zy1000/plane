@@ -1,18 +1,32 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
   TCreateRequirementModulePayload,
+  TCustomerRequirementConsensusSummary,
+  TCustomerRequirementLifecycleStage,
   TProjectRequirement,
   TProjectRequirementsResponse,
   TRequirement,
+  TRequirementFilter,
   TRequirementIssue,
   TRequirementsResponse,
   TMoveRequirementModulePayload,
   TRequirementModule,
+  TRisk,
   TUpdateRequirementModulePayload,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
 import type { TBulkModuleItem, TBulkModuleResult } from "@/services/qa/module-bulk.types";
-import type { TCustomerRequirement, TCustomerRequirementStatus } from "@/types/customer-requirement";
+import type {
+  TCustomerRequirement,
+  TCustomerRequirementAcceptanceCriterion,
+  TCustomerRequirementAnalysis,
+  TCustomerRequirementAnalysisStance,
+  TCustomerRequirementLinkedTestCase,
+  TCustomerRequirementStatus,
+  TCustomerRequirementVerifyMethod,
+  TCustomerRequirementVerifyStatus,
+  TCustomerRequirementWorkbenchData,
+} from "@/types/customer-requirement";
 
 /** 反方向关联从哪一侧看：工作项详情 / 研发需求详情 */
 export type TCustomerRequirementLinkOwner = "issue" | "requirement";
@@ -266,5 +280,296 @@ export class CustomerRequirementService extends APIService {
     payload: { parent: string | null; items: TBulkModuleItem[] }
   ): Promise<TBulkModuleResult> {
     return this.unwrap(this.post(`${this.moduleBase(workspaceSlug, projectId)}/bulk/`, payload));
+  }
+
+  // --- 全生命周期工作台扩展接口 ------------------------------------------------
+
+  getWorkbench(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string
+  ): Promise<TCustomerRequirementWorkbenchData> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/workbench/`));
+  }
+
+  updateLifecycleStage(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    lifecycleStage: TCustomerRequirementLifecycleStage | null
+  ): Promise<{
+    id: string;
+    lifecycle_stage: TCustomerRequirementLifecycleStage;
+    lifecycle_stage_override: TCustomerRequirementLifecycleStage | null;
+  }> {
+    return this.unwrap(
+      this.patch(`${this.base(workspaceSlug, projectId)}/${requirementId}/lifecycle-stage/`, {
+        lifecycle_stage: lifecycleStage,
+      })
+    );
+  }
+
+  // --- 多人需求分析与一键转澄清 ------------------------------------------------
+
+  listAnalyses(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string
+  ): Promise<TCustomerRequirementAnalysis[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/analyses/`));
+  }
+
+  upsertAnalysis(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    payload: {
+      stance: TCustomerRequirementAnalysisStance;
+      content: string;
+      assumptions: string[];
+      role_label?: string;
+    }
+  ): Promise<{
+    analysis: TCustomerRequirementAnalysis;
+    analyses: TCustomerRequirementAnalysis[];
+    consensus_summary: TCustomerRequirementConsensusSummary;
+    lifecycle_stage: TCustomerRequirementLifecycleStage;
+  }> {
+    return this.unwrap(this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/analyses/`, payload));
+  }
+
+  deleteAnalysis(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    analysisId: string
+  ): Promise<void> {
+    return this.unwrap(
+      this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/analyses/${analysisId}/`)
+    );
+  }
+
+  linkAnalysisClarification(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    analysisId: string,
+    clarificationId: string
+  ): Promise<TCustomerRequirementAnalysis> {
+    return this.unwrap(
+      this.post(
+        `${this.base(workspaceSlug, projectId)}/${requirementId}/analyses/${analysisId}/link-clarification/`,
+        { clarification_id: clarificationId }
+      )
+    );
+  }
+
+  // --- 结构化验收标准（AC） ----------------------------------------------------
+
+  listAcceptanceCriteria(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string
+  ): Promise<TCustomerRequirementAcceptanceCriterion[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/acceptance-criteria/`));
+  }
+
+  createAcceptanceCriterion(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    payload: {
+      text: string;
+      method: TCustomerRequirementVerifyMethod | string;
+      test_case_id?: string | null;
+      test_case_code?: string;
+    }
+  ): Promise<TCustomerRequirementAcceptanceCriterion> {
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/acceptance-criteria/`, payload)
+    );
+  }
+
+  updateAcceptanceCriterion(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    acId: string,
+    payload: {
+      text?: string;
+      method?: TCustomerRequirementVerifyMethod | string;
+      test_case_id?: string | null;
+      test_case_code?: string;
+      status?: TCustomerRequirementVerifyStatus;
+    }
+  ): Promise<TCustomerRequirementAcceptanceCriterion> {
+    return this.unwrap(
+      this.patch(`${this.base(workspaceSlug, projectId)}/${requirementId}/acceptance-criteria/${acId}/`, payload)
+    );
+  }
+
+  deleteAcceptanceCriterion(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    acId: string
+  ): Promise<void> {
+    return this.unwrap(
+      this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/acceptance-criteria/${acId}/`)
+    );
+  }
+
+  // --- 测试用例 & 项目风险关联 -------------------------------------------------
+
+  listLinkedTestCases(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string
+  ): Promise<TCustomerRequirementLinkedTestCase[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/test-cases/`));
+  }
+
+  listCandidateTestCases(
+    workspaceSlug: string,
+    projectId: string,
+    params: {
+      customerRequirementId?: string;
+      productId?: string;
+      repositoryId?: string;
+      search?: string;
+    } = {}
+  ): Promise<TCustomerRequirementLinkedTestCase[]> {
+    return this.unwrap(
+      this.get(`${this.projectBase(workspaceSlug, projectId)}/customer-requirement-candidate-cases/`, {
+        params: {
+          ...(params.customerRequirementId ? { customer_requirement_id: params.customerRequirementId } : {}),
+          ...(params.productId ? { product_id: params.productId } : {}),
+          ...(params.repositoryId ? { repository_id: params.repositoryId } : {}),
+          ...(params.search ? { search: params.search } : {}),
+        },
+      })
+    );
+  }
+
+  linkTestCases(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    testCaseIds: string[]
+  ): Promise<TCustomerRequirementLinkedTestCase[]> {
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/test-cases/`, {
+        test_cases: testCaseIds,
+      })
+    );
+  }
+
+  unlinkTestCase(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    testCaseId: string
+  ): Promise<void> {
+    return this.unwrap(
+      this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/test-cases/${testCaseId}/`)
+    );
+  }
+
+  listLinkedRisks(workspaceSlug: string, projectId: string, requirementId: string): Promise<TRisk[]> {
+    return this.unwrap(this.get(`${this.base(workspaceSlug, projectId)}/${requirementId}/risks/`));
+  }
+
+  linkRisks(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    riskIds: string[]
+  ): Promise<TRisk[]> {
+    return this.unwrap(
+      this.post(`${this.base(workspaceSlug, projectId)}/${requirementId}/risks/`, {
+        risks: riskIds,
+      })
+    );
+  }
+
+  unlinkRisk(
+    workspaceSlug: string,
+    projectId: string,
+    requirementId: string,
+    riskId: string
+  ): Promise<void> {
+    return this.unwrap(
+      this.delete(`${this.base(workspaceSlug, projectId)}/${requirementId}/risks/${riskId}/`)
+    );
+  }
+
+  // --- CSV 台账导出 -----------------------------------------------------------
+
+  async exportCsv(
+    workspaceSlug: string,
+    projectId: string,
+    params: {
+      search?: string;
+      filters?: TRequirementFilter[];
+      moduleId?: string | null;
+      customerCategoryId?: string;
+      lifecycleStage?: string;
+      effectiveApprovalState?: string;
+      quickKpi?: string;
+      pendingAuthorId?: string;
+    } = {}
+  ): Promise<{ blob: Blob; filename: string }> {
+    return this.get(
+      `${this.base(workspaceSlug, projectId)}/csv/`,
+      {
+        params: {
+          ...(params.search ? { search: params.search } : {}),
+          ...(params.filters?.length ? { filters: JSON.stringify(params.filters) } : {}),
+          ...(params.moduleId ? { module_id: params.moduleId } : {}),
+          ...(params.customerCategoryId && params.customerCategoryId !== "all"
+            ? { customer_category_id: params.customerCategoryId }
+            : {}),
+          ...(params.lifecycleStage && params.lifecycleStage !== "all"
+            ? { lifecycle_stage: params.lifecycleStage }
+            : {}),
+          ...(params.effectiveApprovalState && params.effectiveApprovalState !== "all"
+            ? { effective_approval_state: params.effectiveApprovalState }
+            : {}),
+          ...(params.quickKpi && params.quickKpi !== "all" ? { quick_kpi: params.quickKpi } : {}),
+          ...(params.pendingAuthorId && params.pendingAuthorId !== "all"
+            ? { pending_author_id: params.pendingAuthorId }
+            : {}),
+        },
+      },
+      { responseType: "blob" }
+    )
+      .then((response) => {
+        const disposition = response?.headers?.["content-disposition"] as string | undefined;
+        let filename = "客户需求台账.csv";
+        if (disposition) {
+          const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+          if (utf8Match?.[1]) {
+            try {
+              filename = decodeURIComponent(utf8Match[1]);
+            } catch {
+              filename = utf8Match[1];
+            }
+          } else {
+            filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? filename;
+          }
+        }
+        return { blob: response?.data as Blob, filename };
+      })
+      .catch(async (error) => {
+        const data = error?.response?.data;
+        if (data instanceof Blob) {
+          try {
+            throw JSON.parse(await data.text());
+          } catch {
+            throw { error: "导出 CSV 失败，请稍后重试。" };
+          }
+        }
+        throw data;
+      });
   }
 }

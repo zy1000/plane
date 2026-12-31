@@ -278,9 +278,51 @@ class ScopedRequirementRowMixin:
             close_reason_id=serializer.validated_data.get("close_reason_id"),
             close_reason_note=serializer.validated_data.get("close_reason_note") or "",
         )
+        if getattr(owner, "project_id", None):
+            Requirement.objects.filter(pk=pk).update(lifecycle_stage_override=None)
         row = (
             self.annotate_extra(annotate_pending(layer.queryset)).filter(id=pk).first()
         )
+        if getattr(owner, "project_id", None) and row is not None:
+            from plane.utils.customer_requirement_workbench import (
+                STATUS_CN_LABELS,
+                record_customer_lifecycle_log,
+            )
+
+            if next_status == RequirementItemStatus.CLOSED:
+                reason_lbl = ""
+                if row.close_reason_id:
+                    item = DataDictionaryItem.objects.filter(pk=row.close_reason_id).only("label").first()
+                    reason_lbl = item.label if item else ""
+                record_customer_lifecycle_log(
+                    row,
+                    actor=request.user,
+                    action=f"关闭客户需求{f'，原因：{reason_lbl}' if reason_lbl else ''}",
+                    tone="ok",
+                    verb="closed",
+                    field="status",
+                    new_value="closed",
+                )
+            elif target_row.status == RequirementItemStatus.CLOSED:
+                record_customer_lifecycle_log(
+                    row,
+                    actor=request.user,
+                    action=f"重新打开客户需求（状态设为「{STATUS_CN_LABELS.get(next_status, next_status)}」）",
+                    tone="info",
+                    verb="reopened",
+                    field="status",
+                    new_value=next_status,
+                )
+            else:
+                record_customer_lifecycle_log(
+                    row,
+                    actor=request.user,
+                    action=f"将状态更新为「{STATUS_CN_LABELS.get(next_status, next_status)}」",
+                    tone="info",
+                    verb="status_changed",
+                    field="status",
+                    new_value=next_status,
+                )
         return Response(
             RequirementSerializer(
                 row, context=self._row_context(layer, owner, [row])
@@ -615,21 +657,38 @@ class ProjectCustomerRequirementConfigurationAPIView(BaseAPIView):
                     "pending_change_request_count": 0,
                     "requirement_types": [],
                     "fields": [],
+                    "categories": [],
+                    "sources": [],
+                    "stakeholders": [],
                     "close_reasons": [],
+                    "summary_counts": {
+                        "total": 0,
+                        "closed": 0,
+                        "analysis_incomplete": 0,
+                        "analysis_missing_slots": 0,
+                        "question": 0,
+                        "ac_open": 0,
+                        "ac_failed_items": 0,
+                        "review": 0,
+                        "pending_change_orders": 0,
+                    },
+                    "category_counts": {"all": 0, "__unassigned__": 0},
+                    "pending_analysis_by_member": {},
                     "locked_by_dev_mode_name": None,
                     "scope_identifier": f"{project.identifier}-UR",
                 },
                 status=status.HTTP_200_OK,
             )
 
-        ensure_system_dictionaries(project.workspace)
-        close_reasons = [
-            {"id": str(item.id), "label": item.label, "color": item.color}
-            for item in DataDictionaryItem.objects.filter(
-                workspace_id=project.workspace_id,
-                dictionary__key="customer_requirement_close_reason",
-            ).order_by("sort_order", "created_at", "id")
-        ]
+        from plane.utils.customer_requirement_workbench import (
+            compute_project_customer_summary,
+            ensure_default_customer_requirement_type,
+            get_customer_dictionary_options,
+        )
+
+        ensure_default_customer_requirement_type(project.workspace, actor=request.user)
+        dict_opts = get_customer_dictionary_options(project.workspace)
+        summary_data = compute_project_customer_summary(project)
         dev_mode = project_controlling_dev_mode(project)
 
         scope = RequirementScopeHandle.for_project(project)
@@ -661,14 +720,20 @@ class ProjectCustomerRequirementConfigurationAPIView(BaseAPIView):
                     request.user, project, PermissionKey.PROJECT_CUSTOMER_REQUIREMENT_SUBMIT
                 ),
                 "can_manage_baselines": False,
-                "pending_change_request_count": RequirementChangeRequest.objects.filter(
-                    project=project, status=RequirementChangeStatus.PENDING
-                ).count(),
+                "pending_change_request_count": summary_data["summary_counts"][
+                    "pending_change_orders"
+                ],
                 "requirement_types": requirement_types_field_payload_from_specs(
                     requirement_type_ids, by_requirement_type
                 ),
                 "fields": field_tree_from_specs(specs),
-                "close_reasons": close_reasons,
+                "categories": dict_opts["categories"],
+                "sources": dict_opts["sources"],
+                "stakeholders": dict_opts["stakeholders"],
+                "close_reasons": dict_opts["close_reasons"],
+                "summary_counts": summary_data["summary_counts"],
+                "category_counts": summary_data["category_counts"],
+                "pending_analysis_by_member": summary_data["pending_analysis_by_member"],
                 "locked_by_dev_mode_name": dev_mode.name if dev_mode is not None else None,
                 "scope_identifier": f"{project.identifier}-UR",
             },
@@ -740,6 +805,21 @@ class ProjectCustomerRequirementViewSet(
                     requirement_id=exclude_requirement_id
                 ).values_list("customer_requirement_id", flat=True)
             )
+
+        from plane.utils.customer_requirement_workbench import (
+            filter_customer_requirement_queryset_by_workbench,
+        )
+
+        queryset = filter_customer_requirement_queryset_by_workbench(
+            queryset,
+            customer_category_id=request.query_params.get("customer_category_id"),
+            lifecycle_stage=request.query_params.get("lifecycle_stage"),
+            effective_approval_state=request.query_params.get(
+                "effective_approval_state"
+            ),
+            quick_kpi=request.query_params.get("quick_kpi"),
+            pending_author_id=request.query_params.get("pending_author_id"),
+        )
         return queryset
 
     def excel_filename_stem(self, owner, layer):

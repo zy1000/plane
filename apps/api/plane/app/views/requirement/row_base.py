@@ -240,12 +240,21 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
         # 大网 / 小网：大网用户才需要按批查附件归属，其余用户一律可下载
         zone_restricted = requester_restricted(self.request)
         rows = self.prepare_rows(owner, rows)
-        close_reason_ids = {
-            row.close_reason_id
-            for row in rows
-            if getattr(row, "close_reason_id", None)
-        }
-        close_reason_map = (
+        dict_ids = set()
+        user_ids = set()
+        for row in rows:
+            for attr in ("close_reason_id", "customer_category_id", "customer_source_id"):
+                val = getattr(row, attr, None)
+                if val:
+                    dict_ids.add(val)
+            for sid in getattr(row, "customer_stakeholder_ids", None) or []:
+                if sid:
+                    dict_ids.add(sid)
+            if getattr(row, "assignee_id", None):
+                user_ids.add(row.assignee_id)
+            if getattr(row, "created_by_id", None):
+                user_ids.add(row.created_by_id)
+        dict_item_map = (
             {
                 str(item.id): {
                     "id": str(item.id),
@@ -253,12 +262,30 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     "color": item.color,
                 }
                 for item in DataDictionaryItem.objects.filter(
-                    id__in=close_reason_ids
+                    id__in=dict_ids
                 ).only("id", "label", "color")
             }
-            if close_reason_ids
+            if dict_ids
             else {}
         )
+        customer_workbench_metrics = {}
+        if getattr(owner, "project_id", None):
+            from plane.utils.customer_requirement_workbench import (
+                prefetch_customer_workbench_metrics,
+            )
+
+            customer_workbench_metrics = prefetch_customer_workbench_metrics(rows)
+            for m in customer_workbench_metrics.values():
+                for uid in m.get("assignee_ids") or []:
+                    user_ids.add(uid)
+
+        user_lite_map = {}
+        if user_ids and getattr(owner, "project_id", None):
+            from plane.app.serializers.user import UserLiteSerializer
+            from plane.db.models import User
+
+            for u in User.objects.filter(id__in=user_ids):
+                user_lite_map[str(u.id)] = UserLiteSerializer(u).data
         from plane.utils.attachment_field import prefetch_requirement_assets
 
         asset_zones = (
@@ -277,8 +304,11 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             "origin_identifiers": origin_identifier_map(rows),
             # 模块名按批解析：写路径返回的行是内存实例，逐行取 obj.module 会 N+1
             "module_names": module_name_map(rows),
-            # 关闭原因按批解析：避免在 layer.queryset 加可空外键 select_related 导致 Postgres select_for_update 报错
-            "close_reason_map": close_reason_map,
+            # 字典项按批解析：避免在 layer.queryset 加可空外键 select_related 导致 Postgres select_for_update 报错
+            "close_reason_map": dict_item_map,
+            "dict_item_map": dict_item_map,
+            "user_lite_map": user_lite_map,
+            "customer_workbench_metrics": customer_workbench_metrics,
             "zone_restricted": zone_restricted,
             "asset_zones": asset_zones,
             "assets_by_id": prefetch_requirement_assets(
@@ -639,6 +669,10 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                 builtin = dict(serializer.validated_data["builtin"])
                 # 新行一律从「未开始」开始，客户端传什么状态都不算数
                 builtin["status"] = RequirementItemStatus.NOT_STARTED
+                has_assignee_ids = "assignee_ids" in serializer.validated_data
+                if getattr(owner, "project_id", None) and has_assignee_ids:
+                    a_ids = serializer.validated_data["assignee_ids"]
+                    builtin["assignee_id"] = a_ids[0] if a_ids else None
                 row = layer.insert(
                     data=serializer.validated_data["data"],
                     builtin=builtin,
@@ -651,6 +685,67 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
                     # 库条目手填编号（可不带，工厂补「库标识-序号」占位编号；产品路径无值）
                     code=serializer.validated_data.get("code"),
                 )
+                extra_fields = []
+                if "attachments" in serializer.validated_data:
+                    row.attachments = serializer.validated_data["attachments"]
+                    extra_fields.append("attachments")
+                if getattr(owner, "project_id", None):
+                    for col in (
+                        "customer_category_id",
+                        "customer_source_id",
+                        "customer_stakeholder_ids",
+                        "origin_ref",
+                    ):
+                        if col in serializer.validated_data:
+                            setattr(row, col, serializer.validated_data[col])
+                            extra_fields.append(col)
+                if extra_fields:
+                    row.save(update_fields=[*extra_fields, "updated_at"])
+
+                if getattr(owner, "project_id", None):
+                    from plane.db.models import CustomerRequirementAcceptanceCriterion
+                    from plane.utils.customer_requirement_workbench import (
+                        record_customer_lifecycle_log,
+                        sync_customer_requirement_assignees,
+                    )
+
+                    if has_assignee_ids:
+                        sync_customer_requirement_assignees(
+                            row,
+                            serializer.validated_data["assignee_ids"],
+                            actor=request.user,
+                        )
+                    elif row.assignee_id:
+                        sync_customer_requirement_assignees(
+                            row,
+                            [row.assignee_id],
+                            actor=request.user,
+                        )
+
+                    first_ac = (
+                        serializer.validated_data.get("first_acceptance_criterion") or ""
+                    ).strip()
+                    if first_ac:
+                        CustomerRequirementAcceptanceCriterion.objects.create(
+                            workspace_id=row.workspace_id,
+                            project_id=row.project_id,
+                            requirement=row,
+                            code="AC-1",
+                            text=first_ac,
+                            method="internal",
+                            status="pending",
+                            sort_order=1000,
+                            created_by=request.user,
+                            updated_by=request.user,
+                        )
+                    prefix = layer.serializer_context.get("scope_identifier") or "UR"
+                    record_customer_lifecycle_log(
+                        row,
+                        actor=request.user,
+                        action=f"录入客户需求 {prefix}-{row.sequence_id}：{row.title}",
+                        tone="info",
+                        verb="created",
+                    )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(
@@ -731,10 +826,27 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             before = requirement_content_values(row)
             was_approved = row_was_approved(row)
             old_assignee_id = row.assignee_id
+            old_assignee_ids = set()
+            if getattr(owner, "project_id", None):
+                from plane.db.models import CustomerRequirementAssignee
+
+                old_assignee_ids = {
+                    str(uid)
+                    for uid in CustomerRequirementAssignee.objects.filter(
+                        requirement_id=row.id
+                    ).values_list("assignee_id", flat=True)
+                }
+                if not old_assignee_ids and old_assignee_id:
+                    old_assignee_ids = {str(old_assignee_id)}
+
             for column, value in serializer.validated_data["builtin"].items():
                 # status 不由内容路径写（见 ROW_WRITABLE_BUILTIN_COLUMNS）
                 if column in ROW_WRITABLE_BUILTIN_COLUMNS:
                     setattr(row, column, value)
+            has_assignee_ids = "assignee_ids" in serializer.validated_data
+            if getattr(owner, "project_id", None) and has_assignee_ids:
+                a_ids = serializer.validated_data["assignee_ids"]
+                row.assignee_id = a_ids[0] if a_ids else None
             # 库条目手填编号；serializer 已 strip + 查重。单条 PATCH 只锁行不锁库，
             # 并发窗口由唯一约束兜底（IntegrityError 在 atomic 外转 400）
             code_touched = "code" in serializer.validated_data
@@ -745,24 +857,100 @@ class BaseRequirementRowViewSet(RequirementExcelMixin, BaseViewSet):
             attachments_touched = "attachments" in serializer.validated_data
             if attachments_touched:
                 row.attachments = serializer.validated_data["attachments"]
+
+            customer_ext_fields = []
+            if getattr(owner, "project_id", None):
+                for col in (
+                    "customer_category_id",
+                    "customer_source_id",
+                    "customer_stakeholder_ids",
+                    "origin_ref",
+                ):
+                    if col in serializer.validated_data:
+                        setattr(row, col, serializer.validated_data[col])
+                        customer_ext_fields.append(col)
+
             row.version += 1
             row.updated_by = request.user
-            resync_approved_row_version(row, before=before, was_approved=was_approved)
+            content_unchanged = resync_approved_row_version(
+                row, before=before, was_approved=was_approved
+            )
+            rejected_cleared = False
+            if (
+                getattr(owner, "project_id", None)
+                and row.last_change_rejected
+                and requirement_content_values(row) != before
+            ):
+                row.last_change_rejected = False
+                rejected_cleared = True
+
             row.save(
                 update_fields=[
                     *ROW_WRITABLE_BUILTIN_COLUMNS,
                     *(["code"] if code_touched else []),
                     "data",
                     *(["attachments"] if attachments_touched else []),
+                    *customer_ext_fields,
+                    *(["last_change_rejected"] if rejected_cleared else []),
                     "version",
                     "approved_row_version",
                     "updated_at",
                     "updated_by",
                 ]
             )
+            if getattr(owner, "project_id", None):
+                from plane.utils.customer_requirement_workbench import (
+                    record_customer_lifecycle_log,
+                    sync_customer_requirement_assignees,
+                )
+
+                if has_assignee_ids:
+                    sync_customer_requirement_assignees(
+                        row,
+                        serializer.validated_data["assignee_ids"],
+                        actor=request.user,
+                    )
+                elif row.assignee_id != old_assignee_id:
+                    sync_customer_requirement_assignees(
+                        row,
+                        [row.assignee_id] if row.assignee_id else [],
+                        actor=request.user,
+                    )
+
+                if not content_unchanged and was_approved:
+                    record_customer_lifecycle_log(
+                        row,
+                        actor=request.user,
+                        action="修改了需求定义或核心属性，状态转为「变更中」",
+                        tone="warn",
+                        verb="updated",
+                    )
+                else:
+                    record_customer_lifecycle_log(
+                        row,
+                        actor=request.user,
+                        action="更新了需求定义或核心属性",
+                        tone="info",
+                        verb="updated",
+                    )
         [row] = self.reload_with_extra([row])
         # 邮件：换了负责人，即时告诉新负责人（批量保存和 Excel 导入不发）
-        if row.assignee_id and row.assignee_id != old_assignee_id:
+        if getattr(owner, "project_id", None) and has_assignee_ids:
+            new_assigned = [
+                uid
+                for uid in (str(x) for x in serializer.validated_data["assignee_ids"])
+                if uid not in old_assignee_ids
+            ]
+            if new_assigned:
+                emit(
+                    "requirement.assigned",
+                    "requirement",
+                    row.id,
+                    actor_id=request.user.id,
+                    summary=f"{request.user.display_name} 将需求指派给你",
+                    extra_roles={"new_assignee": new_assigned},
+                )
+        elif row.assignee_id and row.assignee_id != old_assignee_id:
             emit(
                 "requirement.assigned",
                 "requirement",

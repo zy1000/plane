@@ -111,11 +111,26 @@ MODULE_COLUMN_LABEL = "模块"
 MODULE_PATH_SEPARATOR = "/"
 MODULE_NAME_MAX_LENGTH = RequirementModule._meta.get_field("name").max_length
 
-#: 客户需求关单两列（非内容列，仅项目客户需求导入/导出包含）
+#: 客户需求关单两列与核心结构化列（仅项目客户需求导入/导出包含）
 CLOSE_REASON_COLUMN_KEY = "__close_reason__"
 CLOSE_REASON_COLUMN_LABEL = "关闭原因"
 CLOSE_REASON_NOTE_COLUMN_KEY = "__close_reason_note__"
 CLOSE_REASON_NOTE_COLUMN_LABEL = "关闭原因说明"
+
+CUSTOMER_CATEGORY_COLUMN_KEY = "__customer_category__"
+CUSTOMER_CATEGORY_COLUMN_LABEL = "需求分类"
+CUSTOMER_SOURCE_COLUMN_KEY = "__customer_source__"
+CUSTOMER_SOURCE_COLUMN_LABEL = "需求来源"
+ORIGIN_DOC_COLUMN_KEY = "__origin_doc__"
+ORIGIN_DOC_COLUMN_LABEL = "原始出处文件"
+ORIGIN_SECTION_COLUMN_KEY = "__origin_section__"
+ORIGIN_SECTION_COLUMN_LABEL = "原始出处章节"
+ORIGIN_LINK_COLUMN_KEY = "__origin_link__"
+ORIGIN_LINK_COLUMN_LABEL = "原始出处链接"
+
+_SUPERSEDED_CUSTOMER_FIELD_NAMES = frozenset(
+    {"需求分类", "需求类型", "来源", "需求来源", "验收标准"}
+)
 
 #: 错误报告导出的辅助列与汇总工作表名；用户修正错误报告后直接重新上传时自动静默忽略
 ERROR_REPORT_ORIGIN_ROW_LABEL = "原行号"
@@ -411,6 +426,36 @@ def build_sheet_spec(
             ),
         ]
     )
+    if include_close_reason and not is_library:
+        columns.extend(
+            [
+                ExcelColumn(
+                    key=CUSTOMER_CATEGORY_COLUMN_KEY,
+                    kind="customer_category",
+                    label=CUSTOMER_CATEGORY_COLUMN_LABEL,
+                ),
+                ExcelColumn(
+                    key=CUSTOMER_SOURCE_COLUMN_KEY,
+                    kind="customer_source",
+                    label=CUSTOMER_SOURCE_COLUMN_LABEL,
+                ),
+                ExcelColumn(
+                    key=ORIGIN_DOC_COLUMN_KEY,
+                    kind="origin_doc",
+                    label=ORIGIN_DOC_COLUMN_LABEL,
+                ),
+                ExcelColumn(
+                    key=ORIGIN_SECTION_COLUMN_KEY,
+                    kind="origin_section",
+                    label=ORIGIN_SECTION_COLUMN_LABEL,
+                ),
+                ExcelColumn(
+                    key=ORIGIN_LINK_COLUMN_KEY,
+                    kind="origin_link",
+                    label=ORIGIN_LINK_COLUMN_LABEL,
+                ),
+            ]
+        )
 
     builtin_entries = [
         entry
@@ -452,6 +497,10 @@ def build_sheet_spec(
             )
 
     def append_field_columns(spec):
+        if include_close_reason and not is_library:
+            raw_name = (field_attr(spec, "name") or "").strip()
+            if raw_name in _SUPERSEDED_CUSTOMER_FIELD_NAMES:
+                return
         if not _is_exportable(spec):
             if (
                 field_attr(spec, "is_active", True)
@@ -608,11 +657,23 @@ class ExportContext:
     product_by_id: dict = dataclass_field(default_factory=dict)
     #: close_reason_id(str) -> 关闭原因字典标签（客户需求关单列用）
     close_reason_by_id: dict = dataclass_field(default_factory=dict)
+    customer_category_by_id: dict = dataclass_field(default_factory=dict)
+    customer_source_by_id: dict = dataclass_field(default_factory=dict)
 
     def close_reason_text(self, close_reason_id):
         if not close_reason_id:
             return ""
         return self.close_reason_by_id.get(str(close_reason_id), "")
+
+    def customer_category_text(self, item_id):
+        if not item_id:
+            return ""
+        return self.customer_category_by_id.get(str(item_id), "")
+
+    def customer_source_text(self, item_id):
+        if not item_id:
+            return ""
+        return self.customer_source_by_id.get(str(item_id), "")
 
     def module_text(self, module_id):
         if not module_id:
@@ -868,6 +929,24 @@ def _write_requirement(worksheet, sheet_spec, requirement, ctx, start_row):
             value = ctx.close_reason_text(getattr(requirement, "close_reason_id", None))
         elif column.kind == "close_reason_note":
             value = getattr(requirement, "close_reason_note", "") or ""
+        elif column.kind == "customer_category":
+            value = ctx.customer_category_text(
+                getattr(requirement, "customer_category_id", None)
+            )
+        elif column.kind == "customer_source":
+            value = ctx.customer_source_text(
+                getattr(requirement, "customer_source_id", None)
+            )
+        elif column.kind in ("origin_doc", "origin_section", "origin_link"):
+            oref = getattr(requirement, "origin_ref", None) or {}
+            if not isinstance(oref, dict):
+                oref = {}
+            if column.kind == "origin_doc":
+                value = oref.get("doc") or ""
+            elif column.kind == "origin_section":
+                value = oref.get("section") or ""
+            else:
+                value = oref.get("link_url") or ""
         elif column.kind == "builtin":
             value = format_builtin_value(column.key, requirement, ctx)
         else:
@@ -948,7 +1027,17 @@ def _template_choices(column, ctx=None):
             labels = [label for label in ctx.close_reason_by_id.values() if label]
             return labels or None
         return None
-    if column.kind == "close_reason_note":
+    if column.kind == "customer_category":
+        if ctx and ctx.customer_category_by_id:
+            labels = [label for label in ctx.customer_category_by_id.values() if label]
+            return labels or None
+        return None
+    if column.kind == "customer_source":
+        if ctx and ctx.customer_source_by_id:
+            labels = [label for label in ctx.customer_source_by_id.values() if label]
+            return labels or None
+        return None
+    if column.kind in ("close_reason_note", "origin_doc", "origin_section", "origin_link"):
         return None
     if column.kind == "builtin":
         if column.key == "status":
@@ -1066,6 +1155,11 @@ def _is_text_column(column):
         "module",
         "close_reason",
         "close_reason_note",
+        "customer_category",
+        "customer_source",
+        "origin_doc",
+        "origin_section",
+        "origin_link",
     ):
         return True
     if column.kind == "builtin":
@@ -1707,6 +1801,8 @@ class RowResult:
     status_value: Optional[str] = None
     close_reason_id: Optional[str] = None
     close_reason_note: str = ""
+    customer_ext: dict = dataclass_field(default_factory=dict)
+    customer_ext_changed: bool = False
     current_status: Optional[str] = None
     #: 目标模块的名称路径：None = 这一行不动模块；() = 新增不挂 / 更新移回「全部」；
     #: 非空 = 挂到该路径（不存在的在导入时逐级创建）
@@ -1894,6 +1990,8 @@ class RequirementImportResolver:
         forbid_close_in_review=False,
         require_close_reason=False,
         close_reason_items=None,
+        customer_category_items=None,
+        customer_source_items=None,
     ):
         self.scope_identifier = scope_identifier or ""
         self.is_library = is_library
@@ -1911,6 +2009,28 @@ class RequirementImportResolver:
             self.close_reason_by_id[str(item_id)] = text
             self.close_reason_by_label[text.lower()] = str(item_id)
             self.close_reason_labels.append(text)
+
+        self.customer_category_by_id = {}
+        self.customer_category_by_label = {}
+        self.customer_category_labels = []
+        for item_id, label in customer_category_items or []:
+            text = (label or "").strip()
+            if not text:
+                continue
+            self.customer_category_by_id[str(item_id)] = text
+            self.customer_category_by_label[text.lower()] = str(item_id)
+            self.customer_category_labels.append(text)
+
+        self.customer_source_by_id = {}
+        self.customer_source_by_label = {}
+        self.customer_source_labels = []
+        for item_id, label in customer_source_items or []:
+            text = (label or "").strip()
+            if not text:
+                continue
+            self.customer_source_by_id[str(item_id)] = text
+            self.customer_source_by_label[text.lower()] = str(item_id)
+            self.customer_source_labels.append(text)
         # 设置了产品模板的产品：第一层只能是已有的一级模块，不能由导入新建
         # （None = 不受控，见 utils.product_category）
         self.locked_root_names = locked_root_names
@@ -2098,6 +2218,7 @@ class RequirementImportResolver:
         self._resolve_builtin_columns(group, result, existing)
         self._resolve_status(group, result, existing)
         self._resolve_module(group, result, existing)
+        self._resolve_customer_extensions(group, result, existing)
         self._resolve_parent(group, result, existing)
         self._resolve_data(group, result, existing)
         if existing is None:
@@ -2166,6 +2287,8 @@ class RequirementImportResolver:
         for column in ROW_WRITABLE_BUILTIN_COLUMNS:
             if _norm_scalar(before.get(column)) != _norm_scalar(after.get(column)):
                 return True
+        if result.customer_ext_changed:
+            return True
         return _norm_data(existing.data) != _norm_data(result.data)
 
     def _format_builtin_diff_value(self, column_key, value):
@@ -2820,6 +2943,89 @@ class RequirementImportResolver:
                 result.close_reason_id = reason_id
             result.close_reason_note = note_text[:2000]
         result.status_value = value
+
+    def _resolve_customer_extensions(self, group, result, existing):
+        """解析客户需求结构化列（需求分类、需求来源、原始出处文件/章节/链接）。"""
+        present_kinds = {c.kind for c in group.layout.column_by_index.values()}
+        ext = {}
+        changed = False
+
+        if "customer_category" in present_kinds:
+            raw = _cell_text(group.builtin_raw.get(CUSTOMER_CATEGORY_COLUMN_KEY))
+            if not raw:
+                cat_id = None
+            else:
+                cat_id = self.customer_category_by_label.get(raw.lower())
+                if not cat_id:
+                    result.add_error(
+                        f"「{raw}」不是有效的需求分类。可选："
+                        + "、".join(self.customer_category_labels),
+                        field=CUSTOMER_CATEGORY_COLUMN_LABEL,
+                        col_key=CUSTOMER_CATEGORY_COLUMN_KEY,
+                    )
+                    cat_id = None
+            ext["customer_category_id"] = cat_id
+            old_cat = (
+                str(existing.customer_category_id)
+                if existing and existing.customer_category_id
+                else None
+            )
+            if existing is not None and cat_id != old_cat:
+                changed = True
+
+        if "customer_source" in present_kinds:
+            raw = _cell_text(group.builtin_raw.get(CUSTOMER_SOURCE_COLUMN_KEY))
+            if not raw:
+                src_id = None
+            else:
+                src_id = self.customer_source_by_label.get(raw.lower())
+                if not src_id:
+                    result.add_error(
+                        f"「{raw}」不是有效的需求来源。可选："
+                        + "、".join(self.customer_source_labels),
+                        field=CUSTOMER_SOURCE_COLUMN_LABEL,
+                        col_key=CUSTOMER_SOURCE_COLUMN_KEY,
+                    )
+                    src_id = None
+            ext["customer_source_id"] = src_id
+            old_src = (
+                str(existing.customer_source_id)
+                if existing and existing.customer_source_id
+                else None
+            )
+            if existing is not None and src_id != old_src:
+                changed = True
+
+        if present_kinds & {"origin_doc", "origin_section", "origin_link"}:
+            old_ref = (
+                dict(existing.origin_ref)
+                if existing and isinstance(existing.origin_ref, dict)
+                else {}
+            )
+            old_norm = {
+                "doc": str(old_ref.get("doc") or "").strip(),
+                "section": str(old_ref.get("section") or "").strip(),
+                "link_url": str(old_ref.get("link_url") or "").strip(),
+            }
+            new_norm = dict(old_norm)
+            if "origin_doc" in present_kinds:
+                new_norm["doc"] = _cell_text(
+                    group.builtin_raw.get(ORIGIN_DOC_COLUMN_KEY)
+                )[:500]
+            if "origin_section" in present_kinds:
+                new_norm["section"] = _cell_text(
+                    group.builtin_raw.get(ORIGIN_SECTION_COLUMN_KEY)
+                )[:255]
+            if "origin_link" in present_kinds:
+                new_norm["link_url"] = _cell_text(
+                    group.builtin_raw.get(ORIGIN_LINK_COLUMN_KEY)
+                )[:1000]
+            ext["origin_ref"] = new_norm
+            if existing is not None and new_norm != old_norm:
+                changed = True
+
+        result.customer_ext = ext
+        result.customer_ext_changed = changed
 
     def _resolve_module(self, group, result, existing):
         """模块是旁路轴，不算内容：新增随创建载荷挂靠，更新走 set_requirement_module。

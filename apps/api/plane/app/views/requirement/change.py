@@ -10,7 +10,7 @@
 import math
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from rest_framework import status
 from rest_framework.exceptions import ParseError
 from rest_framework.response import Response
@@ -139,7 +139,8 @@ class RequirementScopedMixin:
                 scope.product.identifier
                 if scope.product_id
                 else f"{scope.project.identifier}-UR"
-            )
+            ),
+            "is_customer_scope": bool(scope.project_id),
         }
 
     @staticmethod
@@ -294,15 +295,6 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
                 Q(created_by=request.user) | Q(approvals__approver=request.user)
             ).distinct()
 
-        change_status = request.query_params.get("status")
-        if change_status:
-            if change_status not in RequirementChangeStatus.values:
-                return Response(
-                    {"status": "This status is not supported."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            queryset = queryset.filter(status=change_status)
-
         # scope 是「谁的单」：mine = 我提交的，to_review = 等我审批的
         scope_param = request.query_params.get("scope")
         if scope_param == "mine":
@@ -319,12 +311,43 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
         if requirement_id:
             queryset = queryset.filter(items__target_id=requirement_id).distinct()
 
+        # 各状态数量统计（在应用 ?status= 过滤之前统计，供列表分段筛选角标展示）
+        status_counts = {
+            "all": 0,
+            RequirementChangeStatus.PENDING: 0,
+            RequirementChangeStatus.APPROVED: 0,
+            RequirementChangeStatus.REJECTED: 0,
+            RequirementChangeStatus.CANCELLED: 0,
+        }
+        for row in (
+            queryset.order_by()
+            .values("status")
+            .annotate(cnt=Count("id", distinct=True))
+        ):
+            st_key = row["status"]
+            cnt = row["cnt"]
+            status_counts["all"] += cnt
+            if st_key in status_counts:
+                status_counts[st_key] = cnt
+
+        change_status = request.query_params.get("status")
+        if change_status:
+            if change_status not in RequirementChangeStatus.values:
+                return Response(
+                    {"status": "This status is not supported."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(status=change_status)
+
         return self.paginate(
             request=request,
             queryset=queryset.order_by("-created_at"),
             on_results=lambda results: RequirementChangeRequestSerializer(
-                results, many=True, context={"request": request}
+                results,
+                many=True,
+                context={"request": request, **self.snapshot_context(scope)},
             ).data,
+            extra_stats={"status_counts": status_counts},
             default_per_page=DEFAULT_PER_PAGE,
             max_per_page=MAX_PER_PAGE,
         )
@@ -339,6 +362,79 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
                 {"error": "Change request not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        primary_requirement_summary = None
+        if scope.project_id:
+            first_item = next(iter(change_request.items.all()), None)
+            if first_item is not None:
+                primary_req = (
+                    Requirement.objects.filter(
+                        project_id=scope.project_id, pk=first_item.target_id
+                    )
+                    .select_related("customer_category", "customer_source", "assignee")
+                    .first()
+                )
+                if primary_req is not None:
+                    from plane.app.serializers.user import UserLiteSerializer
+                    from plane.db.models import DataDictionaryItem
+                    from plane.utils.customer_requirement_workbench import (
+                        normalize_customer_stakeholder_ids,
+                        prefetch_customer_workbench_metrics,
+                    )
+
+                    metrics = (
+                        prefetch_customer_workbench_metrics([primary_req]).get(
+                            str(primary_req.id)
+                        )
+                        or {}
+                    )
+                    prefix = (
+                        f"{scope.project.identifier}-UR"
+                        if scope.project_id and getattr(scope, "project", None)
+                        else "UR"
+                    )
+                    stakeholder_ids = normalize_customer_stakeholder_ids(
+                        getattr(primary_req, "customer_stakeholder_ids", None)
+                    )
+                    stakeholder_labels = []
+                    if stakeholder_ids:
+                        st_map = {
+                            str(item.id): item.label
+                            for item in DataDictionaryItem.objects.filter(
+                                pk__in=stakeholder_ids
+                            ).only("id", "label")
+                        }
+                        stakeholder_labels = [
+                            st_map[sid] for sid in stakeholder_ids if sid in st_map
+                        ]
+                    primary_requirement_summary = {
+                        "id": str(primary_req.id),
+                        "display_id": f"{prefix}-{primary_req.sequence_id}",
+                        "title": primary_req.title,
+                        "status": primary_req.status,
+                        "lifecycle_stage": metrics.get("lifecycle_stage"),
+                        "approved_version": primary_req.approved_version,
+                        "customer_category_label": (
+                            primary_req.customer_category.label
+                            if primary_req.customer_category_id
+                            and primary_req.customer_category
+                            else ""
+                        ),
+                        "customer_source_label": (
+                            primary_req.customer_source.label
+                            if primary_req.customer_source_id
+                            and primary_req.customer_source
+                            else ""
+                        ),
+                        "customer_stakeholder_labels": stakeholder_labels,
+                        "priority": primary_req.priority,
+                        "assignee_detail": (
+                            UserLiteSerializer(primary_req.assignee).data
+                            if primary_req.assignee_id and primary_req.assignee
+                            else None
+                        ),
+                    }
+
         return Response(
             RequirementChangeRequestDetailSerializer(
                 change_request,
@@ -348,6 +444,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
                     "requirement_type_stats": build_change_requirement_type_stats(
                         change_request.id
                     ),
+                    "primary_requirement_summary": primary_requirement_summary,
                 },
             ).data,
             status=status.HTTP_200_OK,
@@ -373,6 +470,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
                     approval_type=validated["approval_type"],
                     required_count=validated["required_count"],
                     reason=validated["reason"],
+                    impact=validated.get("impact", ""),
                     actor=request.user,
                 )
         except RequirementChangeError as exc:
@@ -380,7 +478,7 @@ class RequirementChangeRequestViewSet(ProductScopedMixin, BaseViewSet):
         return Response(
             RequirementChangeRequestSerializer(
                 change_requests_with_relations().get(id=change_request.id),
-                context={"request": request},
+                context={"request": request, **self.snapshot_context(scope)},
             ).data,
             status=status.HTTP_201_CREATED,
         )

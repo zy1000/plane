@@ -72,12 +72,15 @@ def lightweight_issue_rows(issues):
             "type_id",
             "state_id",
             "assignee_ids",
+            "target_date",
             "archived_at",
             "created_at",
             "updated_at",
             state_name=F("state__name"),
             state_group=F("state__group"),
             state_color=F("state__color"),
+            type_name=F("type__name"),
+            type_category_name=F("type__category__name"),
         )
     )
 

@@ -193,6 +193,86 @@ export type TRequirementOwnerScope =
 
 export type TRequirementCloseReasonDetail = TDataDictionaryItemLite;
 
+export type TCustomerRequirementLifecycleStage =
+  | "intake"
+  | "align"
+  | "review"
+  | "implement"
+  | "verify"
+  | "closed";
+
+export type TCustomerRequirementEffectiveApprovalState =
+  | TRequirementApprovalState
+  | "rejected";
+
+export type TCustomerRequirementVerifyMethod =
+  | "internal"
+  | "demo"
+  | "joint"
+  | "third_party"
+  | "doc_review"
+  | "simulation";
+
+export type TCustomerRequirementOriginRef = {
+  doc: string;
+  section: string;
+  link_url: string;
+};
+
+export type TCustomerRequirementConsensusSummary = {
+  total: number;
+  aligned: number;
+  question: number;
+};
+
+export type TCustomerRequirementAcceptanceSummary = {
+  total: number;
+  passed: number;
+  failed: number;
+  pending: number;
+  pct: number;
+};
+
+export type TCustomerRequirementImplementationSummary = {
+  total: number;
+  done: number;
+  in_progress: number;
+  blocked: number;
+  todo: number;
+  pct: number;
+  dev_requirement_count: number;
+  task_count: number;
+  test_case_count: number;
+  defect_count: number;
+  risk_count: number;
+};
+
+export type TCustomerRequirementAnalysisCompletion = {
+  assignee_ids: string[];
+  completed_ids: string[];
+  missing_ids: string[];
+  is_complete: boolean;
+};
+
+export type TCustomerRequirementSummaryCounts = {
+  total: number;
+  closed: number;
+  analysis_incomplete: number;
+  analysis_missing_slots: number;
+  question: number;
+  ac_open: number;
+  ac_failed_items: number;
+  review: number;
+  pending_change_orders: number;
+};
+
+export type TCustomerRequirementFieldDiff = {
+  field_key: string;
+  field_label: string;
+  old_value: string;
+  new_value: string;
+};
+
 export type TRequirementStatusUpdatePayload = {
   status: TRequirementItemStatus;
   close_reason_id?: string | null;
@@ -215,6 +295,26 @@ export type TRequirement = TRequirementBuiltinValues & {
   close_reason_detail?: TRequirementCloseReasonDetail | null;
   close_reason_note?: string;
   closed_at?: string | null;
+  /** 项目客户需求工作台扩展字段 */
+  customer_category_id?: string | null;
+  customer_category_detail?: TDataDictionaryItemLite | null;
+  customer_source_id?: string | null;
+  customer_source_detail?: TDataDictionaryItemLite | null;
+  customer_stakeholder_ids?: string[];
+  customer_stakeholders_detail?: TDataDictionaryItemLite[];
+  origin_ref?: TCustomerRequirementOriginRef | null;
+  lifecycle_stage?: TCustomerRequirementLifecycleStage | null;
+  lifecycle_stage_override?: TCustomerRequirementLifecycleStage | null;
+  effective_approval_state?: TCustomerRequirementEffectiveApprovalState;
+  last_change_rejected?: boolean;
+  consensus_summary?: TCustomerRequirementConsensusSummary | null;
+  analysis_completion?: TCustomerRequirementAnalysisCompletion | null;
+  acceptance_summary?: TCustomerRequirementAcceptanceSummary | null;
+  implementation_summary?: TCustomerRequirementImplementationSummary | null;
+  assignee_detail?: IUserLite | null;
+  assignee_ids?: string[];
+  assignees_detail?: IUserLite[];
+  created_by_detail?: IUserLite | null;
   /** 定义本行字段的需求类型 */
   requirement_type_id: string;
   /**
@@ -366,6 +466,13 @@ export type TRequirementConfiguration = {
   requirement_types: TRequirementTypeSchema[];
   /** 仅项目客户需求作用域返回：工作区「客户需求关闭原因」字典项 */
   close_reasons?: TRequirementCloseReasonDetail[];
+  /** 仅项目客户需求作用域返回：客户需求分类、来源、相关方字典项及全项目统计 */
+  categories?: TDataDictionaryItemLite[];
+  sources?: TDataDictionaryItemLite[];
+  stakeholders?: TDataDictionaryItemLite[];
+  summary_counts?: TCustomerRequirementSummaryCounts;
+  category_counts?: Record<string, number>;
+  pending_analysis_by_member?: Record<string, number>;
   /** 仅项目客户需求作用域返回：若受项目研发模式锁死一级模块，返回研发模式名称 */
   locked_by_dev_mode_name?: string | null;
   /** 作用域编号前缀（如 EUR24-UR），网格新建或详情展示可用 */
@@ -795,6 +902,9 @@ export type TRequirementIssue = {
   state_name: string | null;
   state_group: TStateGroups | null;
   state_color: string | null;
+  type_name?: string | null;
+  type_category_name?: string | null;
+  target_date?: string | null;
   assignee_ids: string[];
   /** 非空 = 已归档。归档仍是事实（照常计入阶段派生），只在展示上置灰 */
   archived_at: string | null;
@@ -1088,6 +1198,24 @@ export type TRequirementChangeSnapshot = TRequirementBuiltinValues & {
   /** 需求级附件；上线前的旧快照没有这个键 */
   attachments?: TRequirementAssetRef[];
   sort_order: number;
+  /** 项目客户需求工作台快照扩展字段 */
+  is_customer_workbench?: boolean;
+  customer_category_id?: string | null;
+  customer_category_label?: string;
+  customer_source_id?: string | null;
+  customer_source_label?: string;
+  customer_stakeholder_ids?: string[];
+  customer_stakeholder_labels?: string[];
+  origin_ref?: TCustomerRequirementOriginRef;
+  acceptance_criteria?: {
+    id: string;
+    code: string;
+    text: string;
+    method: TCustomerRequirementVerifyMethod;
+    test_case_id?: string | null;
+    test_case_code?: string;
+    sort_order?: number;
+  }[];
 };
 
 /**
@@ -1121,6 +1249,8 @@ export type TRequirementChangeItem = TRequirementDiffItem & {
   schema_revision_id: string;
   /** 提交时的乐观锁值 */
   base_row_version: number;
+  /** 项目客户需求变更单可读字段级对比 */
+  customer_diffs?: TCustomerRequirementFieldDiff[] | null;
 };
 
 /** 需求类型字段结构的一次修订 */
@@ -1187,6 +1317,7 @@ export type TRequirementApprovalSpec = {
 /** 提交评审：只发指针不发快照，服务端自己读当前行内容 */
 export type TRequirementSubmitReviewPayload = TRequirementApprovalSpec & {
   reason?: string;
+  impact?: string;
   items: {
     requirement_id: string;
     /** 只有 delete 是真的意图；新增与修改由服务端按 approved_version 判定 */
@@ -1197,6 +1328,7 @@ export type TRequirementSubmitReviewPayload = TRequirementApprovalSpec & {
 /** 项目侧提单：单条需求，评审人与规则同样由提交人本次指定 */
 export type TRequirementProjectSubmitChangePayload = TRequirementApprovalSpec & {
   reason?: string;
+  impact?: string;
 };
 
 export type TRequirementChangeRequest = {
@@ -1207,6 +1339,7 @@ export type TRequirementChangeRequest = {
   sequence_id: number;
   status: TRequirementChangeStatus;
   reason: string;
+  impact?: string;
   approval_type: TRequirementApprovalType;
   required_count: number | null;
   created_count: number;
@@ -1217,8 +1350,10 @@ export type TRequirementChangeRequest = {
   /** 列表里画一行摘要用，最多前 3 条 */
   requirement_previews: {
     id: string;
+    display_id?: string | null;
     title: string;
     change_type: TRequirementChangeType;
+    base_version?: number | null;
   }[];
   /** 本次变更涉及的根字段 ID，供「仅显示变化列」使用 */
   changed_field_ids: string[];
@@ -1245,6 +1380,20 @@ export type TRequirementTypeChangeStat = {
   deleted_count: number;
 };
 
+export type TCustomerRequirementChangePrimarySummary = {
+  id: string;
+  display_id: string;
+  title: string;
+  status: TRequirementItemStatus;
+  lifecycle_stage: TCustomerRequirementLifecycleStage | null;
+  approved_version: number | null;
+  customer_category_label: string;
+  customer_source_label: string;
+  customer_stakeholder_labels?: string[];
+  priority: TRequirementPriority;
+  assignee_detail: IUserLite | null;
+};
+
 /**
  * 变更单详情。
  *
@@ -1254,6 +1403,8 @@ export type TRequirementTypeChangeStat = {
 export type TRequirementChangeRequestDetail = TRequirementChangeRequest & {
   requirement_items: TRequirementChangeItem[] | null;
   requirement_type_stats: TRequirementTypeChangeStat[];
+  /** 项目客户需求变更单：主关联需求实时速览 */
+  primary_requirement_summary?: TCustomerRequirementChangePrimarySummary | null;
 };
 
 /** 一条需求的一个已通过版本 */

@@ -42,6 +42,7 @@ class RequirementChangeItemSerializer(BaseSerializer):
     )
     title = serializers.SerializerMethodField()
     display_id = serializers.SerializerMethodField()
+    customer_diffs = serializers.SerializerMethodField()
 
     class Meta:
         model = RequirementChangeItem
@@ -56,11 +57,36 @@ class RequirementChangeItemSerializer(BaseSerializer):
             "display_id",
             "before_snapshot",
             "proposed_snapshot",
+            "customer_diffs",
             "base_version",
             "base_row_version",
             "proposed_sort_order",
         ]
         read_only_fields = fields
+
+    def get_customer_diffs(self, obj):
+        proposed = obj.proposed_snapshot or {}
+        before = obj.before_snapshot or {}
+        if not (
+            proposed.get("is_customer_workbench")
+            or before.get("is_customer_workbench")
+            or self.context.get("is_customer_scope")
+        ):
+            return None
+        from plane.utils.customer_requirement_workbench import (
+            build_customer_requirement_diffs,
+        )
+
+        if obj.change_type == RequirementChangeType.DELETE:
+            return [
+                {
+                    "field_key": "delete",
+                    "field_label": "删除申请",
+                    "old_value": before.get("title") or "已通过基线需求",
+                    "new_value": "申请删除",
+                }
+            ]
+        return build_customer_requirement_diffs(obj.before_snapshot, obj.proposed_snapshot)
 
     def get_title(self, obj):
         """删除项没有 proposed_snapshot，标题要回落到变更前那份。"""
@@ -136,6 +162,7 @@ class RequirementChangeRequestSerializer(BaseSerializer):
             "sequence_id",
             "status",
             "reason",
+            "impact",
             "approval_type",
             "required_count",
             "created_count",
@@ -180,13 +207,19 @@ class RequirementChangeRequestSerializer(BaseSerializer):
     def get_requirement_previews(self, obj):
         """列表里给前 3 条需求的标题，够画一行摘要而不必展开整张单。"""
         previews = []
+        prefix = self.context.get("scope_identifier")
+        if not prefix and obj.project_id and getattr(obj, "project", None):
+            prefix = f"{obj.project.identifier}-UR"
         for item in list(obj.items.all())[:3]:
             snapshot = item.proposed_snapshot or item.before_snapshot or {}
+            seq = snapshot.get("sequence_id")
             previews.append(
                 {
                     "id": str(item.target_id),
+                    "display_id": f"{prefix}-{seq}" if prefix and seq is not None else None,
                     "title": snapshot.get("title") or "",
                     "change_type": item.change_type,
+                    "base_version": item.base_version,
                 }
             )
         return previews
@@ -228,11 +261,13 @@ class RequirementChangeRequestDetailSerializer(RequirementChangeRequestSerialize
 
     requirement_items = serializers.SerializerMethodField()
     requirement_type_stats = serializers.SerializerMethodField()
+    primary_requirement_summary = serializers.SerializerMethodField()
 
     class Meta(RequirementChangeRequestSerializer.Meta):
         fields = RequirementChangeRequestSerializer.Meta.fields + [
             "requirement_items",
             "requirement_type_stats",
+            "primary_requirement_summary",
         ]
         read_only_fields = fields
 
@@ -246,6 +281,9 @@ class RequirementChangeRequestDetailSerializer(RequirementChangeRequestSerialize
 
     def get_requirement_type_stats(self, obj):
         return self.context.get("requirement_type_stats") or []
+
+    def get_primary_requirement_summary(self, obj):
+        return self.context.get("primary_requirement_summary")
 
 
 class RequirementApprovalInboxSerializer(RequirementChangeRequestSerializer):
@@ -347,13 +385,19 @@ class RequirementChangeApprovalSpecSerializer(serializers.Serializer):
 
 
 class RequirementProjectChangeSubmitSerializer(RequirementChangeApprovalSpecSerializer):
-    """项目侧提单：需求由 URL 指定，请求体只有原因与评审规则。"""
+    """项目侧提单：需求由 URL 指定，请求体只有原因、影响范围与评审规则。"""
 
     reason = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=2000
     )
+    impact = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=2000
+    )
 
     def validate_reason(self, value):
+        return (value or "").strip()
+
+    def validate_impact(self, value):
         return (value or "").strip()
 
 

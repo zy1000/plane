@@ -51,6 +51,10 @@ import { useClarificationFormAttachments } from "./use-clarification-form-attach
 
 export type TClarificationFormSeed = {
   originalRequirementHtml?: string;
+  questionHtml?: string;
+  refDoc?: string;
+  pageSection?: string;
+  assigneeId?: string | null;
   devRequirements?: TLinkSelectionItem[];
   customerRequirements?: TLinkSelectionItem[];
   productCategoryIds?: string[];
@@ -102,17 +106,17 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
 
   const [value, setValue] = useState<TFormValue>(() => ({
     originalRequirementHtml: initialSeed?.originalRequirementHtml ?? "",
-    questionHtml: "",
+    questionHtml: initialSeed?.questionHtml ?? "",
     answerHtml: "",
     remark: "",
     status: "open",
-    assigneeId: null,
+    assigneeId: initialSeed?.assigneeId ?? null,
     proposerIds: currentUser?.id ? [currentUser.id] : [],
     openDate: todayDateString(),
     closeDate: null,
     productCategoryIds: initialSeed?.productCategoryIds ?? [],
-    refDoc: "",
-    pageSection: "",
+    refDoc: initialSeed?.refDoc ?? "",
+    pageSection: initialSeed?.pageSection ?? "",
   }));
   const [selectedDevReqs, setSelectedDevReqs] = useState<TLinkSelectionItem[]>(() => initialSeed?.devRequirements ?? []);
   const [selectedCustReqs, setSelectedCustReqs] = useState<TLinkSelectionItem[]>(
@@ -133,17 +137,17 @@ export const ClarificationFormModal = observer(function ClarificationFormModal({
     discardClarificationAssetDeletions();
     setValue({
       originalRequirementHtml: initialSeed?.originalRequirementHtml ?? "",
-      questionHtml: "",
+      questionHtml: initialSeed?.questionHtml ?? "",
       answerHtml: "",
       remark: "",
       status: "open",
-      assigneeId: null,
+      assigneeId: initialSeed?.assigneeId ?? null,
       proposerIds: currentUser?.id ? [currentUser.id] : [],
       openDate: todayDateString(),
       closeDate: null,
       productCategoryIds: initialSeed?.productCategoryIds ?? [],
-      refDoc: "",
-      pageSection: "",
+      refDoc: initialSeed?.refDoc ?? "",
+      pageSection: initialSeed?.pageSection ?? "",
     });
     setSelectedDevReqs(initialSeed?.devRequirements ?? []);
     setSelectedCustReqs(initialSeed?.customerRequirements ?? []);

@@ -38,6 +38,8 @@ from plane.utils.requirement import (
     RequirementBatchConflict,
     field_specs_for_requirement_types,
     remap_imported_parents,
+    requirement_content_values,
+    row_was_approved,
     source_display_id_map,
 )
 from plane.utils.requirement_module import (
@@ -122,7 +124,7 @@ class RequirementExcelMixin:
             .values_list("id", flat=True)
         )
 
-    def _excel_close_reason_items(self, owner):
+    def _excel_dict_items(self, owner, dictionary_key):
         if not self.excel_include_close_reason:
             return []
         from plane.utils.data_dictionary import ensure_system_dictionaries
@@ -137,11 +139,14 @@ class RequirementExcelMixin:
         return list(
             DataDictionaryItem.objects.filter(
                 workspace_id=owner.workspace_id,
-                dictionary__key="customer_requirement_close_reason",
+                dictionary__key=dictionary_key,
             )
             .order_by("sort_order", "created_at", "id")
             .values_list("id", "label")
         )
+
+    def _excel_close_reason_items(self, owner):
+        return self._excel_dict_items(owner, "customer_requirement_close_reason")
 
     # --- 共用 -------------------------------------------------------------
 
@@ -153,6 +158,8 @@ class RequirementExcelMixin:
             type_ids = [str(item) for item in requested_ids]
         else:
             type_ids = [str(item) for item in layer.requirement_type_ids]
+            if not type_ids and self.excel_type_scope == RequirementTypeScope.CUSTOMER:
+                type_ids = [str(item) for item in self.excel_import_type_ids(owner, layer)]
 
         # layer 里没带到的类型才去查字段。标准库那一支的类型恒在 layer 里，所以它拿到的
         # 永远是 get_library_field_specs 筛过的那份，不会被这里的全量查询覆盖掉
@@ -249,6 +256,18 @@ class RequirementExcelMixin:
             close_reason_by_id={
                 str(item_id): label
                 for item_id, label in self._excel_close_reason_items(owner)
+            },
+            customer_category_by_id={
+                str(item_id): label
+                for item_id, label in self._excel_dict_items(
+                    owner, "customer_requirement_type"
+                )
+            },
+            customer_source_by_id={
+                str(item_id): label
+                for item_id, label in self._excel_dict_items(
+                    owner, "customer_requirement_source"
+                )
             },
         )
 
@@ -408,6 +427,12 @@ class RequirementExcelMixin:
             forbid_close_in_review=is_project_customer,
             require_close_reason=is_project_customer,
             close_reason_items=self._excel_close_reason_items(owner),
+            customer_category_items=self._excel_dict_items(
+                owner, "customer_requirement_type"
+            ),
+            customer_source_items=self._excel_dict_items(
+                owner, "customer_requirement_source"
+            ),
         )
         results = xl.resolve_groups(groups, resolver)
 
@@ -619,6 +644,7 @@ class RequirementExcelMixin:
                 )
 
             created, updated = [], []
+            prev_customer_state = {}
             if creates or updates:
                 # 重开之后重新读一遍：闸门判定与内置列回填都要以最新的行为准
                 rows_by_id = {row.id: row for row in layer.queryset}
@@ -630,6 +656,17 @@ class RequirementExcelMixin:
                     # atomic 块里直接 return 是会提交的 —— 上面的「重开」写入必须显式回滚
                     transaction.set_rollback(True)
                     return self._excel_batch_error(serializer, chosen, results)
+                if getattr(owner, "project_id", None) and updates:
+                    update_ids = {str(item["id"]) for item in updates}
+                    for row in rows_by_id.values():
+                        rid = str(row.id)
+                        if rid in update_ids:
+                            prev_customer_state[rid] = (
+                                row_was_approved(row),
+                                row.approved_row_version,
+                                requirement_content_values(row),
+                                row.assignee_id,
+                            )
 
             try:
                 if creates or updates:
@@ -668,6 +705,60 @@ class RequirementExcelMixin:
                 created_rows=saved_rows,
                 parent_by_client_id=parent_by_client_id,
             )
+
+            # 客户需求结构化扩展列（分类 / 来源 / 原始需求出处）回写与多负责人同步
+            if getattr(owner, "project_id", None):
+                ext_by_client = {
+                    result.client_id: result.customer_ext
+                    for result in chosen
+                    if result.customer_ext
+                }
+                ext_updates = []
+                ext_fields = set()
+                for cid, row_obj in saved_rows:
+                    ext = ext_by_client.get(cid)
+                    if not ext:
+                        continue
+                    for col, val in ext.items():
+                        setattr(row_obj, col, val)
+                        ext_fields.add(col)
+                    prev = prev_customer_state.get(str(row_obj.id))
+                    if prev is not None:
+                        was_approved, prev_approved_rv, before_content, _ = prev
+                        if requirement_content_values(row_obj) != before_content:
+                            if (
+                                was_approved
+                                and row_obj.approved_row_version == row_obj.version
+                            ):
+                                row_obj.approved_row_version = prev_approved_rv
+                                ext_fields.add("approved_row_version")
+                            if row_obj.last_change_rejected:
+                                row_obj.last_change_rejected = False
+                                ext_fields.add("last_change_rejected")
+                    ext_updates.append(row_obj)
+                if ext_updates and ext_fields:
+                    self.model.objects.bulk_update(
+                        ext_updates, sorted(ext_fields), batch_size=500
+                    )
+
+                from plane.utils.customer_requirement_workbench import (
+                    sync_customer_requirement_assignees,
+                )
+
+                for _, row_obj in created:
+                    if row_obj.assignee_id:
+                        sync_customer_requirement_assignees(
+                            row_obj, [row_obj.assignee_id], actor=request.user
+                        )
+                for row_obj in updated:
+                    prev = prev_customer_state.get(str(row_obj.id))
+                    prev_assignee_id = prev[3] if prev is not None else None
+                    if prev_assignee_id != row_obj.assignee_id:
+                        sync_customer_requirement_assignees(
+                            row_obj,
+                            [row_obj.assignee_id] if row_obj.assignee_id else [],
+                            actor=request.user,
+                        )
 
             # 更新行的模块改动：模块轴与内容正交，走批量移动同一个旁路写入口。放在
             # creates/updates 分支之外 —— 一份只挪模块、不改内容的文件也得生效

@@ -99,7 +99,12 @@ def link_issues(*, project_id, customer_requirement_ids, issue_ids, actor):
                 customer_requirement__in=customer_requirements, issue__in=issues
             ).values_list("customer_requirement_id", "issue_id")
         )
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+        )
+
         for customer_requirement in customer_requirements:
+            added_labels = []
             for issue in issues:
                 if (customer_requirement.pk, issue.pk) in existing:
                     continue
@@ -111,18 +116,57 @@ def link_issues(*, project_id, customer_requirement_ids, issue_ids, actor):
                     created_by=actor,
                     updated_by=actor,
                 )
+                ident = (
+                    f"{issue.project.identifier}-{issue.sequence_id}"
+                    if issue.project
+                    else str(issue.sequence_id)
+                )
+                added_labels.append(f"{ident} {issue.name}")
+            if added_labels:
+                record_customer_lifecycle_log(
+                    customer_requirement,
+                    actor=actor,
+                    action=f"关联工作项 {'、'.join(added_labels[:3])}",
+                    tone="info",
+                    verb="linked",
+                    field="issue",
+                )
 
 
 def unlink_issue(*, project_id, customer_requirement_id, issue_id, actor):
     """解除一条关联。没有这条关联返回 False。"""
     with transaction.atomic():
         (customer_requirement,) = _locked_customer_requirements(project_id, [customer_requirement_id])
-        link = CustomerRequirementIssue.objects.filter(
-            customer_requirement=customer_requirement, issue_id=issue_id
-        ).first()
+        link = (
+            CustomerRequirementIssue.objects.filter(
+                customer_requirement=customer_requirement, issue_id=issue_id
+            )
+            .select_related("issue", "issue__project")
+            .first()
+        )
         if link is None:
             return False
+        issue_label = str(issue_id)
+        if link.issue:
+            ident = (
+                f"{link.issue.project.identifier}-{link.issue.sequence_id}"
+                if link.issue.project
+                else str(link.issue.sequence_id)
+            )
+            issue_label = f"{ident} {link.issue.name}"
         type(link).objects.filter(pk=link.pk).delete()
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+        )
+
+        record_customer_lifecycle_log(
+            customer_requirement,
+            actor=actor,
+            action=f"取消关联工作项 {issue_label}",
+            tone="warn",
+            verb="unlinked",
+            field="issue",
+        )
     return True
 
 
@@ -136,7 +180,12 @@ def link_dev_requirements(*, project_id, customer_requirement_ids, requirement_i
                 customer_requirement__in=customer_requirements, requirement__in=requirements
             ).values_list("customer_requirement_id", "requirement_id")
         )
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+        )
+
         for customer_requirement in customer_requirements:
+            added_labels = []
             for requirement in requirements:
                 if (customer_requirement.pk, requirement.pk) in existing:
                     continue
@@ -148,16 +197,55 @@ def link_dev_requirements(*, project_id, customer_requirement_ids, requirement_i
                     created_by=actor,
                     updated_by=actor,
                 )
+                code = (
+                    f"{requirement.product.identifier}-{requirement.sequence_id}"
+                    if requirement.product
+                    else str(requirement.sequence_id)
+                )
+                added_labels.append(f"{code} {requirement.title}")
+            if added_labels:
+                record_customer_lifecycle_log(
+                    customer_requirement,
+                    actor=actor,
+                    action=f"关联研发需求 {'、'.join(added_labels[:3])}",
+                    tone="info",
+                    verb="linked",
+                    field="dev_requirement",
+                )
 
 
 def unlink_dev_requirement(*, project_id, customer_requirement_id, requirement_id, actor):
     """解除一条关联（已关闭的研发需求也能解）。没有这条关联返回 False。"""
     with transaction.atomic():
         (customer_requirement,) = _locked_customer_requirements(project_id, [customer_requirement_id])
-        link = CustomerRequirementDevRequirement.objects.filter(
-            customer_requirement=customer_requirement, requirement_id=requirement_id
-        ).first()
+        link = (
+            CustomerRequirementDevRequirement.objects.filter(
+                customer_requirement=customer_requirement, requirement_id=requirement_id
+            )
+            .select_related("requirement", "requirement__product")
+            .first()
+        )
         if link is None:
             return False
+        req_label = str(requirement_id)
+        if link.requirement:
+            code = (
+                f"{link.requirement.product.identifier}-{link.requirement.sequence_id}"
+                if link.requirement.product
+                else str(link.requirement.sequence_id)
+            )
+            req_label = f"{code} {link.requirement.title}"
         type(link).objects.filter(pk=link.pk).delete()
+        from plane.utils.customer_requirement_workbench import (
+            record_customer_lifecycle_log,
+        )
+
+        record_customer_lifecycle_log(
+            customer_requirement,
+            actor=actor,
+            action=f"取消关联研发需求 {req_label}",
+            tone="warn",
+            verb="unlinked",
+            field="dev_requirement",
+        )
     return True

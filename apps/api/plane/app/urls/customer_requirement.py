@@ -1,8 +1,16 @@
 from django.urls import path
 
 from plane.app.views.customer_requirement import (
+    CustomerRequirementAcceptanceCriterionViewSet,
+    CustomerRequirementAnalysisViewSet,
+    CustomerRequirementCandidateTestCasesAPIView,
+    CustomerRequirementCsvExportAPIView,
     CustomerRequirementDevRequirementViewSet,
     CustomerRequirementIssueViewSet,
+    CustomerRequirementLifecycleStageAPIView,
+    CustomerRequirementRiskViewSet,
+    CustomerRequirementTestCaseViewSet,
+    CustomerRequirementWorkbenchAPIView,
     IssueCustomerRequirementViewSet,
     RequirementCustomerRequirementViewSet,
 )
@@ -77,6 +85,26 @@ urlpatterns = [
         f"{BASE}/excel/import/",
         ProjectCustomerRequirementViewSet.as_view({"post": "import_excel"}),
         name="customer-requirement-excel-import",
+    ),
+    path(
+        f"{BASE}/csv/",
+        CustomerRequirementCsvExportAPIView.as_view(),
+        name="customer-requirement-csv-export",
+    ),
+    path(
+        f"{PROJECT}/customer-requirement-candidate-cases/",
+        CustomerRequirementCandidateTestCasesAPIView.as_view(),
+        name="customer-requirement-candidate-cases",
+    ),
+    path(
+        f"{BASE}/<uuid:pk>/workbench/",
+        CustomerRequirementWorkbenchAPIView.as_view(),
+        name="customer-requirement-workbench-detail",
+    ),
+    path(
+        f"{BASE}/<uuid:pk>/lifecycle-stage/",
+        CustomerRequirementLifecycleStageAPIView.as_view(),
+        name="customer-requirement-lifecycle-stage",
     ),
     path(
         f"{BASE}/<uuid:pk>/",
@@ -163,6 +191,58 @@ urlpatterns = [
         f"{BASE}/<uuid:container_id>/dev-requirements/<uuid:requirement_id>/",
         CustomerRequirementDevRequirementViewSet.as_view({"delete": "destroy"}),
         name="customer-requirement-dev-requirement-detail",
+    ),
+    # 多人需求分析与一键绑定澄清
+    path(
+        f"{BASE}/<uuid:requirement_id>/analyses/",
+        CustomerRequirementAnalysisViewSet.as_view({"get": "list", "post": "upsert"}),
+        name="customer-requirement-analyses",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/analyses/<uuid:analysis_id>/",
+        CustomerRequirementAnalysisViewSet.as_view({"delete": "destroy"}),
+        name="customer-requirement-analysis-detail",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/analyses/<uuid:analysis_id>/link-clarification/",
+        CustomerRequirementAnalysisViewSet.as_view({"post": "link_clarification"}),
+        name="customer-requirement-analysis-link-clarification",
+    ),
+    # 结构化验收标准（AC）
+    path(
+        f"{BASE}/<uuid:requirement_id>/acceptance-criteria/",
+        CustomerRequirementAcceptanceCriterionViewSet.as_view(
+            {"get": "list", "post": "create"}
+        ),
+        name="customer-requirement-acceptance-criteria",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/acceptance-criteria/<uuid:ac_id>/",
+        CustomerRequirementAcceptanceCriterionViewSet.as_view(
+            {"patch": "partial_update", "delete": "destroy"}
+        ),
+        name="customer-requirement-acceptance-criterion-detail",
+    ),
+    # 客户需求 ↔ 测试用例 & 项目风险
+    path(
+        f"{BASE}/<uuid:requirement_id>/test-cases/",
+        CustomerRequirementTestCaseViewSet.as_view({"get": "list", "post": "create"}),
+        name="customer-requirement-test-cases",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/test-cases/<uuid:case_id>/",
+        CustomerRequirementTestCaseViewSet.as_view({"delete": "destroy"}),
+        name="customer-requirement-test-case-detail",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/risks/",
+        CustomerRequirementRiskViewSet.as_view({"get": "list", "post": "create"}),
+        name="customer-requirement-risks",
+    ),
+    path(
+        f"{BASE}/<uuid:requirement_id>/risks/<uuid:risk_id>/",
+        CustomerRequirementRiskViewSet.as_view({"delete": "destroy"}),
+        name="customer-requirement-risk-detail",
     ),
     path(
         f"{PROJECT}/issues/<uuid:issue_id>/customer-requirements/",
